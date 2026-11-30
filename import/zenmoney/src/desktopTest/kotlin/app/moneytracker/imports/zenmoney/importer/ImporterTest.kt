@@ -566,6 +566,52 @@ class ImporterTest {
     }
 
     @Test
+    fun `WHEN import succeeds EXPECT last import time saved`() = runTest {
+        // Prepare
+        val expected = importTime
+
+        // Do
+        runImport()
+        val actual = settings.observeLastImportAt().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN import repeated later EXPECT last import time updated`() = runTest {
+        // Prepare
+        val later = Instant.parse("2026-12-02T08:30:00Z")
+        runImport()
+        now = later
+        val expected = later
+
+        // Do
+        runImport()
+        val actual = settings.observeLastImportAt().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN import fails EXPECT last import time not saved`() = runTest {
+        // Prepare
+        operationsOverride = object : OperationRepository by operations {
+            override suspend fun createAll(items: List<NewOperation>): List<OperationId> =
+                throw IllegalStateException("disk full")
+        }
+        val expected: Instant? = null
+
+        // Do
+        runCatching { runImport() }
+        val actual = settings.observeLastImportAt().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN settings already filled EXPECT them kept`() = runTest {
         // Prepare
         settings.setMainCurrency(USD)

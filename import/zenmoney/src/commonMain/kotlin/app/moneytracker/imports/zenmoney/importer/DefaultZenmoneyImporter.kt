@@ -90,6 +90,7 @@ internal class DefaultZenmoneyImporter(
         val mismatches = BalanceCheck(accounts, resolver).check(mapped.accounts)
         stage(ImportStage.BALANCE_CHECK, mapped.accounts.size)
 
+        settings.setLastImportAt(clock.now())
         return ImportReport(
             entities = report.build(),
             referenceAllocations = referenceAllocations,
