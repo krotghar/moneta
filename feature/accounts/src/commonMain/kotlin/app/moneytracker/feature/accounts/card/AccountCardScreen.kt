@@ -1,0 +1,202 @@
+package app.moneytracker.feature.accounts.card
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import app.moneytracker.core.designsystem.component.Amount
+import app.moneytracker.core.designsystem.component.AmountKind
+import app.moneytracker.core.designsystem.component.ButtonVariant
+import app.moneytracker.core.designsystem.component.MtButton
+import app.moneytracker.core.designsystem.component.OperationRow
+import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
+import app.moneytracker.core.designsystem.theme.MtShapes
+import app.moneytracker.core.designsystem.theme.Spacing
+import app.moneytracker.core.model.account.AccountId
+import app.moneytracker.core.navigation.Navigator
+import app.moneytracker.core.navigation.OperationEditorRoute
+import app.moneytracker.feature.accounts.editor.AccountFormContent
+import app.moneytracker.feature.accounts.logic.AccountErrors
+import app.moneytracker.feature.accounts.logic.budgetFlagHint
+import app.moneytracker.feature.accounts.logic.budgetFlagInfo
+import app.moneytracker.feature.accounts.ui.HeaderIconButton
+import app.moneytracker.feature.accounts.ui.InfoPlate
+import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.parameter.parametersOf
+import kotlin.uuid.Uuid
+
+/** Card of an account (`AccountEditorRoute(id)`): balance, budget flag, recent operations, editing. */
+@Composable
+fun AccountCardScreen(navigator: Navigator, accountId: String) {
+    val id = runCatching { AccountId(Uuid.parse(accountId)) }.getOrNull()
+    if (id == null) {
+        NotFoundContent(navigator::navigateBack)
+        return
+    }
+    val viewModel = koinViewModel<AccountCardViewModel>(key = accountId) { parametersOf(id) }
+    val state by viewModel.state.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(viewModel) { viewModel.closed.collect { navigator.navigateBack() } }
+    Box(Modifier.fillMaxSize().background(MoneyTrackerTheme.colors.surface)) {
+        when (val current = state) {
+            AccountCardUiState.Loading -> Unit
+            AccountCardUiState.NotFound -> NotFoundContent(navigator::navigateBack)
+            is AccountCardUiState.Content -> if (current.editing) {
+                AccountFormContent(
+                    title = "Изменить счёт",
+                    initial = current.form,
+                    onSave = viewModel::save,
+                    onBack = viewModel::cancelEdit,
+                    onArchiveToggle = if (current.account.archived) viewModel::unarchive else viewModel::archive,
+                    onDelete = viewModel::delete,
+                )
+            } else {
+                CardContent(
+                    state = current,
+                    onBack = navigator::navigateBack,
+                    onEdit = viewModel::startEdit,
+                    onFlag = viewModel::requestBudgetFlag,
+                    onShowAll = viewModel::showAll,
+                    onOpenOperation = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
+                )
+                current.confirmBudgetChange?.let {
+                    AlertDialog(
+                        onDismissRequest = viewModel::dismissBudgetChange,
+                        title = { Text("Пересчитать бюджет?") },
+                        text = { Text("У счёта есть операции — бюджет прошлых месяцев пересчитается.") },
+                        confirmButton = { MtButton("Изменить", viewModel::confirmBudgetChange, variant = ButtonVariant.Text) },
+                        dismissButton = { MtButton("Отмена", viewModel::dismissBudgetChange, variant = ButtonVariant.Text) },
+                    )
+                }
+            }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun NotFoundContent(onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(MoneyTrackerTheme.colors.surface)) {
+        Row(Modifier.fillMaxWidth().height(64.dp).padding(start = Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
+            HeaderIconButton("arrow_back", "Назад", onBack)
+        }
+        Text(
+            AccountErrors.NOT_FOUND,
+            style = MoneyTrackerTheme.typography.bodyLarge,
+            color = MoneyTrackerTheme.colors.onSurfaceVariant,
+            modifier = Modifier.padding(Spacing.space4),
+        )
+    }
+}
+
+@Composable
+private fun CardContent(
+    state: AccountCardUiState.Content,
+    onBack: () -> Unit,
+    onEdit: () -> Unit,
+    onFlag: (Boolean) -> Unit,
+    onShowAll: () -> Unit,
+    onOpenOperation: (app.moneytracker.core.model.operation.OperationId) -> Unit,
+) {
+    val colors = MoneyTrackerTheme.colors
+    val account = state.account
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).padding(horizontal = Spacing.space1),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeaderIconButton("arrow_back", "Назад", onBack)
+            Text(account.name, style = MoneyTrackerTheme.typography.titleLarge, color = colors.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
+            HeaderIconButton("edit", "Изменить счёт", onEdit)
+        }
+        LazyColumn(Modifier.weight(1f)) {
+            item {
+                Column(
+                    Modifier.padding(horizontal = Spacing.space4),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.space3),
+                ) {
+                    Card(verticalGap = Spacing.space1) {
+                        Text("Баланс", style = MoneyTrackerTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        Amount(state.balance, AmountKind.Balance, style = MoneyTrackerTheme.amountTypography.large)
+                        Text(state.subtitle, style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    Card(verticalGap = Spacing.space3) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.space3)) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Учитывать в бюджете", style = MoneyTrackerTheme.typography.titleMedium, color = colors.onSurface)
+                                Text(budgetFlagHint(account.inBudget), style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                            Switch(checked = account.inBudget, onCheckedChange = onFlag)
+                        }
+                        InfoPlate(budgetFlagInfo(account.inBudget))
+                        state.t13Note?.let { InfoPlate(it) }
+                    }
+                }
+            }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space2, top = Spacing.space4),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Последние операции", style = MoneyTrackerTheme.typography.titleSmall, color = colors.onSurface, modifier = Modifier.weight(1f))
+                    if (state.canShowAll) MtButton("Все", onShowAll, variant = ButtonVariant.Text)
+                }
+            }
+            if (state.operations.isEmpty()) {
+                item {
+                    Text(
+                        "Операций по счёту пока нет",
+                        style = MoneyTrackerTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(Spacing.space4),
+                    )
+                }
+            }
+            items(state.operations, key = { it.id.value.toString() }) { row ->
+                OperationRow(
+                    title = row.title,
+                    subtitle = row.subtitle,
+                    avatar = row.avatar,
+                    amount = row.amount,
+                    amountKind = row.amountKind,
+                    onClick = { onOpenOperation(row.id) },
+                )
+            }
+            item { Box(Modifier.height(24.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun Card(verticalGap: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(MtShapes.lg)
+            .background(MoneyTrackerTheme.colors.surfaceContainerLow)
+            .padding(Spacing.space4),
+        verticalArrangement = Arrangement.spacedBy(verticalGap),
+    ) { content() }
+}

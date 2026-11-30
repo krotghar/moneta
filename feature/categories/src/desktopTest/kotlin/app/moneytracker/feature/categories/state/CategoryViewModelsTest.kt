@@ -1,0 +1,208 @@
+package app.moneytracker.feature.categories.state
+
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneytracker.core.database.DatabasePlatform
+import app.moneytracker.core.database.MoneyTrackerDatabase
+import app.moneytracker.core.database.databaseModule
+import app.moneytracker.core.model.account.AccountInput
+import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.model.category.CategoryInput
+import app.moneytracker.core.model.category.CategoryKind
+import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.operation.OperationDetails
+import app.moneytracker.core.model.operation.OperationInput
+import app.moneytracker.core.model.repository.AccountRepository
+import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.OperationRepository
+import app.moneytracker.core.model.repository.TagRepository
+import app.moneytracker.core.model.tag.TagInput
+import app.moneytracker.feature.categories.logic.CategorySegment
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
+import org.koin.dsl.koinApplication
+import java.util.Properties
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+private val foodInput = CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null)
+private val transportInput = CategoryInput(null, "Transport", CategoryKind.EXPENSE, false, null, null)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CategoryViewModelsTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val platform = object : DatabasePlatform {
+        override val dispatcher: CoroutineDispatcher = this@CategoryViewModelsTest.dispatcher
+        override fun createDriver(): SqlDriver = JdbcSqliteDriver(
+            JdbcSqliteDriver.IN_MEMORY,
+            Properties().apply { put("foreign_keys", "true") },
+            MoneyTrackerDatabase.Schema,
+        )
+    }
+    private val application = koinApplication { modules(databaseModule(platform)) }
+    private val categories = application.koin.get<CategoryRepository>()
+    private val tags = application.koin.get<TagRepository>()
+    private val accounts = application.koin.get<AccountRepository>()
+    private val operations = application.koin.get<OperationRepository>()
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+        application.close()
+    }
+
+    @Test
+    fun `WHEN category saved from the new form EXPECT it is created with the form values`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = CategoryEditorViewModel(categories, null, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setName("Snacks")
+        viewModel.setColor(2)
+        viewModel.setIcon("restaurant")
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val created = categories.observeCategories().first().single { !it.isSystem }
+        val actual = CategoryInput(created.parentId, created.name, created.kind, created.archived, created.color, created.icon)
+
+        // Check
+        assertEquals(CategoryInput(null, "Snacks", CategoryKind.EXPENSE, false, 2, "restaurant"), actual)
+    }
+
+    @Test
+    fun `WHEN category with children gets a parent EXPECT top level only message`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        categories.create(CategoryInput(food, "Cafe", CategoryKind.EXPENSE, false, null, null))
+        val transport = categories.create(transportInput)
+        val viewModel = CategoryEditorViewModel(categories, food, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setParent(transport)
+        val expected = "У категории есть подкатегории — она может быть только верхнего уровня"
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = viewModel.messages.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category with subcategories deleted EXPECT archive hint message and category kept`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        categories.create(CategoryInput(food, "Cafe", CategoryKind.EXPENSE, false, null, null))
+        val viewModel = CategoryEditorViewModel(categories, food, null, null)
+        val expected = "Категорию нельзя удалить: в ней есть операции или подкатегории. Её можно отправить в архив."
+
+        // Do
+        viewModel.delete()
+        advanceUntilIdle()
+        val actual = viewModel.messages.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory form opened with a parent EXPECT parent and its kind preset`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, null, food, CategoryKind.INCOME)
+        backgroundScope.launch { viewModel.state.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val form = (viewModel.state.value as CategoryEditorState.Ready).form
+
+        // Check
+        assertEquals(food to CategoryKind.EXPENSE, form.parentId to form.kind)
+    }
+
+    @Test
+    fun `WHEN tag used by an operation deleted EXPECT hide hint message`() = runTest(dispatcher) {
+        // Prepare
+        val account = accounts.create(AccountInput("Cash", AccountType.CASH, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null))
+        val tag = tags.create(TagInput("Trip", false))
+        operations.create(OperationInput(LocalDate(2026, 11, 1), OperationDetails.Expense(account, 100, null, null), null, setOf(tag)))
+        val viewModel = CategoriesViewModel(categories, operations, tags, CategorySegment.Tags)
+        val expected = "Метку нельзя удалить: она стоит на операциях. Её можно скрыть."
+
+        // Do
+        viewModel.deleteTag(tag)
+        advanceUntilIdle()
+        val actual = viewModel.messages.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tag created and hidden EXPECT it is listed as archived with its name`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = CategoriesViewModel(categories, operations, tags, CategorySegment.Tags)
+        backgroundScope.launch { viewModel.state.collect {} }
+        viewModel.createTag(" Trip ")
+        advanceUntilIdle()
+        val id = viewModel.state.value.tags.single().id
+
+        // Do
+        viewModel.setTagArchived(id, true)
+        advanceUntilIdle()
+        val actual = viewModel.state.value.tags
+
+        // Check
+        assertEquals(listOf(TagEntry(id, "Trip", true, 0)), actual)
+    }
+
+    @Test
+    fun `WHEN blank tag created EXPECT enter name message`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = CategoriesViewModel(categories, operations, tags, CategorySegment.Tags)
+
+        // Do
+        viewModel.createTag("  ")
+        advanceUntilIdle()
+        val actual = viewModel.messages.first()
+
+        // Check
+        assertEquals("Введите название", actual)
+    }
+
+    @Test
+    fun `WHEN incomes segment opened EXPECT only income categories are listed`() = runTest(dispatcher) {
+        // Prepare
+        categories.create(foodInput)
+        categories.create(CategoryInput(null, "Salary", CategoryKind.INCOME, false, null, null))
+        val viewModel = CategoriesViewModel(categories, operations, tags, CategorySegment.Incomes)
+        backgroundScope.launch { viewModel.state.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.state.value.groups.map { it.parent.name }
+
+        // Check
+        assertEquals(listOf("Salary"), actual)
+    }
+}

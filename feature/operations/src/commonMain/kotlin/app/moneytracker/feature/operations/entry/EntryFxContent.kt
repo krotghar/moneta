@@ -1,0 +1,80 @@
+package app.moneytracker.feature.operations.entry
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import app.moneytracker.core.designsystem.component.AmountField
+import app.moneytracker.core.designsystem.component.MtFilterChip
+import app.moneytracker.core.designsystem.component.RateLine
+import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
+import app.moneytracker.core.designsystem.theme.Spacing
+import app.moneytracker.core.model.account.AccountId
+import app.moneytracker.feature.operations.entry.logic.AmountSlot
+
+/** The two amounts of a transfer between currencies with the rate between them (EntryFx of the canvas). */
+@Composable
+internal fun ColumnScope.EntryFxContent(state: EntryUiState.Ready, viewModel: EntryViewModel) {
+    val to = requireNotNull(state.to)
+    AmountField(
+        value = state.from.value,
+        currency = state.from.currency,
+        label = state.from.label,
+        labelEnd = state.from.labelEnd,
+        kind = state.from.kind,
+        compact = true,
+        focused = state.focused == AmountSlot.From,
+        showCaret = state.focused == AmountSlot.From,
+        modifier = Modifier.clickable { viewModel.focus(AmountSlot.From) },
+        labelContent = { AccountDropdown(state.from.label, state.fromAccountName, state.fromAccounts, viewModel::selectAccount) },
+    )
+    RateLine(text = state.rateText.orEmpty(), onSwap = viewModel::swapAccounts)
+    AmountField(
+        value = to.value,
+        currency = to.currency,
+        label = to.label,
+        labelEnd = to.labelEnd,
+        kind = to.kind,
+        compact = true,
+        focused = state.focused == AmountSlot.To,
+        showCaret = state.focused == AmountSlot.To,
+        hint = state.dayHint,
+        modifier = Modifier.clickable { viewModel.focus(AmountSlot.To) },
+        labelContent = { AccountDropdown(to.label, state.toAccountName, state.toAccounts, viewModel::selectToAccount) },
+    )
+}
+
+@Composable
+private fun AccountDropdown(
+    caption: String,
+    selectedName: String,
+    accounts: List<AccountChipUi>,
+    onSelect: (AccountId) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Text(caption, style = MoneyTrackerTheme.typography.labelMedium, color = MoneyTrackerTheme.colors.onSurfaceVariant)
+    Box {
+        MtFilterChip(selectedName, selected = false, onClick = { expanded = true }, dropdown = true, compact = true)
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            accounts.forEach { account ->
+                DropdownMenuItem(
+                    text = { Text(account.name) },
+                    onClick = {
+                        expanded = false
+                        onSelect(account.id)
+                    },
+                )
+            }
+        }
+    }
+}

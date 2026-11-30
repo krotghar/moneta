@@ -1,0 +1,204 @@
+package app.moneytracker.feature.operations.feed
+
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneytracker.core.database.DatabasePlatform
+import app.moneytracker.core.database.MoneyTrackerDatabase
+import app.moneytracker.core.database.databaseModule
+import app.moneytracker.core.model.account.AccountInput
+import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.model.category.CategoryInput
+import app.moneytracker.core.model.category.CategoryKind
+import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.operation.OperationDetails
+import app.moneytracker.core.model.operation.OperationInput
+import app.moneytracker.core.model.repository.AccountRepository
+import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.OperationRepository
+import app.moneytracker.core.rates.di.ratesModule
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
+import org.koin.dsl.koinApplication
+import java.util.Properties
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+private val dram = CurrencyCode("AMD")
+private val november30 = LocalDate(2026, 11, 30)
+private val october31 = LocalDate(2026, 10, 31)
+private val cardInput = AccountInput("Карта", AccountType.CARD, dram, true, false, 0, LocalDate(2026, 1, 1), null)
+private val cashInput = AccountInput("Наличные", AccountType.CASH, dram, true, false, 0, LocalDate(2026, 1, 1), null)
+private val foodInput = CategoryInput(null, "Еда", CategoryKind.EXPENSE, false, null, null)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class OperationsFeedViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val platform = object : DatabasePlatform {
+        override val dispatcher: CoroutineDispatcher = this@OperationsFeedViewModelTest.dispatcher
+        override fun createDriver(): SqlDriver = JdbcSqliteDriver(
+            JdbcSqliteDriver.IN_MEMORY,
+            Properties().apply { put("foreign_keys", "true") },
+            MoneyTrackerDatabase.Schema,
+        )
+    }
+    private val application = koinApplication { modules(databaseModule(platform), ratesModule) }
+    private val koin = application.koin
+    private val accounts = koin.get<AccountRepository>()
+    private val categories = koin.get<CategoryRepository>()
+    private val operations = koin.get<OperationRepository>()
+    private val clock = object : Clock {
+        override fun now(): Instant = Instant.parse("2026-11-30T08:00:00Z")
+    }
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+        application.close()
+    }
+
+    private fun viewModel() = OperationsFeedViewModel(
+        operations = operations,
+        accounts = accounts,
+        categories = categories,
+        payees = koin.get(),
+        tags = koin.get(),
+        settings = koin.get(),
+        rateConverter = koin.get(),
+        clock = clock,
+        planned = NoPlannedOperations,
+    )
+
+    @Test
+    fun `WHEN feed is opened EXPECT current month is selected`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = YearMonth(2026, 11)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).filter.month
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation of another month exists EXPECT it is not in the feed`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        operations.create(OperationInput(october31, OperationDetails.Expense(card, 2_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf(1_000L)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN previous month is chosen EXPECT its operations`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        operations.create(OperationInput(october31, OperationDetails.Expense(card, 2_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(2_000L)
+
+        // Do
+        viewModel.setMonth(YearMonth(2026, 10))
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account filter is set EXPECT only operations of that account`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        operations.create(OperationInput(november30, OperationDetails.Expense(cash, 2_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(2_000L)
+
+        // Do
+        viewModel.setAccount(cash)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parent category filter is set EXPECT operations of its subcategory are included`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(CategoryInput(food, "Кафе", CategoryKind.EXPENSE, false, null, null))
+        val taxi = categories.create(CategoryInput(null, "Такси", CategoryKind.EXPENSE, false, null, null))
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, food, null), null, emptySet()))
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 2_000, cafe, null), null, emptySet()))
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 4_000, taxi, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = setOf(1_000L, 2_000L)
+
+        // Do
+        viewModel.setCategory(food)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }.toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation is created while feed is shown EXPECT it appears in the state`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(3_000L)
+
+        // Do
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 3_000, null, null), null, emptySet()))
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

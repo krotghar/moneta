@@ -1,0 +1,96 @@
+package app.moneytracker.feature.categories.logic
+
+import app.moneytracker.core.model.category.CategoryInput
+import app.moneytracker.core.model.category.CategoryKind
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+private val categories = listOf(food, cafe, salary, gift)
+
+class CategoryFormTest {
+
+    @Test
+    fun `WHEN form is filled EXPECT category input with trimmed name and slot colour`() {
+        // Prepare
+        val form = CategoryForm(" Snacks ", CategoryKind.EXPENSE, foodId, 3, "restaurant", archived = true)
+        val expected = CategoryFormResult.Valid(CategoryInput(foodId, "Snacks", CategoryKind.EXPENSE, true, 3, "restaurant"))
+
+        // Do
+        val actual = form.validate(categories)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN name is blank EXPECT no name error`() {
+        // Prepare
+        val expected = CategoryFormResult.Invalid(CategoryFormError.NoName)
+
+        // Do
+        val actual = CategoryForm(name = "  ").validate(categories)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category is its own parent EXPECT parent is self error`() {
+        // Prepare
+        val expected = CategoryFormResult.Invalid(CategoryFormError.ParentIsSelf)
+
+        // Do
+        val actual = CategoryForm(name = "Food", parentId = foodId).validate(categories, editing = foodId)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parent is a subcategory EXPECT parent not allowed error`() {
+        // Prepare
+        val expected = CategoryFormResult.Invalid(CategoryFormError.ParentNotAllowed)
+
+        // Do
+        val actual = CategoryForm(name = "Deep", parentId = cafeId).validate(categories)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parent kind differs EXPECT parent not allowed error`() {
+        // Prepare
+        val expected = CategoryFormResult.Invalid(CategoryFormError.ParentNotAllowed)
+
+        // Do
+        val actual = CategoryForm(name = "Bonus", kind = CategoryKind.EXPENSE, parentId = salaryId).validate(categories)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parent covers both kinds EXPECT it is allowed`() {
+        // Prepare
+        val expected = CategoryFormResult.Valid(CategoryInput(giftId, "Toy", CategoryKind.EXPENSE, false, 0, DEFAULT_CATEGORY_ICON))
+
+        // Do
+        val actual = CategoryForm(name = "Toy", kind = CategoryKind.EXPENSE, parentId = giftId).validate(categories)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parent candidates listed EXPECT only top level same kind categories except the edited one`() {
+        // Prepare
+        val expected = listOf(gift)
+
+        // Do
+        val actual = CategoryForm.parentCandidates(categories, CategoryKind.EXPENSE, editing = foodId)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}
