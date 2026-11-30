@@ -16,6 +16,12 @@ import app.moneytracker.core.model.common.AuthorId
 import app.moneytracker.core.model.common.RecordMeta
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.operation.Operation
+import app.moneytracker.core.model.operation.OperationDetails
+import app.moneytracker.core.model.operation.OperationId
+import app.moneytracker.core.model.operation.DebtDirection
+import app.moneytracker.core.model.payee.Payee
+import app.moneytracker.core.model.payee.PayeeId
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
@@ -50,7 +56,7 @@ private val accountList = listOf(
     Account(card, "Card", AccountType.CARD, AMD, true, false, Money(0, AMD), LocalDate(2026, 1, 1), null, null, meta),
 )
 private val names = BudgetNames(
-    categories = mapOf(uncategorized to "Uncategorized", home to "Home", rent to "Rent", food to "Food"),
+    categories = mapOf(uncategorized to "Без категории", home to "Home", rent to "Rent", food to "Food"),
     accounts = mapOf(card to "Card"),
 )
 
@@ -77,15 +83,16 @@ private val activeOctober = BudgetMonth.Active(
     warnings = emptyList(),
 )
 
-private val uncategorizedUi = EnvelopeUi(uncategorized, "Uncategorized", null, false, true, zero, zero, zero, zero, zero, false, false)
+private val uncategorizedUi = EnvelopeUi(uncategorized, "Без категории", null, false, true, zero, zero, zero, zero, zero, false, false)
 private val homeUi = EnvelopeUi(home, "Home", null, false, false, zero, zero, zero, zero, zero, false, false)
 private val rentUi = EnvelopeUi(rent, "Rent", home, false, false, zero, rentAllocation, zero, rentAllocation, zero, false, false)
+private val rentBeforeStartUi = EnvelopeUi(rent, "Rent", home, false, false, null, rentAllocation, zero, null, null, false, false)
 private val foodUi = EnvelopeUi(food, "Food", null, true, false, zero, zero, zero, zero, zero, false, false)
 
 class BudgetUiMapperTest {
 
     @Test
-    fun `WHEN active month mapped EXPECT envelopes grouped by top category with uncategorized last`() {
+    fun `WHEN active month mapped EXPECT envelopes grouped by top category without empty parent and uncategorized last`() {
         // Prepare
         val expected = BudgetUiState.Ready(
             month = october,
@@ -95,9 +102,10 @@ class BudgetUiMapperTest {
             free = free,
             groups = listOf(
                 EnvelopeGroupUi(food, "Food", listOf(foodUi)),
-                EnvelopeGroupUi(home, "Home", listOf(homeUi, rentUi)),
-                EnvelopeGroupUi(uncategorized, "Uncategorized", listOf(uncategorizedUi)),
+                EnvelopeGroupUi(home, "Home", listOf(rentUi)),
+                EnvelopeGroupUi(uncategorized, "Без категории", listOf(uncategorizedUi)),
             ),
+            envelopes = listOf(uncategorizedUi, homeUi, rentUi, foodUi),
             warnings = emptyList(),
             names = names,
         )
@@ -128,9 +136,10 @@ class BudgetUiMapperTest {
             groups = listOf(
                 EnvelopeGroupUi(
                     home, "Home",
-                    listOf(EnvelopeUi(rent, "Rent", home, false, false, null, rentAllocation, zero, null, null, false, false)),
+                    listOf(rentBeforeStartUi),
                 ),
             ),
+            envelopes = listOf(rentBeforeStartUi),
             warnings = emptyList(),
             names = names,
         )
@@ -186,6 +195,51 @@ class BudgetUiMapperTest {
 
         // Do
         val actual = BudgetUiMapper.envelope(BudgetSnapshot.Ready(activeOctober), missing, categoryList, accountList)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN top category of a group holds money EXPECT its own envelope stays first in the group`() {
+        // Prepare
+        val homeWithMoney = Envelope(home, zero, rentAllocation.copy(lines = listOf(BreakdownLine.AllocationLine(home, october, Money(30_000, AMD)))), zero, rentAllocation, zero)
+        val month = activeOctober.copy(envelopes = listOf(homeWithMoney, Envelope(rent, zero, rentAllocation, zero, rentAllocation, zero)))
+        val expected = listOf(home, rent)
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(month), categoryList, accountList) as BudgetUiState.Ready
+        val actual = state.groups.single().envelopes.map { it.categoryId }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN month mapped with its operations EXPECT notes with payee, counterparty and transfer accounts`() {
+        // Prepare
+        val shop = PayeeId(Uuid.parse("00000000-0000-0000-0000-000000000041"))
+        val friend = PayeeId(Uuid.parse("00000000-0000-0000-0000-000000000042"))
+        val savings = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000012"))
+        val expenseId = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000101"))
+        val debtId = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000102"))
+        val transferId = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000103"))
+        val day = LocalDate(2026, 10, 5)
+        val operations = listOf(
+            Operation(expenseId, day, OperationDetails.Expense(card, 100, food, shop), "  ", emptySet(), null, null, null, meta),
+            Operation(debtId, day, OperationDetails.Debt(card, 100, DebtDirection.GIVEN, friend), "до зарплаты", emptySet(), null, null, null, meta),
+            Operation(transferId, day, OperationDetails.Transfer(savings, 100, card, 100, null), null, emptySet(), null, null, null, meta),
+        )
+        val payees = listOf(Payee(shop, "Магазин", null, meta), Payee(friend, "Аня", null, meta))
+        val expected = mapOf(
+            expenseId to OperationNote("Магазин", null, null, null),
+            debtId to OperationNote("Аня", "до зарплаты", null, null),
+            transferId to OperationNote(null, null, savings, card),
+        )
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(activeOctober), categoryList, accountList, operations, payees) as BudgetUiState.Ready
+        val actual = state.names.operations
 
         // Check
         assertEquals(expected, actual)

@@ -82,7 +82,7 @@ class BudgetViewModelTest {
         // Prepare
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
-        val viewModel = BudgetViewModel(service, categories, accounts, october)
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, october)
         backgroundScope.launch { viewModel.state.collect {} }
         val expected = november
 
@@ -101,7 +101,7 @@ class BudgetViewModelTest {
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
         val food = categories.create(foodInput)
-        val viewModel = BudgetViewModel(service, categories, accounts, september)
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, september)
 
         // Do
         viewModel.assign(food, Money(5_000, AMD))
@@ -109,5 +109,58 @@ class BudgetViewModelTest {
 
         // Check
         assertIs<DomainException.InvalidInput>(actual)
+    }
+
+    @Test
+    fun `WHEN action accepted EXPECT done callback runs`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, november)
+        val expected = true
+        var actual = false
+
+        // Do
+        viewModel.assign(food, Money(5_000, AMD)) { actual = true }
+        advanceUntilIdle()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN action rejected EXPECT done callback does not run`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, september)
+        backgroundScope.launch { viewModel.errors.collect {} }
+        val expected = false
+        var actual = false
+
+        // Do
+        viewModel.assign(food, Money(5_000, AMD)) { actual = true }
+        advanceUntilIdle()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget started EXPECT start month saved`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, november)
+        val expected = november
+
+        // Do
+        viewModel.startBudget(november)
+        advanceUntilIdle()
+        val actual = settings.observeBudgetSettings().first().startMonth
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

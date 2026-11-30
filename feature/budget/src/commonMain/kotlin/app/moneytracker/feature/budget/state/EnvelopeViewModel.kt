@@ -8,6 +8,9 @@ import app.moneytracker.core.model.common.DomainException
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.OperationRepository
+import app.moneytracker.core.model.repository.PayeeRepository
+import app.moneytracker.core.model.operation.OperationFilter
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,6 +26,8 @@ class EnvelopeViewModel(
     private val service: BudgetService,
     categories: CategoryRepository,
     accounts: AccountRepository,
+    operations: OperationRepository,
+    payees: PayeeRepository,
     private val categoryId: CategoryId,
     private val month: YearMonth,
 ) : ViewModel() {
@@ -32,8 +37,10 @@ class EnvelopeViewModel(
         service.observeMonth(month),
         categories.observeCategories(includeArchived = true),
         accounts.observeAccounts(includeArchived = true),
-    ) { snapshot, categoryList, accountList ->
-        BudgetUiMapper.envelope(snapshot, categoryId, categoryList, accountList)
+        operations.observeOperations(OperationFilter(from = month.firstDay, to = month.lastDay)),
+        payees.observePayees(),
+    ) { snapshot, categoryList, accountList, operationList, payeeList ->
+        BudgetUiMapper.envelope(snapshot, categoryId, categoryList, accountList, operationList, payeeList)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EnvelopeUiState.Loading)
 
     val errors: Flow<DomainException> = errorChannel.receiveAsFlow()

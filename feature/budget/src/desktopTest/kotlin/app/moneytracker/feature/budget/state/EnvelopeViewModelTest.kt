@@ -81,7 +81,7 @@ class EnvelopeViewModelTest {
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
         val food = categories.create(foodInput)
-        val viewModel = EnvelopeViewModel(service, categories, accounts, food, october)
+        val viewModel = EnvelopeViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), food, october)
         backgroundScope.launch { viewModel.state.collect {} }
         val expected = Money(5_000, AMD)
 
@@ -100,7 +100,7 @@ class EnvelopeViewModelTest {
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
         val food = categories.create(foodInput)
-        val viewModel = EnvelopeViewModel(service, categories, accounts, food, october)
+        val viewModel = EnvelopeViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), food, october)
 
         // Do
         viewModel.moveTo(food, Money(5_000, AMD))

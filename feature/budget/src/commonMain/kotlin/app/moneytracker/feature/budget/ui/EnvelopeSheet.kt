@@ -1,0 +1,295 @@
+package app.moneytracker.feature.budget.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.moneytracker.core.budget.BreakdownLine
+import app.moneytracker.core.designsystem.component.AmountKind
+import app.moneytracker.core.designsystem.component.BreakdownAlert
+import app.moneytracker.core.designsystem.component.BreakdownSheet
+import app.moneytracker.core.designsystem.component.BreakdownSum
+import app.moneytracker.core.designsystem.component.ButtonVariant
+import app.moneytracker.core.designsystem.component.CategoryAvatar
+import app.moneytracker.core.designsystem.component.MtButton
+import app.moneytracker.core.designsystem.component.MtSegmentedButton
+import app.moneytracker.core.designsystem.component.OperationAvatar
+import app.moneytracker.core.designsystem.component.OperationRow
+import app.moneytracker.core.designsystem.format.AmountSign
+import app.moneytracker.core.designsystem.format.formatAmount
+import app.moneytracker.core.designsystem.icon.MtIcons
+import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
+import app.moneytracker.core.designsystem.theme.Spacing
+import app.moneytracker.core.designsystem.theme.withCurrencyGlyphs
+import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.money.sum
+import app.moneytracker.core.model.operation.OperationKind
+import app.moneytracker.feature.budget.state.BudgetUiState
+import app.moneytracker.feature.budget.state.EnvelopeUi
+import kotlinx.datetime.minusMonth
+import kotlinx.datetime.plusMonth
+import app.moneytracker.core.designsystem.component.BreakdownLine as BreakdownRow
+
+private const val VISIBLE_OPERATIONS = 4
+
+/** Breakdown of one envelope: «Доступно», «Распределено» and «Расход» tabs and the money actions. */
+@Composable
+internal fun EnvelopeSheet(state: BudgetUiState.Ready, categoryId: CategoryId, onMove: (MoveRequest) -> Unit) {
+    val envelope = state.envelopes.firstOrNull { it.categoryId == categoryId }
+    var tab by remember { mutableIntStateOf(0) }
+    BreakdownSheet(Modifier.verticalScroll(rememberScrollState())) {
+        if (envelope == null) {
+            Text(
+                "В этом месяце у категории нет конверта",
+                style = MoneyTrackerTheme.typography.bodyMedium,
+                color = MoneyTrackerTheme.colors.onSurfaceVariant,
+                modifier = Modifier.padding(Spacing.space4),
+            )
+            return@BreakdownSheet
+        }
+        SheetTitle(envelope, state)
+        MtSegmentedButton(
+            options = listOf("Доступно", "Распределено", "Расход"),
+            selectedIndex = tab,
+            onSelect = { tab = it },
+            modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
+        )
+        when (tab) {
+            0 -> AvailableTab(envelope, state, onShowAllocated = { tab = 1 }, onShowSpent = { tab = 2 }, onMove = onMove)
+            1 -> AllocatedTab(envelope, state)
+            else -> SpentTab(envelope, state)
+        }
+    }
+}
+
+@Composable
+private fun SheetTitle(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CategoryAvatar(categoryIcon(envelope.icon), categoryColor(envelope.color, envelope.categoryId), size = 32.dp, iconSize = 18.dp)
+        Text(
+            "${envelope.name} · ${RuDates.nominative(state.month)}",
+            style = MoneyTrackerTheme.typography.titleMedium,
+            color = MoneyTrackerTheme.colors.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        val available = envelope.available?.total
+        if (available != null) {
+            val extended = MoneyTrackerTheme.extendedColors
+            Text(
+                withCurrencyGlyphs(formatAmount(available, AmountSign.Auto)),
+                style = MoneyTrackerTheme.amountTypography.medium.copy(fontWeight = FontWeight.SemiBold),
+                color = when {
+                    available.amountMinor > 0 -> extended.budgetOk
+                    available.amountMinor < 0 -> extended.budgetOver
+                    else -> MoneyTrackerTheme.colors.onSurfaceVariant
+                },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AvailableTab(
+    envelope: EnvelopeUi,
+    state: BudgetUiState.Ready,
+    onShowAllocated: () -> Unit,
+    onShowSpent: () -> Unit,
+    onMove: (MoveRequest) -> Unit,
+) {
+    val main = state.mainCurrency
+    val spending = envelope.activity.lines.filter { it.amount.amountMinor < 0 }
+    val refunds = envelope.activity.lines.filterIsInstance<BreakdownLine.OperationLine>().filter { it.amount.amountMinor > 0 }
+    val available = envelope.available
+    val total = available?.total ?: (envelope.allocated.total + envelope.activity.total)
+    BreakdownTotal(total)
+
+    val carry = envelope.carryover
+    if (carry != null) {
+        val previous = state.month.minusMonth()
+        val overspent = overspendingOf(state, envelope.categoryId)
+        BreakdownRow(
+            icon = "history",
+            title = "Перенос с ${RuDates.genitive(previous)}",
+            amount = carry.total,
+            caption = overspent?.let {
+                "перерасход ${RuDates.genitive(previous)} (${formatAmount(it.amount, AmountSign.None)}) списан из Свободных ${RuDates.genitive(state.month)}"
+            },
+        )
+    }
+    BreakdownRow(
+        icon = "input",
+        title = "Распределено в ${RuDates.nominative(state.month)}",
+        amount = envelope.allocated.total,
+        onClick = onShowAllocated,
+    )
+    BreakdownRow(
+        icon = "receipt_long",
+        title = "Расход",
+        amount = spending.map { it.amount }.sum(main),
+        caption = RuDates.plural(spending.size, "операция", "операции", "операций"),
+        onClick = onShowSpent,
+    )
+    if (refunds.isNotEmpty()) {
+        val first = refunds.first()
+        val more = if (refunds.size > 1) " и ещё ${refunds.size - 1}" else ""
+        BreakdownRow(
+            icon = MtIcons.REFUND,
+            title = "Возвраты",
+            amount = refunds.map { it.amount }.sum(main),
+            caption = "${operationTitle(first, state.names, incoming = true, refund = true)}, ${RuDates.shortDate(first.date)}$more · вернули в конверт",
+            amountColor = MoneyTrackerTheme.extendedColors.amountIncome,
+        )
+    }
+    BreakdownSum(
+        label = if (available != null) "Доступно" else "Осталось по плану",
+        amount = total,
+        color = if (total.amountMinor < 0) MoneyTrackerTheme.extendedColors.budgetOver else Color.Unspecified,
+    )
+
+    val expected = envelope.expected
+    if (expected != null && expected.total.amountMinor > 0) {
+        Spacer(Modifier.height(Spacing.space2))
+        expected.lines.filterIsInstance<BreakdownLine.ExpectedRecurringLine>().forEach { line ->
+            BreakdownRow(
+                icon = MtIcons.PLANNED,
+                title = "Ожидается по регулярной",
+                amount = -line.amount,
+                caption = "${RuDates.shortDate(line.date)} · не входит в «Доступно»",
+                planned = true,
+            )
+        }
+    }
+
+    if (!state.canEdit) return
+    val nextMonth = state.month.plusMonth()
+    if (total.amountMinor < 0) {
+        BreakdownAlert(
+            "Если не покрыть до конца ${RuDates.genitive(state.month)}, ${formatAmount(-total, AmountSign.None)} спишутся " +
+                "из Свободных ${RuDates.genitive(nextMonth)} отдельной строкой, а конверт начнёт ${RuDates.nominative(nextMonth)} с нуля.",
+            modifier = Modifier.padding(top = Spacing.space4),
+        )
+    }
+    val target = Endpoint.Envelope(envelope.categoryId)
+    FlowRow(
+        Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
+        verticalArrangement = Arrangement.spacedBy(Spacing.space2),
+    ) {
+        if (total.amountMinor < 0) {
+            MtButton("Покрыть из конверта", { onMove(MoveRequest(from = null, to = target, amountMinor = -total.amountMinor)) }, icon = "swap_horiz")
+            MtButton(
+                "Из Свободных",
+                { onMove(MoveRequest(from = Endpoint.Free, to = target, amountMinor = -total.amountMinor)) },
+                variant = ButtonVariant.Outlined,
+                icon = "input",
+            )
+        } else {
+            MtButton("Распределить", { onMove(MoveRequest(from = Endpoint.Free, to = target)) }, icon = "input")
+            MtButton("Перекинуть", { onMove(MoveRequest(from = target, to = null)) }, variant = ButtonVariant.Outlined, icon = "swap_horiz")
+            MtButton("Забрать", { onMove(MoveRequest(from = target, to = Endpoint.Free)) }, variant = ButtonVariant.Text)
+        }
+    }
+}
+
+@Composable
+private fun AllocatedTab(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
+    BreakdownTotal(envelope.allocated.total, negativeIsOver = false)
+    envelope.allocated.lines.filterIsInstance<BreakdownLine.AllocationLine>().forEach { line ->
+        BreakdownRow(
+            icon = "input",
+            title = "Распределено в ${RuDates.nominative(line.month)}",
+            amount = line.amount,
+            caption = if (line.amount.amountMinor < 0) "забрано из конверта больше, чем положено" else "итог распределений месяца",
+        )
+    }
+    BreakdownSum("Распределено в ${RuDates.nominative(state.month)}", envelope.allocated.total)
+    InfoPlate(
+        "Распределения хранятся итогом за месяц: кто и когда добавлял, не видно.",
+        modifier = Modifier.padding(top = Spacing.space3),
+    )
+}
+
+@Composable
+private fun SpentTab(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
+    val main = state.mainCurrency
+    val spending = envelope.activity.lines.filterIsInstance<BreakdownLine.OperationLine>().filter { it.amount.amountMinor < 0 }
+    val refunds = envelope.activity.lines.filter { it.amount.amountMinor > 0 }
+    val total = -spending.map { it.amount }.sum(main)
+    var expanded by remember { mutableStateOf(false) }
+    BreakdownTotal(total, negativeIsOver = false)
+    val visible = if (expanded) spending else spending.take(VISIBLE_OPERATIONS)
+    visible.forEach { line ->
+        OperationRow(
+            title = operationTitle(line, state.names, incoming = false),
+            subtitle = operationCaption(line, state.names),
+            avatar = if (line.kind == OperationKind.TRANSFER) {
+                OperationAvatar.Transfer
+            } else {
+                OperationAvatar.Category(categoryIcon(envelope.icon), categoryColor(envelope.color, envelope.categoryId))
+            },
+            amount = -line.amount,
+            amountKind = AmountKind.Expense,
+            onClick = {},
+        )
+    }
+    val hidden = spending.size - visible.size
+    if (hidden > 0) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .clickable { expanded = true }
+                .padding(horizontal = Spacing.space4),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Ещё ${RuDates.plural(hidden, "операция", "операции", "операций")}",
+                style = MoneyTrackerTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = MoneyTrackerTheme.colors.primary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                withCurrencyGlyphs(formatAmount(spending.drop(VISIBLE_OPERATIONS).map { it.amount }.sum(main), AmountSign.Auto)),
+                style = MoneyTrackerTheme.amountTypography.small,
+                color = MoneyTrackerTheme.colors.onSurface,
+            )
+        }
+    }
+    BreakdownSum("Расход за ${RuDates.nominative(state.month)}", total)
+    if (refunds.isNotEmpty()) {
+        Text(
+            withCurrencyGlyphs(
+                "Возвраты ${formatAmount(refunds.map { it.amount }.sum(main), AmountSign.Plus)} не вычитаются из расхода — " +
+                    "они отдельной строкой пополняют «Доступно».",
+            ),
+            style = MoneyTrackerTheme.typography.bodySmall,
+            color = MoneyTrackerTheme.colors.onSurfaceVariant,
+            modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3),
+        )
+    }
+}

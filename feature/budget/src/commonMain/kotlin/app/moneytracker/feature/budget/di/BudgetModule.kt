@@ -27,6 +27,6 @@ val budgetModule: Module = module {
             computeDispatcher = Dispatchers.Default,
         )
     }
-    viewModel { (month: YearMonth) -> BudgetViewModel(get(), get(), get(), month) }
-    viewModel { (categoryId: CategoryId, month: YearMonth) -> EnvelopeViewModel(get(), get(), get(), categoryId, month) }
+    viewModel { (month: YearMonth) -> BudgetViewModel(get(), get(), get(), get(), get(), get(), month) }
+    viewModel { (categoryId: CategoryId, month: YearMonth) -> EnvelopeViewModel(get(), get(), get(), get(), get(), categoryId, month) }
 }

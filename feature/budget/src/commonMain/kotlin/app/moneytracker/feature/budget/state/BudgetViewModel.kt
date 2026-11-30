@@ -8,6 +8,10 @@ import app.moneytracker.core.model.common.DomainException
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.OperationRepository
+import app.moneytracker.core.model.repository.PayeeRepository
+import app.moneytracker.core.model.repository.SettingsRepository
+import app.moneytracker.core.model.operation.OperationFilter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +33,9 @@ class BudgetViewModel(
     private val service: BudgetService,
     categories: CategoryRepository,
     accounts: AccountRepository,
+    operations: OperationRepository,
+    payees: PayeeRepository,
+    private val settings: SettingsRepository,
     initialMonth: YearMonth,
 ) : ViewModel() {
     private val month = MutableStateFlow(initialMonth)
@@ -39,7 +46,11 @@ class BudgetViewModel(
             service.observeMonth(selected),
             categories.observeCategories(includeArchived = true),
             accounts.observeAccounts(includeArchived = true),
-        ) { snapshot, categoryList, accountList -> BudgetUiMapper.budget(snapshot, categoryList, accountList) }
+            operations.observeOperations(OperationFilter(from = selected.firstDay, to = selected.lastDay)),
+            payees.observePayees(),
+        ) { snapshot, categoryList, accountList, operationList, payeeList ->
+            BudgetUiMapper.budget(snapshot, categoryList, accountList, operationList, payeeList)
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), BudgetUiState.Loading)
 
     /** Rejected actions, e.g. a non-positive amount or a month before the budget start. */
@@ -57,19 +68,30 @@ class BudgetViewModel(
         month.value = month.value.minusMonth()
     }
 
-    fun assign(categoryId: CategoryId, amount: Money) = act { service.assign(categoryId, it, amount) }
+    /** Starts the budget from [month] (P6 clean start); the main currency must already be chosen. */
+    fun startBudget(month: YearMonth) {
+        viewModelScope.launch { settings.setBudgetStartMonth(month) }
+    }
 
-    fun returnToFree(categoryId: CategoryId, amount: Money) = act { service.returnToFree(categoryId, it, amount) }
+    fun assign(categoryId: CategoryId, amount: Money, onDone: () -> Unit = {}) =
+        act(onDone) { service.assign(categoryId, it, amount) }
 
-    fun move(from: CategoryId, to: CategoryId, amount: Money) = act { service.move(from, to, it, amount) }
+    fun returnToFree(categoryId: CategoryId, amount: Money, onDone: () -> Unit = {}) =
+        act(onDone) { service.returnToFree(categoryId, it, amount) }
 
-    fun setAllocated(categoryId: CategoryId, amount: Money) = act { service.setAllocated(categoryId, it, amount) }
+    fun move(from: CategoryId, to: CategoryId, amount: Money, onDone: () -> Unit = {}) =
+        act(onDone) { service.move(from, to, it, amount) }
 
-    private fun act(action: suspend (YearMonth) -> Unit) {
+    fun setAllocated(categoryId: CategoryId, amount: Money, onDone: () -> Unit = {}) =
+        act(onDone) { service.setAllocated(categoryId, it, amount) }
+
+    /** [onDone] runs only when the action was accepted. */
+    private fun act(onDone: () -> Unit, action: suspend (YearMonth) -> Unit) {
         val selected = month.value
         viewModelScope.launch {
             try {
                 action(selected)
+                onDone()
             } catch (error: DomainException) {
                 errorChannel.send(error)
             }
