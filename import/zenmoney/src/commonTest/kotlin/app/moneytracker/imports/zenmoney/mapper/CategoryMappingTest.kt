@@ -96,8 +96,8 @@ class CategoryMappingTest {
     @Test
     fun `WHEN tag is archived with color and icon EXPECT archived category with color and icon`() {
         // Prepare
-        val diff = baseDiff.copy(tag = listOf(expenseTag.copy(archive = true, color = 255, icon = "cart")))
-        val expected = listOf(expectedExpenseCategory.copy(archived = true, color = 255, icon = "cart"))
+        val diff = baseDiff.copy(tag = listOf(expenseTag.copy(archive = true, color = 255, icon = "1013_sushi")))
+        val expected = listOf(expectedExpenseCategory.copy(archived = true, color = 255, icon = "set_meal"))
 
         // Do
         val actual = mapper.map(diff, emptySet(), today).categories
@@ -189,6 +189,19 @@ class CategoryMappingTest {
 
         // Do
         val actual = mapper.map(diff, emptySet(), today).payees
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tag has unknown icon EXPECT category without icon`() {
+        // Prepare
+        val diff = baseDiff.copy(tag = listOf(expenseTag.copy(icon = "9999_unknown")))
+        val expected = listOf(expectedExpenseCategory)
+
+        // Do
+        val actual = mapper.map(diff, emptySet(), today).categories
 
         // Check
         assertEquals(expected, actual)

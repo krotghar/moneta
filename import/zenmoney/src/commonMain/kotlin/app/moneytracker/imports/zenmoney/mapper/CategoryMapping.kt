@@ -34,7 +34,7 @@ internal fun mapCategories(diff: ZenmoneyDiff): List<MappedCategory> {
             kind = kindOf(tag),
             archived = tag.archive,
             color = tag.color?.toInt(),
-            icon = tag.icon,
+            icon = zenIconToSymbol(tag.icon),
             zenChanged = Instant.fromEpochSeconds(tag.changed),
         )
     }
