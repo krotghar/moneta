@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 
 /** [rate] is the latest stored rate on or before today, `null` if none was ever loaded. */
@@ -31,9 +32,11 @@ sealed interface RefreshStatus {
     data class Finished(val result: RefreshResult) : RefreshStatus
 }
 
+/** [today] is the Yerevan date the rows are shown for. */
 data class CurrencyRatesState(
     val rows: List<CurrencyRateRow>,
     val refresh: RefreshStatus,
+    val today: LocalDate,
 )
 
 /** The "Currencies and rates" list: tracked currencies with their current rate to AMD. */
@@ -60,8 +63,12 @@ class CurrencyRatesViewModel(
         }
     }
 
-    val state: StateFlow<CurrencyRatesState> = combine(rows, refreshStatus, ::CurrencyRatesState)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CurrencyRatesState(emptyList(), RefreshStatus.Idle))
+    val state: StateFlow<CurrencyRatesState> = combine(rows, refreshStatus, today, ::CurrencyRatesState)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            CurrencyRatesState(emptyList(), RefreshStatus.Idle, today.value),
+        )
 
     fun refresh() {
         if (refreshStatus.value == RefreshStatus.InProgress) return

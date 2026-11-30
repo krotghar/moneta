@@ -23,13 +23,24 @@ import kotlinx.datetime.minus
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
-enum class ManualRateError { NOT_A_NUMBER, NOT_POSITIVE, FUTURE_DATE, SAVE_FAILED }
+/** Why a typed manual rate was not accepted; returned by [CurrencyHistoryViewModel.setManualRate]. */
+enum class ManualRateError { NOT_A_NUMBER, NOT_POSITIVE, FUTURE_DATE }
 
-/** [rates] newest first; [editError] is the validation result of the last manual edit. */
+/** Outcome of a write that finished after the sheet was closed. */
+enum class HistoryNotice {
+    SAVE_FAILED,
+    CLEAR_FAILED,
+
+    /** The manual rate is gone, but the bank could not be reached for the official one. */
+    OFFICIAL_NOT_LOADED,
+}
+
+/** [rates] newest first; [notice] is shown once and dismissed; [today] is the Yerevan date. */
 data class CurrencyHistoryState(
     val currency: CurrencyCode,
+    val today: LocalDate,
     val rates: List<ExchangeRate>,
-    val editError: ManualRateError?,
+    val notice: HistoryNotice?,
 )
 
 /** Rate history of one currency to AMD for the last year, with manual edit and reset. */
@@ -41,20 +52,28 @@ class CurrencyHistoryViewModel(
     private val clock: Clock,
 ) : ViewModel() {
     private val today = MutableStateFlow(RatesCalendar.today(clock))
-    private val editError = MutableStateFlow<ManualRateError?>(null)
+    private val notice = MutableStateFlow<HistoryNotice?>(null)
 
     val state: StateFlow<CurrencyHistoryState> = combine(
         today.flatMapLatest { day ->
             repository.observeRates(currency, RatesCalendar.AMD, day.minus(HISTORY_PERIOD), day).map { it.reversed() }
         },
-        editError,
-    ) { rates, error -> CurrencyHistoryState(currency, rates, error) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CurrencyHistoryState(currency, emptyList(), null))
+        notice,
+        today,
+    ) { rates, current, day -> CurrencyHistoryState(currency, day, rates, current) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            CurrencyHistoryState(currency, today.value, emptyList(), null),
+        )
 
-    /** [input] is AMD for one unit, `.` or `,` as the decimal separator. */
-    fun setManualRate(date: LocalDate, input: String) {
+    /**
+     * [input] is AMD for one unit, `.` or `,` as the decimal separator, spaces between thousands allowed.
+     * Returns the validation error, `null` when the rate was accepted and is being saved.
+     */
+    fun setManualRate(date: LocalDate, input: String): ManualRateError? {
         val rate = try {
-            FixedDecimal.parse(input.trim().replace(',', '.'))
+            FixedDecimal.parse(input.filterNot { it.isWhitespace() }.replace(',', '.'))
         } catch (_: NumberFormatException) {
             null
         } catch (_: ArithmeticException) {
@@ -67,25 +86,36 @@ class CurrencyHistoryViewModel(
             date > today.value -> ManualRateError.FUTURE_DATE
             else -> null
         }
-        editError.value = error
         if (error == null && rate != null) {
-            save { manualRates.set(currency, date, rate) }
+            write(HistoryNotice.SAVE_FAILED) {
+                manualRates.set(currency, date, rate)
+                null
+            }
         }
+        return error
+    }
+
+    fun dismissNotice() {
+        notice.value = null
     }
 
     fun clearManualRate(date: LocalDate) {
-        save { manualRates.clear(currency, date) }
+        write(HistoryNotice.CLEAR_FAILED) {
+            val reloaded = manualRates.clear(currency, date)
+            if (reloaded != null && reloaded.failed.isNotEmpty()) HistoryNotice.OFFICIAL_NOT_LOADED else null
+        }
     }
 
-    private fun save(action: suspend () -> Unit) {
+    private fun write(onError: HistoryNotice, action: suspend () -> HistoryNotice?) {
         viewModelScope.launch {
-            try {
+            val outcome = try {
                 action()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                editError.value = ManualRateError.SAVE_FAILED
+                onError
             }
+            if (outcome != null) notice.value = outcome
         }
     }
 
