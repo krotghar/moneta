@@ -1,0 +1,80 @@
+package app.moneytracker.feature.budget.state
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.moneytracker.core.budget.BudgetService
+import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.common.DomainException
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.repository.AccountRepository
+import app.moneytracker.core.model.repository.CategoryRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.minusMonth
+import kotlinx.datetime.plusMonth
+
+/** Budget screen: free money and envelopes of one month, with explicit allocation actions only. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class BudgetViewModel(
+    private val service: BudgetService,
+    categories: CategoryRepository,
+    accounts: AccountRepository,
+    initialMonth: YearMonth,
+) : ViewModel() {
+    private val month = MutableStateFlow(initialMonth)
+    private val errorChannel = Channel<DomainException>(Channel.BUFFERED)
+
+    val state: StateFlow<BudgetUiState> = month.flatMapLatest { selected ->
+        combine(
+            service.observeMonth(selected),
+            categories.observeCategories(includeArchived = true),
+            accounts.observeAccounts(includeArchived = true),
+        ) { snapshot, categoryList, accountList -> BudgetUiMapper.budget(snapshot, categoryList, accountList) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), BudgetUiState.Loading)
+
+    /** Rejected actions, e.g. a non-positive amount or a month before the budget start. */
+    val errors: Flow<DomainException> = errorChannel.receiveAsFlow()
+
+    fun showMonth(target: YearMonth) {
+        month.value = target
+    }
+
+    fun showNextMonth() {
+        month.value = month.value.plusMonth()
+    }
+
+    fun showPreviousMonth() {
+        month.value = month.value.minusMonth()
+    }
+
+    fun assign(categoryId: CategoryId, amount: Money) = act { service.assign(categoryId, it, amount) }
+
+    fun returnToFree(categoryId: CategoryId, amount: Money) = act { service.returnToFree(categoryId, it, amount) }
+
+    fun move(from: CategoryId, to: CategoryId, amount: Money) = act { service.move(from, to, it, amount) }
+
+    fun setAllocated(categoryId: CategoryId, amount: Money) = act { service.setAllocated(categoryId, it, amount) }
+
+    private fun act(action: suspend (YearMonth) -> Unit) {
+        val selected = month.value
+        viewModelScope.launch {
+            try {
+                action(selected)
+            } catch (error: DomainException) {
+                errorChannel.send(error)
+            }
+        }
+    }
+}
+
+internal const val STOP_TIMEOUT_MILLIS = 5_000L
