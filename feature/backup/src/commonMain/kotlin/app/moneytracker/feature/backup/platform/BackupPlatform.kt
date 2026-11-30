@@ -13,6 +13,9 @@ interface BackupPlatform {
     /** App-private directory for temporary backup files; created on first access. */
     val workDirectory: String
 
+    /** The same path as [workDirectory], but reading it creates nothing. */
+    val workDirectoryPath: String
+
     /** New file: removes an existing one and creates the schema via [schema] (create + user_version). */
     fun createDatabase(path: String, schema: SqlSchema<QueryResult.Value<Unit>>): SqlDriver
 
@@ -37,4 +40,10 @@ interface BackupPlatform {
 
     /** Names of files directly inside [directory]; empty if it does not exist. */
     fun listFileNames(directory: String): List<String>
+
+    /** Content of a small text file; `null` if it does not exist. */
+    fun readText(path: String): String?
+
+    /** Replaces the content of a small text file, creating the parent directory if needed. */
+    fun writeText(path: String, text: String)
 }

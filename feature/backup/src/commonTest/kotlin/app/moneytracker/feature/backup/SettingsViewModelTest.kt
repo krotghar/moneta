@@ -1,0 +1,400 @@
+package app.moneytracker.feature.backup
+
+import app.moneytracker.core.model.account.Account
+import app.moneytracker.core.model.account.AccountBalance
+import app.moneytracker.core.model.account.AccountId
+import app.moneytracker.core.model.account.AccountInput
+import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.model.budget.BudgetSettings
+import app.moneytracker.core.model.category.Category
+import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.category.CategoryInput
+import app.moneytracker.core.model.category.CategoryKind
+import app.moneytracker.core.model.common.AuthorId
+import app.moneytracker.core.model.common.ExternalRef
+import app.moneytracker.core.model.common.RecordMeta
+import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.repository.AccountRepository
+import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.ExchangeRateRepository
+import app.moneytracker.core.model.money.FixedDecimal
+import app.moneytracker.core.model.rate.ExchangeRate
+import app.moneytracker.core.model.rate.ExchangeRateId
+import app.moneytracker.core.model.rate.ExchangeRateInput
+import app.moneytracker.core.model.rate.RateSource
+import app.moneytracker.core.rates.TrackedCurrencies
+import app.moneytracker.core.model.repository.SettingsRepository
+import app.moneytracker.core.model.repository.TagRepository
+import app.moneytracker.core.model.tag.Tag
+import app.moneytracker.core.model.tag.TagId
+import app.moneytracker.core.model.tag.TagInput
+import app.moneytracker.feature.backup.settings.SettingsUiState
+import app.moneytracker.feature.backup.settings.SettingsViewModel
+import app.moneytracker.feature.backup.settings.ThemeMode
+import app.moneytracker.feature.backup.settings.ThemePreference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+private val AMD = CurrencyCode("AMD")
+private val USD = CurrencyCode("USD")
+private val EUR = CurrencyCode("EUR")
+private val GBP = CurrencyCode("GBP")
+private val CHF = CurrencyCode("CHF")
+private val KZT = CurrencyCode("KZT")
+
+private val meta = RecordMeta(
+    createdAt = Instant.fromEpochMilliseconds(1_700_000_000_000),
+    updatedAt = Instant.fromEpochMilliseconds(1_700_000_000_000),
+    deletedAt = null,
+    authorId = AuthorId(Uuid.fromLongs(0, 1)),
+)
+
+private val noSettings = BudgetSettings(mainCurrency = null, startMonth = null)
+private val usdSettings = BudgetSettings(mainCurrency = USD, startMonth = null)
+private val kztSettings = BudgetSettings(mainCurrency = KZT, startMonth = null)
+private val earlierUpdate = Instant.fromEpochMilliseconds(1_700_100_000_000)
+private val laterUpdate = Instant.fromEpochMilliseconds(1_700_200_000_000)
+private val usdRate = ExchangeRate(
+    ExchangeRateId(Uuid.fromLongs(5, 1)), LocalDate(2023, 11, 14), USD, AMD, FixedDecimal(400_000_000),
+    RateSource.CBA, meta.copy(updatedAt = earlierUpdate),
+)
+private val eurRate = usdRate.copy(
+    id = ExchangeRateId(Uuid.fromLongs(5, 2)), base = EUR, meta = meta.copy(updatedAt = laterUpdate),
+)
+private val importedAt = Instant.fromEpochMilliseconds(1_750_000_000_000)
+
+private val euroAccount = Account(
+    AccountId(Uuid.fromLongs(1, 1)), "Euro", AccountType.CARD, EUR, true, false,
+    Money(0, EUR), LocalDate(2026, 1, 1), null, null, meta,
+)
+private val poundAccount = euroAccount.copy(id = AccountId(Uuid.fromLongs(1, 2)), name = "Pound", currency = GBP)
+private val archivedFrancAccount = euroAccount.copy(
+    id = AccountId(Uuid.fromLongs(1, 3)), name = "Franc", currency = CHF, archived = true,
+)
+
+private val groceries = Category(
+    CategoryId(Uuid.fromLongs(2, 1)), null, "Groceries", CategoryKind.EXPENSE, false, false, null, null, null, meta,
+)
+private val bakery = groceries.copy(id = CategoryId(Uuid.fromLongs(2, 2)), parentId = groceries.id, name = "Bakery")
+private val oldCategory = groceries.copy(id = CategoryId(Uuid.fromLongs(2, 3)), name = "Old", archived = true)
+private val uncategorized = groceries.copy(id = CategoryId.UNCATEGORIZED, name = "Uncategorized", isSystem = true)
+
+private val tripTag = Tag(TagId(Uuid.fromLongs(3, 1)), "Trip", false, null, meta)
+private val oldTag = tripTag.copy(id = TagId(Uuid.fromLongs(3, 2)), name = "Old", archived = true)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SettingsViewModelTest {
+    private val budgetSettings = MutableStateFlow(noSettings)
+    private val accounts = MutableStateFlow<List<Account>>(emptyList())
+    private val categories = MutableStateFlow<List<Category>>(emptyList())
+    private val tags = MutableStateFlow<List<Tag>>(emptyList())
+    private val lastImportAt = MutableStateFlow<Instant?>(null)
+    private val themeMode = MutableStateFlow(ThemeMode.System)
+    private val themeCalls = mutableListOf<ThemeMode>()
+    private val tracked = MutableStateFlow<Set<CurrencyCode>>(emptySet())
+    private val storedRates = MutableStateFlow<List<ExchangeRate>>(emptyList())
+    private val mainCurrencyCalls = mutableListOf<CurrencyCode>()
+
+    private val settingsRepository = object : SettingsRepository {
+        override fun observeBudgetSettings(): Flow<BudgetSettings> = budgetSettings
+        override suspend fun setMainCurrency(currency: CurrencyCode) {
+            mainCurrencyCalls += currency
+        }
+        override suspend fun setBudgetStartMonth(month: YearMonth) = error("unexpected")
+        override fun observeLastImportAt(): Flow<Instant?> = lastImportAt
+        override suspend fun setLastImportAt(at: Instant) = error("unexpected")
+    }
+    private val accountRepository = object : AccountRepository {
+        override fun observeAccounts(includeArchived: Boolean): Flow<List<Account>> =
+            accounts.map { list -> list.filter { includeArchived || !it.archived } }
+        override fun observeAccount(id: AccountId) = error("unexpected")
+        override fun observeBalances(): Flow<List<AccountBalance>> = error("unexpected")
+        override suspend fun create(input: AccountInput, externalRef: ExternalRef?) = error("unexpected")
+        override suspend fun update(id: AccountId, input: AccountInput) = error("unexpected")
+        override suspend fun delete(id: AccountId) = error("unexpected")
+        override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")
+    }
+    private val categoryRepository = object : CategoryRepository {
+        override fun observeCategories(includeArchived: Boolean): Flow<List<Category>> =
+            categories.map { list -> list.filter { includeArchived || !it.archived } }
+        override fun observeCategory(id: CategoryId) = error("unexpected")
+        override suspend fun create(input: CategoryInput, externalRef: ExternalRef?) = error("unexpected")
+        override suspend fun update(id: CategoryId, input: CategoryInput) = error("unexpected")
+        override suspend fun delete(id: CategoryId) = error("unexpected")
+        override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")
+    }
+    private val tagRepository = object : TagRepository {
+        override fun observeTags(includeArchived: Boolean): Flow<List<Tag>> =
+            tags.map { list -> list.filter { includeArchived || !it.archived } }
+        override suspend fun create(input: TagInput, externalRef: ExternalRef?) = error("unexpected")
+        override suspend fun update(id: TagId, input: TagInput) = error("unexpected")
+        override suspend fun delete(id: TagId) = error("unexpected")
+        override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")
+        override suspend fun findByName(name: String) = error("unexpected")
+    }
+    private val themePreference = object : ThemePreference {
+        override fun observe(): Flow<ThemeMode> = themeMode
+        override fun cached(): ThemeMode? = themeMode.value
+        override suspend fun set(mode: ThemeMode) {
+            themeCalls += mode
+        }
+    }
+
+    private val trackedCurrencies = object : TrackedCurrencies {
+        override fun observe(): Flow<Set<CurrencyCode>> = tracked
+    }
+    private val exchangeRates = object : ExchangeRateRepository {
+        override fun observeRates(base: CurrencyCode, quote: CurrencyCode, from: LocalDate, to: LocalDate) =
+            error("unexpected")
+        override fun observeRateOnOrBefore(base: CurrencyCode, quote: CurrencyCode, date: LocalDate): Flow<ExchangeRate?> =
+            storedRates.map { list -> list.firstOrNull { it.base == base && it.quote == quote } }
+        override suspend fun upsert(input: ExchangeRateInput) = error("unexpected")
+        override suspend fun upsertAll(inputs: List<ExchangeRateInput>) = error("unexpected")
+        override suspend fun delete(id: ExchangeRateId) = error("unexpected")
+    }
+    private val clock = object : Clock {
+        override fun now() = Instant.fromEpochMilliseconds(1_700_000_000_000)
+    }
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(StandardTestDispatcher())
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `WHEN nothing collected yet EXPECT loading state`() = runTest {
+        // Prepare
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        val expected = SettingsUiState.Loading
+
+        // Do
+        val actual = viewModel.state.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN settings loaded EXPECT whole ui state`() = runTest {
+        // Prepare
+        budgetSettings.value = usdSettings
+        accounts.value = listOf(euroAccount)
+        categories.value = listOf(groceries, bakery, uncategorized)
+        tags.value = listOf(tripTag)
+        lastImportAt.value = importedAt
+        themeMode.value = ThemeMode.Dark
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = SettingsUiState.Loaded(
+            mainCurrency = USD,
+            currencyOptions = listOf(AMD, EUR, CurrencyCode("RUB"), USD),
+            categoryCount = 2,
+            tagCount = 1,
+            lastImportAt = importedAt,
+            ratesUpdatedAt = null,
+            themeMode = ThemeMode.Dark,
+        )
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.state.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN archived tags and categories and uncategorized exist EXPECT only active ones counted`() = runTest {
+        // Prepare
+        categories.value = listOf(groceries, oldCategory, uncategorized)
+        tags.value = listOf(tripTag, oldTag)
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = 1 to 1
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as SettingsUiState.Loaded).let { it.categoryCount to it.tagCount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN accounts have other currencies EXPECT amd first then alphabetical with active accounts and main`() =
+        runTest {
+            // Prepare
+            budgetSettings.value = kztSettings
+            accounts.value = listOf(poundAccount, archivedFrancAccount)
+            val viewModel = SettingsViewModel(
+                settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            )
+            backgroundScope.launch { viewModel.state.collect {} }
+            val expected = listOf(AMD, EUR, GBP, KZT, CurrencyCode("RUB"), USD)
+
+            // Do
+            advanceUntilIdle()
+            val actual = (viewModel.state.value as SettingsUiState.Loaded).currencyOptions
+
+            // Check
+            assertEquals(expected, actual)
+        }
+
+    @Test
+    fun `WHEN main currency not set EXPECT main currency changeable`() = runTest {
+        // Prepare
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = true
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as SettingsUiState.Loaded).canChangeMainCurrency
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN main currency set EXPECT main currency not changeable`() = runTest {
+        // Prepare
+        budgetSettings.value = usdSettings
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = false
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as SettingsUiState.Loaded).canChangeMainCurrency
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN main currency selected while not set EXPECT single save call with that currency`() = runTest {
+        // Prepare
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(EUR)
+
+        // Do
+        viewModel.setMainCurrency(EUR)
+        advanceUntilIdle()
+        val actual = mainCurrencyCalls
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN main currency selected while already set EXPECT no save call`() = runTest {
+        // Prepare
+        budgetSettings.value = usdSettings
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = emptyList<CurrencyCode>()
+
+        // Do
+        viewModel.setMainCurrency(EUR)
+        advanceUntilIdle()
+        val actual = mainCurrencyCalls
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN theme mode selected EXPECT single preference save with that mode`() = runTest {
+        // Prepare
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        val expected = listOf(ThemeMode.Dark)
+
+        // Do
+        viewModel.setThemeMode(ThemeMode.Dark)
+        advanceUntilIdle()
+        val actual = themeCalls
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tracked currencies have rates EXPECT newest update time among them`() = runTest {
+        // Prepare
+        tracked.value = setOf(USD, EUR)
+        storedRates.value = listOf(usdRate, eurRate)
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected: Instant? = laterUpdate
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as SettingsUiState.Loaded).ratesUpdatedAt
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN no currency is tracked EXPECT no rates update time`() = runTest {
+        // Prepare
+        storedRates.value = listOf(usdRate)
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected: Instant? = null
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as SettingsUiState.Loaded).ratesUpdatedAt
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

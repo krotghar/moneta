@@ -1,0 +1,146 @@
+package app.moneytracker.feature.backup.preview
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.use
+import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
+import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.feature.backup.model.BackupError
+import app.moneytracker.feature.backup.model.BackupInfo
+import app.moneytracker.feature.backup.settings.BackupUiState
+import app.moneytracker.feature.backup.settings.LastExport
+import app.moneytracker.feature.backup.settings.SettingsUiState
+import app.moneytracker.feature.backup.settings.ThemeMode
+import app.moneytracker.feature.backup.ui.BackupContent
+import app.moneytracker.feature.backup.ui.BackupSectionContent
+import app.moneytracker.feature.backup.ui.MainCurrencyConfirmDialog
+import app.moneytracker.feature.backup.ui.MainCurrencySheet
+import app.moneytracker.feature.backup.ui.ThemeSheet
+import app.moneytracker.feature.backup.ui.SettingsContent
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import org.jetbrains.skia.EncodedImageFormat
+import java.io.File
+import kotlin.time.Instant
+
+private const val WIDTH_DP = 390
+private const val HEIGHT_DP = 844
+private const val SCALE = 2f
+
+private val timeZone = TimeZone.of("Asia/Yerevan")
+private val today = LocalDate(2026, 11, 30)
+private val lastExportAt = Instant.parse("2026-11-28T17:40:00Z")
+private val amd = CurrencyCode("AMD")
+
+private val importedAt = Instant.parse("2026-11-28T10:05:00Z")
+private val eur = CurrencyCode("EUR")
+
+private val sampleSettings = SettingsUiState.Loaded(
+    mainCurrency = amd,
+    currencyOptions = listOf(amd, eur, CurrencyCode("RUB"), CurrencyCode("USD")),
+    categoryCount = 38,
+    tagCount = 12,
+    lastImportAt = importedAt,
+    ratesUpdatedAt = Instant.parse("2026-11-30T05:00:00Z"),
+    themeMode = ThemeMode.System,
+)
+
+@Composable
+private fun BackupSectionSample(state: BackupUiState, lastExport: LastExport = LastExport.At(lastExportAt)) {
+    BackupSectionContent(
+        state = state,
+        lastExport = lastExport,
+        timeZone = timeZone,
+        today = today,
+        onExport = {},
+        onRestore = {},
+        onDismissStatus = {},
+        onConfirmRestore = {},
+        onCancelRestore = {},
+    )
+}
+
+@Composable
+private fun SettingsSample(
+    settings: SettingsUiState = sampleSettings,
+    state: BackupUiState = BackupUiState.Idle,
+    lastExport: LastExport = LastExport.At(lastExportAt),
+) {
+    SettingsContent(
+        settings = settings,
+        timeZone = timeZone,
+        today = today,
+        onOpenCategories = {},
+        onOpenImport = {},
+        onOpenCurrencies = {},
+        onSelectMainCurrency = {},
+        onSelectThemeMode = {},
+        backupSection = { BackupSectionSample(state, lastExport) },
+    )
+}
+
+private val unsetCurrency = sampleSettings.copy(mainCurrency = null, lastImportAt = null)
+
+private val snapshots: List<Pair<String, @Composable () -> Unit>> = listOf(
+    "settings-idle" to { SettingsSample() },
+    "settings-loading" to { SettingsSample(SettingsUiState.Loading) },
+    "settings-currency-unset" to { SettingsSample(unsetCurrency) },
+    "settings-theme-dark" to { SettingsSample(sampleSettings.copy(themeMode = ThemeMode.Dark)) },
+    "settings-backup-never" to { SettingsSample(lastExport = LastExport.Never) },
+    "settings-backup-loading" to { SettingsSample(lastExport = LastExport.Loading) },
+    "settings-exporting" to { SettingsSample(state = BackupUiState.Exporting) },
+    "settings-exported" to {
+        SettingsSample(state = BackupUiState.Exported("money-tracker-backup-2026-11-30-1015.sqlite", lastExportAt))
+    },
+    "settings-failed" to { SettingsSample(state = BackupUiState.Failed(BackupError.NotABackup)) },
+    "settings-restored" to { SettingsSample(state = BackupUiState.Restored(lastExportAt)) },
+    "settings-confirm" to {
+        SettingsSample(
+            state = BackupUiState.ConfirmRestore(BackupInfo(lastExportAt, schemaVersion = 1, needsMigration = true)),
+        )
+    },
+    "currency-sheet" to {
+        SettingsSample(unsetCurrency)
+        MainCurrencySheet(options = unsetCurrency.currencyOptions, onSelect = {}, onDismiss = {})
+    },
+    "currency-confirm" to {
+        SettingsSample(unsetCurrency)
+        MainCurrencyConfirmDialog(currency = eur, onConfirm = {}, onCancel = {})
+    },
+    "theme-sheet" to {
+        SettingsSample()
+        ThemeSheet(selected = ThemeMode.System, onSelect = {}, onDismiss = {})
+    },
+    "backup-route" to { BackupContent(onBack = {}, backupSection = { BackupSectionSample(BackupUiState.Idle) }) },
+)
+
+/** `./gradlew :feature:backup:run --args="snapshot <dir>"` renders every state of the screens in both themes to PNG. */
+fun main(args: Array<String>) {
+    if (args.firstOrNull() != "snapshot") {
+        println("Usage: snapshot <dir>")
+        return
+    }
+    val dir = File(args.getOrElse(1) { "build/settings-snapshots" }).apply { mkdirs() }
+    listOf(false to "light", true to "dark").forEach { (dark, themeName) ->
+        snapshots.forEach { (name, snapshot) ->
+            ImageComposeScene(
+                width = (WIDTH_DP * SCALE).toInt(),
+                height = (HEIGHT_DP * SCALE).toInt(),
+                density = Density(SCALE),
+            ) {
+                MoneyTrackerTheme(darkTheme = dark) {
+                    Box(Modifier.fillMaxSize().background(MoneyTrackerTheme.colors.surface)) { snapshot() }
+                }
+            }.use { scene ->
+                val bytes = scene.render().encodeToData(EncodedImageFormat.PNG)?.bytes ?: error("PNG encoding failed")
+                File(dir, "$name-$themeName.png").writeBytes(bytes)
+            }
+        }
+    }
+    println("Snapshots: ${dir.absolutePath}")
+}
