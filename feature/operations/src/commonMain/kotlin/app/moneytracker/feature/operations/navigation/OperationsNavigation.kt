@@ -6,27 +6,14 @@ import androidx.navigation.toRoute
 import app.moneytracker.core.navigation.Navigator
 import app.moneytracker.core.navigation.OperationEditorRoute
 import app.moneytracker.core.navigation.OperationsRoute
-import app.moneytracker.feature.operations.stub.OperationsStubScreen
+import app.moneytracker.feature.operations.entry.EntryRoute
+import app.moneytracker.feature.operations.feed.FeedRoute
 
 fun NavGraphBuilder.operationsGraph(navigator: Navigator) {
     composable<OperationsRoute> {
-        OperationsStubScreen(
-            title = "Операции",
-            details = "OperationsRoute",
-            actions = listOf(
-                "Новая операция" to { navigator.navigateTo(OperationEditorRoute()) },
-                "Редактировать (заглушка)" to { navigator.navigateTo(OperationEditorRoute("stub-operation")) },
-            ),
-            onBack = navigator::navigateBack,
-        )
+        FeedRoute(navigator)
     }
     composable<OperationEditorRoute> { entry ->
-        val route = entry.toRoute<OperationEditorRoute>()
-        OperationsStubScreen(
-            title = "Редактор операции",
-            details = "operationId = ${route.operationId}",
-            actions = emptyList(),
-            onBack = navigator::navigateBack,
-        )
+        EntryRoute(navigator, entry.toRoute<OperationEditorRoute>().operationId)
     }
 }
