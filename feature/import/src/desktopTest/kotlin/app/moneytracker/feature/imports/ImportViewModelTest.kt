@@ -1,6 +1,15 @@
 package app.moneytracker.feature.imports
 
+import app.moneytracker.core.model.account.Account
+import app.moneytracker.core.model.account.AccountBalance
+import app.moneytracker.core.model.account.AccountId
+import app.moneytracker.core.model.account.AccountInput
+import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.model.common.AuthorId
+import app.moneytracker.core.model.common.ExternalRef
 import app.moneytracker.core.model.common.PeriodUnit
+import app.moneytracker.core.model.common.RecordMeta
+import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.OperationKind
@@ -9,6 +18,7 @@ import app.moneytracker.imports.zenmoney.ZenmoneyImporter
 import app.moneytracker.imports.zenmoney.ZenmoneyMapper
 import app.moneytracker.imports.zenmoney.ZenmoneyTokenStore
 import app.moneytracker.imports.zenmoney.dto.ZenmoneyDiff
+import app.moneytracker.imports.zenmoney.model.BalanceMismatch
 import app.moneytracker.imports.zenmoney.model.ImportProgress
 import app.moneytracker.imports.zenmoney.model.ImportReport
 import app.moneytracker.imports.zenmoney.model.ImportStage
@@ -19,6 +29,8 @@ import app.moneytracker.imports.zenmoney.model.ZenmoneyToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -35,6 +47,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 private const val SYNTHETIC_SECRET = "synthetic-secret-value"
 
@@ -62,6 +76,41 @@ private val ruleOne = RecurringCandidate(
 )
 
 private val ruleTwo = ruleOne.copy(zenId = "rule-2")
+
+private val rub = CurrencyCode("RUB")
+private val cardId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000011"))
+private val missingAccountId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000012"))
+private val recordMeta = RecordMeta(
+    Instant.fromEpochMilliseconds(1_700_000_000_000),
+    Instant.fromEpochMilliseconds(1_700_000_000_000),
+    null,
+    AuthorId(Uuid.parse("00000000-0000-0000-0000-00000000aaaa")),
+)
+private val cardAccount = Account(
+    cardId, "Card A", AccountType.CARD, rub, true, false, Money(0, rub), LocalDate(2024, 1, 1), null, null, recordMeta,
+)
+private val mismatch = BalanceMismatch(cardId, Money(100, rub), Money(90, rub))
+private val reportWithMismatch = emptyReport.copy(balanceMismatches = listOf(mismatch))
+private val reportWithMissingAccount = emptyReport.copy(
+    balanceMismatches = listOf(BalanceMismatch(missingAccountId, Money(100, rub), Money(90, rub))),
+)
+
+private class FakeAccountRepository : AccountRepository {
+    var accounts: List<Account> = emptyList()
+    var readFails = false
+
+    override fun observeAccounts(includeArchived: Boolean): Flow<List<Account>> = flow {
+        if (readFails) throw IllegalStateException("accounts unreadable")
+        emit(accounts)
+    }
+
+    override fun observeAccount(id: AccountId): Flow<Account?> = error("not used")
+    override fun observeBalances(): Flow<List<AccountBalance>> = error("not used")
+    override suspend fun create(input: AccountInput, externalRef: ExternalRef?): AccountId = error("not used")
+    override suspend fun update(id: AccountId, input: AccountInput): Unit = error("not used")
+    override suspend fun delete(id: AccountId): Unit = error("not used")
+    override suspend fun findByExternalRef(ref: ExternalRef): Account? = error("not used")
+}
 
 private class FakeDiffSource : ZenmoneyDiffSource {
     var error: ZenmoneyFetchError? = null
@@ -118,6 +167,7 @@ private class FakeImporter : ZenmoneyImporter {
     var failuresLeft = 0
     var progressToEmit: List<ImportProgress> = emptyList()
     var receivedSelected: Set<String>? = null
+    var report: ImportReport = emptyReport
 
     override suspend fun import(
         diff: ZenmoneyDiff,
@@ -130,7 +180,7 @@ private class FakeImporter : ZenmoneyImporter {
             failuresLeft--
             throw IllegalStateException("write failed")
         }
-        return emptyReport
+        return report
     }
 
     override suspend fun importedReminderIds(): Set<String> = importedIds
@@ -143,6 +193,7 @@ class ImportViewModelTest {
     private val tokenStore = FakeTokenStore()
     private val mapper = FakeMapper()
     private val importer = FakeImporter()
+    private val accountRepository = FakeAccountRepository()
 
     @BeforeTest
     fun setUp() {
@@ -154,7 +205,7 @@ class ImportViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun createViewModel() = ImportViewModel(diffSource, tokenStore, mapper, importer, Dispatchers.Main)
+    private fun createViewModel() = ImportViewModel(diffSource, tokenStore, mapper, importer, accountRepository, Dispatchers.Main)
 
     @Test
     fun `WHEN token entered and rules exist EXPECT rule selection with nothing selected`() = runTest {
@@ -302,6 +353,28 @@ class ImportViewModelTest {
     }
 
     @Test
+    fun `WHEN token forgotten EXPECT loading never shown`() = runTest {
+        // Prepare
+        tokenStore.stored = ZenmoneyToken(SYNTHETIC_SECRET)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val states = mutableListOf<ImportUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.toList(states) }
+
+        // Do
+        viewModel.onForgetToken()
+        advanceUntilIdle()
+
+        // Check
+        val expected = listOf(
+            ImportUiState.TokenInput(hasSavedToken = true),
+            ImportUiState.TokenInput(hasSavedToken = false),
+        )
+        val actual = states.toList()
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN token forgotten EXPECT token input without saved token`() = runTest {
         // Prepare
         tokenStore.stored = ZenmoneyToken(SYNTHETIC_SECRET)
@@ -394,7 +467,10 @@ class ImportViewModelTest {
         // Check
         val expected = listOf(
             ImportUiState.Importing(ImportStage.OPERATIONS, done = 500, total = 1_000),
-            ImportUiState.Importing(ImportStage.OPERATIONS, done = 1_000, total = 1_000),
+            ImportUiState.Importing(
+                ImportStage.OPERATIONS, done = 1_000, total = 1_000,
+                finished = mapOf(ImportStage.OPERATIONS to 1_000),
+            ),
         )
         val actual = states.filter { it is ImportUiState.Importing && it.stage == ImportStage.OPERATIONS }
         assertEquals(expected, actual)
@@ -710,7 +786,7 @@ class ImportViewModelTest {
     }
 
     @Test
-    fun `WHEN token forgotten EXPECT loading shown immediately and saved token not used`() = runTest {
+    fun `WHEN token forgotten and saved token used right after EXPECT saved token not used`() = runTest {
         // Prepare
         tokenStore.stored = ZenmoneyToken(SYNTHETIC_SECRET)
         val viewModel = createViewModel()
@@ -728,7 +804,7 @@ class ImportViewModelTest {
     }
 
     @Test
-    fun `WHEN diff reloaded on retry EXPECT loading state while it loads`() = runTest {
+    fun `WHEN diff reloaded on retry EXPECT importing state and no loading`() = runTest {
         // Prepare
         importer.failuresLeft = 1
         val viewModel = createViewModel()
@@ -744,11 +820,152 @@ class ImportViewModelTest {
         // Check
         val expected = listOf(
             ImportUiState.Failed(ImportFailure.WRITE_FAILED),
-            ImportUiState.Loading,
-            ImportUiState.Importing(ImportStage.SETTINGS, done = 0, total = 0),
+                        ImportUiState.Importing(ImportStage.SETTINGS, done = 0, total = 0),
             ImportUiState.Summary(emptyReport),
         )
         val actual = states.toList()
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN all rules selected EXPECT every candidate selected`() = runTest {
+        // Prepare
+        mapper.candidates = listOf(ruleOne, ruleTwo)
+        val viewModel = createViewModel()
+        viewModel.onTokenEntered(SYNTHETIC_SECRET, remember = false)
+        advanceUntilIdle()
+
+        // Do
+        viewModel.onSetAllRules(true)
+
+        // Check
+        val expected = ImportUiState.RuleSelection(
+            candidates = listOf(ruleOne, ruleTwo),
+            selected = setOf("rule-1", "rule-2"),
+        )
+        val actual = viewModel.state.value
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN all rules cleared EXPECT nothing selected`() = runTest {
+        // Prepare
+        mapper.candidates = listOf(ruleOne, ruleTwo)
+        val viewModel = createViewModel()
+        viewModel.onTokenEntered(SYNTHETIC_SECRET, remember = false)
+        advanceUntilIdle()
+        viewModel.onSetAllRules(true)
+
+        // Do
+        viewModel.onSetAllRules(false)
+
+        // Check
+        val expected = ImportUiState.RuleSelection(candidates = listOf(ruleOne, ruleTwo), selected = emptySet())
+        val actual = viewModel.state.value
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN all rules selected outside rule selection EXPECT state unchanged`() = runTest {
+        // Prepare
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        // Do
+        viewModel.onSetAllRules(true)
+
+        // Check
+        val expected = ImportUiState.TokenInput(hasSavedToken = false)
+        val actual = viewModel.state.value
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN stages are reported EXPECT finished stages accumulated in order of events`() = runTest {
+        // Prepare
+        importer.progressToEmit = listOf(
+            ImportProgress(ImportStage.SETTINGS, done = 1, total = 1),
+            ImportProgress(ImportStage.ACCOUNTS, done = 3, total = 3),
+            ImportProgress(ImportStage.OPERATIONS, done = 10, total = 40),
+            ImportProgress(ImportStage.OPERATIONS, done = 40, total = 40),
+        )
+        val viewModel = createViewModel()
+        val states = mutableListOf<ImportUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.toList(states) }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.onTokenEntered(SYNTHETIC_SECRET, remember = false)
+        advanceUntilIdle()
+
+        // Check
+        val expected = listOf(
+            ImportUiState.Importing(ImportStage.SETTINGS, 1, 1, mapOf(ImportStage.SETTINGS to 1)),
+            ImportUiState.Importing(
+                ImportStage.ACCOUNTS, 3, 3,
+                mapOf(ImportStage.SETTINGS to 1, ImportStage.ACCOUNTS to 3),
+            ),
+            ImportUiState.Importing(
+                ImportStage.OPERATIONS, 10, 40,
+                mapOf(ImportStage.SETTINGS to 1, ImportStage.ACCOUNTS to 3),
+            ),
+            ImportUiState.Importing(
+                ImportStage.OPERATIONS, 40, 40,
+                mapOf(ImportStage.SETTINGS to 1, ImportStage.ACCOUNTS to 3, ImportStage.OPERATIONS to 40),
+            ),
+        )
+        val actual = states.filterIsInstance<ImportUiState.Importing>().filter { it.total > 0 }
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN balances mismatch EXPECT summary with account names`() = runTest {
+        // Prepare
+        importer.report = reportWithMismatch
+        accountRepository.accounts = listOf(cardAccount)
+        val viewModel = createViewModel()
+
+        // Do
+        viewModel.onTokenEntered(SYNTHETIC_SECRET, remember = false)
+        advanceUntilIdle()
+
+        // Check
+        val expected = ImportUiState.Summary(reportWithMismatch, mapOf(cardId to "Card A"))
+        val actual = viewModel.state.value
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN mismatched account is not found EXPECT summary with the names that exist`() = runTest {
+        // Prepare
+        importer.report = reportWithMissingAccount
+        accountRepository.accounts = listOf(cardAccount)
+        val viewModel = createViewModel()
+
+        // Do
+        viewModel.onTokenEntered(SYNTHETIC_SECRET, remember = false)
+        advanceUntilIdle()
+
+        // Check
+        val expected = ImportUiState.Summary(reportWithMissingAccount, mapOf(cardId to "Card A"))
+        val actual = viewModel.state.value
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN reading accounts fails EXPECT summary without names`() = runTest {
+        // Prepare
+        importer.report = reportWithMismatch
+        accountRepository.readFails = true
+        val viewModel = createViewModel()
+
+        // Do
+        viewModel.onTokenEntered(SYNTHETIC_SECRET, remember = false)
+        advanceUntilIdle()
+
+        // Check
+        val expected = ImportUiState.Summary(reportWithMismatch, emptyMap())
+        val actual = viewModel.state.value
         assertEquals(expected, actual)
     }
 }

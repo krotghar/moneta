@@ -1,5 +1,6 @@
 package app.moneytracker.feature.imports
 
+import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.imports.zenmoney.model.ImportReport
 import app.moneytracker.imports.zenmoney.model.ImportStage
 import app.moneytracker.imports.zenmoney.model.RecurringCandidate
@@ -25,9 +26,13 @@ sealed interface ImportUiState {
         val stage: ImportStage,
         val done: Int,
         val total: Int,
+        val finished: Map<ImportStage, Int> = emptyMap(),
     ) : ImportUiState
 
-    data class Summary(val report: ImportReport) : ImportUiState
+    data class Summary(
+        val report: ImportReport,
+        val accountNames: Map<AccountId, String> = emptyMap(),
+    ) : ImportUiState
 
     data class Failed(val reason: ImportFailure) : ImportUiState
 }

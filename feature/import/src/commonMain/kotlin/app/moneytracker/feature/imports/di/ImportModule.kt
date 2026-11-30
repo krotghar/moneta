@@ -6,5 +6,5 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val importModule: Module = module {
-    viewModel { ImportViewModel(get(), get(), get(), get()) }
+    viewModel { ImportViewModel(get(), get(), get(), get(), get()) }
 }

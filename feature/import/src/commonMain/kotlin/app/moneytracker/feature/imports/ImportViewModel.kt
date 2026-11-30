@@ -2,6 +2,8 @@ package app.moneytracker.feature.imports
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneytracker.core.model.account.AccountId
+import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.imports.zenmoney.ZenmoneyDiffSource
 import app.moneytracker.imports.zenmoney.ZenmoneyImporter
 import app.moneytracker.imports.zenmoney.ZenmoneyMapper
@@ -17,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,6 +29,7 @@ class ImportViewModel(
     private val tokenStore: ZenmoneyTokenStore,
     private val mapper: ZenmoneyMapper,
     private val importer: ZenmoneyImporter,
+    private val accountRepository: AccountRepository,
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
@@ -89,7 +93,6 @@ class ImportViewModel(
 
     fun onForgetToken() {
         if (mutableState.value !is ImportUiState.TokenInput) return
-        mutableState.value = ImportUiState.Loading
         viewModelScope.launch {
             try {
                 tokenStore.clear()
@@ -98,7 +101,11 @@ class ImportViewModel(
             } catch (error: Exception) {
                 // The store is unusable anyway; the screen shows that no token is saved.
             }
-            mutableState.value = ImportUiState.TokenInput(hasSavedToken = false)
+            // Not Loading: the screen must not flash a progress while the file is removed. If the user has
+            // already started something else, the state is left alone.
+            mutableState.update { current ->
+                if (current is ImportUiState.TokenInput) ImportUiState.TokenInput(hasSavedToken = false) else current
+            }
         }
     }
 
@@ -106,6 +113,13 @@ class ImportViewModel(
         val current = mutableState.value as? ImportUiState.RuleSelection ?: return
         val selected = if (id in current.selected) current.selected - id else current.selected + id
         mutableState.value = current.copy(selected = selected)
+    }
+
+    fun onSetAllRules(selected: Boolean) {
+        val current = mutableState.value as? ImportUiState.RuleSelection ?: return
+        mutableState.value = current.copy(
+            selected = if (selected) current.candidates.map { it.zenId }.toSet() else emptySet(),
+        )
     }
 
     fun onStartImport() {
@@ -188,20 +202,38 @@ class ImportViewModel(
         val entry = token ?: return
         val selected = selectedRuleIds
         val importing = ImportUiState.Importing(ImportStage.SETTINGS, done = 0, total = 0)
-        mutableState.value = if (preloaded == null) ImportUiState.Loading else importing
+        // Importing from the start (also on a retry, which reloads the diff): Loading would show the note
+        // about the rules that are already chosen.
+        mutableState.value = importing
         viewModelScope.launch {
-            val fetched = preloaded ?: fetch(entry)?.also { mutableState.value = importing } ?: return@launch
+            val fetched = preloaded ?: fetch(entry) ?: return@launch
             try {
+                var finished = emptyMap<ImportStage, Int>()
                 val report = importer.import(fetched, selected) { progress ->
-                    mutableState.value = ImportUiState.Importing(progress.stage, progress.done, progress.total)
+                    if (progress.done == progress.total) finished = finished + (progress.stage to progress.total)
+                    mutableState.value = ImportUiState.Importing(
+                        progress.stage,
+                        progress.done,
+                        progress.total,
+                        finished,
+                    )
                 }
-                mutableState.value = ImportUiState.Summary(report)
+                val accountNames = if (report.balanceMismatches.isEmpty()) emptyMap() else readAccountNames()
+                mutableState.value = ImportUiState.Summary(report, accountNames)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 mutableState.value = ImportUiState.Failed(ImportFailure.WRITE_FAILED)
             }
         }
+    }
+
+    private suspend fun readAccountNames(): Map<AccountId, String> = try {
+        accountRepository.observeAccounts().first().associate { it.id to it.name }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        emptyMap()
     }
 
     private fun ZenmoneyFetchError.toUi(): FetchErrorUi = when (this) {
