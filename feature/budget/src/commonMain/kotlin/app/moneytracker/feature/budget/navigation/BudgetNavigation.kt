@@ -5,7 +5,6 @@ import androidx.compose.runtime.remember
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
-import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.navigation.BudgetRoute
 import app.moneytracker.core.navigation.EnvelopeDetailsRoute
@@ -41,8 +40,5 @@ private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: () 
     val currentMonth = remember(clock) { clock.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.yearMonth }
     val initialMonth = remember(month) { month?.let { runCatching { YearMonth.parse(it) }.getOrNull() } } ?: currentMonth
     val viewModel = koinViewModel<BudgetViewModel>(key = "budget-$initialMonth") { parametersOf(initialMonth) }
-    // The app root is still on plain MaterialTheme; drop this wrapper once the shell (2.1) uses MoneyTrackerTheme.
-    MoneyTrackerTheme {
-        BudgetScreen(viewModel, currentMonth, initialSheet = envelope?.let { BudgetSheet.Envelope(it) }, onBack = onBack)
-    }
+    BudgetScreen(viewModel, currentMonth, initialSheet = envelope?.let { BudgetSheet.Envelope(it) }, onBack = onBack)
 }

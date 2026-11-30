@@ -1,5 +1,7 @@
 package app.moneytracker.feature.operations.picker.logic
 
+import kotlin.uuid.Uuid
+import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.category.CategoryKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,6 +59,19 @@ class CategoryTreeTest {
 
         // Do
         val actual = CategoryTree.build(all, incomeKinds, "").map { it.parent.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory has an archived parent EXPECT it is listed as a top level category`() {
+        // Prepare
+        val orphan = market.copy(id = CategoryId(Uuid.fromLongs(1, 99)), name = "Orphan", parentId = oldId)
+        val expected = listOf("Food", "Gift", "Orphan", "Transport")
+
+        // Do
+        val actual = CategoryTree.build(all + orphan, expenseKinds, "").map { it.parent.name }
 
         // Check
         assertEquals(expected, actual)

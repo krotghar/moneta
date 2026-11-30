@@ -17,10 +17,12 @@ internal object CategoryTree {
 
     fun build(categories: List<Category>, allowedKinds: Set<CategoryKind>, query: String): List<CategoryNode> {
         val usable = categories.filter { !it.isSystem && !it.archived && it.kind in allowedKinds }
-        val childrenByParent = usable.filter { it.parentId != null }.groupBy { it.parentId }
+        val usableIds = usable.map { it.id }.toSet()
+        val childrenByParent = usable.filter { it.parentId in usableIds }.groupBy { it.parentId }
         val needle = query.trim()
         return usable
-            .filter { it.parentId == null }
+            // A subcategory whose parent is archived or of another kind is shown as a top-level category.
+            .filter { it.parentId == null || it.parentId !in usableIds }
             .sortedBy { it.name.lowercase() }
             .mapNotNull { parent ->
                 val children = childrenByParent[parent.id].orEmpty().sortedBy { it.name.lowercase() }

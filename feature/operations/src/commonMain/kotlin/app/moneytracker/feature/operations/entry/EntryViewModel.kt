@@ -158,7 +158,7 @@ internal class EntryViewModel(
         if (kind == EntryKind.Transfer && from != null && (old.toAccountId == null || old.toAccountId == from.id)) {
             next = next.copy(toAccountId = EntryDefaults.defaultTransferTarget(from, loaded.accounts, loaded.operations)?.id)
         }
-        next.reconciled(old, loaded)
+        next.fitted(loaded).reconciled(old, loaded)
     }
 
     fun onKey(key: KeypadKey) = change { old, loaded ->
@@ -180,17 +180,17 @@ internal class EntryViewModel(
         if (old.kind == EntryKind.Transfer && from != null && old.toAccountId == id) {
             next = next.copy(toAccountId = EntryDefaults.defaultTransferTarget(from, loaded.accounts, loaded.operations)?.id)
         }
-        next.reconciled(old, loaded)
+        next.fitted(loaded).reconciled(old, loaded)
     }
 
     fun selectToAccount(id: AccountId) = change { old, loaded ->
-        if (old.toAccountId == id || old.accountId == id) old else old.copy(toAccountId = id).reconciled(old, loaded)
+        if (old.toAccountId == id || old.accountId == id) old else old.copy(toAccountId = id).fitted(loaded).reconciled(old, loaded)
     }
 
     fun swapAccounts() = change { old, loaded ->
         val swapped = old.copy(accountId = old.toAccountId, toAccountId = old.accountId)
         val withAmounts = if (isFx(old, loaded)) swapped.copy(amount = old.toAmount, toAmount = old.amount) else swapped
-        withAmounts.reconciled(old, loaded)
+        withAmounts.fitted(loaded).reconciled(old, loaded)
     }
 
     fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id, categoryTouched = true) }
@@ -235,9 +235,8 @@ internal class EntryViewModel(
                 action()
                 closedChannel.send(Unit)
             } catch (error: DomainException) {
-                messageChannel.send(failure(error))
-            } finally {
                 busy = false
+                messageChannel.send(failure(error))
             }
         }
     }
@@ -274,6 +273,12 @@ internal class EntryViewModel(
         val account = accountOf(if (slot == AmountSlot.From) current.accountId else current.toAccountId, loaded)
         return account?.let { CurrencyMinorUnits.of(it.currency) } ?: 2
     }
+
+    /** Trims the typed amounts to the fraction digits of the chosen accounts, so the screen shows what is stored. */
+    private fun EntryDraft.fitted(loaded: EntryData): EntryDraft = copy(
+        amount = amount.truncated(accountOf(accountId, loaded)?.let { CurrencyMinorUnits.of(it.currency) } ?: 2),
+        toAmount = toAmount.truncated(accountOf(toAccountId, loaded)?.let { CurrencyMinorUnits.of(it.currency) } ?: 2),
+    )
 
     /** A default category of the new mode when a change of kind or accounts switched the mode. */
     private fun EntryDraft.reconciled(old: EntryDraft, loaded: EntryData): EntryDraft {

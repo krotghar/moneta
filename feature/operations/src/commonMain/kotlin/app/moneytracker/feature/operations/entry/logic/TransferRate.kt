@@ -31,6 +31,15 @@ internal object TransferRate {
         return "1$NBSP${currencySymbol(unit)} = ${formatRate(rate)}$NBSP${currencySymbol(other)}"
     }
 
+    /** Only the number of the rate of [text]: `387,50`; `null` in the same cases. */
+    fun number(from: Money, to: Money): String? {
+        if (from.currency == to.currency || from.amountMinor <= 0 || to.amountMinor <= 0) return null
+        val toWhole = multiplyOrNull(to.amountMinor, pow10(CurrencyMinorUnits.of(from.currency))) ?: return null
+        val fromWhole = multiplyOrNull(from.amountMinor, pow10(CurrencyMinorUnits.of(to.currency))) ?: return null
+        val rate = if (toWhole >= fromWhole) FixedDecimal.ofRatio(toWhole, fromWhole) else FixedDecimal.ofRatio(fromWhole, toWhole)
+        return formatRate(rate)
+    }
+
     /** Hint under the second field: what the rate of the day would give and how far the typed amount is from it. */
     fun dayHint(to: Money?, dayConverted: Money?): String? {
         if (dayConverted == null) return null

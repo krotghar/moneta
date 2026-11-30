@@ -39,6 +39,9 @@ internal class TagPickerViewModel(
     private val selection = MutableStateFlow(initial)
     private val messageChannel = Channel<String>(Channel.BUFFERED)
 
+    /** A second tap on «Создать» while the first one is still being saved is ignored. */
+    private var creating = false
+
     val state: StateFlow<TagPickerState> = combine(
         tags.observeTags(includeArchived = true),
         operations.observeOperations(),
@@ -69,6 +72,8 @@ internal class TagPickerViewModel(
 
     /** Takes an existing tag with this name or makes a new one, and marks it chosen. */
     suspend fun create(name: String) {
+        if (creating) return
+        creating = true
         val clean = name.trim()
         try {
             val id = tags.findByName(clean) ?: tags.create(TagInput(clean, archived = false))
@@ -76,6 +81,8 @@ internal class TagPickerViewModel(
             query.value = ""
         } catch (error: DomainException.InvalidInput) {
             messageChannel.send(ENTER_NAME_MESSAGE)
+        } finally {
+            creating = false
         }
     }
 

@@ -16,6 +16,7 @@ import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.payee.Payee
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.ExchangeRateRepository
 import app.moneytracker.core.model.repository.OperationRepository
 import app.moneytracker.core.model.repository.PayeeRepository
 import app.moneytracker.core.model.repository.SettingsRepository
@@ -23,13 +24,15 @@ import app.moneytracker.core.model.repository.TagRepository
 import app.moneytracker.core.model.tag.Tag
 import app.moneytracker.core.model.tag.TagId
 import app.moneytracker.core.rates.RateConverter
-import app.moneytracker.core.rates.RateTable
 import app.moneytracker.core.rates.RatesCalendar
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -65,13 +68,12 @@ internal class OperationsFeedViewModel(
     payees: PayeeRepository,
     tags: TagRepository,
     settings: SettingsRepository,
+    private val exchangeRates: ExchangeRateRepository,
     private val rateConverter: RateConverter,
-    clock: Clock,
+    private val clock: Clock,
     planned: PlannedOperationsSource,
 ) : ViewModel() {
-    private val today: LocalDate = RatesCalendar.today(clock)
-    private val filter = MutableStateFlow(FeedFilter(YearMonth(today.year, today.month)))
-    private var cachedRates: Pair<Set<CurrencyCode>, RateTable>? = null
+    private val filter = MutableStateFlow(RatesCalendar.today(clock).let { FeedFilter(YearMonth(it.year, it.month)) })
 
     private val reference = combine(
         accounts.observeAccounts(includeArchived = true),
@@ -81,7 +83,7 @@ internal class OperationsFeedViewModel(
         settings.observeBudgetSettings(),
     ) { accountList, categoryList, payeeList, tagList, budgetSettings ->
         Reference(accountList, categoryList, payeeList, tagList, budgetSettings.mainCurrency)
-    }
+    }.flatMapLatest { ref -> withRates(ref) }
 
     val state: StateFlow<FeedUiState> = filter.flatMapLatest { current ->
         combine(
@@ -108,7 +110,20 @@ internal class OperationsFeedViewModel(
         val payees: List<Payee>,
         val tags: List<Tag>,
         val mainCurrency: CurrencyCode?,
+        val rates: FeedRates? = null,
     )
+
+    /** Emits again whenever a rate of a foreign account currency changes, with a table loaded for that moment. */
+    private fun withRates(ref: Reference): Flow<Reference> {
+        val main = ref.mainCurrency ?: return flowOf(ref)
+        val currencies = ref.accounts.map { it.currency }.toSet() - main
+        if (currencies.isEmpty()) return flowOf(ref)
+        val changes = currencies.map { exchangeRates.observeRates(it, RatesCalendar.AMD, EARLIEST_RATE, LATEST_RATE) }
+        return combine(changes) { }.map {
+            val table = rateConverter.table(currencies, RatesCalendar.today(clock))
+            Reference(ref.accounts, ref.categories, ref.payees, ref.tags, ref.mainCurrency, table::convert)
+        }
+    }
 
     private suspend fun content(
         current: FeedFilter,
@@ -117,6 +132,7 @@ internal class OperationsFeedViewModel(
         ref: Reference,
         plannedList: List<PlannedOperation>,
     ): FeedUiState.Content {
+        val today = RatesCalendar.today(clock)
         val categoryIds = current.categoryIds(ref.categories)
         val shown = monthOperations.filter { current.accepts(it, categoryIds) }
         val days = FeedMapper.map(
@@ -126,7 +142,7 @@ internal class OperationsFeedViewModel(
             payees = ref.payees,
             tags = ref.tags,
             mainCurrency = ref.mainCurrency,
-            rates = ratesFor(ref),
+            rates = ref.rates,
             today = today,
         )
         val menus = FeedMenus.build(
@@ -154,19 +170,6 @@ internal class OperationsFeedViewModel(
         )
     }
 
-    private suspend fun ratesFor(ref: Reference): FeedRates? {
-        val main = ref.mainCurrency ?: return null
-        val currencies = ref.accounts.map { it.currency }.toSet() - main
-        if (currencies.isEmpty()) return null
-        val cached = cachedRates
-        val table = if (cached != null && cached.first == currencies) {
-            cached.second
-        } else {
-            rateConverter.table(currencies, today).also { cachedRates = currencies to it }
-        }
-        return table::convert
-    }
-
     private fun plannedBlock(items: List<PlannedOperation>): PlannedBlock? {
         if (items.isEmpty()) return null
         val currencies = items.map { it.amount.currency }.toSet()
@@ -186,6 +189,8 @@ internal class OperationsFeedViewModel(
 
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
+        val EARLIEST_RATE = LocalDate(1900, 1, 1)
+        val LATEST_RATE = LocalDate(2100, 1, 1)
         const val ALL_ACCOUNTS = "Все счета"
         const val CATEGORY = "Категория"
         const val TAGS = "Метки"

@@ -13,7 +13,13 @@ import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.operation.OperationInput
 import app.moneytracker.core.model.repository.AccountRepository
+import app.moneytracker.core.model.money.FixedDecimal
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.rate.ExchangeRateInput
+import app.moneytracker.core.model.rate.RateSource
 import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.ExchangeRateRepository
+import app.moneytracker.core.model.repository.SettingsRepository
 import app.moneytracker.core.model.repository.OperationRepository
 import app.moneytracker.core.rates.di.ratesModule
 import kotlinx.coroutines.CoroutineDispatcher
@@ -81,6 +87,7 @@ class OperationsFeedViewModelTest {
         payees = koin.get(),
         tags = koin.get(),
         settings = koin.get(),
+        exchangeRates = koin.get(),
         rateConverter = koin.get(),
         clock = clock,
         planned = NoPlannedOperations,
@@ -197,6 +204,28 @@ class OperationsFeedViewModelTest {
         operations.create(OperationInput(november30, OperationDetails.Expense(card, 3_000, null, null), null, emptySet()))
         advanceUntilIdle()
         val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rate appears after the first emission EXPECT foreign currency row gets converted amount`() = runTest(dispatcher) {
+        // Prepare
+        val usdCard = accounts.create(AccountInput("Карта USD", AccountType.CARD, CurrencyCode("USD"), true, false, 0, LocalDate(2026, 1, 1), null))
+        koin.get<SettingsRepository>().setMainCurrency(dram)
+        operations.create(OperationInput(november30, OperationDetails.Expense(usdCard, 1_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = Money(387_500, dram)
+
+        // Do
+        koin.get<ExchangeRateRepository>().upsert(
+            ExchangeRateInput(november30, CurrencyCode("USD"), dram, FixedDecimal.parse("387.5"), RateSource.MANUAL),
+        )
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).days.single().rows.single().secondary
 
         // Check
         assertEquals(expected, actual)

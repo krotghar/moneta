@@ -4,7 +4,6 @@ import app.moneytracker.core.designsystem.component.AmountKind
 import app.moneytracker.core.designsystem.component.OperationAvatar
 import app.moneytracker.core.designsystem.component.TagLabel
 import app.moneytracker.core.designsystem.format.RuDates
-import app.moneytracker.core.designsystem.format.formatRate
 import app.moneytracker.core.designsystem.icon.MtIcons
 import app.moneytracker.core.designsystem.mapping.categoryColorOf
 import app.moneytracker.core.designsystem.mapping.categoryPath
@@ -17,8 +16,6 @@ import app.moneytracker.core.model.category.Category
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.category.CategoryKind
 import app.moneytracker.core.model.money.CurrencyCode
-import app.moneytracker.core.model.money.CurrencyMinorUnits
-import app.moneytracker.core.model.money.FixedDecimal
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.DebtDirection
 import app.moneytracker.core.model.operation.Operation
@@ -29,6 +26,7 @@ import app.moneytracker.core.model.payee.PayeeId
 import app.moneytracker.core.model.tag.Tag
 import app.moneytracker.core.model.tag.TagId
 import app.moneytracker.core.rates.Conversion
+import app.moneytracker.feature.operations.entry.logic.TransferRate
 import kotlinx.datetime.LocalDate
 
 internal data class FeedDay(val header: String, val rows: List<FeedRow>)
@@ -172,7 +170,7 @@ internal object FeedMapper {
                     title = "${context.accountName(details.fromAccountId)} → ${context.accountName(details.toAccountId)}",
                     subtitle = subtitle(
                         recurring.takeIf { it }?.let { "регулярная" },
-                        if (crossCurrency) "курс ${rateText(fromMoney, toMoney)}" else null,
+                        if (crossCurrency) TransferRate.number(fromMoney, toMoney)?.let { "курс $it" } else null,
                         category?.let { categoryPath(it, context.categories) },
                         comment,
                     ),
@@ -218,18 +216,4 @@ internal object FeedMapper {
 
     private fun subtitle(vararg parts: String?): String =
         parts.filter { !it.isNullOrBlank() }.joinToString(SEPARATOR)
-
-    /** Rate of the dearer currency unit: `387,50` for 500 $ and 193 750 ֏ whichever side is the source. */
-    private fun rateText(from: Money, to: Money): String {
-        val fromScaled = from.amountMinor * pow10(CurrencyMinorUnits.of(to.currency))
-        val toScaled = to.amountMinor * pow10(CurrencyMinorUnits.of(from.currency))
-        val rate = FixedDecimal.ofRatio(maxOf(fromScaled, toScaled), minOf(fromScaled, toScaled))
-        return formatRate(rate)
-    }
-
-    private fun pow10(power: Int): Long {
-        var result = 1L
-        repeat(power) { result *= 10 }
-        return result
-    }
 }

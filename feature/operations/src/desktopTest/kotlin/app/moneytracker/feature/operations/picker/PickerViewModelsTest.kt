@@ -1,5 +1,7 @@
 package app.moneytracker.feature.operations.picker
 
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneytracker.core.database.DatabasePlatform
@@ -183,5 +185,35 @@ class PickerViewModelsTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN create tapped twice while the first is running EXPECT one payee created`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = PayeePickerViewModel(payees, application.koin.get(), categories, application.koin.get<Clock>(), OperationKind.EXPENSE)
+        val first = async { viewModel.create("Pizza") }
+        val second = async { viewModel.create("Pizza") }
+
+        // Do
+        awaitAll(first, second)
+        val actual = payees.observePayees().first().map { it.name }
+
+        // Check
+        assertEquals(listOf("Pizza"), actual)
+    }
+
+    @Test
+    fun `WHEN create tapped twice while the first is running EXPECT one tag created`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = TagPickerViewModel(tags, application.koin.get(), emptySet())
+        val first = async { viewModel.create("Trip") }
+        val second = async { viewModel.create("Trip") }
+
+        // Do
+        awaitAll(first, second)
+        val actual = tags.observeTags().first().map { it.name }
+
+        // Check
+        assertEquals(listOf("Trip"), actual)
     }
 }

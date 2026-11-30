@@ -93,4 +93,30 @@ class CategoryFormTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN category keeps its existing archived parent EXPECT the form is valid`() {
+        // Prepare
+        val form = CategoryForm(name = "Cafe", kind = CategoryKind.EXPENSE, parentId = oldId)
+        val expected = CategoryFormResult.Valid(CategoryInput(oldId, "Cafe", CategoryKind.EXPENSE, false, 0, DEFAULT_CATEGORY_ICON))
+
+        // Do
+        val actual = form.validate(categories + oldCategory, originalParentId = oldId)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category moves to a new incompatible parent EXPECT parent not allowed error`() {
+        // Prepare
+        val form = CategoryForm(name = "Cafe", kind = CategoryKind.EXPENSE, parentId = salaryId)
+        val expected = CategoryFormResult.Invalid(CategoryFormError.ParentNotAllowed)
+
+        // Do
+        val actual = form.validate(categories + oldCategory, originalParentId = oldId)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

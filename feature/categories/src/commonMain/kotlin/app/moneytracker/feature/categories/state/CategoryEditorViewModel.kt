@@ -48,6 +48,10 @@ class CategoryEditorViewModel(
 ) : ViewModel() {
     private val form = MutableStateFlow<CategoryForm?>(null)
     private val notFound = MutableStateFlow(false)
+    private var originalParentId: CategoryId? = null
+
+    /** Set when a save starts; cleared only if it failed, so a repeat during or after a successful save is ignored. */
+    private var saving = false
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
 
@@ -62,6 +66,7 @@ class CategoryEditorViewModel(
                 if (category == null) {
                     notFound.value = true
                 } else {
+                    originalParentId = category.parentId
                     form.value = CategoryForm(
                         name = category.name,
                         kind = category.kind,
@@ -86,7 +91,7 @@ class CategoryEditorViewModel(
             else -> CategoryEditorState.Ready(
                 form = current,
                 isEdit = categoryId != null,
-                parents = CategoryForm.parentCandidates(all, current.kind, categoryId),
+                parents = CategoryForm.parentCandidates(all, current.kind, categoryId, keep = originalParentId),
                 hasChildren = categoryId != null && all.any { it.parentId == categoryId },
             )
         }
@@ -102,7 +107,7 @@ class CategoryEditorViewModel(
             form.update { current ->
                 current?.copy(
                     kind = value,
-                    parentId = current.parentId.takeIf { id -> all.any { it.id == id && CategoryForm.isAllowedParent(it, value) } },
+                    parentId = current.parentId.takeIf { id -> id == originalParentId || all.any { it.id == id && CategoryForm.isAllowedParent(it, value) } },
                 )
             }
         }
@@ -114,14 +119,20 @@ class CategoryEditorViewModel(
 
     fun save() {
         val current = form.value ?: return
+        if (saving) return
+        saving = true
         viewModelScope.launch {
             val all = categories.observeCategories(includeArchived = true).first()
-            when (val result = current.validate(all, categoryId)) {
-                is CategoryFormResult.Invalid -> messageChannel.send(result.error.text)
+            when (val result = current.validate(all, categoryId, originalParentId)) {
+                is CategoryFormResult.Invalid -> {
+                    saving = false
+                    messageChannel.send(result.error.text)
+                }
                 is CategoryFormResult.Valid -> try {
                     if (categoryId == null) categories.create(result.input) else categories.update(categoryId, result.input)
                     closedChannel.send(Unit)
                 } catch (error: DomainException) {
+                    saving = false
                     messageChannel.send(CategoryMessages.saveCategory(error, hasParent = current.parentId != null))
                 }
             }

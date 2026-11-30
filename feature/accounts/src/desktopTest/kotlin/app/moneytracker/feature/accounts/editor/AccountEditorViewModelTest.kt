@@ -160,4 +160,20 @@ class AccountEditorViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN save is repeated EXPECT one account created`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        val expected = 1
+
+        // Do
+        viewModel.save(cardForm)
+        viewModel.save(cardForm)
+        advanceUntilIdle()
+        val actual = accounts.observeAccounts().first().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

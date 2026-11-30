@@ -46,6 +46,9 @@ internal class PayeePickerViewModel(
     private val today = RatesCalendar.today(clock)
     private val messageChannel = Channel<String>(Channel.BUFFERED)
 
+    /** A second tap on «Создать» while the first one is still being saved is ignored. */
+    private var creating = false
+
     private val allItems: Flow<List<PayeeItem>> = combine(
         payees.observePayees(),
         operations.observeOperations(),
@@ -76,6 +79,8 @@ internal class PayeePickerViewModel(
 
     /** An existing payee with this name (case-insensitive) is returned instead of a duplicate. */
     suspend fun create(name: String): PayeePick? {
+        if (creating) return null
+        creating = true
         val clean = name.trim()
         try {
             val existing = payees.findByName(clean)
@@ -87,6 +92,8 @@ internal class PayeePickerViewModel(
         } catch (error: DomainException.InvalidInput) {
             messageChannel.send(ENTER_NAME_MESSAGE)
             return null
+        } finally {
+            creating = false
         }
     }
 

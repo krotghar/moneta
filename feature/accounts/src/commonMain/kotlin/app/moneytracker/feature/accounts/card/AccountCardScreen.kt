@@ -23,6 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.moneytracker.core.designsystem.component.Amount
@@ -47,6 +49,7 @@ import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
 
 /** Card of an account (`AccountEditorRoute(id)`): balance, budget flag, recent operations, editing. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun AccountCardScreen(navigator: Navigator, accountId: String) {
     val id = runCatching { AccountId(Uuid.parse(accountId)) }.getOrNull()
@@ -64,6 +67,7 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
             AccountCardUiState.Loading -> Unit
             AccountCardUiState.NotFound -> NotFoundContent(navigator::navigateBack)
             is AccountCardUiState.Content -> if (current.editing) {
+                BackHandler(enabled = true) { viewModel.cancelEdit() }
                 AccountFormContent(
                     title = "Изменить счёт",
                     initial = current.form,

@@ -1,5 +1,6 @@
 package app.moneytracker.feature.budget.ui
 
+import app.moneytracker.core.designsystem.mapping.categoryColorOf
 import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.model.category.CategoryId
 import kotlinx.datetime.LocalDate
@@ -46,11 +47,8 @@ internal object RuDates {
     }
 }
 
-/** Palette slot of a category: its stored colour when set, otherwise a stable slot from the id. */
-internal fun categoryColor(color: Int?, id: CategoryId): CategoryColor {
-    val entries = CategoryColor.entries
-    return entries[(color ?: id.hashCode()).mod(entries.size)]
-}
+/** Palette slot of a category, by the shared rule of the design system (slot index, imported colour or id). */
+internal fun categoryColor(color: Int?, id: CategoryId): CategoryColor = categoryColorOf(color, id)
 
 internal fun categoryIcon(icon: String?): String = icon ?: DEFAULT_CATEGORY_ICON
 

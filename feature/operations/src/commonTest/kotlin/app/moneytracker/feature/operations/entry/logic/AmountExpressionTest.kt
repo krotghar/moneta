@@ -363,4 +363,31 @@ class AmountExpressionTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN expression truncated to fewer minor digits EXPECT extra fraction dropped in every operand`() {
+        // Prepare
+        val keys = listOf(one, comma, two, three, plus, five, comma, nine)
+        val start = keys.fold(AmountExpression()) { expression, key -> expression.apply(key, 2) }
+        val expected = "1,2 + 5,9"
+
+        // Do
+        val actual = start.truncated(1).display
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expression truncated to zero minor digits EXPECT integers only`() {
+        // Prepare
+        val start = AmountExpression.ofMinor(799, 2)
+        val expected = "7"
+
+        // Do
+        val actual = start.truncated(0).display
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

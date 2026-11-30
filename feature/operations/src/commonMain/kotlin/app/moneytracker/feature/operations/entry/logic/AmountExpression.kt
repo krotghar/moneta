@@ -37,6 +37,18 @@ internal data class AmountExpression(
 
     fun cleared(): AmountExpression = AmountExpression()
 
+    /** The expression as it will be stored for a currency with [minorDigits] fraction digits. */
+    fun truncated(minorDigits: Int): AmountExpression = copy(
+        operands = operands.map { operand ->
+            val comma = operand.indexOf(',')
+            when {
+                comma < 0 -> operand
+                minorDigits <= 0 -> operand.substring(0, comma)
+                else -> operand.substring(0, comma + 1) + operand.substring(comma + 1).take(minorDigits)
+            }
+        },
+    )
+
     fun apply(key: KeypadKey, minorDigits: Int): AmountExpression = when (key) {
         is KeypadKey.Digit -> appendDigit(key.value, minorDigits)
         KeypadKey.TripleZero -> if (last == "" || last == "0") this else appendDigit(0, minorDigits)

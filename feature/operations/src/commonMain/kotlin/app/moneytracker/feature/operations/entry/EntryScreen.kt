@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -81,6 +82,7 @@ private enum class EntryPage { Main, Categories, Payee, Tags }
 
 private val kindOptions = listOf("Расход", "Доход", "Перевод")
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun EntryRoute(navigator: Navigator, operationId: String?) {
     val viewModel = koinViewModel<EntryViewModel> { parametersOf(operationId?.let { OperationId(Uuid.parse(it)) }) }
@@ -91,6 +93,8 @@ internal fun EntryRoute(navigator: Navigator, operationId: String?) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
         launch { viewModel.closed.collect { navigator.navigateBack() } }
     }
+
+    BackHandler(enabled = page != EntryPage.Main) { page = EntryPage.Main }
 
     val ready = state as? EntryUiState.Ready
     when {

@@ -110,14 +110,17 @@ internal fun AccountFormContent(
             Labeled("Дата начала") {
                 LinkField("calendar_today", fullDate(form.startDate), { datePickerOpen = true })
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Учитывать в бюджете",
-                    style = MoneyTrackerTheme.typography.titleMedium,
-                    color = colors.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(checked = form.inBudget, onCheckedChange = { form = form.copy(inBudget = it) })
+            // An existing account changes the flag only in its card, where P7 asks for confirmation.
+            if (onArchiveToggle == null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Учитывать в бюджете",
+                        style = MoneyTrackerTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(checked = form.inBudget, onCheckedChange = { form = form.copy(inBudget = it) })
+                }
             }
             if (onArchiveToggle != null) {
                 MtButton(

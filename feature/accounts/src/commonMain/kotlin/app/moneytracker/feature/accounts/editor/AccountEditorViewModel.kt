@@ -34,6 +34,9 @@ class AccountEditorViewModel(
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
 
+    /** True while a save runs and after it succeeded: a repeated tap must not create a second account. */
+    private var saving = false
+
     val state: StateFlow<AccountEditorUiState> = settings.observeBudgetSettings()
         .map { AccountEditorUiState.Ready(AccountForm.blank(it.mainCurrency ?: RatesCalendar.AMD, RatesCalendar.today(clock))) as AccountEditorUiState }
         .distinctUntilChanged()
@@ -45,14 +48,19 @@ class AccountEditorViewModel(
     val closed: Flow<Unit> = closedChannel.receiveAsFlow()
 
     fun save(form: AccountForm) {
+        if (saving) return
         when (val result = form.validate()) {
             is AccountFormResult.Invalid -> messageChannel.trySend(result.errors.first().text)
-            is AccountFormResult.Valid -> viewModelScope.launch {
-                try {
-                    accounts.create(result.input)
-                    closedChannel.send(Unit)
-                } catch (error: DomainException) {
-                    messageChannel.send(AccountErrors.forSave(error))
+            is AccountFormResult.Valid -> {
+                saving = true
+                viewModelScope.launch {
+                    try {
+                        accounts.create(result.input)
+                        closedChannel.send(Unit)
+                    } catch (error: DomainException) {
+                        saving = false
+                        messageChannel.send(AccountErrors.forSave(error))
+                    }
                 }
             }
         }

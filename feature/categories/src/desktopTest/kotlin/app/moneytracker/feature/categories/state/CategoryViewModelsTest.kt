@@ -205,4 +205,45 @@ class CategoryViewModelsTest {
         // Check
         assertEquals(listOf("Salary"), actual)
     }
+
+    @Test
+    fun `WHEN save tapped twice EXPECT one category created and one close`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = CategoryEditorViewModel(categories, null, null, null)
+        val closes = mutableListOf<Unit>()
+        backgroundScope.launch { viewModel.state.collect {} }
+        backgroundScope.launch { viewModel.closed.collect { closes.add(it) } }
+        advanceUntilIdle()
+        viewModel.setName("Snacks")
+
+        // Do
+        viewModel.save()
+        viewModel.save()
+        advanceUntilIdle()
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = categories.observeCategories().first().filter { !it.isSystem }.size to closes.size
+
+        // Check
+        assertEquals(1 to 1, actual)
+    }
+
+    @Test
+    fun `WHEN category with an archived parent is saved EXPECT the parent is kept`() = runTest(dispatcher) {
+        // Prepare
+        val old = categories.create(CategoryInput(null, "Old", CategoryKind.EXPENSE, true, null, null))
+        val child = categories.create(CategoryInput(old, "Child", CategoryKind.EXPENSE, false, null, null))
+        val viewModel = CategoryEditorViewModel(categories, child, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setName("Renamed")
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = categories.observeCategories().first().single { it.id == child }.let { it.name to it.parentId }
+
+        // Check
+        assertEquals("Renamed" to old, actual)
+    }
 }

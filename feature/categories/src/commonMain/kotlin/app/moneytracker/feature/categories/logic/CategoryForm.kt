@@ -39,14 +39,20 @@ data class CategoryForm(
 ) {
     /**
      * [editing] is the id of the category being edited (it cannot be its own parent); [categories] are all
-     * categories, the parent is looked up there.
+     * categories, the parent is looked up there. [originalParentId] is the parent the category already has:
+     * an existing link is kept even if the parent is archived or of another kind (after an import), a new one
+     * must be allowed.
      */
-    fun validate(categories: List<Category>, editing: CategoryId? = null): CategoryFormResult {
+    fun validate(
+        categories: List<Category>,
+        editing: CategoryId? = null,
+        originalParentId: CategoryId? = null,
+    ): CategoryFormResult {
         if (name.isBlank()) return CategoryFormResult.Invalid(CategoryFormError.NoName)
         if (parentId != null) {
             if (parentId == editing) return CategoryFormResult.Invalid(CategoryFormError.ParentIsSelf)
             val parent = categories.firstOrNull { it.id == parentId }
-            if (parent == null || !isAllowedParent(parent, kind)) {
+            if (parent == null || (parentId != originalParentId && !isAllowedParent(parent, kind))) {
                 return CategoryFormResult.Invalid(CategoryFormError.ParentNotAllowed)
             }
         }
@@ -67,9 +73,14 @@ data class CategoryForm(
         fun isAllowedParent(parent: Category, kind: CategoryKind): Boolean =
             parent.parentId == null && !parent.isSystem && (parent.kind == kind || parent.kind == CategoryKind.BOTH)
 
-        fun parentCandidates(categories: List<Category>, kind: CategoryKind, editing: CategoryId?): List<Category> =
+        fun parentCandidates(
+            categories: List<Category>,
+            kind: CategoryKind,
+            editing: CategoryId?,
+            keep: CategoryId? = null,
+        ): List<Category> =
             categories
-                .filter { !it.archived && it.id != editing && isAllowedParent(it, kind) }
+                .filter { it.id == keep || (!it.archived && it.id != editing && isAllowedParent(it, kind)) }
                 .sortedBy { it.name.lowercase() }
     }
 }

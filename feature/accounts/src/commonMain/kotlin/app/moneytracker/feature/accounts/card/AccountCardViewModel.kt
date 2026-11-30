@@ -78,6 +78,7 @@ class AccountCardViewModel(
     private val local = MutableStateFlow(CardLocal())
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
+    private var busy = false
 
     private val data: Flow<CardData> = combine(
         accounts.observeAccount(accountId),
@@ -149,12 +150,15 @@ class AccountCardViewModel(
 
     fun cancelEdit() = local.update { it.copy(editing = false) }
 
+    /** Saves the edited fields; the budget flag and archive state are not taken from the form (P7 goes through the switch). */
     fun save(form: AccountForm) {
+        if (busy) return
         when (val result = form.validate()) {
             is AccountFormResult.Invalid -> messageChannel.trySend(result.errors.first().text)
-            is AccountFormResult.Valid -> viewModelScope.launch {
-                write { accounts.update(accountId, result.input) }?.let { return@launch }
-                local.update { it.copy(editing = false) }
+            is AccountFormResult.Valid -> exclusively {
+                val account = accounts.observeAccount(accountId).first() ?: return@exclusively
+                val input = result.input.copy(inBudget = account.inBudget, archived = account.archived)
+                if (write { accounts.update(accountId, input) } == null) local.update { it.copy(editing = false) }
             }
         }
     }
@@ -175,9 +179,22 @@ class AccountCardViewModel(
     }
 
     private fun setArchived(archived: Boolean) {
-        viewModelScope.launch {
-            val account = accounts.observeAccount(accountId).first() ?: return@launch
+        exclusively {
+            val account = accounts.observeAccount(accountId).first() ?: return@exclusively
             write { accounts.update(accountId, account.toInput(archived = archived)) }
+        }
+    }
+
+    /** Runs [action] unless another save or archive is in progress; a second call meanwhile is ignored. */
+    private fun exclusively(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            try {
+                action()
+            } finally {
+                busy = false
+            }
         }
     }
 

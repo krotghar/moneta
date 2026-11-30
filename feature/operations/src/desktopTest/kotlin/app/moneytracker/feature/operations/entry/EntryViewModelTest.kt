@@ -53,6 +53,8 @@ private val cardInput = AccountInput("Card", AccountType.CARD, AMD, true, false,
 private val cashInput = AccountInput("Cash", AccountType.CASH, AMD, true, false, 0, today, null)
 private val depositInput = AccountInput("Deposit", AccountType.DEPOSIT, AMD, false, false, 0, today, null)
 private val usdInput = AccountInput("USD card", AccountType.CARD, USD, true, false, 0, today, null)
+private val JPY = CurrencyCode("JPY")
+private val jpyInput = AccountInput("JPY card", AccountType.CARD, JPY, true, false, 0, today, null)
 private val foodInput = CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null)
 private val taxiInput = CategoryInput(null, "Taxi", CategoryKind.EXPENSE, false, null, null)
 private val fixedClock = object : Clock {
@@ -326,6 +328,51 @@ class EntryViewModelTest {
         viewModel.save()
         advanceUntilIdle()
         val actual = viewModel.messages.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN saved twice in a row EXPECT one operation and one closed event`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val closedEvents = mutableListOf<Unit>()
+        backgroundScope.launch { viewModel.closed.collect { closedEvents.add(it) } }
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = 1 to 1
+
+        // Do
+        viewModel.onKey(KeypadKey.Digit(5))
+        viewModel.save()
+        viewModel.save()
+        advanceUntilIdle()
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().size to closedEvents.size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account with fewer minor digits chosen EXPECT typed fraction trimmed on screen`() = runTest(dispatcher) {
+        // Prepare
+        val usd = accounts.create(usdInput)
+        val jpy = accounts.create(jpyInput)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectAccount(usd)
+        listOf(KeypadKey.Digit(7), KeypadKey.Comma, KeypadKey.Digit(9), KeypadKey.Digit(9)).forEach { viewModel.onKey(it) }
+        val expected = "7"
+
+        // Do
+        viewModel.selectAccount(jpy)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.value
 
         // Check
         assertEquals(expected, actual)

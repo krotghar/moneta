@@ -250,4 +250,39 @@ class AccountCardViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN account with operations edited with other budget flag in form EXPECT flag unchanged`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        operations.create(expense(id))
+        val viewModel = viewModel(id)
+        val form = AccountForm.of(accounts.observeAccount(id).first()!!).copy(name = "Вклад 2", inBudget = false)
+        val expected = true
+
+        // Do
+        viewModel.save(form)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.inBudget
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edited account saved EXPECT name changed`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val viewModel = viewModel(id)
+        val form = AccountForm.of(accounts.observeAccount(id).first()!!).copy(name = "Вклад 2")
+        val expected = "Вклад 2"
+
+        // Do
+        viewModel.save(form)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.name
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
