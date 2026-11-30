@@ -1,0 +1,53 @@
+pluginManagement {
+    includeBuild("build-logic")
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+    }
+}
+
+rootProject.name = "money-tracker"
+
+enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
+
+include(":composeApp")
+include(":androidApp")
+include(":desktopApp")
+
+include(":core:model")
+include(":core:database")
+include(":core:navigation")
+include(":core:designsystem")
+include(":core:rates")
+include(":core:budget")
+
+include(":feature:operations")
+include(":feature:accounts")
+include(":feature:categories")
+include(":feature:currency")
+include(":feature:budget")
+include(":feature:import")
+include(":feature:backup")
+
+include(":import:zenmoney")

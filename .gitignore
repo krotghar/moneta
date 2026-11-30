@@ -1,0 +1,51 @@
+# Gradle / Kotlin
+.gradle/
+build/
+.kotlin/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local configuration
+local.properties
+*.local.properties
+secrets.properties
+.env
+.env.*
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.fleet/
+.vscode/
+out/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Android
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Secrets and personal financial data (keep them in ~/.money-tracker-private/)
+.money-tracker-private/
+*.token
+*.pem
+*.key
+*.p12
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.backup
+
+# Claude Code local state
+.claude/worktrees/
+.claude/settings.local.json
