@@ -20,24 +20,22 @@ internal object TransferRate {
      * `1 $ = 387,50 ֏`. `null` while an amount is empty or the currencies are the same.
      */
     fun text(from: Money, to: Money): String? {
-        if (from.currency == to.currency || from.amountMinor <= 0 || to.amountMinor <= 0) return null
-        val fromScale = pow10(CurrencyMinorUnits.of(from.currency))
-        val toScale = pow10(CurrencyMinorUnits.of(to.currency))
-        val toWhole = multiplyOrNull(to.amountMinor, fromScale) ?: return null
-        val fromWhole = multiplyOrNull(from.amountMinor, toScale) ?: return null
-        val fromCostsMore = toWhole >= fromWhole
-        val rate = if (fromCostsMore) FixedDecimal.ofRatio(toWhole, fromWhole) else FixedDecimal.ofRatio(fromWhole, toWhole)
+        val (rate, fromCostsMore) = rateOf(from, to) ?: return null
         val (unit, other) = if (fromCostsMore) from.currency to to.currency else to.currency to from.currency
         return "1$NBSP${currencySymbol(unit)} = ${formatRate(rate)}$NBSP${currencySymbol(other)}"
     }
 
     /** Only the number of the rate of [text]: `387,50`; `null` in the same cases. */
-    fun number(from: Money, to: Money): String? {
+    fun number(from: Money, to: Money): String? = rateOf(from, to)?.let { formatRate(it.first) }
+
+    /** The rate and whether the unit of the [from] currency is the dearer one; `null` as in [text]. */
+    private fun rateOf(from: Money, to: Money): Pair<FixedDecimal, Boolean>? {
         if (from.currency == to.currency || from.amountMinor <= 0 || to.amountMinor <= 0) return null
         val toWhole = multiplyOrNull(to.amountMinor, pow10(CurrencyMinorUnits.of(from.currency))) ?: return null
         val fromWhole = multiplyOrNull(from.amountMinor, pow10(CurrencyMinorUnits.of(to.currency))) ?: return null
-        val rate = if (toWhole >= fromWhole) FixedDecimal.ofRatio(toWhole, fromWhole) else FixedDecimal.ofRatio(fromWhole, toWhole)
-        return formatRate(rate)
+        val fromCostsMore = toWhole >= fromWhole
+        val rate = if (fromCostsMore) FixedDecimal.ofRatio(toWhole, fromWhole) else FixedDecimal.ofRatio(fromWhole, toWhole)
+        return rate to fromCostsMore
     }
 
     /** Hint under the second field: what the rate of the day would give and how far the typed amount is from it. */

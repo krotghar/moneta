@@ -32,7 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -113,13 +113,17 @@ internal class OperationsFeedViewModel(
         val rates: FeedRates? = null,
     )
 
-    /** Emits again whenever a rate of a foreign account currency changes, with a table loaded for that moment. */
+    /**
+     * Emits again whenever the latest rate of a currency involved changes, with a table loaded for that moment.
+     * The table holds the foreign account currencies and the main one: a conversion goes through AMD.
+     */
     private fun withRates(ref: Reference): Flow<Reference> {
         val main = ref.mainCurrency ?: return flowOf(ref)
-        val currencies = ref.accounts.map { it.currency }.toSet() - main
-        if (currencies.isEmpty()) return flowOf(ref)
-        val changes = currencies.map { exchangeRates.observeRates(it, RatesCalendar.AMD, EARLIEST_RATE, LATEST_RATE) }
-        return combine(changes) { }.map {
+        val foreign = ref.accounts.map { it.currency }.toSet() - main
+        if (foreign.isEmpty()) return flowOf(ref)
+        val currencies = foreign + main
+        val changes = (currencies - RatesCalendar.AMD).map { exchangeRates.observeRateOnOrBefore(it, RatesCalendar.AMD, LATEST_RATE) }
+        return combine(changes) { }.mapLatest {
             val table = rateConverter.table(currencies, RatesCalendar.today(clock))
             Reference(ref.accounts, ref.categories, ref.payees, ref.tags, ref.mainCurrency, table::convert)
         }
@@ -189,7 +193,6 @@ internal class OperationsFeedViewModel(
 
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
-        val EARLIEST_RATE = LocalDate(1900, 1, 1)
         val LATEST_RATE = LocalDate(2100, 1, 1)
         const val ALL_ACCOUNTS = "Все счета"
         const val CATEGORY = "Категория"

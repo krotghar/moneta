@@ -120,4 +120,28 @@ class TransferRateTest {
         // Check
         assertNull(actual)
     }
+
+    @Test
+    fun `WHEN number of the rate asked EXPECT only formatted rate`() {
+        // Prepare
+        val expected = "387,50"
+
+        // Do
+        val actual = TransferRate.number(Money(500_00, USD), Money(193_750_00, AMD))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN number of the rate overflows EXPECT null`() {
+        // Prepare
+        val from = Money(Long.MAX_VALUE, USD)
+
+        // Do
+        val actual = TransferRate.number(from, Money(193_750_00, AMD))
+
+        // Check
+        assertNull(actual)
+    }
 }

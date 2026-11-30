@@ -230,4 +230,25 @@ class OperationsFeedViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN main currency is not AMD EXPECT foreign row converted through AMD into the main currency`() = runTest(dispatcher) {
+        // Prepare
+        val euroCard = accounts.create(AccountInput("Карта EUR", AccountType.CARD, CurrencyCode("EUR"), true, false, 0, LocalDate(2026, 1, 1), null))
+        koin.get<SettingsRepository>().setMainCurrency(CurrencyCode("USD"))
+        operations.create(OperationInput(november30, OperationDetails.Expense(euroCard, 1_000, null, null), null, emptySet()))
+        val rates = koin.get<ExchangeRateRepository>()
+        rates.upsert(ExchangeRateInput(november30, CurrencyCode("USD"), dram, FixedDecimal.parse("400"), RateSource.MANUAL))
+        rates.upsert(ExchangeRateInput(november30, CurrencyCode("EUR"), dram, FixedDecimal.parse("440"), RateSource.MANUAL))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = Money(1_100, CurrencyCode("USD"))
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).days.single().rows.single().secondary
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

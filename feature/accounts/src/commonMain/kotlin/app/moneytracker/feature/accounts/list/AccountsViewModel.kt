@@ -2,8 +2,6 @@ package app.moneytracker.feature.accounts.list
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.moneytracker.core.model.account.Account
-import app.moneytracker.core.model.account.AccountBalance
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.ExchangeRateRepository
@@ -17,8 +15,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.flow.mapLatest
@@ -50,8 +46,8 @@ class AccountsViewModel(
         accounts.observeAccounts(includeArchived = true),
         accounts.observeBalances(),
         settings.observeBudgetSettings(),
-    ) { accountList, balanceList, budgetSettings -> Triple(accountList, balanceList, budgetSettings.mainCurrency) }
-        .flatMapLatest { snapshot -> ratesChanges(snapshot).map { snapshot } }
+        rateWrites(),
+    ) { accountList, balanceList, budgetSettings, _ -> Triple(accountList, balanceList, budgetSettings.mainCurrency) }
         .mapLatest { (accountList, balanceList, chosenMain) ->
             val main = chosenMain ?: RatesCalendar.AMD
             val today = RatesCalendar.today(clock)
@@ -66,16 +62,16 @@ class AccountsViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), AccountsUiState.Loading)
 
-    /** Emits whenever a stored rate of a currency the screen converts changes, so totals are recounted. */
-    private fun ratesChanges(snapshot: Triple<List<Account>, List<AccountBalance>, CurrencyCode?>): Flow<Unit> {
-        val currencies = snapshot.first.filter { !it.archived }.map { it.currency }.toSet() +
-            (snapshot.third ?: RatesCalendar.AMD) - RatesCalendar.AMD
-        if (currencies.isEmpty()) return flowOf(Unit)
-        val today = RatesCalendar.today(clock)
-        return combine(currencies.map { exchangeRates.observeRates(it, RatesCalendar.AMD, EARLIEST, today) }) { }
-    }
+    /**
+     * Fires on every write to the rates table (SQLDelight notifies per table), so totals are recounted when a
+     * rate arrives. The watched row is a fixed, practically empty lookup: one cheap query, whatever the
+     * currencies and balances are; `mapLatest` above merges a burst of writes into one recount.
+     */
+    private fun rateWrites(): Flow<Unit> =
+        exchangeRates.observeRateOnOrBefore(WATCHED_CURRENCY, RatesCalendar.AMD, EARLIEST).map { }
 }
 
+private val WATCHED_CURRENCY = CurrencyCode("USD")
 private val EARLIEST = LocalDate(1900, 1, 1)
 
 private const val STOP_TIMEOUT_MILLIS = 5_000L

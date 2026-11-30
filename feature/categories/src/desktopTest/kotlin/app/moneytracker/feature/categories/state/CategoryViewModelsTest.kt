@@ -35,6 +35,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 private val foodInput = CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null)
 private val transportInput = CategoryInput(null, "Transport", CategoryKind.EXPENSE, false, null, null)
@@ -245,5 +246,23 @@ class CategoryViewModelsTest {
 
         // Check
         assertEquals("Renamed" to old, actual)
+    }
+
+    @Test
+    fun `WHEN kind of a subcategory is changed to an incompatible one EXPECT the parent is dropped`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val cafe = categories.create(CategoryInput(food, "Cafe", CategoryKind.EXPENSE, false, null, null))
+        val viewModel = CategoryEditorViewModel(categories, cafe, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.setKind(CategoryKind.INCOME)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).form.parentId
+
+        // Check
+        assertNull(actual)
     }
 }

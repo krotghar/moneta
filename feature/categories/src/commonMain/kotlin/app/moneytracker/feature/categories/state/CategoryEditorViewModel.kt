@@ -49,6 +49,7 @@ class CategoryEditorViewModel(
     private val form = MutableStateFlow<CategoryForm?>(null)
     private val notFound = MutableStateFlow(false)
     private var originalParentId: CategoryId? = null
+    private var originalKind: CategoryKind? = null
 
     /** Set when a save starts; cleared only if it failed, so a repeat during or after a successful save is ignored. */
     private var saving = false
@@ -67,6 +68,7 @@ class CategoryEditorViewModel(
                     notFound.value = true
                 } else {
                     originalParentId = category.parentId
+                    originalKind = category.kind
                     form.value = CategoryForm(
                         name = category.name,
                         kind = category.kind,
@@ -91,7 +93,7 @@ class CategoryEditorViewModel(
             else -> CategoryEditorState.Ready(
                 form = current,
                 isEdit = categoryId != null,
-                parents = CategoryForm.parentCandidates(all, current.kind, categoryId, keep = originalParentId),
+                parents = CategoryForm.parentCandidates(all, current.kind, categoryId, keep = keptParent(current.kind)),
                 hasChildren = categoryId != null && all.any { it.parentId == categoryId },
             )
         }
@@ -107,7 +109,7 @@ class CategoryEditorViewModel(
             form.update { current ->
                 current?.copy(
                     kind = value,
-                    parentId = current.parentId.takeIf { id -> id == originalParentId || all.any { it.id == id && CategoryForm.isAllowedParent(it, value) } },
+                    parentId = current.parentId.takeIf { id -> id == keptParent(value) || all.any { it.id == id && CategoryForm.isAllowedParent(it, value) } },
                 )
             }
         }
@@ -123,7 +125,7 @@ class CategoryEditorViewModel(
         saving = true
         viewModelScope.launch {
             val all = categories.observeCategories(includeArchived = true).first()
-            when (val result = current.validate(all, categoryId, originalParentId)) {
+            when (val result = current.validate(all, categoryId, keptParent(current.kind))) {
                 is CategoryFormResult.Invalid -> {
                     saving = false
                     messageChannel.send(result.error.text)
@@ -150,6 +152,9 @@ class CategoryEditorViewModel(
             }
         }
     }
+
+    /** The parent the category already has is exempt from the kind check only while the kind stays the original one. */
+    private fun keptParent(kind: CategoryKind): CategoryId? = originalParentId.takeIf { kind == originalKind }
 
     private fun change(transform: (CategoryForm) -> CategoryForm) {
         form.update { it?.let(transform) }

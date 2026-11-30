@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -29,6 +30,7 @@ fun App(
     databasePlatform: DatabasePlatform,
     platformModules: List<Module> = emptyList(),
     darkTheme: Boolean? = null,
+    onDarkThemeResolved: (Boolean) -> Unit = {},
 ) {
     KoinApplication(
         configuration = koinConfiguration {
@@ -39,17 +41,19 @@ fun App(
         LaunchedEffect(ratesRefresher) { ratesRefresher.refreshIfStale() }
         val themePreference = koinInject<ThemePreference>()
         val themeMode by remember(themePreference) { themePreference.observe() }
-            .collectAsState(themePreference.cached() ?: ThemeMode.System)
+            .collectAsState(themePreference.cached())
         val systemDark = isSystemInDarkTheme()
         // An explicit `darkTheme` (the desktop `--theme` option) overrides the stored choice.
         val dark = darkTheme ?: when (themeMode) {
-            ThemeMode.System -> systemDark
+            null, ThemeMode.System -> systemDark
             ThemeMode.Light -> false
             ThemeMode.Dark -> true
         }
+        SideEffect { onDarkThemeResolved(dark) }
         MoneyTrackerTheme(darkTheme = dark) {
             Surface(modifier = Modifier.fillMaxSize(), color = MoneyTrackerTheme.colors.surface) {
-                AppShell()
+                // Until the stored mode is read, show only the background: no flash of the wrong theme.
+                if (darkTheme != null || themeMode != null) AppShell()
             }
         }
     }
