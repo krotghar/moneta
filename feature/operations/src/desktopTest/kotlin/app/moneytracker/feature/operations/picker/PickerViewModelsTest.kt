@@ -83,7 +83,7 @@ class PickerViewModelsTest {
     }
 
     @Test
-    fun `WHEN income picker opened EXPECT expense only categories are not listed`() = runTest(dispatcher) {
+    fun `WHEN income picker opened EXPECT expense only categories are not in the income list`() = runTest(dispatcher) {
         // Prepare
         categories.create(foodInput)
         val salary = CategoryInput(null, "Salary", CategoryKind.INCOME, false, null, null)
@@ -98,6 +98,41 @@ class PickerViewModelsTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income picker opened EXPECT expense categories are offered as refund and searchable`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        categories.create(CategoryInput(food, "Cafe", CategoryKind.EXPENSE, false, null, null))
+        categories.create(CategoryInput(null, "Salary", CategoryKind.INCOME, false, null, null))
+        val viewModel = CategoryAllViewModel(categories, CategoryPickMode.Income)
+        backgroundScope.launch { viewModel.state.collect {} }
+        viewModel.setQuery("caf")
+        advanceUntilIdle()
+        val expected = listOf(food to "Food")
+
+        // Do
+        val actual = viewModel.state.value.refundNodes.map { it.parent.id to it.parent.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense picker opened EXPECT no refund group`() = runTest(dispatcher) {
+        // Prepare
+        categories.create(foodInput)
+        categories.create(CategoryInput(null, "Salary", CategoryKind.INCOME, false, null, null))
+        val viewModel = CategoryAllViewModel(categories, CategoryPickMode.Expense)
+        backgroundScope.launch { viewModel.state.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.state.value.refundNodes
+
+        // Check
+        assertEquals(emptyList(), actual)
     }
 
     @Test

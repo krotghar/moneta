@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -61,6 +62,7 @@ import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.operation.OperationKind
 import app.moneytracker.core.model.payee.PayeeId
 import app.moneytracker.core.model.tag.TagId
+import app.moneytracker.feature.operations.picker.logic.CategoryNode
 import app.moneytracker.feature.operations.picker.logic.PayeeItem
 import app.moneytracker.feature.operations.picker.logic.TagItem
 import kotlinx.coroutines.launch
@@ -74,6 +76,40 @@ internal enum class CategoryPickMode { Expense, Income, TransferOptional }
 internal data class PayeePick(val id: PayeeId, val name: String, val categoryId: CategoryId?)
 
 private const val NO_CATEGORY_TITLE = "Без категории"
+
+/** Heading of expense categories offered for an income: the money returns to that envelope (P8). */
+private const val REFUND_HEADING = "Возврат в конверт"
+
+private fun LazyListScope.categoryNodeItems(
+    keyPrefix: String,
+    nodes: List<CategoryNode>,
+    expanded: Set<CategoryId>,
+    selected: CategoryId?,
+    onPick: (CategoryId?) -> Unit,
+    onToggle: (CategoryId) -> Unit,
+) {
+    items(nodes, key = { "$keyPrefix-${it.parent.id.value}" }) { node ->
+        val isOpen = node.expanded || node.parent.id in expanded
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            PickRow(
+                onClick = { onPick(node.parent.id) },
+                leading = { CategoryDot(node.parent) },
+                title = node.parent.name,
+                subtitle = node.subtitle,
+                checked = selected == node.parent.id,
+                modifier = Modifier.weight(1f),
+            )
+            if (node.children.isNotEmpty()) {
+                IconTap(
+                    icon = if (isOpen) "expand_less" else "expand_more",
+                    description = "Подкатегории ${node.parent.name}",
+                    onClick = { onToggle(node.parent.id) },
+                )
+            }
+        }
+        if (isOpen) node.children.forEach { child -> ChildRow(child, selected == child.id) { onPick(child.id) } }
+    }
+}
 
 @Composable
 internal fun CategoryAllPage(
@@ -101,28 +137,12 @@ internal fun CategoryAllPage(
                     )
                 }
             }
-            items(state.nodes, key = { it.parent.id.value.toString() }) { node ->
-                val isOpen = node.expanded || node.parent.id in state.expanded
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    PickRow(
-                        onClick = { onPick(node.parent.id) },
-                        leading = { CategoryDot(node.parent) },
-                        title = node.parent.name,
-                        subtitle = node.subtitle,
-                        checked = selected == node.parent.id,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (node.children.isNotEmpty()) {
-                        IconTap(
-                            icon = if (isOpen) "expand_less" else "expand_more",
-                            description = "Подкатегории ${node.parent.name}",
-                            onClick = { viewModel.toggle(node.parent.id) },
-                        )
-                    }
-                }
-                if (isOpen) node.children.forEach { child -> ChildRow(child, selected == child.id) { onPick(child.id) } }
+            categoryNodeItems("main", state.nodes, state.expanded, selected, onPick, viewModel::toggle)
+            if (state.refundNodes.isNotEmpty()) {
+                item(key = "refund-heading") { SectionTitle(REFUND_HEADING) }
+                categoryNodeItems("refund", state.refundNodes, state.expanded, selected, onPick, viewModel::toggle)
             }
-            if (state.nodes.isEmpty() && !state.isLoading) {
+            if (state.nodes.isEmpty() && state.refundNodes.isEmpty() && !state.isLoading) {
                 item(key = "empty") { EmptyText("Ничего не найдено") }
             }
         }

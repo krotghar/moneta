@@ -18,6 +18,8 @@ internal data class CategoryAllState(
     val isLoading: Boolean = true,
     val query: String = "",
     val nodes: List<CategoryNode> = emptyList(),
+    /** Income mode only: expense categories chosen for a refund; empty otherwise. */
+    val refundNodes: List<CategoryNode> = emptyList(),
     /** Parents the user opened by hand; a search match opens its parent on its own. */
     val expanded: Set<CategoryId> = emptySet(),
 )
@@ -28,6 +30,7 @@ internal class CategoryAllViewModel(
 ) : ViewModel() {
     private val query = MutableStateFlow("")
     private val expanded = MutableStateFlow<Set<CategoryId>>(emptySet())
+    private val refundKinds = if (mode == CategoryPickMode.Income) setOf(CategoryKind.EXPENSE) else emptySet()
     private val allowedKinds = when (mode) {
         CategoryPickMode.Expense, CategoryPickMode.TransferOptional -> setOf(CategoryKind.EXPENSE, CategoryKind.BOTH)
         CategoryPickMode.Income -> setOf(CategoryKind.INCOME, CategoryKind.BOTH)
@@ -42,6 +45,7 @@ internal class CategoryAllViewModel(
             isLoading = false,
             query = text,
             nodes = CategoryTree.build(list, allowedKinds, text),
+            refundNodes = if (refundKinds.isEmpty()) emptyList() else CategoryTree.build(list, refundKinds, text),
             expanded = opened,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), CategoryAllState())
