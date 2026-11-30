@@ -45,9 +45,6 @@ data class EnvelopeDetailsRoute(val categoryId: String, val month: String) : Rou
 data object ImportRoute : Route
 
 @Serializable
-data object ImportRulesRoute : Route
-
-@Serializable
 data object BackupRoute : Route
 
 @Serializable

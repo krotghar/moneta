@@ -6,11 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
+import androidx.compose.ui.backhandler.BackHandler
 import app.moneytracker.core.navigation.Navigator
+import app.moneytracker.feature.imports.ImportUiState
 import app.moneytracker.feature.imports.ImportViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun ImportRouteScreen(navigator: Navigator) {
     val viewModel = koinViewModel<ImportViewModel>()
@@ -32,8 +34,6 @@ internal fun ImportRouteScreen(navigator: Navigator) {
             onFinish = navigator::navigateBack,
         )
     }
-    // TODO(2.1): remove this wrapper once the app root is wrapped in MoneyTrackerTheme.
-    MoneyTrackerTheme {
-        ImportScreen(state, tokenSaveFailed, tokenText, { tokenText = it }, actions)
-    }
+    BackHandler(enabled = state is ImportUiState.RuleSelection, onBack = actions.onBackToToken)
+    ImportScreen(state, tokenSaveFailed, tokenText, { tokenText = it }, actions)
 }
