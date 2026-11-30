@@ -1,0 +1,241 @@
+package app.moneytracker.core.designsystem.component
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.moneytracker.core.designsystem.icon.MtIcon
+import app.moneytracker.core.designsystem.icon.MtIcons
+import app.moneytracker.core.designsystem.theme.CategoryColor
+import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
+import app.moneytracker.core.designsystem.theme.MtShapes
+import app.moneytracker.core.designsystem.theme.Spacing
+import app.moneytracker.core.designsystem.theme.TagColor
+
+/**
+ * Filter chip of the feed and the budget. Selected — `secondary-container` with a check; [dropdown] — an
+ * arrow after the label, the label holds the chosen value («Ноябрь», «Все счета»). [compact] — the 28 high
+ * variant for the filter row above a list ([ChipRow]); it has no check icon.
+ */
+@Composable
+fun MtFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    dropdown: Boolean = false,
+    compact: Boolean = false,
+    leadingIcon: String? = null,
+) {
+    val colors = MoneyTrackerTheme.colors
+    val content = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val iconSize = if (compact) 16.dp else 18.dp
+    ChipSurface(
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        height = if (compact) 28.dp else 32.dp,
+        start = if (compact) Spacing.space2 else Spacing.space3,
+        end = if (compact) Spacing.space1 else Spacing.space3,
+        gap = if (compact) 0.dp else 6.dp,
+        dropdown = dropdown,
+    ) {
+        val leading = leadingIcon ?: if (selected && !compact && !dropdown) "check" else null
+        if (leading != null) MtIcon(leading, size = iconSize, tint = content)
+        Text(
+            label,
+            style = if (compact) MoneyTrackerTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp) else MoneyTrackerTheme.typography.labelLarge,
+            color = content,
+            maxLines = 1,
+        )
+        if (dropdown) MtIcon("arrow_drop_down", size = iconSize, tint = content)
+    }
+}
+
+/** Category chip for filters and a chosen value in forms. A subcategory is written «Продукты / Рынок». */
+@Composable
+fun MtCategoryChip(
+    label: String,
+    icon: String,
+    color: CategoryColor,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MoneyTrackerTheme.colors
+    ChipSurface(selected, onClick, modifier, height = 32.dp, start = Spacing.space1, end = Spacing.space3, gap = 6.dp) {
+        CategoryAvatar(icon, color, size = 24.dp, iconSize = 16.dp)
+        Text(
+            label,
+            style = MoneyTrackerTheme.typography.labelLarge,
+            color = if (selected) colors.onSecondaryContainer else colors.onSurface,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Tag: text and outline in the tag colour, never a fill — fills belong to categories. Shown with `#`. */
+@Composable
+fun MtTagChip(
+    name: String,
+    color: TagColor,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val tint = MoneyTrackerTheme.extendedColors.tag(color)
+    Row(
+        modifier
+            .height(24.dp)
+            .clip(MtShapes.xs)
+            .border(1.dp, tint, MtShapes.xs)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = Spacing.space2),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("#", style = MoneyTrackerTheme.typography.labelMedium, color = tint.copy(alpha = 0.7f))
+        Text(name, style = MoneyTrackerTheme.typography.labelMedium, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Dashed «+ метка» at the end of the tag row. */
+@Composable
+fun MtAddChip(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MoneyTrackerTheme.colors
+    Row(
+        modifier
+            .height(24.dp)
+            .clip(MtShapes.xs)
+            .dashedBorder(1.dp, colors.outlineVariant, MtShapes.xs)
+            .clickable(onClick = onClick)
+            .padding(start = Spacing.space1, end = Spacing.space2),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MtIcon("add", size = 16.dp, tint = colors.onSurfaceVariant)
+        Text(label, style = MoneyTrackerTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** Badge «↻ по плану · 5 дек» on everything that came from a recurring operation and is not posted yet. */
+@Composable
+fun PlannedBadge(text: String, modifier: Modifier = Modifier) {
+    val extended = MoneyTrackerTheme.extendedColors
+    Row(
+        modifier
+            .height(20.dp)
+            .clip(MtShapes.xs)
+            .background(extended.plannedContainer)
+            .padding(start = Spacing.space1, end = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MtIcon(MtIcons.PLANNED, size = 14.dp, tint = extended.onPlannedContainer)
+        Text(
+            text,
+            style = MoneyTrackerTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
+            color = extended.onPlannedContainer,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Grey label «вне бюджета» in the subtitle of an account that is not counted in the budget. */
+@Composable
+fun BudgetLabel(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .height(20.dp)
+            .clip(MtShapes.xs)
+            .background(MoneyTrackerTheme.colors.surfaceContainerHigh)
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = MoneyTrackerTheme.typography.labelSmall.copy(letterSpacing = 0.sp), color = MoneyTrackerTheme.colors.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** Row of chips with a 4 gap that wraps instead of clipping when there is no room. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ChipRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space1),
+        verticalArrangement = Arrangement.spacedBy(Spacing.space1),
+    ) { content() }
+}
+
+/** Round category avatar: pastel `cat-N` background, `on-surface` icon. */
+@Composable
+fun CategoryAvatar(
+    icon: String,
+    color: CategoryColor,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    iconSize: Dp = 24.dp,
+) {
+    Box(
+        modifier.size(size).clip(MtShapes.full).background(MoneyTrackerTheme.extendedColors.category(color)),
+        contentAlignment = Alignment.Center,
+    ) {
+        MtIcon(icon, size = iconSize, tint = MoneyTrackerTheme.colors.onSurface)
+    }
+}
+
+@Composable
+private fun ChipSurface(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    height: Dp,
+    start: Dp,
+    end: Dp,
+    gap: Dp,
+    dropdown: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val colors = MoneyTrackerTheme.colors
+    Row(
+        modifier
+            .height(height)
+            .clip(MtShapes.sm)
+            .background(if (selected) colors.secondaryContainer else Color.Transparent)
+            .border(1.dp, if (selected) colors.secondaryContainer else colors.outlineVariant, MtShapes.sm)
+            .then(
+                if (dropdown) {
+                    Modifier.clickable(role = Role.DropdownList, onClick = onClick)
+                } else {
+                    Modifier.toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() })
+                },
+            )
+            .padding(start = start, end = end),
+        horizontalArrangement = Arrangement.spacedBy(gap),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}

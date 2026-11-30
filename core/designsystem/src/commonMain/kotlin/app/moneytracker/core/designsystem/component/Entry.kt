@@ -1,0 +1,475 @@
+package app.moneytracker.core.designsystem.component
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.moneytracker.core.designsystem.icon.MtIcon
+import app.moneytracker.core.designsystem.theme.CategoryColor
+import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
+import app.moneytracker.core.designsystem.theme.MtShapes
+import app.moneytracker.core.designsystem.theme.Spacing
+import app.moneytracker.core.designsystem.theme.withCurrencyGlyphs
+
+/** Colour of the value in [AmountField]. */
+enum class AmountFieldKind { Expense, Income, Neutral }
+
+/**
+ * Amount field of quick entry, filled only from [Keypad] — the system keyboard never opens. [value] is the
+ * already formatted amount or expression result («18 400»), [currency] — the account currency label («֏ AMD»):
+ * the currency is not switched here, another currency means another account. [compact] — the two 32/40 fields
+ * of a transfer between currencies. [focused] — the field the keypad types into when there are two of them.
+ * [labelContent] replaces the [label] text, e.g. with an account chooser chip.
+ */
+@Composable
+fun AmountField(
+    value: String,
+    currency: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    labelEnd: String? = null,
+    kind: AmountFieldKind = AmountFieldKind.Neutral,
+    compact: Boolean = false,
+    showCaret: Boolean = true,
+    focused: Boolean = false,
+    error: Boolean = false,
+    hint: String? = null,
+    labelContent: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val colors = MoneyTrackerTheme.colors
+    val extended = MoneyTrackerTheme.extendedColors
+    val outline = when {
+        error -> colors.error
+        focused -> colors.primary
+        else -> Color.Transparent
+    }
+    val hero = MoneyTrackerTheme.amountTypography.hero
+    val valueStyle = if (compact) hero.copy(fontSize = 32.sp, lineHeight = 40.sp) else hero
+    val valueColor = when (kind) {
+        AmountFieldKind.Expense -> extended.amountExpense
+        AmountFieldKind.Income -> extended.amountIncome
+        AmountFieldKind.Neutral -> colors.onSurface
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(MtShapes.lg)
+            .background(colors.surfaceContainerLow)
+            .border(2.dp, outline, MtShapes.lg)
+            .padding(horizontal = Spacing.space4, vertical = Spacing.space3),
+        verticalArrangement = Arrangement.spacedBy(Spacing.space1),
+    ) {
+        val labelStyle = MoneyTrackerTheme.typography.labelMedium
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.space1)) {
+                if (labelContent != null) {
+                    labelContent()
+                } else {
+                    Text(withCurrencyGlyphs(label), style = labelStyle, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (labelEnd != null) Text(withCurrencyGlyphs(labelEnd), style = labelStyle, color = colors.onSurfaceVariant, maxLines = 1)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+            AmountText(value, valueStyle, valueColor, Modifier.alignByBaseline())
+            if (showCaret) {
+                val caretHeight = with(LocalDensity.current) { (valueStyle.fontSize * 0.9f).toDp() }
+                Box(Modifier.align(Alignment.CenterVertically).width(2.dp).height(caretHeight).background(colors.primary))
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                withCurrencyGlyphs(currency),
+                style = MoneyTrackerTheme.typography.labelLarge,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.alignByBaseline().padding(horizontal = Spacing.space1),
+            )
+        }
+        if (hint != null) {
+            Text(
+                withCurrencyGlyphs(hint),
+                style = MoneyTrackerTheme.amountTypography.small,
+                color = if (error) colors.error else colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Rate between the two fields of a transfer between currencies; the button swaps the accounts. */
+@Composable
+fun RateLine(
+    text: String,
+    onSwap: () -> Unit,
+    modifier: Modifier = Modifier,
+    swapContentDescription: String = "Поменять счета местами",
+) {
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space2, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(40.dp).clip(MtShapes.full).clickable(role = Role.Button, onClick = onSwap),
+            contentAlignment = Alignment.Center,
+        ) { MtIcon("swap_vert", contentDescription = swapContentDescription, tint = MoneyTrackerTheme.colors.primary) }
+        Text(withCurrencyGlyphs(text), style = MoneyTrackerTheme.amountTypography.small, color = MoneyTrackerTheme.colors.onSurfaceVariant)
+    }
+}
+
+/** Key of [Keypad]. */
+sealed interface KeypadKey {
+    data class Digit(val value: Int) : KeypadKey {
+        init {
+            require(value in 0..9) { "Digit must be 0..9: $value" }
+        }
+    }
+
+    data object Comma : KeypadKey
+
+    /** `000`: amounts in drams are round and large. */
+    data object TripleZero : KeypadKey
+    data object Plus : KeypadKey
+    data object Minus : KeypadKey
+    data object Backspace : KeypadKey
+}
+
+/**
+ * Own keypad of quick entry, 4×4: digits, `,`, `000`, `+` and `−` for expressions, backspace and ✓.
+ * [onDone] saves right away; a long press on backspace calls [onClear].
+ */
+@Composable
+fun Keypad(
+    onKey: (KeypadKey) -> Unit,
+    onDone: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+    doneContentDescription: String = "Сохранить",
+    backspaceContentDescription: String = "Стереть",
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+            DigitKey(1, onKey); DigitKey(2, onKey); DigitKey(3, onKey)
+            Key(KeyStyle.Op, onClick = { onKey(KeypadKey.Backspace) }, onLongClick = onClear, description = backspaceContentDescription) {
+                MtIcon("backspace", tint = it)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+            DigitKey(4, onKey); DigitKey(5, onKey); DigitKey(6, onKey)
+            TextKey("+", KeyStyle.Op) { onKey(KeypadKey.Plus) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+            DigitKey(7, onKey); DigitKey(8, onKey); DigitKey(9, onKey)
+            TextKey("−", KeyStyle.Op) { onKey(KeypadKey.Minus) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+            TextKey(",", KeyStyle.Digit) { onKey(KeypadKey.Comma) }
+            DigitKey(0, onKey)
+            TextKey("000", KeyStyle.Digit) { onKey(KeypadKey.TripleZero) }
+            Key(KeyStyle.Done, onClick = onDone, description = doneContentDescription) { MtIcon("check", size = 32.dp, tint = it) }
+        }
+    }
+}
+
+private enum class KeyStyle { Digit, Op, Done }
+
+@Composable
+private fun RowScope.DigitKey(value: Int, onKey: (KeypadKey) -> Unit) =
+    TextKey(value.toString(), KeyStyle.Digit) { onKey(KeypadKey.Digit(value)) }
+
+@Composable
+private fun RowScope.TextKey(label: String, style: KeyStyle, onClick: () -> Unit) {
+    Key(style, onClick = onClick) { color ->
+        Text(
+            label,
+            style = MoneyTrackerTheme.amountTypography.medium.copy(
+                fontSize = if (style == KeyStyle.Op) 22.sp else 24.sp,
+                lineHeight = 32.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            color = color,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RowScope.Key(
+    style: KeyStyle,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    description: String? = null,
+    content: @Composable (Color) -> Unit,
+) {
+    val colors = MoneyTrackerTheme.colors
+    val (container, contentColor) = when (style) {
+        KeyStyle.Digit -> colors.surfaceContainerHigh to colors.onSurface
+        KeyStyle.Op -> colors.surfaceContainerHighest to colors.onSurfaceVariant
+        KeyStyle.Done -> colors.primary to colors.onPrimary
+    }
+    Box(
+        Modifier
+            .weight(1f)
+            .height(56.dp)
+            .clip(MtShapes.md)
+            .background(container)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .semantics {
+                role = Role.Button
+                if (description != null) contentDescription = description
+            },
+        contentAlignment = Alignment.Center,
+    ) { content(contentColor) }
+}
+
+/** Category of [CategoryPicker]: [key] identifies the selection, the rest is what is drawn. */
+data class CategoryPickerItem(val key: String, val name: String, val icon: String, val color: CategoryColor)
+
+/**
+ * Category grid of quick entry: round 48 icons with a label, 4 per row, recent and frequent first. Shows at
+ * most [maxItems] items (two rows with the last button), the last button «Все» opens the full list.
+ */
+@Composable
+fun CategoryPicker(
+    items: List<CategoryPickerItem>,
+    selectedKey: String?,
+    onSelect: (CategoryPickerItem) -> Unit,
+    onShowAll: () -> Unit,
+    modifier: Modifier = Modifier,
+    allLabel: String = "Все",
+    maxItems: Int = 7,
+) {
+    val cells: List<CategoryPickerItem?> = items.take(maxItems) + null
+    Column(modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.space3)) {
+        cells.chunked(4).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space1)) {
+                row.forEach { item ->
+                    if (item == null) {
+                        MoreCategoryButton(allLabel, onShowAll, Modifier.weight(1f))
+                    } else {
+                        CategoryButton(item.name, item.icon, item.color, item.key == selectedKey, { onSelect(item) }, Modifier.weight(1f))
+                    }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryButton(
+    name: String,
+    icon: String,
+    color: CategoryColor,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val colors = MoneyTrackerTheme.colors
+    Column(
+        modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val ring = colors.primary
+        CategoryAvatar(
+            icon,
+            color,
+            size = 48.dp,
+            modifier = if (selected) {
+                Modifier.drawBehind {
+                    drawCircle(ring, radius = size.minDimension / 2 + 3.dp.toPx(), center = Offset(size.width / 2, size.height / 2), style = Stroke(2.dp.toPx()))
+                }
+            } else {
+                Modifier
+            },
+        )
+        CategoryLabel(name, selected)
+    }
+}
+
+@Composable
+private fun MoreCategoryButton(label: String, onClick: () -> Unit, modifier: Modifier) {
+    val colors = MoneyTrackerTheme.colors
+    Column(
+        modifier.clip(MtShapes.sm).clickable(role = Role.Button, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.size(48.dp).dashedBorder(1.5.dp, colors.outline, MtShapes.full), contentAlignment = Alignment.Center) {
+            MtIcon("more_horiz", tint = colors.onSurfaceVariant)
+        }
+        CategoryLabel(label, selected = false)
+    }
+}
+
+@Composable
+private fun CategoryLabel(text: String, selected: Boolean) {
+    Text(
+        text,
+        style = MoneyTrackerTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+        color = if (selected) MoneyTrackerTheme.colors.onSurface else MoneyTrackerTheme.colors.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+private val LocalInFieldGroup = staticCompositionLocalOf { false }
+
+/**
+ * Card holding the quick-entry fields without separators: payee → tags → comment. Inside it the fields are
+ * 40 high; outside a group a field is 44 high with an `outline-variant` line.
+ */
+@Composable
+fun FieldGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(MtShapes.lg)
+            .background(MoneyTrackerTheme.colors.surfaceContainerLow)
+            .padding(horizontal = Spacing.space3, vertical = 2.dp),
+    ) {
+        CompositionLocalProvider(LocalInFieldGroup provides true) { content() }
+    }
+}
+
+/** Field-link: payee row — opens its own picker screen. [hint] tells where the value came from («из последних»). */
+@Composable
+fun LinkField(
+    icon: String,
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    hint: String? = null,
+) {
+    val colors = MoneyTrackerTheme.colors
+    FieldRow(icon, modifier.clickable(role = Role.Button, onClick = onClick), focused = false) {
+        Text(
+            text.ifEmpty { placeholder },
+            style = FieldTextStyle(),
+            color = if (text.isEmpty()) colors.onSurfaceVariant else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (hint != null) Text(hint, style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
+        MtIcon("chevron_right", size = 18.dp, tint = colors.onSurfaceVariant)
+    }
+}
+
+/** Tags row: chosen tags and the dashed «+ метка»; tapping the row opens the tag picker. */
+@Composable
+fun TagsField(
+    tags: List<TagLabel>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: String = "sell",
+    addLabel: String = "метка",
+) {
+    FieldRow(icon, modifier.clickable(role = Role.Button, onClick = onClick), focused = false) {
+        Row(Modifier.weight(1f).clip(MtShapes.xs), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            tags.forEach { MtTagChip(it.name, it.color) }
+            MtAddChip(addLabel, onClick)
+        }
+    }
+}
+
+/** Plain one-line text field (comment). */
+@Composable
+fun TextInputField(
+    icon: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+) {
+    val colors = MoneyTrackerTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    FieldRow(icon, modifier, focused) {
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(placeholder, style = FieldTextStyle(), color = colors.onSurfaceVariant, maxLines = 1)
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = FieldTextStyle().copy(color = colors.onSurface),
+                cursorBrush = SolidColor(colors.primary),
+                interactionSource = interaction,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FieldTextStyle() = MoneyTrackerTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp)
+
+@Composable
+private fun FieldRow(icon: String, modifier: Modifier, focused: Boolean, content: @Composable RowScope.() -> Unit) {
+    val colors = MoneyTrackerTheme.colors
+    val inGroup = LocalInFieldGroup.current
+    val lineColor = when {
+        focused -> colors.primary
+        inGroup -> Color.Transparent
+        else -> colors.outlineVariant
+    }
+    val lineWidth = if (focused) 2.dp else 1.dp
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(if (inGroup) 40.dp else 44.dp)
+            .drawBehind {
+                val stroke = lineWidth.toPx()
+                drawRect(lineColor, topLeft = Offset(0f, size.height - stroke), size = Size(size.width, stroke))
+            }
+            .padding(horizontal = if (inGroup) 0.dp else Spacing.space1),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MtIcon(icon, size = 20.dp, tint = colors.onSurfaceVariant)
+        content()
+    }
+}

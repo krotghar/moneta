@@ -1,0 +1,131 @@
+package app.moneytracker.core.designsystem.component
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import app.moneytracker.core.designsystem.icon.MtIcon
+import app.moneytracker.core.designsystem.theme.Elevation
+import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
+import app.moneytracker.core.designsystem.theme.MtShapes
+import app.moneytracker.core.designsystem.theme.Spacing
+
+enum class ButtonVariant {
+    /** One main action per screen: «Сохранить». */
+    Filled,
+
+    /** Second by importance: «Ещё одну». */
+    Tonal,
+    Outlined,
+
+    /** «Отмена» is always text. */
+    Text,
+
+    /** «Провести» on a planned recurring operation only — the one place where apricot fills a button. */
+    Planned,
+}
+
+/** M3 button: 40 high, label a verb with a capital letter and no full stop; [icon] is a Material Symbols name. */
+@Composable
+fun MtButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    variant: ButtonVariant = ButtonVariant.Filled,
+    icon: String? = null,
+    enabled: Boolean = true,
+) {
+    val colors = MoneyTrackerTheme.colors
+    val (container, content) = when (variant) {
+        ButtonVariant.Filled -> colors.primary to colors.onPrimary
+        ButtonVariant.Tonal -> colors.secondaryContainer to colors.onSecondaryContainer
+        ButtonVariant.Outlined, ButtonVariant.Text -> Color.Transparent to colors.primary
+        ButtonVariant.Planned -> colors.tertiary to colors.onTertiary
+    }
+    val horizontal = when (variant) {
+        ButtonVariant.Text -> Spacing.space3
+        ButtonVariant.Planned -> 14.dp
+        else -> Spacing.space6
+    }
+    val height = if (variant == ButtonVariant.Planned) 32.dp else 40.dp
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(height).defaultMinSize(minWidth = 1.dp, minHeight = height),
+        enabled = enabled,
+        shape = MtShapes.full,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = container,
+            contentColor = content,
+            disabledContainerColor = if (container == Color.Transparent) Color.Transparent else colors.onSurface.copy(alpha = 0.12f),
+            disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
+        ),
+        border = if (variant == ButtonVariant.Outlined) {
+            BorderStroke(1.dp, if (enabled) colors.outline else colors.onSurface.copy(alpha = 0.12f))
+        } else {
+            null
+        },
+        contentPadding = PaddingValues(horizontal = horizontal),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) MtIcon(icon, size = 18.dp)
+            Text(text, style = MoneyTrackerTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+/** FAB `+`: opens quick entry on the feed and budget screens. */
+@Composable
+fun MtFab(
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    icon: String = "add",
+) {
+    FloatingActionButton(
+        onClick = onClick,
+        modifier = modifier.size(56.dp),
+        shape = MtShapes.lg,
+        containerColor = MoneyTrackerTheme.colors.primary,
+        contentColor = MoneyTrackerTheme.colors.onPrimary,
+        elevation = FloatingActionButtonDefaults.elevation(Elevation.level3, Elevation.level3, Elevation.level3, Elevation.level3),
+    ) {
+        MtIcon(icon, contentDescription = contentDescription)
+    }
+}
+
+/** Extended FAB «Операция» for the empty feed. */
+@Composable
+fun MtExtendedFab(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: String = "add",
+) {
+    ExtendedFloatingActionButton(
+        onClick = onClick,
+        modifier = modifier.height(56.dp),
+        shape = MtShapes.lg,
+        containerColor = MoneyTrackerTheme.colors.primary,
+        contentColor = MoneyTrackerTheme.colors.onPrimary,
+        elevation = FloatingActionButtonDefaults.elevation(Elevation.level3, Elevation.level3, Elevation.level3, Elevation.level3),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space3), verticalAlignment = Alignment.CenterVertically) {
+            MtIcon(icon)
+            Text(text, style = MoneyTrackerTheme.typography.labelLarge)
+        }
+    }
+}
