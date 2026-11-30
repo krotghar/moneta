@@ -21,6 +21,10 @@ import app.moneytracker.core.rates.RatesHistoryLoader
 import app.moneytracker.core.rates.RatesRefresher
 import app.moneytracker.core.rates.di.ratesModule
 import app.moneytracker.feature.backup.settings.BackupViewModel
+import app.moneytracker.imports.zenmoney.ZenmoneyImporter
+import app.moneytracker.imports.zenmoney.ZenmoneyTokenStore
+import app.moneytracker.imports.zenmoney.di.zenmoneyModule
+import app.moneytracker.imports.zenmoney.rates.HistoricalRatesLoader
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.koin.dsl.koinApplication
@@ -42,10 +46,10 @@ class AppKoinGraphTest {
             )
         }
         val application = koinApplication {
-            modules(listOf(appModule, databaseModule(platform), ratesModule) + featureModules)
+            modules(listOf(appModule, databaseModule(platform), ratesModule, zenmoneyModule) + featureModules)
         }
         val koin = application.koin
-        val expected = 13
+        val expected = 16
 
         // Do
         val resolved = listOf(
@@ -62,6 +66,9 @@ class AppKoinGraphTest {
             koin.get<RatesHistoryLoader>(),
             koin.get<ManualRates>(),
             koin.get<RateConverter>(),
+            koin.get<HistoricalRatesLoader>(),
+            koin.get<ZenmoneyImporter>(),
+            koin.get<ZenmoneyTokenStore>(),
         )
         val actual = resolved.size
         application.close()

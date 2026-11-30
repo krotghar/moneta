@@ -389,6 +389,40 @@ class OperationRepositoryTest {
     }
 
     @Test
+    fun `WHEN operation created with explicit createdAt EXPECT it kept and updatedAt is now`() = runTest(dispatcher) {
+        // Prepare
+        val earlier = Instant.fromEpochMilliseconds(1_600_000_000_000)
+        val expected = meta.copy(createdAt = earlier)
+
+        // Do
+        val ids = repository.createAll(listOf(NewOperation(expenseInput, null, null, null, earlier)))
+        val actual = repository.observeOperation(ids.single()).first()?.meta
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations of same day have different createdAt EXPECT later created first`() = runTest(dispatcher) {
+        // Prepare
+        val earlier = Instant.fromEpochMilliseconds(1_600_000_000_000)
+        val later = Instant.fromEpochMilliseconds(1_600_000_100_000)
+        val expected = listOf(OperationId(operationUuid1), OperationId(operationUuid2))
+
+        // Do
+        repository.createAll(
+            listOf(
+                NewOperation(incomeInput, null, null, null, later),
+                NewOperation(incomeInput, null, null, null, earlier),
+            ),
+        )
+        val actual = repository.observeOperations().first().map { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN operation deleted EXPECT findByExternalRef still returns it with deletedAt`() = runTest(dispatcher) {
         // Prepare
         val expected = Operation(

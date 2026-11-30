@@ -9,6 +9,7 @@ import app.moneytracker.core.model.recurring.RecurringOperationId
 import app.moneytracker.core.model.tag.TagId
 import kotlinx.datetime.LocalDate
 import kotlin.jvm.JvmInline
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 @JvmInline
@@ -38,6 +39,8 @@ data class NewOperation(
     val externalRef: ExternalRef?,
     val originalPayee: String?,
     val recurringOperationId: RecurringOperationId?,
+    /** Creation time to keep for an imported record; `null` means "now". */
+    val createdAt: Instant? = null,
 )
 
 data class OperationFilter(

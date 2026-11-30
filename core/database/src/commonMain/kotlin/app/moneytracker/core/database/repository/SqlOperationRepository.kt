@@ -144,7 +144,7 @@ internal class SqlOperationRepository(
                 original_payee = item.originalPayee,
                 external_source = item.externalRef?.source?.name,
                 external_id = item.externalRef?.id,
-                created_at = now,
+                created_at = item.createdAt?.toEpochMilliseconds() ?: now,
                 updated_at = now,
                 deleted_at = null,
                 author_id = authorId,

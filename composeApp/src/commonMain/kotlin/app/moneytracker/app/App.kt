@@ -12,6 +12,7 @@ import app.moneytracker.core.database.databaseModule
 import app.moneytracker.app.navigation.AppNavHost
 import app.moneytracker.core.rates.RatesRefresher
 import app.moneytracker.core.rates.di.ratesModule
+import app.moneytracker.imports.zenmoney.di.zenmoneyModule
 import org.koin.compose.KoinApplication
 import org.koin.compose.koinInject
 import org.koin.core.module.Module
@@ -21,7 +22,7 @@ import org.koin.dsl.koinConfiguration
 fun App(databasePlatform: DatabasePlatform, platformModules: List<Module> = emptyList()) {
     KoinApplication(
         configuration = koinConfiguration {
-            modules(listOf(appModule, databaseModule(databasePlatform), ratesModule) + featureModules + platformModules)
+            modules(listOf(appModule, databaseModule(databasePlatform), ratesModule, zenmoneyModule) + featureModules + platformModules)
         },
     ) {
         val ratesRefresher = koinInject<RatesRefresher>()
