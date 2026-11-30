@@ -15,6 +15,11 @@ import app.moneytracker.core.model.repository.PayeeRepository
 import app.moneytracker.core.model.repository.RecurringOperationRepository
 import app.moneytracker.core.model.repository.SettingsRepository
 import app.moneytracker.core.model.repository.TagRepository
+import app.moneytracker.core.rates.ManualRates
+import app.moneytracker.core.rates.RateConverter
+import app.moneytracker.core.rates.RatesHistoryLoader
+import app.moneytracker.core.rates.RatesRefresher
+import app.moneytracker.core.rates.di.ratesModule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.koin.dsl.koinApplication
@@ -25,7 +30,7 @@ import kotlin.test.assertEquals
 class AppKoinGraphTest {
 
     @Test
-    fun `WHEN app modules loaded with in-memory database EXPECT all repositories resolve`() {
+    fun `WHEN app modules loaded with in-memory database EXPECT all repositories and rates services resolve`() {
         // Prepare
         val platform = object : DatabasePlatform {
             override val dispatcher: CoroutineDispatcher = StandardTestDispatcher()
@@ -36,10 +41,10 @@ class AppKoinGraphTest {
             )
         }
         val application = koinApplication {
-            modules(listOf(appModule, databaseModule(platform)) + featureModules)
+            modules(listOf(appModule, databaseModule(platform), ratesModule) + featureModules)
         }
         val koin = application.koin
-        val expected = 9
+        val expected = 13
 
         // Do
         val resolved = listOf(
@@ -52,6 +57,10 @@ class AppKoinGraphTest {
             koin.get<BudgetRepository>(),
             koin.get<ExchangeRateRepository>(),
             koin.get<SettingsRepository>(),
+            koin.get<RatesRefresher>(),
+            koin.get<RatesHistoryLoader>(),
+            koin.get<ManualRates>(),
+            koin.get<RateConverter>(),
         )
         val actual = resolved.size
         application.close()

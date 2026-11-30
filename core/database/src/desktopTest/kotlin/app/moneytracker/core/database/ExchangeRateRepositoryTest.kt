@@ -109,4 +109,19 @@ class ExchangeRateRepositoryTest {
         // Check
         assertNull(actual)
     }
+
+    @Test
+    fun `WHEN rates upserted in batch with repeated key EXPECT one row per key and ids in input order`() =
+        runTest(dispatcher) {
+            // Prepare
+            val expected = listOf(ExchangeRateId(rateUuid1), ExchangeRateId(rateUuid2), ExchangeRateId(rateUuid1)) to
+                listOf(FixedDecimal.parse("404.5"), FixedDecimal.parse("405"))
+
+            // Do
+            val ids = repository.upsertAll(listOf(cbaRate, laterRate, manualRate))
+            val actual = ids to repository.observeRates(USD, AMD, nov10, nov20).first().map { it.rate }
+
+            // Check
+            assertEquals(expected, actual)
+        }
 }

@@ -7,6 +7,7 @@ import app.moneytracker.core.database.MoneyTrackerDatabase
 import app.moneytracker.core.database.internal.ChangeType
 import app.moneytracker.core.database.internal.EntityType
 import app.moneytracker.core.database.internal.RecordWriter
+import app.moneytracker.core.database.internal.WriteScope
 import app.moneytracker.core.database.internal.toDbDate
 import app.moneytracker.core.database.internal.toUuid
 import app.moneytracker.core.model.common.DomainException
@@ -43,32 +44,38 @@ internal class SqlExchangeRateRepository(
         queries.selectOnOrBefore(base.value, quote.value, date.toDbDate()).asFlow().mapToOneOrNull(dispatcher)
             .map { it?.toDomain() }
 
-    override suspend fun upsert(input: ExchangeRateInput): ExchangeRateId = writer.write {
+    override suspend fun upsert(input: ExchangeRateInput): ExchangeRateId = writer.write { upsertRow(input) }
+
+    override suspend fun upsertAll(inputs: List<ExchangeRateInput>): List<ExchangeRateId> {
+        if (inputs.isEmpty()) return emptyList()
+        return writer.write { inputs.map { upsertRow(it) } }
+    }
+
+    private fun WriteScope.upsertRow(input: ExchangeRateInput): ExchangeRateId {
         val existing = queries.selectByKey(input.date.toDbDate(), input.base.value, input.quote.value)
             .executeAsOneOrNull()
         if (existing != null) {
             queries.update(input.rate.scaled, input.source.name, now, existing.id)
             logChange(EntityType.EXCHANGE_RATE, existing.id, ChangeType.UPDATE)
-            ExchangeRateId(existing.id.toUuid())
-        } else {
-            val id = idGenerator.newId()
-            queries.insert(
-                ExchangeRateRow(
-                    id = id.toString(),
-                    date = input.date.toDbDate(),
-                    base_currency = input.base.value,
-                    quote_currency = input.quote.value,
-                    rate = input.rate.scaled,
-                    source = input.source.name,
-                    created_at = now,
-                    updated_at = now,
-                    deleted_at = null,
-                    author_id = authorId,
-                ),
-            )
-            logChange(EntityType.EXCHANGE_RATE, id.toString(), ChangeType.CREATE)
-            ExchangeRateId(id)
+            return ExchangeRateId(existing.id.toUuid())
         }
+        val id = idGenerator.newId()
+        queries.insert(
+            ExchangeRateRow(
+                id = id.toString(),
+                date = input.date.toDbDate(),
+                base_currency = input.base.value,
+                quote_currency = input.quote.value,
+                rate = input.rate.scaled,
+                source = input.source.name,
+                created_at = now,
+                updated_at = now,
+                deleted_at = null,
+                author_id = authorId,
+            ),
+        )
+        logChange(EntityType.EXCHANGE_RATE, id.toString(), ChangeType.CREATE)
+        return ExchangeRateId(id)
     }
 
     override suspend fun delete(id: ExchangeRateId) {
