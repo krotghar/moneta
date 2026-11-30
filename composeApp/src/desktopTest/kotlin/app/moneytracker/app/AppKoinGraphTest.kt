@@ -20,6 +20,7 @@ import app.moneytracker.core.rates.RateConverter
 import app.moneytracker.core.rates.RatesHistoryLoader
 import app.moneytracker.core.rates.RatesRefresher
 import app.moneytracker.core.rates.di.ratesModule
+import app.moneytracker.feature.backup.settings.BackupViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.koin.dsl.koinApplication
@@ -63,6 +64,30 @@ class AppKoinGraphTest {
             koin.get<RateConverter>(),
         )
         val actual = resolved.size
+        application.close()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN app modules loaded without platform modules EXPECT backup view model resolves`() {
+        // Prepare
+        val platform = object : DatabasePlatform {
+            override val dispatcher: CoroutineDispatcher = StandardTestDispatcher()
+            override fun createDriver(): SqlDriver = JdbcSqliteDriver(
+                JdbcSqliteDriver.IN_MEMORY,
+                Properties().apply { put("foreign_keys", "true") },
+                MoneyTrackerDatabase.Schema,
+            )
+        }
+        val application = koinApplication {
+            modules(listOf(appModule, databaseModule(platform), ratesModule) + featureModules)
+        }
+        val expected = BackupViewModel::class
+
+        // Do
+        val actual = application.koin.get<BackupViewModel>()::class
         application.close()
 
         // Check

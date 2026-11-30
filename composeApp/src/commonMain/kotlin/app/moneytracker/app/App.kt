@@ -14,11 +14,16 @@ import app.moneytracker.core.rates.RatesRefresher
 import app.moneytracker.core.rates.di.ratesModule
 import org.koin.compose.KoinApplication
 import org.koin.compose.koinInject
+import org.koin.core.module.Module
 import org.koin.dsl.koinConfiguration
 
 @Composable
-fun App(databasePlatform: DatabasePlatform) {
-    KoinApplication(configuration = koinConfiguration { modules(listOf(appModule, databaseModule(databasePlatform), ratesModule) + featureModules) }) {
+fun App(databasePlatform: DatabasePlatform, platformModules: List<Module> = emptyList()) {
+    KoinApplication(
+        configuration = koinConfiguration {
+            modules(listOf(appModule, databaseModule(databasePlatform), ratesModule) + featureModules + platformModules)
+        },
+    ) {
         val ratesRefresher = koinInject<RatesRefresher>()
         LaunchedEffect(ratesRefresher) { ratesRefresher.refreshIfStale() }
         MaterialTheme {
