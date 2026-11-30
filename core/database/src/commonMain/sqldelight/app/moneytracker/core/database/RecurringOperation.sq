@@ -1,0 +1,58 @@
+CREATE TABLE recurring_operation (
+    id TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    outcome_account_id TEXT REFERENCES account(id),
+    outcome_amount INTEGER,
+    income_account_id TEXT REFERENCES account(id),
+    income_amount INTEGER,
+    category_id TEXT REFERENCES category(id),
+    payee_id TEXT REFERENCES payee(id),
+    comment TEXT,
+    start_date INTEGER NOT NULL,
+    end_date INTEGER,
+    interval_unit TEXT NOT NULL,
+    interval_step INTEGER NOT NULL CHECK (interval_step > 0),
+    external_source TEXT,
+    external_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    author_id TEXT NOT NULL,
+    CHECK ((outcome_account_id IS NULL) = (outcome_amount IS NULL)),
+    CHECK ((income_account_id IS NULL) = (income_amount IS NULL))
+);
+
+CREATE UNIQUE INDEX recurring_operation_external ON recurring_operation(external_source, external_id) WHERE external_id IS NOT NULL;
+
+insert:
+INSERT INTO recurring_operation VALUES ?;
+
+update:
+UPDATE recurring_operation SET
+    kind = :kind,
+    outcome_account_id = :outcomeAccountId,
+    outcome_amount = :outcomeAmount,
+    income_account_id = :incomeAccountId,
+    income_amount = :incomeAmount,
+    category_id = :categoryId,
+    payee_id = :payeeId,
+    comment = :comment,
+    start_date = :startDate,
+    end_date = :endDate,
+    interval_unit = :intervalUnit,
+    interval_step = :intervalStep,
+    updated_at = :updatedAt
+WHERE id = :id;
+
+softDelete:
+UPDATE recurring_operation SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
+
+selectAll:
+SELECT * FROM recurring_operation WHERE deleted_at IS NULL ORDER BY start_date, created_at;
+
+selectById:
+SELECT * FROM recurring_operation WHERE id = :id AND deleted_at IS NULL;
+
+selectByExternal:
+SELECT * FROM recurring_operation
+WHERE external_source = :source AND external_id = :externalId;

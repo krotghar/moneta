@@ -1,0 +1,23 @@
+CREATE TABLE change_log (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    change_type TEXT NOT NULL,
+    changed_at INTEGER NOT NULL,
+    synced INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX change_log_unsynced ON change_log(synced, seq);
+
+insert:
+INSERT INTO change_log (entity_type, entity_id, change_type, changed_at)
+VALUES (:entityType, :entityId, :changeType, :changedAt);
+
+selectAll:
+SELECT * FROM change_log ORDER BY seq;
+
+selectUnsynced:
+SELECT * FROM change_log WHERE synced = 0 ORDER BY seq;
+
+markSyncedUpTo:
+UPDATE change_log SET synced = 1 WHERE seq <= :seq;

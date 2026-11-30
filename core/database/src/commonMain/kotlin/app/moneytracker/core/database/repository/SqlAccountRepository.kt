@@ -1,0 +1,129 @@
+package app.moneytracker.core.database.repository
+
+import app.cash.sqldelight.coroutines.asFlow
+import app.cash.sqldelight.coroutines.mapToList
+import app.cash.sqldelight.coroutines.mapToOneOrNull
+import app.moneytracker.core.database.MoneyTrackerDatabase
+import app.moneytracker.core.database.internal.ChangeType
+import app.moneytracker.core.database.internal.EntityType
+import app.moneytracker.core.database.internal.RecordWriter
+import app.moneytracker.core.database.internal.toDb
+import app.moneytracker.core.database.internal.toDbDate
+import app.moneytracker.core.database.internal.toUuid
+import app.moneytracker.core.model.account.Account
+import app.moneytracker.core.model.account.AccountBalance
+import app.moneytracker.core.model.account.AccountId
+import app.moneytracker.core.model.account.AccountInput
+import app.moneytracker.core.model.common.DomainException
+import app.moneytracker.core.model.common.ExternalRef
+import app.moneytracker.core.model.common.IdGenerator
+import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.repository.AccountRepository
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import app.moneytracker.core.database.Account as AccountRow
+
+internal class SqlAccountRepository(
+    private val database: MoneyTrackerDatabase,
+    private val writer: RecordWriter,
+    private val idGenerator: IdGenerator,
+    private val dispatcher: CoroutineDispatcher,
+) : AccountRepository {
+    private val queries get() = database.accountQueries
+
+    override fun observeAccounts(includeArchived: Boolean): Flow<List<Account>> =
+        queries.selectAll().asFlow().mapToList(dispatcher).map { rows ->
+            rows.map { it.toDomain() }.filter { includeArchived || !it.archived }.sortedByName { it.name }
+        }
+
+    override fun observeAccount(id: AccountId): Flow<Account?> =
+        queries.selectById(id.value.toString()).asFlow().mapToOneOrNull(dispatcher).map { it?.toDomain() }
+
+    override fun observeBalances(): Flow<List<AccountBalance>> =
+        queries.accountBalances { id, currency, balance ->
+            AccountBalance(AccountId(id.toUuid()), Money(balance, CurrencyCode(currency)))
+        }.asFlow().mapToList(dispatcher)
+
+    override suspend fun create(input: AccountInput, externalRef: ExternalRef?): AccountId {
+        val id = idGenerator.newId()
+        writer.write {
+            val terms = input.loanTerms
+            queries.insert(
+                AccountRow(
+                    id = id.toString(),
+                    name = input.name,
+                    type = input.type.name,
+                    currency = input.currency.value,
+                    in_budget = input.inBudget.toDb(),
+                    archived = input.archived.toDb(),
+                    start_balance = input.startBalanceMinor,
+                    start_date = input.startDate.toDbDate(),
+                    terms_interest_rate = terms?.interestRatePercent?.scaled,
+                    terms_start_date = terms.termsStartDate(),
+                    terms_period_count = terms?.periodCount?.toLong(),
+                    terms_period_unit = terms?.periodUnit?.name,
+                    terms_capitalization = terms.capitalizationDb(),
+                    terms_payoff_step = terms?.payoffStep?.toLong(),
+                    terms_payoff_unit = terms?.payoffUnit?.name,
+                    external_source = externalRef?.source?.name,
+                    external_id = externalRef?.id,
+                    created_at = now,
+                    updated_at = now,
+                    deleted_at = null,
+                    author_id = authorId,
+                ),
+            )
+            logChange(EntityType.ACCOUNT, id.toString(), ChangeType.CREATE)
+        }
+        return AccountId(id)
+    }
+
+    override suspend fun update(id: AccountId, input: AccountInput) {
+        val key = id.value.toString()
+        writer.write {
+            val current = database.requireAccount(key)
+            if (current.currency != input.currency.value && queries.countLiveReferences(key).executeAsOne() > 0) {
+                throw DomainException.Conflict("Currency of account $key cannot change: it has live operations")
+            }
+            val terms = input.loanTerms
+            queries.update(
+                name = input.name,
+                type = input.type.name,
+                currency = input.currency.value,
+                inBudget = input.inBudget.toDb(),
+                archived = input.archived.toDb(),
+                startBalance = input.startBalanceMinor,
+                startDate = input.startDate.toDbDate(),
+                termsInterestRate = terms?.interestRatePercent?.scaled,
+                termsStartDate = terms.termsStartDate(),
+                termsPeriodCount = terms?.periodCount?.toLong(),
+                termsPeriodUnit = terms?.periodUnit?.name,
+                termsCapitalization = terms.capitalizationDb(),
+                termsPayoffStep = terms?.payoffStep?.toLong(),
+                termsPayoffUnit = terms?.payoffUnit?.name,
+                updatedAt = now,
+                id = key,
+            )
+            logChange(EntityType.ACCOUNT, key, ChangeType.UPDATE)
+        }
+    }
+
+    override suspend fun delete(id: AccountId) {
+        val key = id.value.toString()
+        writer.write {
+            database.requireAccount(key)
+            if (queries.countLiveReferences(key).executeAsOne() > 0) {
+                throw DomainException.Conflict("Account $key is referenced by live operations")
+            }
+            queries.softDelete(now, now, key)
+            logChange(EntityType.ACCOUNT, key, ChangeType.DELETE)
+        }
+    }
+
+    override suspend fun findByExternalRef(ref: ExternalRef): Account? = withContext(dispatcher) {
+        queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.toDomain()
+    }
+}

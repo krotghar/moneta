@@ -1,0 +1,36 @@
+CREATE TABLE payee (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    external_source TEXT,
+    external_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    author_id TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX payee_external ON payee(external_source, external_id) WHERE external_id IS NOT NULL;
+
+insert:
+INSERT INTO payee VALUES ?;
+
+rename:
+UPDATE payee SET name = :name, updated_at = :updatedAt WHERE id = :id;
+
+softDelete:
+UPDATE payee SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
+
+selectAll:
+SELECT * FROM payee WHERE deleted_at IS NULL;
+
+selectById:
+SELECT * FROM payee WHERE id = :id AND deleted_at IS NULL;
+
+selectByExternal:
+SELECT * FROM payee
+WHERE external_source = :source AND external_id = :externalId;
+
+countLiveReferences:
+SELECT
+    (SELECT COUNT(*) FROM operation o WHERE o.deleted_at IS NULL AND o.payee_id = :id)
+    + (SELECT COUNT(*) FROM recurring_operation r WHERE r.deleted_at IS NULL AND r.payee_id = :id);

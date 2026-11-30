@@ -1,0 +1,414 @@
+package app.moneytracker.core.database
+
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneytracker.core.database.internal.RecordWriter
+import app.moneytracker.core.database.repository.SqlAccountRepository
+import app.moneytracker.core.database.repository.SqlCategoryRepository
+import app.moneytracker.core.database.repository.SqlOperationRepository
+import app.moneytracker.core.database.repository.SqlPayeeRepository
+import app.moneytracker.core.database.repository.SqlTagRepository
+import app.moneytracker.core.model.account.AccountId
+import app.moneytracker.core.model.account.AccountInput
+import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.category.CategoryInput
+import app.moneytracker.core.model.category.CategoryKind
+import app.moneytracker.core.model.common.AuthorId
+import app.moneytracker.core.model.common.DomainException
+import app.moneytracker.core.model.common.ExternalRef
+import app.moneytracker.core.model.common.ExternalSource
+import app.moneytracker.core.model.common.RecordMeta
+import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.operation.DebtDirection
+import app.moneytracker.core.model.operation.NewOperation
+import app.moneytracker.core.model.operation.Operation
+import app.moneytracker.core.model.operation.OperationDetails
+import app.moneytracker.core.model.operation.OperationId
+import app.moneytracker.core.model.operation.OperationInput
+import app.moneytracker.core.model.payee.PayeeId
+import app.moneytracker.core.model.tag.TagId
+import app.moneytracker.core.model.tag.TagInput
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import java.util.Properties
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+private val NOW = Instant.fromEpochMilliseconds(1_700_000_000_000)
+private val authorId = AuthorId(Uuid.parse("00000000-0000-0000-0000-00000000aaaa"))
+private val AMD = CurrencyCode("AMD")
+private val USD = CurrencyCode("USD")
+
+private val amdAccountUuid = Uuid.parse("00000000-0000-0000-0000-000000000011")
+private val usdAccountUuid = Uuid.parse("00000000-0000-0000-0000-000000000012")
+private val secondAmdAccountUuid = Uuid.parse("00000000-0000-0000-0000-000000000013")
+private val categoryUuid = Uuid.parse("00000000-0000-0000-0000-000000000031")
+private val payeeUuid = Uuid.parse("00000000-0000-0000-0000-000000000041")
+private val tagUuid1 = Uuid.parse("00000000-0000-0000-0000-000000000051")
+private val tagUuid2 = Uuid.parse("00000000-0000-0000-0000-000000000052")
+private val operationUuid1 = Uuid.parse("00000000-0000-0000-0000-000000000061")
+private val operationUuid2 = Uuid.parse("00000000-0000-0000-0000-000000000062")
+private val operationUuid3 = Uuid.parse("00000000-0000-0000-0000-000000000063")
+
+private val amdAccount = AccountId(amdAccountUuid)
+private val usdAccount = AccountId(usdAccountUuid)
+private val secondAmdAccount = AccountId(secondAmdAccountUuid)
+private val category = CategoryId(categoryUuid)
+private val payee = PayeeId(payeeUuid)
+private val tag1 = TagId(tagUuid1)
+private val tag2 = TagId(tagUuid2)
+
+private val zmOperation = ExternalRef(ExternalSource.ZENMONEY, "zm-op-1")
+private val date = LocalDate(2026, 11, 10)
+private val meta = RecordMeta(NOW, NOW, null, authorId)
+
+private val expenseInput = OperationInput(
+    date = date,
+    details = OperationDetails.Expense(amdAccount, 1_500, category, payee),
+    comment = "lunch",
+    tagIds = setOf(tag1),
+)
+private val incomeInput = OperationInput(
+    date = date,
+    details = OperationDetails.Income(amdAccount, 250_000, null, null),
+    comment = null,
+    tagIds = emptySet(),
+)
+private val transferInput = OperationInput(
+    date = date,
+    details = OperationDetails.Transfer(usdAccount, 1_000, amdAccount, 403_250, null),
+    comment = null,
+    tagIds = emptySet(),
+)
+private val debtInput = OperationInput(
+    date = date,
+    details = OperationDetails.Debt(amdAccount, 20_000, DebtDirection.GIVEN, payee),
+    comment = "loan",
+    tagIds = emptySet(),
+)
+private val expenseWithOtherTag = expenseInput.copy(tagIds = setOf(tag2))
+private val sameCurrencyTransferWithDifferentAmounts = OperationInput(
+    date = date,
+    details = OperationDetails.Transfer(amdAccount, 1_000, secondAmdAccount, 900, null),
+    comment = null,
+    tagIds = emptySet(),
+)
+private val expenseWithSystemCategory = OperationInput(
+    date = date,
+    details = OperationDetails.Expense(amdAccount, 100, CategoryId.UNCATEGORIZED, null),
+    comment = null,
+    tagIds = emptySet(),
+)
+private val expenseFromMissingAccount = OperationInput(
+    date = date,
+    details = OperationDetails.Expense(AccountId(Uuid.parse("00000000-0000-0000-0000-0000000000ff")), 100, null, null),
+    comment = null,
+    tagIds = emptySet(),
+)
+
+class OperationRepositoryTest {
+    private val ids = ArrayDeque(
+        listOf(
+            amdAccountUuid, usdAccountUuid, secondAmdAccountUuid, categoryUuid, payeeUuid, tagUuid1, tagUuid2,
+            operationUuid1, operationUuid2, operationUuid3,
+        ),
+    )
+    private val driver = JdbcSqliteDriver(
+        JdbcSqliteDriver.IN_MEMORY,
+        Properties().apply { put("foreign_keys", "true") },
+        MoneyTrackerDatabase.Schema,
+    )
+    private val database = MoneyTrackerDatabase(driver)
+    private val dispatcher = StandardTestDispatcher()
+    private val clock = object : Clock {
+        override fun now() = NOW
+    }
+    private val writer = RecordWriter(database, clock, { authorId }, dispatcher)
+    private val idGenerator = { ids.removeFirst() }
+    private val accounts = SqlAccountRepository(database, writer, idGenerator, dispatcher)
+    private val categories = SqlCategoryRepository(database, writer, idGenerator, dispatcher)
+    private val payees = SqlPayeeRepository(database, writer, idGenerator, dispatcher)
+    private val tags = SqlTagRepository(database, writer, idGenerator, dispatcher)
+    private val repository = SqlOperationRepository(database, writer, idGenerator, dispatcher)
+
+    @AfterTest
+    fun tearDown() {
+        driver.close()
+    }
+
+    @BeforeTest
+    fun setUp() = runTest(dispatcher) {
+        accounts.create(
+            AccountInput("Cash AMD", AccountType.CASH, AMD, true, false, 0, LocalDate(2026, 1, 1), null),
+        )
+        accounts.create(
+            AccountInput("Cash USD", AccountType.CASH, USD, false, false, 0, LocalDate(2026, 1, 1), null),
+        )
+        accounts.create(
+            AccountInput("Card AMD", AccountType.CARD, AMD, true, false, 0, LocalDate(2026, 1, 1), null),
+        )
+        categories.create(CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null))
+        payees.create("Shop")
+        tags.create(TagInput("trip", false))
+        tags.create(TagInput("work", false))
+    }
+
+    @Test
+    fun `WHEN expense with tag and original payee created EXPECT full operation observed`() = runTest(dispatcher) {
+        // Prepare
+        val expected = Operation(
+            id = OperationId(operationUuid1),
+            date = date,
+            details = OperationDetails.Expense(amdAccount, 1_500, category, payee),
+            comment = "lunch",
+            tagIds = setOf(tag1),
+            recurringOperationId = null,
+            originalPayee = "SHOP 123 YEREVAN",
+            externalRef = zmOperation,
+            meta = meta,
+        )
+
+        // Do
+        val id = repository.create(expenseInput, zmOperation, "SHOP 123 YEREVAN")
+        val actual = repository.observeOperation(id).first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income created EXPECT full operation observed`() = runTest(dispatcher) {
+        // Prepare
+        val expected = Operation(
+            id = OperationId(operationUuid1),
+            date = date,
+            details = OperationDetails.Income(amdAccount, 250_000, null, null),
+            comment = null,
+            tagIds = emptySet(),
+            recurringOperationId = null,
+            originalPayee = null,
+            externalRef = null,
+            meta = meta,
+        )
+
+        // Do
+        val id = repository.create(incomeInput)
+        val actual = repository.observeOperation(id).first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN cross-currency transfer created EXPECT both amounts observed`() = runTest(dispatcher) {
+        // Prepare
+        val expected = Operation(
+            id = OperationId(operationUuid1),
+            date = date,
+            details = OperationDetails.Transfer(usdAccount, 1_000, amdAccount, 403_250, null),
+            comment = null,
+            tagIds = emptySet(),
+            recurringOperationId = null,
+            originalPayee = null,
+            externalRef = null,
+            meta = meta,
+        )
+
+        // Do
+        val id = repository.create(transferInput)
+        val actual = repository.observeOperation(id).first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN given debt created EXPECT counterparty and direction observed`() = runTest(dispatcher) {
+        // Prepare
+        val expected = Operation(
+            id = OperationId(operationUuid1),
+            date = date,
+            details = OperationDetails.Debt(amdAccount, 20_000, DebtDirection.GIVEN, payee),
+            comment = "loan",
+            tagIds = emptySet(),
+            recurringOperationId = null,
+            originalPayee = null,
+            externalRef = null,
+            meta = meta,
+        )
+
+        // Do
+        val id = repository.create(debtInput)
+        val actual = repository.observeOperation(id).first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation updated with other tags EXPECT tag set replaced`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInput)
+        val expected = setOf(tag2)
+
+        // Do
+        repository.update(id, expenseWithOtherTag)
+        val actual = repository.observeOperation(id).first()?.tagIds
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation updated EXPECT create and update entries logged for it`() = runTest(dispatcher) {
+        // Prepare
+        val expected = listOf("CREATE", "UPDATE")
+
+        // Do
+        val id = repository.create(expenseInput)
+        repository.update(id, expenseWithOtherTag)
+        val actual = database.changeLogQueries.selectAll().executeAsList()
+            .filter { it.entity_type == "OPERATION" }
+            .map { it.change_type }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation deleted EXPECT it is not observed`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(incomeInput)
+        val expected = emptyList<Operation>()
+
+        // Do
+        repository.delete(id)
+        val actual = repository.observeOperations().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN same-currency transfer has different amounts EXPECT InvalidInput`() = runTest(dispatcher) {
+        // Prepare / Do / Check
+        assertFailsWith<DomainException.InvalidInput> {
+            repository.create(sameCurrencyTransferWithDifferentAmounts)
+        }
+    }
+
+    @Test
+    fun `WHEN operation refers to missing account EXPECT NotFound`() = runTest(dispatcher) {
+        // Prepare / Do / Check
+        assertFailsWith<DomainException.NotFound> { repository.create(expenseFromMissingAccount) }
+    }
+
+    @Test
+    fun `WHEN operation refers to missing account EXPECT no operation log entries`() = runTest(dispatcher) {
+        // Prepare
+        val expected = emptyList<String>()
+
+        // Do
+        runCatching { repository.create(expenseFromMissingAccount) }
+        val actual = database.changeLogQueries.selectAll().executeAsList()
+            .filter { it.entity_type == "OPERATION" }
+            .map { it.change_type }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN three operations created at once EXPECT three operations observed`() = runTest(dispatcher) {
+        // Prepare
+        val expected = setOf(OperationId(operationUuid1), OperationId(operationUuid2), OperationId(operationUuid3))
+
+        // Do
+        repository.createAll(
+            listOf(
+                NewOperation(expenseInput, null, null, null),
+                NewOperation(incomeInput, null, null, null),
+                NewOperation(debtInput, null, null, null),
+            ),
+        )
+        val actual = repository.observeOperations().first().map { it.id }.toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN three operations created at once EXPECT three create entries logged`() = runTest(dispatcher) {
+        // Prepare
+        val expected = listOf("CREATE", "CREATE", "CREATE")
+
+        // Do
+        repository.createAll(
+            listOf(
+                NewOperation(expenseInput, null, null, null),
+                NewOperation(incomeInput, null, null, null),
+                NewOperation(debtInput, null, null, null),
+            ),
+        )
+        val actual = database.changeLogQueries.selectAll().executeAsList()
+            .filter { it.entity_type == "OPERATION" }
+            .map { it.change_type }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation uses system category EXPECT InvalidInput`() = runTest(dispatcher) {
+        // Prepare / Do / Check
+        assertFailsWith<DomainException.InvalidInput> { repository.create(expenseWithSystemCategory) }
+    }
+
+    @Test
+    fun `WHEN operations of same day created at same moment EXPECT descending id order`() = runTest(dispatcher) {
+        // Prepare
+        ids.clear()
+        ids.addAll(listOf(operationUuid2, operationUuid1))
+        val expected = listOf(OperationId(operationUuid2), OperationId(operationUuid1))
+
+        // Do
+        repository.create(incomeInput)
+        repository.create(incomeInput)
+        val actual = repository.observeOperations().first().map { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation deleted EXPECT findByExternalRef still returns it with deletedAt`() = runTest(dispatcher) {
+        // Prepare
+        val expected = Operation(
+            id = OperationId(operationUuid1),
+            date = date,
+            details = OperationDetails.Expense(amdAccount, 1_500, category, payee),
+            comment = "lunch",
+            tagIds = setOf(tag1),
+            recurringOperationId = null,
+            originalPayee = null,
+            externalRef = zmOperation,
+            meta = RecordMeta(NOW, NOW, NOW, authorId),
+        )
+        val id = repository.create(expenseInput, zmOperation)
+
+        // Do
+        repository.delete(id)
+        val actual = repository.findByExternalRef(zmOperation)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

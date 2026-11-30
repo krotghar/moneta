@@ -1,0 +1,31 @@
+CREATE TABLE setting (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    author_id TEXT NOT NULL
+);
+
+CREATE TABLE local_state (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+selectAllSettings:
+SELECT * FROM setting WHERE deleted_at IS NULL;
+
+selectSetting:
+SELECT * FROM setting WHERE key = :key AND deleted_at IS NULL;
+
+insertSetting:
+INSERT INTO setting VALUES ?;
+
+updateSetting:
+UPDATE setting SET value = :value, updated_at = :updatedAt WHERE key = :key;
+
+selectLocal:
+SELECT value FROM local_state WHERE key = :key;
+
+insertLocal:
+INSERT INTO local_state (key, value) VALUES (:key, :value);

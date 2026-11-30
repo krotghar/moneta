@@ -1,0 +1,61 @@
+CREATE TABLE category (
+    id TEXT NOT NULL PRIMARY KEY,
+    parent_id TEXT REFERENCES category(id),
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    archived INTEGER NOT NULL DEFAULT 0,
+    is_system INTEGER NOT NULL DEFAULT 0,
+    color INTEGER,
+    icon TEXT,
+    external_source TEXT,
+    external_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    author_id TEXT NOT NULL
+);
+
+CREATE INDEX category_parent ON category(parent_id);
+CREATE UNIQUE INDEX category_external ON category(external_source, external_id) WHERE external_id IS NOT NULL;
+
+INSERT INTO category (id, parent_id, name, kind, archived, is_system, color, icon,
+                      external_source, external_id, created_at, updated_at, deleted_at, author_id)
+VALUES ('00000000-0000-0000-0000-000000000001', NULL, 'Uncategorized', 'EXPENSE', 0, 1, NULL, NULL,
+        NULL, NULL, 0, 0, NULL, '00000000-0000-0000-0000-000000000000');
+
+insert:
+INSERT INTO category VALUES ?;
+
+update:
+UPDATE category SET
+    parent_id = :parentId,
+    name = :name,
+    kind = :kind,
+    archived = :archived,
+    color = :color,
+    icon = :icon,
+    updated_at = :updatedAt
+WHERE id = :id;
+
+softDelete:
+UPDATE category SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
+
+selectAll:
+SELECT * FROM category WHERE deleted_at IS NULL;
+
+selectById:
+SELECT * FROM category WHERE id = :id AND deleted_at IS NULL;
+
+selectByExternal:
+SELECT * FROM category
+WHERE external_source = :source AND external_id = :externalId;
+
+countLiveChildren:
+SELECT COUNT(*) FROM category WHERE parent_id = :id AND deleted_at IS NULL;
+
+countLiveReferences:
+SELECT
+    (SELECT COUNT(*) FROM operation o WHERE o.deleted_at IS NULL AND o.category_id = :id)
+    + (SELECT COUNT(*) FROM recurring_operation r WHERE r.deleted_at IS NULL AND r.category_id = :id)
+    + (SELECT COUNT(*) FROM budget_allocation b WHERE b.deleted_at IS NULL AND b.category_id = :id)
+    + (SELECT COUNT(*) FROM category_goal g WHERE g.deleted_at IS NULL AND g.category_id = :id);

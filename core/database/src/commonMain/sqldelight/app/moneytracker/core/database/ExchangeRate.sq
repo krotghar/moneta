@@ -1,0 +1,43 @@
+CREATE TABLE exchange_rate (
+    id TEXT NOT NULL PRIMARY KEY,
+    date INTEGER NOT NULL,
+    base_currency TEXT NOT NULL,
+    quote_currency TEXT NOT NULL,
+    rate INTEGER NOT NULL CHECK (rate > 0),
+    source TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    author_id TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX exchange_rate_key ON exchange_rate(date, base_currency, quote_currency) WHERE deleted_at IS NULL;
+CREATE INDEX exchange_rate_pair_date ON exchange_rate(base_currency, quote_currency, date);
+
+insert:
+INSERT INTO exchange_rate VALUES ?;
+
+update:
+UPDATE exchange_rate SET rate = :rate, source = :source, updated_at = :updatedAt WHERE id = :id;
+
+softDelete:
+UPDATE exchange_rate SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
+
+selectById:
+SELECT * FROM exchange_rate WHERE id = :id AND deleted_at IS NULL;
+
+selectByKey:
+SELECT * FROM exchange_rate
+WHERE deleted_at IS NULL AND date = :date AND base_currency = :base AND quote_currency = :quote;
+
+selectRange:
+SELECT * FROM exchange_rate
+WHERE deleted_at IS NULL AND base_currency = :base AND quote_currency = :quote
+  AND date >= :fromDate AND date <= :toDate
+ORDER BY date;
+
+selectOnOrBefore:
+SELECT * FROM exchange_rate
+WHERE deleted_at IS NULL AND base_currency = :base AND quote_currency = :quote AND date <= :date
+ORDER BY date DESC
+LIMIT 1;

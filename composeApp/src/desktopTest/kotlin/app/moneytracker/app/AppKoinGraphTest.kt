@@ -1,0 +1,62 @@
+package app.moneytracker.app
+
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneytracker.app.di.featureModules
+import app.moneytracker.core.database.DatabasePlatform
+import app.moneytracker.core.database.MoneyTrackerDatabase
+import app.moneytracker.core.database.databaseModule
+import app.moneytracker.core.model.repository.AccountRepository
+import app.moneytracker.core.model.repository.BudgetRepository
+import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.ExchangeRateRepository
+import app.moneytracker.core.model.repository.OperationRepository
+import app.moneytracker.core.model.repository.PayeeRepository
+import app.moneytracker.core.model.repository.RecurringOperationRepository
+import app.moneytracker.core.model.repository.SettingsRepository
+import app.moneytracker.core.model.repository.TagRepository
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.test.StandardTestDispatcher
+import org.koin.dsl.koinApplication
+import java.util.Properties
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class AppKoinGraphTest {
+
+    @Test
+    fun `WHEN app modules loaded with in-memory database EXPECT all repositories resolve`() {
+        // Prepare
+        val platform = object : DatabasePlatform {
+            override val dispatcher: CoroutineDispatcher = StandardTestDispatcher()
+            override fun createDriver(): SqlDriver = JdbcSqliteDriver(
+                JdbcSqliteDriver.IN_MEMORY,
+                Properties().apply { put("foreign_keys", "true") },
+                MoneyTrackerDatabase.Schema,
+            )
+        }
+        val application = koinApplication {
+            modules(listOf(appModule, databaseModule(platform)) + featureModules)
+        }
+        val koin = application.koin
+        val expected = 9
+
+        // Do
+        val resolved = listOf(
+            koin.get<AccountRepository>(),
+            koin.get<CategoryRepository>(),
+            koin.get<PayeeRepository>(),
+            koin.get<TagRepository>(),
+            koin.get<OperationRepository>(),
+            koin.get<RecurringOperationRepository>(),
+            koin.get<BudgetRepository>(),
+            koin.get<ExchangeRateRepository>(),
+            koin.get<SettingsRepository>(),
+        )
+        val actual = resolved.size
+        application.close()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

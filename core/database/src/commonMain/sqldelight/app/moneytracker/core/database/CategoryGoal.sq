@@ -1,0 +1,17 @@
+CREATE TABLE category_goal (
+    id TEXT NOT NULL PRIMARY KEY,
+    category_id TEXT NOT NULL REFERENCES category(id),
+    type TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    target_month INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    author_id TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX category_goal_category ON category_goal(category_id) WHERE deleted_at IS NULL;
+
+selectAll:
+SELECT * FROM category_goal WHERE deleted_at IS NULL;

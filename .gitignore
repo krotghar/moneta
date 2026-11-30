@@ -40,6 +40,7 @@ captures/
 *.key
 *.p12
 *.db
+!core/database/src/commonMain/sqldelight/databases/*.db
 *.db-shm
 *.db-wal
 *.sqlite

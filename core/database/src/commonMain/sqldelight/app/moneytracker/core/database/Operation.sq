@@ -1,0 +1,113 @@
+CREATE TABLE operation (
+    id TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    date INTEGER NOT NULL,
+    outcome_account_id TEXT REFERENCES account(id),
+    outcome_amount INTEGER,
+    income_account_id TEXT REFERENCES account(id),
+    income_amount INTEGER,
+    category_id TEXT REFERENCES category(id),
+    payee_id TEXT REFERENCES payee(id),
+    comment TEXT,
+    recurring_operation_id TEXT REFERENCES recurring_operation(id),
+    original_payee TEXT,
+    external_source TEXT,
+    external_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    author_id TEXT NOT NULL,
+    CHECK ((outcome_account_id IS NULL) = (outcome_amount IS NULL)),
+    CHECK ((income_account_id IS NULL) = (income_amount IS NULL)),
+    CHECK (outcome_account_id IS NOT NULL OR income_account_id IS NOT NULL),
+    CHECK (outcome_amount IS NULL OR outcome_amount > 0),
+    CHECK (income_amount IS NULL OR income_amount > 0)
+);
+
+CREATE INDEX operation_date ON operation(date);
+CREATE INDEX operation_outcome_account ON operation(outcome_account_id);
+CREATE INDEX operation_income_account ON operation(income_account_id);
+CREATE INDEX operation_category ON operation(category_id);
+CREATE INDEX operation_payee ON operation(payee_id);
+CREATE UNIQUE INDEX operation_external ON operation(external_source, external_id) WHERE external_id IS NOT NULL;
+
+CREATE TABLE operation_tag (
+    operation_id TEXT NOT NULL REFERENCES operation(id),
+    tag_id TEXT NOT NULL REFERENCES tag(id),
+    PRIMARY KEY (operation_id, tag_id)
+);
+
+CREATE INDEX operation_tag_tag ON operation_tag(tag_id);
+
+insert:
+INSERT INTO operation VALUES ?;
+
+update:
+UPDATE operation SET
+    kind = :kind,
+    date = :date,
+    outcome_account_id = :outcomeAccountId,
+    outcome_amount = :outcomeAmount,
+    income_account_id = :incomeAccountId,
+    income_amount = :incomeAmount,
+    category_id = :categoryId,
+    payee_id = :payeeId,
+    comment = :comment,
+    updated_at = :updatedAt
+WHERE id = :id;
+
+softDelete:
+UPDATE operation SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
+
+selectById:
+SELECT * FROM operation WHERE id = :id AND deleted_at IS NULL;
+
+selectByExternal:
+SELECT * FROM operation
+WHERE external_source = :source AND external_id = :externalId;
+
+selectFiltered:
+SELECT * FROM operation
+WHERE deleted_at IS NULL
+  AND (:accountId IS NULL OR outcome_account_id = :accountId OR income_account_id = :accountId)
+  AND (:categoryId IS NULL OR category_id = :categoryId)
+  AND (:onlyUncategorized = 0 OR category_id IS NULL)
+  AND (:payeeId IS NULL OR payee_id = :payeeId)
+  AND (:fromDate IS NULL OR date >= :fromDate)
+  AND (:toDate IS NULL OR date <= :toDate)
+  AND (:tagId IS NULL OR EXISTS (SELECT 1 FROM operation_tag t WHERE t.operation_id = operation.id AND t.tag_id = :tagId))
+ORDER BY date DESC, created_at DESC, id DESC;
+
+selectAllTags:
+SELECT ot.operation_id, ot.tag_id
+FROM operation_tag ot
+JOIN operation o ON o.id = ot.operation_id
+WHERE o.deleted_at IS NULL;
+
+selectTagsFor:
+SELECT tag_id FROM operation_tag WHERE operation_id = :operationId;
+
+insertTag:
+INSERT INTO operation_tag (operation_id, tag_id) VALUES (:operationId, :tagId);
+
+deleteTagsFor:
+DELETE FROM operation_tag WHERE operation_id = :operationId;
+
+budgetFlows:
+SELECT o.date / 100 AS month, o.kind, 'OUTFLOW' AS direction, o.category_id, a.currency,
+       CAST(SUM(o.outcome_amount) AS INTEGER) AS amount
+FROM operation o
+JOIN account a ON a.id = o.outcome_account_id
+LEFT JOIN account other ON other.id = o.income_account_id
+WHERE o.deleted_at IS NULL AND a.deleted_at IS NULL AND a.in_budget = 1
+  AND (o.kind <> 'TRANSFER' OR other.in_budget = 0)
+GROUP BY month, o.kind, o.category_id, a.currency
+UNION ALL
+SELECT o.date / 100 AS month, o.kind, 'INFLOW' AS direction, o.category_id, a.currency,
+       CAST(SUM(o.income_amount) AS INTEGER) AS amount
+FROM operation o
+JOIN account a ON a.id = o.income_account_id
+LEFT JOIN account other ON other.id = o.outcome_account_id
+WHERE o.deleted_at IS NULL AND a.deleted_at IS NULL AND a.in_budget = 1
+  AND (o.kind <> 'TRANSFER' OR other.in_budget = 0)
+GROUP BY month, o.kind, o.category_id, a.currency;
