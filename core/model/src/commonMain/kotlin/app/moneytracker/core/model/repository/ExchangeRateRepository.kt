@@ -13,5 +13,8 @@ interface ExchangeRateRepository {
 
     /** By (date, base, quote). */
     suspend fun upsert(input: ExchangeRateInput): ExchangeRateId
+
+    /** Same as [upsert] for each input, in one transaction; ids in input order. */
+    suspend fun upsertAll(inputs: List<ExchangeRateInput>): List<ExchangeRateId>
     suspend fun delete(id: ExchangeRateId)
 }
