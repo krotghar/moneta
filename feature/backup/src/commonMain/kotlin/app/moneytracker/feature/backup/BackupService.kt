@@ -34,6 +34,9 @@ interface BackupOperations {
     suspend fun prepareRestore(source: RestoreSource): PreparedRestore
     suspend fun restore(prepared: PreparedRestore): RestoreResult
 
+    /** Time of the last successful export, kept outside the database; `null` if there was none. */
+    suspend fun lastExportAt(): Instant?
+
     /** Removes the staging file; cheap and non-suspending so that it can run from `ViewModel.onCleared`. */
     fun discard(prepared: PreparedRestore)
 }
@@ -48,6 +51,7 @@ class BackupService(
 
     private val exportStaging get() = "${platform.workDirectory}/export-staging.sqlite"
     private val preRestore get() = "${platform.workDirectory}/pre-restore.sqlite"
+    private val lastExportFile get() = "${platform.workDirectoryPath}/last-export"
 
     override fun suggestedFileName(): String = BackupFileFormat.defaultFileName(clock.now(), timeZone())
 
@@ -59,9 +63,29 @@ class BackupService(
                 writeSnapshot(staging, createdAt)
                 val name = platform.writeDocument(target, BackupFileFormat.defaultFileName(createdAt, timeZone()), staging)
                 ExportResult(name, createdAt, schema.version)
-            }
+            }.also { rememberExport(createdAt) }
         } finally {
             platform.deleteDatabaseFile(staging)
+        }
+    }
+
+    override suspend fun lastExportAt(): Instant? = withContext(platform.dispatcher) {
+        try {
+            platform.readText(lastExportFile)?.trim()?.toLongOrNull()?.let(Instant::fromEpochMilliseconds)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    private fun rememberExport(createdAt: Instant) {
+        try {
+            platform.writeText(lastExportFile, createdAt.toEpochMilliseconds().toString())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // The export itself succeeded; losing the "last copy" mark must not turn it into an error.
         }
     }
 

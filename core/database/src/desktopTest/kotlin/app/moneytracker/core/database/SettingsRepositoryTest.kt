@@ -83,4 +83,43 @@ class SettingsRepositoryTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN nothing imported EXPECT no last import time`() = runTest(dispatcher) {
+        // Prepare
+        val expected: Instant? = null
+
+        // Do
+        val actual = repository.observeLastImportAt().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN last import time set twice EXPECT latest one observed`() = runTest(dispatcher) {
+        // Prepare
+        val expected: Instant? = Instant.fromEpochMilliseconds(1_800_000_000_000)
+
+        // Do
+        repository.setLastImportAt(Instant.fromEpochMilliseconds(1_750_000_000_000))
+        repository.setLastImportAt(Instant.fromEpochMilliseconds(1_800_000_000_000))
+        val actual = repository.observeLastImportAt().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN last import time set EXPECT budget settings unchanged`() = runTest(dispatcher) {
+        // Prepare
+        val expected = BudgetSettings(null, null)
+
+        // Do
+        repository.setLastImportAt(Instant.fromEpochMilliseconds(1_750_000_000_000))
+        val actual = repository.observeBudgetSettings().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

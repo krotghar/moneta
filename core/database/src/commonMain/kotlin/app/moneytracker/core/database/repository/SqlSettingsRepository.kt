@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.YearMonth
+import kotlin.time.Instant
 import app.moneytracker.core.database.Setting as SettingRow
 
 internal class SqlSettingsRepository(
@@ -40,6 +41,15 @@ internal class SqlSettingsRepository(
         writer.write { put(BUDGET_START_MONTH, month.toString()) }
     }
 
+    override fun observeLastImportAt(): Flow<Instant?> =
+        queries.selectAllSettings().asFlow().mapToList(dispatcher).map { rows ->
+            rows.firstOrNull { it.key == LAST_IMPORT_AT }?.value_?.toLongOrNull()?.let(Instant::fromEpochMilliseconds)
+        }
+
+    override suspend fun setLastImportAt(at: Instant) {
+        writer.write { put(LAST_IMPORT_AT, at.toEpochMilliseconds().toString()) }
+    }
+
     private fun WriteScope.put(key: String, value: String) {
         if (queries.selectSetting(key).executeAsOneOrNull() == null) {
             queries.insertSetting(SettingRow(key, value, now, now, null, authorId))
@@ -53,5 +63,6 @@ internal class SqlSettingsRepository(
     private companion object {
         const val MAIN_CURRENCY = "main_currency"
         const val BUDGET_START_MONTH = "budget_start_month"
+        const val LAST_IMPORT_AT = "last_import_at"
     }
 }

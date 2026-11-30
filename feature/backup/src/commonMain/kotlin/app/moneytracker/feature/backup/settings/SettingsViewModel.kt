@@ -1,0 +1,88 @@
+package app.moneytracker.feature.backup.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.repository.AccountRepository
+import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.SettingsRepository
+import app.moneytracker.core.model.repository.TagRepository
+import app.moneytracker.core.model.repository.ExchangeRateRepository
+import app.moneytracker.core.rates.RatesCalendar
+import app.moneytracker.core.rates.TrackedCurrencies
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+private val AMD = CurrencyCode("AMD")
+private val ALWAYS_OFFERED = listOf("AMD", "USD", "EUR", "RUB").map(::CurrencyCode)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SettingsViewModel(
+    private val settings: SettingsRepository,
+    accounts: AccountRepository,
+    categories: CategoryRepository,
+    tags: TagRepository,
+    private val themePreference: ThemePreference,
+    tracked: TrackedCurrencies,
+    rates: ExchangeRateRepository,
+    clock: Clock,
+) : ViewModel() {
+
+    private val ratesUpdatedAt: Flow<Instant?> = tracked.observe().flatMapLatest { currencies ->
+        if (currencies.isEmpty()) {
+            flowOf(null)
+        } else {
+            val today = RatesCalendar.today(clock)
+            combine(currencies.map { rates.observeRateOnOrBefore(it, RatesCalendar.AMD, today) }) { found ->
+                found.filterNotNull().maxOfOrNull { it.meta.updatedAt }
+            }
+        }
+    }
+
+    val state: StateFlow<SettingsUiState> = combine(
+        combine(settings.observeBudgetSettings(), settings.observeLastImportAt(), ratesUpdatedAt, ::Triple),
+        accounts.observeAccounts(includeArchived = false),
+        categories.observeCategories(includeArchived = false),
+        tags.observeTags(includeArchived = false),
+        themePreference.observe(),
+    ) { (budgetSettings, lastImportAt, ratesUpdatedAt), activeAccounts, activeCategories, activeTags, themeMode ->
+        val main = budgetSettings.mainCurrency
+        val options = (ALWAYS_OFFERED + activeAccounts.map { it.currency } + listOfNotNull(main))
+            .toSet()
+            .sortedWith(compareBy({ it != AMD }, { it.value }))
+        SettingsUiState.Loaded(
+            mainCurrency = main,
+            currencyOptions = options,
+            categoryCount = activeCategories.count { it.id != CategoryId.UNCATEGORIZED },
+            tagCount = activeTags.size,
+            lastImportAt = lastImportAt,
+            ratesUpdatedAt = ratesUpdatedAt,
+            themeMode = themeMode,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SettingsUiState.Loading)
+
+    /** Saves the main currency; ignored once it is set. */
+    fun setMainCurrency(currency: CurrencyCode) {
+        val current = state.value as? SettingsUiState.Loaded ?: return
+        if (!current.canChangeMainCurrency) return
+        viewModelScope.launch { settings.setMainCurrency(currency) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { themePreference.set(mode) }
+    }
+
+    private companion object {
+        const val STOP_TIMEOUT_MS = 5_000L
+    }
+}

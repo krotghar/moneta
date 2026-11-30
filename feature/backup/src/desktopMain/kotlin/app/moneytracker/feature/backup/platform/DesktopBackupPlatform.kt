@@ -23,6 +23,9 @@ class DesktopBackupPlatform(
     override val workDirectory: String
         get() = directory.apply { mkdirs() }.absolutePath
 
+    override val workDirectoryPath: String
+        get() = directory.absolutePath
+
     override fun createDatabase(path: String, schema: SqlSchema<QueryResult.Value<Unit>>): SqlDriver {
         deleteDatabaseFile(path)
         File(path).absoluteFile.parentFile?.mkdirs()
@@ -96,5 +99,11 @@ class DesktopBackupPlatform(
 
     override fun listFileNames(directory: String): List<String> =
         File(directory).list()?.toList().orEmpty()
-}
 
+    override fun readText(path: String): String? = File(path).takeIf { it.exists() }?.readText()
+
+    override fun writeText(path: String, text: String) {
+        File(path).absoluteFile.parentFile?.mkdirs()
+        File(path).writeText(text)
+    }
+}

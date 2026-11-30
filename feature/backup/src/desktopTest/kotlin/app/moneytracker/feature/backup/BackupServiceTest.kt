@@ -29,6 +29,7 @@ import app.moneytracker.feature.backup.model.BackupInfo
 import app.moneytracker.feature.backup.model.ExportTarget
 import app.moneytracker.feature.backup.model.PreparedRestore
 import app.moneytracker.feature.backup.model.RestoreSource
+import app.moneytracker.feature.backup.platform.BackupPlatform
 import app.moneytracker.feature.backup.platform.DesktopBackupPlatform
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -605,6 +606,78 @@ class BackupServiceTest {
         // Do
         serviceV1.discard(prepared)
         val actual = File(prepared.stagingPath).exists()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing exported yet EXPECT no last export time`() = runTest(dispatcher) {
+        // Prepare
+        val expected: Instant? = null
+
+        // Do
+        val actual = serviceV1.lastExportAt()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN backup exported EXPECT last export time is export date`() = runTest(dispatcher) {
+        // Prepare
+        seed(appV1)
+        serviceV1.export(ExportTarget.Directory(out.absolutePath))
+        val expected: Instant? = NOW
+
+        // Do
+        val actual = serviceV1.lastExportAt()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN export fails EXPECT last export time unchanged`() = runTest(dispatcher) {
+        // Prepare
+        seed(appV1)
+        val blocker = File(tmp, "blocker").apply { writeText("not a directory") }
+        val expected: Instant? = null
+
+        // Do
+        runCatching { serviceV1.export(ExportTarget.Directory(blocker.absolutePath)) }
+        val actual = serviceV1.lastExportAt()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN last export file holds garbage EXPECT no last export time`() = runTest(dispatcher) {
+        // Prepare
+        File(tmp, "work1").apply { mkdirs() }.resolve("last-export").writeText("not a number")
+        val expected: Instant? = null
+
+        // Do
+        val actual = serviceV1.lastExportAt()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN last export time cannot be written EXPECT export still succeeds`() = runTest(dispatcher) {
+        // Prepare
+        seed(appV1)
+        val real = DesktopBackupPlatform(File(tmp, "work5"), dispatcher)
+        val unwritable = object : BackupPlatform by real {
+            override fun writeText(path: String, text: String) = throw java.io.IOException("synthetic failure")
+        }
+        val service = BackupService(driverV1, unwritable, MoneyTrackerDatabase.Schema, clock, { TimeZone.UTC })
+        val expected = "money-tracker-backup-2023-11-14-2213.sqlite"
+
+        // Do
+        val actual = service.export(ExportTarget.Directory(out.absolutePath)).fileName
 
         // Check
         assertEquals(expected, actual)

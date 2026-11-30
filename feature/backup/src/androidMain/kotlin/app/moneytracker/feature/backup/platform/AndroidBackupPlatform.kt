@@ -27,6 +27,9 @@ class AndroidBackupPlatform(private val context: Context) : BackupPlatform {
     override val workDirectory: String
         get() = File(context.noBackupFilesDir, "backup").apply { mkdirs() }.absolutePath
 
+    override val workDirectoryPath: String
+        get() = File(context.noBackupFilesDir, "backup").absolutePath
+
     override fun createDatabase(path: String, schema: SqlSchema<QueryResult.Value<Unit>>): SqlDriver {
         deleteDatabaseFile(path)
         return AndroidSqliteDriver(schema = schema, context = context, name = path)
@@ -117,6 +120,13 @@ class AndroidBackupPlatform(private val context: Context) : BackupPlatform {
     }
 
     override fun listFileNames(directory: String): List<String> = File(directory).list()?.toList().orEmpty()
+
+    override fun readText(path: String): String? = File(path).takeIf { it.exists() }?.readText()
+
+    override fun writeText(path: String, text: String) {
+        File(path).absoluteFile.parentFile?.mkdirs()
+        File(path).writeText(text)
+    }
 
     private fun displayName(uri: Uri): String? = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->

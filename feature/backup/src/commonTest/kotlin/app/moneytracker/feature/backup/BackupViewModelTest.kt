@@ -14,8 +14,10 @@ import app.moneytracker.feature.backup.model.RestoreResult
 import app.moneytracker.feature.backup.model.RestoreSource
 import app.moneytracker.feature.backup.settings.BackupUiState
 import app.moneytracker.feature.backup.settings.BackupViewModel
+import app.moneytracker.feature.backup.settings.LastExport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -27,6 +29,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
 
+private val T0 = Instant.fromEpochMilliseconds(1_600_000_000_000)
 private val T1 = Instant.fromEpochMilliseconds(1_700_000_000_000)
 private val exportTarget = ExportTarget.Directory("out-dir")
 private val restoreSource = RestoreSource("source-file")
@@ -54,6 +57,7 @@ class BackupViewModelTest {
         val exported = mutableListOf<ExportTarget>()
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget): ExportResult {
                 exported += target
                 return exportResult
@@ -80,6 +84,7 @@ class BackupViewModelTest {
         // Prepare
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget): ExportResult = throw BackupException(BackupError.Io)
             override suspend fun prepareRestore(source: RestoreSource) = error("unexpected")
             override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
@@ -103,6 +108,7 @@ class BackupViewModelTest {
         var exportCalls = 0
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget): ExportResult {
                 exportCalls++
                 return exportResult
@@ -130,6 +136,7 @@ class BackupViewModelTest {
         val sources = mutableListOf<RestoreSource>()
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget) = error("unexpected")
             override suspend fun prepareRestore(source: RestoreSource): PreparedRestore {
                 sources += source
@@ -157,6 +164,7 @@ class BackupViewModelTest {
         val newer = BackupError.NewerVersion(backupVersion = 3, supportedVersion = 1)
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget) = error("unexpected")
             override suspend fun prepareRestore(source: RestoreSource): PreparedRestore = throw BackupException(newer)
             override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
@@ -180,6 +188,7 @@ class BackupViewModelTest {
         val restored = mutableListOf<PreparedRestore>()
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget) = error("unexpected")
             override suspend fun prepareRestore(source: RestoreSource) = preparedBackup
             override suspend fun restore(prepared: PreparedRestore): RestoreResult {
@@ -209,6 +218,7 @@ class BackupViewModelTest {
         val discarded = mutableListOf<PreparedRestore>()
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget) = error("unexpected")
             override suspend fun prepareRestore(source: RestoreSource) = preparedBackup
             override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
@@ -236,6 +246,7 @@ class BackupViewModelTest {
         // Prepare
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget) = error("unexpected")
             override suspend fun prepareRestore(source: RestoreSource) = preparedBackup
             override suspend fun restore(prepared: PreparedRestore): RestoreResult =
@@ -262,6 +273,7 @@ class BackupViewModelTest {
         var restoreCalls = 0
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget) = error("unexpected")
             override suspend fun prepareRestore(source: RestoreSource) = error("unexpected")
             override suspend fun restore(prepared: PreparedRestore): RestoreResult {
@@ -287,6 +299,7 @@ class BackupViewModelTest {
         // Prepare
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget) = exportResult
             override suspend fun prepareRestore(source: RestoreSource) = error("unexpected")
             override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
@@ -311,6 +324,7 @@ class BackupViewModelTest {
         var exportCalls = 0
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget): ExportResult {
                 exportCalls++
                 return exportResult
@@ -339,6 +353,7 @@ class BackupViewModelTest {
         var prepareCalls = 0
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget) = error("unexpected")
             override suspend fun prepareRestore(source: RestoreSource): PreparedRestore {
                 prepareCalls++
@@ -367,6 +382,7 @@ class BackupViewModelTest {
         val discarded = mutableListOf<PreparedRestore>()
         val operations = object : BackupOperations {
             override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
             override suspend fun export(target: ExportTarget) = error("unexpected")
             override suspend fun prepareRestore(source: RestoreSource) = preparedBackup
             override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
@@ -386,6 +402,170 @@ class BackupViewModelTest {
         // Do
         store.clear()
         val actual = discarded
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN view model created EXPECT last export time from operations`() = runTest {
+        // Prepare
+        val operations = object : BackupOperations {
+            override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = T0
+            override suspend fun export(target: ExportTarget) = error("unexpected")
+            override suspend fun prepareRestore(source: RestoreSource) = error("unexpected")
+            override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
+            override fun discard(prepared: PreparedRestore) = error("unexpected")
+        }
+        val viewModel = BackupViewModel(operations)
+        backgroundScope.launch { viewModel.lastExport.collect {} }
+        val expected: LastExport = LastExport.At(T0)
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.lastExport.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN export succeeds EXPECT last export time is export date`() = runTest {
+        // Prepare
+        val operations = object : BackupOperations {
+            override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = T0
+            override suspend fun export(target: ExportTarget) = exportResult
+            override suspend fun prepareRestore(source: RestoreSource) = error("unexpected")
+            override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
+            override fun discard(prepared: PreparedRestore) = error("unexpected")
+        }
+        val viewModel = BackupViewModel(operations)
+        backgroundScope.launch { viewModel.lastExport.collect {} }
+        advanceUntilIdle()
+        val expected: LastExport = LastExport.At(T1)
+
+        // Do
+        viewModel.export(exportTarget)
+        advanceUntilIdle()
+        val actual = viewModel.lastExport.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN export fails EXPECT last export time unchanged`() = runTest {
+        // Prepare
+        val operations = object : BackupOperations {
+            override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = T0
+            override suspend fun export(target: ExportTarget): ExportResult = throw BackupException(BackupError.Io)
+            override suspend fun prepareRestore(source: RestoreSource) = error("unexpected")
+            override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
+            override fun discard(prepared: PreparedRestore) = error("unexpected")
+        }
+        val viewModel = BackupViewModel(operations)
+        backgroundScope.launch { viewModel.lastExport.collect {} }
+        advanceUntilIdle()
+        val expected: LastExport = LastExport.At(T0)
+
+        // Do
+        viewModel.export(exportTarget)
+        advanceUntilIdle()
+        val actual = viewModel.lastExport.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN view model created without subscribers EXPECT no last export read`() = runTest {
+        // Prepare
+        var reads = 0
+        val operations = object : BackupOperations {
+            override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? {
+                reads++
+                return T0
+            }
+            override suspend fun export(target: ExportTarget) = error("unexpected")
+            override suspend fun prepareRestore(source: RestoreSource) = error("unexpected")
+            override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
+            override fun discard(prepared: PreparedRestore) = error("unexpected")
+        }
+        val expected = 0
+
+        // Do
+        BackupViewModel(operations)
+        advanceUntilIdle()
+        val actual = reads
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN state is checked for every kind EXPECT only operations in progress or awaiting confirmation busy`() {
+        // Prepare
+        val expected = listOf(false, true, false, true, true, true, false, false)
+
+        // Do
+        val actual = listOf(
+            BackupUiState.Idle,
+            BackupUiState.Exporting,
+            BackupUiState.Exported("a.sqlite", T1),
+            BackupUiState.PreparingRestore,
+            BackupUiState.ConfirmRestore(backupInfo),
+            BackupUiState.Restoring,
+            BackupUiState.Restored(T1),
+            BackupUiState.Failed(BackupError.Io),
+        ).map { it.isBusy }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing read yet EXPECT last export loading`() = runTest {
+        // Prepare
+        val operations = object : BackupOperations {
+            override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
+            override suspend fun export(target: ExportTarget) = error("unexpected")
+            override suspend fun prepareRestore(source: RestoreSource) = error("unexpected")
+            override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
+            override fun discard(prepared: PreparedRestore) = error("unexpected")
+        }
+        val viewModel = BackupViewModel(operations)
+        val expected: LastExport = LastExport.Loading
+
+        // Do
+        val actual = viewModel.lastExport.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there was no export EXPECT last export never`() = runTest {
+        // Prepare
+        val operations = object : BackupOperations {
+            override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
+            override suspend fun export(target: ExportTarget) = error("unexpected")
+            override suspend fun prepareRestore(source: RestoreSource) = error("unexpected")
+            override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
+            override fun discard(prepared: PreparedRestore) = error("unexpected")
+        }
+        val viewModel = BackupViewModel(operations)
+        backgroundScope.launch { viewModel.lastExport.collect {} }
+        val expected: LastExport = LastExport.Never
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.lastExport.value
 
         // Check
         assertEquals(expected, actual)
