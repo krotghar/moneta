@@ -4,6 +4,8 @@ import app.moneytracker.core.budget.BreakdownLine
 import app.moneytracker.core.budget.BudgetMonth
 import app.moneytracker.core.budget.BudgetSnapshot
 import app.moneytracker.core.budget.Envelope
+import app.moneytracker.core.budget.ExpectedIncome
+import app.moneytracker.core.budget.ExpectedInflow
 import app.moneytracker.core.budget.Figure
 import app.moneytracker.core.budget.ReferenceEnvelope
 import app.moneytracker.core.model.account.Account
@@ -19,6 +21,7 @@ import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.Operation
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.operation.OperationId
+import app.moneytracker.core.model.operation.OperationKind
 import app.moneytracker.core.model.operation.DebtDirection
 import app.moneytracker.core.model.payee.Payee
 import app.moneytracker.core.model.payee.PayeeId
@@ -82,6 +85,64 @@ private val activeOctober = BudgetMonth.Active(
     ),
     warnings = emptyList(),
 )
+
+private val salaryCategoryId = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000035"))
+private val salaryCategory = Category(salaryCategoryId, null, "Salary", CategoryKind.INCOME, false, false, null, "work", null, meta)
+private val employer = PayeeId(Uuid.parse("00000000-0000-0000-0000-000000000043"))
+private val employerPayee = Payee(employer, "Employer", null, meta)
+private val expectedDay = LocalDate(2026, 10, 25)
+private val salaryOperation = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000201")), expectedDay,
+    OperationDetails.Income(card, 850_000, salaryCategoryId, employer), null, emptySet(), null, null, null, meta,
+)
+private val salaryInflow = ExpectedInflow(
+    salaryOperation,
+    BreakdownLine.OperationLine(
+        salaryOperation.id, expectedDay, OperationKind.INCOME, card, salaryCategoryId,
+        Money(850_000, AMD), null, Money(850_000, AMD),
+    ),
+)
+private val cashbackOperation = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000202")), expectedDay,
+    OperationDetails.Income(card, 3_200, salaryCategoryId, null), null, emptySet(), null, null, null, meta,
+)
+private val cashbackInflow = ExpectedInflow(
+    cashbackOperation,
+    BreakdownLine.OperationLine(
+        cashbackOperation.id, expectedDay, OperationKind.INCOME, card, salaryCategoryId,
+        Money(3_200, AMD), null, Money(3_200, AMD),
+    ),
+)
+private val friend = PayeeId(Uuid.parse("00000000-0000-0000-0000-000000000044"))
+private val friendPayee = Payee(friend, "Аня", null, meta)
+private val savings = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000012"))
+private val savingsAccount = Account(savings, "Savings", AccountType.DEPOSIT, AMD, false, false, Money(0, AMD), LocalDate(2026, 1, 1), null, null, meta)
+private val transferOperation = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000203")), expectedDay,
+    OperationDetails.Transfer(savings, 20_000, card, 20_000, null), null, emptySet(), null, null, null, meta,
+)
+private val debtOperation = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000204")), expectedDay,
+    OperationDetails.Debt(card, 5_000, DebtDirection.RECEIVED, friend), null, emptySet(), null, null, null, meta,
+)
+private val transferDebtExpected = ExpectedIncome(
+    listOf(transferOperation, debtOperation).map { operation ->
+        ExpectedInflow(
+            operation,
+            BreakdownLine.OperationLine(
+                operation.id, expectedDay, operation.details.kind, card, null,
+                Money(if (operation === transferOperation) 20_000 else 5_000, AMD), null,
+                Money(if (operation === transferOperation) 20_000 else 5_000, AMD),
+            ),
+        )
+    },
+    Money(25_000, AMD),
+)
+private val salaryExpected = ExpectedIncome(listOf(salaryInflow), Money(850_000, AMD))
+private val cashbackExpected = ExpectedIncome(listOf(cashbackInflow), Money(3_200, AMD))
+private val overspentOctober = activeOctober.copy(free = Figure(Money(-11_190, AMD), emptyList()))
+private val emptyFreeOctober = activeOctober.copy(free = Figure(Money(0, AMD), emptyList()))
+private val categoriesWithSalary = categoryList + salaryCategory
 
 private val uncategorizedUi = EnvelopeUi(uncategorized, "Без категории", null, false, true, zero, zero, zero, zero, zero, false, false)
 private val homeUi = EnvelopeUi(home, "Home", null, false, false, zero, zero, zero, zero, zero, false, false)
@@ -241,6 +302,183 @@ class BudgetUiMapperTest {
         // Do
         val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(activeOctober), categoryList, accountList, operations, payees) as BudgetUiState.Ready
         val actual = state.names.operations
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN free money is negative and the expected income covers it EXPECT rows, free money after and covers verdict`() {
+        // Prepare
+        val expected = ExpectedIncomeUi(
+            total = Money(850_000, AMD),
+            rows = listOf(
+                ExpectedRowUi(salaryOperation.id, "Salary", "Employer · Card", "work", expectedDay, Money(850_000, AMD)),
+            ),
+            freeAfter = Money(838_810, AMD),
+            verdict = ExpectedVerdict.Covers,
+        )
+
+        // Do
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(overspentOctober, salaryExpected), categoriesWithSalary, accountList, emptyList(), listOf(employerPayee),
+        ) as BudgetUiState.Ready
+        val actual = state.expected
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN free money is negative and the expected income does not cover it EXPECT short verdict with what is left`() {
+        // Prepare
+        val expected = ExpectedVerdict.Short(Money(-7_990, AMD))
+
+        // Do
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(overspentOctober, cashbackExpected), categoriesWithSalary, accountList,
+        ) as BudgetUiState.Ready
+        val actual = state.expected?.verdict
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the expected income covers the overspending to the last dram EXPECT covers verdict`() {
+        // Prepare
+        val exactly = ExpectedIncome(
+            listOf(cashbackInflow.copy(line = cashbackInflow.line.copy(amount = Money(11_190, AMD)))),
+            Money(11_190, AMD),
+        )
+        val expected = ExpectedVerdict.Covers
+
+        // Do
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(overspentOctober, exactly), categoriesWithSalary, accountList,
+        ) as BudgetUiState.Ready
+        val actual = state.expected?.verdict
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN free money is positive EXPECT no verdict`() {
+        // Prepare
+        val expected: ExpectedVerdict? = null
+
+        // Do
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(activeOctober, cashbackExpected), categoriesWithSalary, accountList,
+        ) as BudgetUiState.Ready
+        val actual = state.expected?.verdict
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN free money is exactly zero EXPECT no verdict`() {
+        // Prepare
+        val expected: ExpectedVerdict? = null
+
+        // Do
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(emptyFreeOctober, cashbackExpected), categoriesWithSalary, accountList,
+        ) as BudgetUiState.Ready
+        val actual = state.expected?.verdict
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing is expected EXPECT no expected income`() {
+        // Prepare
+        val expected: ExpectedIncomeUi? = null
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(overspentOctober), categoryList, accountList) as BudgetUiState.Ready
+        val actual = state.expected
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN month is before the budget start EXPECT no expected income`() {
+        // Prepare
+        val beforeStart = BudgetMonth.BeforeStart(
+            month = september,
+            mainCurrency = AMD,
+            startMonth = october,
+            envelopes = emptyList(),
+            warnings = emptyList(),
+        )
+        val expected: ExpectedIncomeUi? = null
+
+        // Do
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(beforeStart, salaryExpected), categoriesWithSalary, accountList,
+        ) as BudgetUiState.Ready
+        val actual = state.expected
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income is expected EXPECT the rest of the state is the same as without it`() {
+        // Prepare
+        val operations = listOf(salaryOperation)
+        val payees = listOf(employerPayee)
+        val expected = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(overspentOctober, ExpectedIncome.NONE), categoriesWithSalary, accountList, operations, payees,
+        )
+
+        // Do
+        val withExpected = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(overspentOctober, salaryExpected), categoriesWithSalary, accountList, operations, payees,
+        ) as BudgetUiState.Ready
+        val actual = withExpected.copy(expected = null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a transfer and a received debt without category are expected EXPECT their titles, captions and icons`() {
+        // Prepare
+        val expected = listOf(
+            ExpectedRowUi(transferOperation.id, "Перевод с «Savings»", "Card", "currency_exchange", expectedDay, Money(20_000, AMD)),
+            ExpectedRowUi(debtOperation.id, "Вернул долг: Аня", "Card", "handshake", expectedDay, Money(5_000, AMD)),
+        )
+
+        // Do
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(overspentOctober, transferDebtExpected), categoryList, accountList + savingsAccount,
+            emptyList(), listOf(friendPayee),
+        ) as BudgetUiState.Ready
+        val actual = state.expected?.rows
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income without category is expected from a payee EXPECT the payee as the title kept as it is`() {
+        // Prepare
+        val operation = salaryOperation.copy(details = OperationDetails.Income(card, 850_000, null, employer))
+        val inflow = salaryInflow.copy(operation = operation, line = salaryInflow.line.copy(categoryId = null))
+        val expected = ExpectedRowUi(operation.id, "Employer", "Card", "payments", expectedDay, Money(850_000, AMD), titleIsPhrase = false)
+
+        // Do
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(overspentOctober, ExpectedIncome(listOf(inflow), Money(850_000, AMD))),
+            categoryList, accountList, emptyList(), listOf(employerPayee),
+        ) as BudgetUiState.Ready
+        val actual = state.expected?.rows?.single()
 
         // Check
         assertEquals(expected, actual)

@@ -5,10 +5,12 @@ import app.moneytracker.core.budget.Figure
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.OperationId
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 
-/** Names the breakdown lines refer to by id; [operations] covers the operations of the shown month. */
+/** Names the breakdown lines refer to by id; [operations] covers the operations of the shown month and the expected incomes. */
 data class BudgetNames(
     val categories: Map<CategoryId, String>,
     val accounts: Map<AccountId, String>,
@@ -54,6 +56,37 @@ data class EnvelopeGroupUi(
     val hasSubcategories: Boolean,
 )
 
+/** Reference line under «Свободные»: incomes expected up to the end of the month; never part of the budget (P14). */
+data class ExpectedIncomeUi(
+    /** Main currency. */
+    val total: Money,
+    /** By date. */
+    val rows: List<ExpectedRowUi>,
+    /** Free money plus [total]. */
+    val freeAfter: Money,
+    /** `null` while the free money is not negative. */
+    val verdict: ExpectedVerdict?,
+)
+
+data class ExpectedRowUi(
+    val operationId: OperationId,
+    val title: String,
+    val subtitle: String,
+    val icon: String,
+    val date: LocalDate,
+    /** As received, in the account currency. */
+    val amount: Money,
+    /** `false` when [title] is a payee or a comment: it is shown as it is, not lowered in the middle of a sentence. */
+    val titleIsPhrase: Boolean = true,
+)
+
+sealed interface ExpectedVerdict {
+    data object Covers : ExpectedVerdict
+
+    /** [left] is the free money after the expected incomes, below zero. */
+    data class Short(val left: Money) : ExpectedVerdict
+}
+
 sealed interface BudgetUiState {
     data object Loading : BudgetUiState
 
@@ -72,6 +105,7 @@ sealed interface BudgetUiState {
         val envelopes: List<EnvelopeUi>,
         val warnings: List<BudgetWarning>,
         val names: BudgetNames,
+        val expected: ExpectedIncomeUi? = null,
     ) : BudgetUiState {
         val canEdit: Boolean get() = !isBeforeStart
     }

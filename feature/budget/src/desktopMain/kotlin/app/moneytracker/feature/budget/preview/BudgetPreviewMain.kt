@@ -20,11 +20,14 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneytracker.core.budget.BudgetService
+import app.moneytracker.core.budget.NoExpectedRecurring
 import app.moneytracker.core.database.DatabasePlatform
 import app.moneytracker.core.database.MoneyTrackerDatabase
 import app.moneytracker.core.database.databaseModule
 import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.common.TodaySource
 import app.moneytracker.feature.budget.di.budgetModule
 import app.moneytracker.feature.budget.state.AllocateViewModel
 import app.moneytracker.feature.budget.state.BudgetUiState
@@ -35,6 +38,7 @@ import app.moneytracker.feature.budget.ui.EnvelopeEdit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -43,20 +47,25 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
 import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 import java.io.File
 import java.util.Properties
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 /**
  * Budget screens on synthetic data in an in-memory database, so the real `~/.money-tracker` base is never
  * touched: `./gradlew :feature:budget:run`. `--args="snapshot <dir>"` writes PNGs of every screen in both themes.
  */
 fun main(args: Array<String>) {
-    val koin = previewKoin()
-    val cafe = runBlocking { seedPreviewData(koin) }
     if (args.firstOrNull() == "snapshot") {
-        snapshot(koin, cafe, File(args.getOrElse(1) { "build/budget-preview" }))
+        snapshot(File(args.getOrElse(1) { "build/budget-preview" }))
         return
     }
+    val scenario = PreviewScenario.entries.firstOrNull { it.argument == args.firstOrNull() } ?: PreviewScenario.Plain
+    val koin = previewKoin()
+    runBlocking { seedPreviewData(koin, scenario) }
     application {
         val state = rememberWindowState(size = DpSize(400.dp, 860.dp))
         Window(onCloseRequest = ::exitApplication, title = "Money Tracker — бюджет (синтетика)", state = state) {
@@ -81,7 +90,25 @@ private fun previewKoin(): Koin {
             MoneyTrackerDatabase.Schema,
         )
     }
-    return koinApplication { modules(databaseModule(platform), budgetModule) }.koin
+    // The last module wins: «today» is fixed, so the preview does not depend on the real date, and the clock steps by
+    // a millisecond on every reading, so rows created one after another have different creation times.
+    val steppingClock = object : Clock {
+        private val millis = AtomicLong(PREVIEW_CLOCK_START_MILLIS)
+        override fun now(): Instant = Instant.fromEpochMilliseconds(millis.getAndIncrement())
+    }
+    val fixed = module {
+        single<TodaySource> { TodaySource { flowOf(PREVIEW_TODAY) } }
+        single<Clock> { steppingClock }
+        // The module of the feature is one object shared by every Koin of this process, and it keeps its singletons:
+        // the service would keep reading the database of the first Koin.
+        single {
+            BudgetService(
+                settings = get(), accounts = get(), categories = get(), operations = get(), budget = get(),
+                rates = get(), expectedRecurring = NoExpectedRecurring, today = get(), computeDispatcher = Dispatchers.Default,
+            )
+        }
+    }
+    return koinApplication { modules(databaseModule(platform), budgetModule, fixed) }.koin
 }
 
 /** A fresh «Распределить» model per month, kept for as long as the preview lives. */
@@ -89,10 +116,44 @@ private fun previewAllocateViewModel(koin: Koin): @Composable (YearMonth) -> All
     remember(month) { koin.get<AllocateViewModel> { parametersOf(month) } }
 }
 
-private fun snapshot(koin: Koin, cafe: CategoryId, dir: File) {
+private fun snapshot(dir: File) {
     dir.mkdirs()
-    val allocate = previewAllocateViewModel(koin)
-    val screens: List<Pair<String, @Composable (BudgetViewModel) -> Unit>> = listOf(
+    val scale = 2f
+    listOf(false to "light", true to "dark").forEach { (dark, themeName) ->
+        PreviewScenario.entries.forEach { scenario ->
+            val koin = previewKoin()
+            val cafe = runBlocking { seedPreviewData(koin, scenario) }
+            screensOf(scenario, cafe, previewAllocateViewModel(koin)).forEach { (name, content) ->
+                val viewModel = koin.get<BudgetViewModel> { parametersOf(PREVIEW_MONTH) }
+                val keepAlive = kotlinx.coroutines.MainScope()
+                keepAlive.launch { viewModel.state.collect {} }
+                runBlocking { withTimeout(10_000) { viewModel.state.first { it is BudgetUiState.Ready } } }
+                ImageComposeScene(width = (390 * scale).toInt(), height = (844 * scale).toInt(), density = Density(scale)) {
+                    MoneyTrackerTheme(darkTheme = dark) { content(viewModel) }
+                }.use { scene ->
+                    var time = 0L
+                    repeat(SETTLE_FRAMES) {
+                        scene.render(time)
+                        time += FRAME_NANOS
+                        Thread.sleep(FRAME_SLEEP_MILLIS)
+                    }
+                    val bytes = scene.render(time).encodeToData(EncodedImageFormat.PNG)?.bytes ?: error("PNG encoding failed")
+                    File(dir, "$name-$themeName.png").writeBytes(bytes)
+                }
+                keepAlive.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            }
+        }
+    }
+    println("Snapshots: ${dir.absolutePath}")
+}
+
+/** The screens of the snapshot taken on the data of [scenario]; the first ones keep their names. */
+private fun screensOf(
+    scenario: PreviewScenario,
+    cafe: CategoryId,
+    allocate: @Composable (YearMonth) -> AllocateViewModel,
+): List<Pair<String, @Composable (BudgetViewModel) -> Unit>> = when (scenario) {
+    PreviewScenario.Plain -> listOf(
         "budget" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
         "envelope" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(cafe)) },
         "free" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Free) },
@@ -101,32 +162,22 @@ private fun snapshot(koin: Koin, cafe: CategoryId, dir: File) {
         "allocate-cafe" to { vm ->
             BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)
         },
+        "expected-plain" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
     )
-    val scale = 2f
-    listOf(false to "light", true to "dark").forEach { (dark, themeName) ->
-        screens.forEach { (name, content) ->
-            val viewModel = koin.get<BudgetViewModel> { parametersOf(PREVIEW_MONTH) }
-            val keepAlive = kotlinx.coroutines.MainScope()
-            keepAlive.launch { viewModel.state.collect {} }
-            runBlocking { withTimeout(10_000) { viewModel.state.first { it is BudgetUiState.Ready } } }
-            ImageComposeScene(width = (390 * scale).toInt(), height = (844 * scale).toInt(), density = Density(scale)) {
-                MoneyTrackerTheme(darkTheme = dark) { content(viewModel) }
-            }.use { scene ->
-                var time = 0L
-                repeat(SETTLE_FRAMES) {
-                    scene.render(time)
-                    time += FRAME_NANOS
-                    Thread.sleep(FRAME_SLEEP_MILLIS)
-                }
-                val bytes = scene.render(time).encodeToData(EncodedImageFormat.PNG)?.bytes ?: error("PNG encoding failed")
-                File(dir, "$name-$themeName.png").writeBytes(bytes)
-            }
-            keepAlive.coroutineContext[kotlinx.coroutines.Job]?.cancel()
-        }
-    }
-    println("Snapshots: ${dir.absolutePath}")
+    PreviewScenario.Covers -> listOf(
+        "budget-covers" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+        "expected-covers" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
+    )
+    PreviewScenario.Short -> listOf(
+        "budget-short" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+        "expected-short" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
+    )
+    PreviewScenario.None -> listOf(
+        "budget-none" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+    )
 }
 
+private const val PREVIEW_CLOCK_START_MILLIS = 1_795_000_000_000L
 private const val SETTLE_FRAMES = 40
 private const val FRAME_NANOS = 50_000_000L
 private const val FRAME_SLEEP_MILLIS = 20L

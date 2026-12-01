@@ -29,7 +29,7 @@ import kotlinx.datetime.YearMonth
 
 sealed interface BudgetSnapshot {
     data class NotConfigured(val missingMainCurrency: Boolean, val missingStartMonth: Boolean) : BudgetSnapshot
-    data class Ready(val month: BudgetMonth) : BudgetSnapshot
+    data class Ready(val month: BudgetMonth, val expectedIncome: ExpectedIncome = ExpectedIncome.NONE) : BudgetSnapshot
 }
 
 /**
@@ -86,8 +86,9 @@ class BudgetService(
             }
         }
         return combine(inputOnDay, today.observeToday(), expectedRecurring.observeExpected(month)) { input, day, expected ->
-            val ledger = BudgetCalculator.calculate(input(day), month)
-            BudgetSnapshot.Ready(ledger.month(month, expected)) as BudgetSnapshot
+            val built = input(day)
+            val ledger = BudgetCalculator.calculate(built, month)
+            BudgetSnapshot.Ready(ledger.month(month, expected), ExpectedIncomeCalculator.calculate(built, month)) as BudgetSnapshot
         }.flowOn(computeDispatcher)
     }
 

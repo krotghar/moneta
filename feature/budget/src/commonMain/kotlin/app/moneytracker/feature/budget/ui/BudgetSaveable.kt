@@ -8,6 +8,7 @@ import kotlinx.datetime.YearMonth
 import kotlin.uuid.Uuid
 
 private const val FREE = "free"
+private const val EXPECTED = "expected"
 private const val ENVELOPE_PREFIX = "env:"
 private const val SEPARATOR = '|'
 
@@ -19,12 +20,14 @@ internal val BudgetSheetStateSaver: Saver<MutableState<BudgetSheet?>, String> = 
         when (val sheet = state.value) {
             null -> null
             BudgetSheet.Free -> FREE
+            BudgetSheet.Expected -> EXPECTED
             is BudgetSheet.Envelope -> ENVELOPE_PREFIX + sheet.categoryId.value
         }
     },
     restore = { saved ->
         val sheet = when {
             saved == FREE -> BudgetSheet.Free
+            saved == EXPECTED -> BudgetSheet.Expected
             saved.startsWith(ENVELOPE_PREFIX) -> categoryIdOf(saved.removePrefix(ENVELOPE_PREFIX))?.let { BudgetSheet.Envelope(it) }
             else -> null
         }

@@ -3,6 +3,7 @@ package app.moneytracker.feature.budget.state
 import app.moneytracker.core.budget.BudgetMonth
 import app.moneytracker.core.budget.BudgetSnapshot
 import app.moneytracker.core.budget.Envelope
+import app.moneytracker.core.budget.ExpectedIncome
 import app.moneytracker.core.budget.Figure
 import app.moneytracker.core.budget.ReferenceEnvelope
 import app.moneytracker.core.model.account.Account
@@ -10,8 +11,12 @@ import app.moneytracker.core.model.category.Category
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.operation.Operation
 import app.moneytracker.core.model.operation.OperationDetails
+import app.moneytracker.core.model.operation.OperationKind
 import app.moneytracker.core.model.payee.Payee
 import app.moneytracker.core.model.payee.PayeeId
+import app.moneytracker.core.designsystem.icon.MtIcons
+import app.moneytracker.feature.budget.ui.categoryIcon
+import app.moneytracker.feature.budget.ui.operationTitle
 
 internal object BudgetUiMapper {
 
@@ -29,19 +34,64 @@ internal object BudgetUiMapper {
                 val month = snapshot.month
                 val byId = categories.associateBy { it.id }
                 val envelopes = envelopesOf(month, byId)
+                val expectedOperations = snapshot.expectedIncome.items.map { it.operation }
+                val builtNames = names(categories, accounts, (operations + expectedOperations).distinctBy { it.id }, payees)
+                val free = (month as? BudgetMonth.Active)?.free
                 BudgetUiState.Ready(
                     month = month.month,
                     startMonth = month.startMonth,
                     mainCurrency = month.mainCurrency,
                     isBeforeStart = month is BudgetMonth.BeforeStart,
-                    free = (month as? BudgetMonth.Active)?.free,
+                    free = free,
                     groups = group(envelopes, byId),
                     envelopes = envelopes,
                     warnings = month.warnings,
-                    names = names(categories, accounts, operations, payees),
+                    names = builtNames,
+                    expected = expected(snapshot.expectedIncome, free, builtNames, byId),
                 )
             }
         }
+
+    private fun expected(
+        income: ExpectedIncome,
+        free: Figure?,
+        names: BudgetNames,
+        categories: Map<CategoryId, Category>,
+    ): ExpectedIncomeUi? {
+        val total = income.total
+        if (free == null || total == null || income.items.isEmpty()) return null
+        val freeAfter = free.total + total
+        val verdict = when {
+            free.total.amountMinor >= 0 -> null
+            freeAfter.amountMinor >= 0 -> ExpectedVerdict.Covers
+            else -> ExpectedVerdict.Short(freeAfter)
+        }
+        val rows = income.items.map { item ->
+            val line = item.line
+            val title = operationTitle(line, names, incoming = true)
+            val note = names.operations[line.operationId]
+            val payee = note?.payee
+            val category = line.categoryId?.let(names.categories::get)
+            val account = names.accounts[line.accountId]
+            ExpectedRowUi(
+                operationId = line.operationId,
+                title = title,
+                subtitle = listOfNotNull(
+                    payee?.takeIf { line.kind == OperationKind.INCOME && it != title },
+                    account,
+                ).joinToString(" · "),
+                icon = line.categoryId?.let(categories::get)?.let { categoryIcon(it.icon) } ?: when (line.kind) {
+                    OperationKind.TRANSFER -> MtIcons.TRANSFER
+                    OperationKind.DEBT -> "handshake"
+                    else -> "payments"
+                },
+                date = line.date,
+                amount = line.original,
+                titleIsPhrase = line.kind != OperationKind.INCOME || category != null || (payee == null && note?.comment == null),
+            )
+        }
+        return ExpectedIncomeUi(total, rows, freeAfter, verdict)
+    }
 
     fun envelope(
         snapshot: BudgetSnapshot,

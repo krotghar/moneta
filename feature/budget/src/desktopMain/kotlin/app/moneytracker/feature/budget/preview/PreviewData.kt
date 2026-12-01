@@ -1,5 +1,8 @@
 package app.moneytracker.feature.budget.preview
 
+import app.moneytracker.core.budget.BudgetMonth
+import app.moneytracker.core.budget.BudgetService
+import app.moneytracker.core.budget.BudgetSnapshot
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.account.AccountType
@@ -22,6 +25,7 @@ import app.moneytracker.core.model.repository.ExchangeRateRepository
 import app.moneytracker.core.model.repository.OperationRepository
 import app.moneytracker.core.model.repository.PayeeRepository
 import app.moneytracker.core.model.repository.SettingsRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import org.koin.core.Koin
@@ -32,6 +36,29 @@ private val USD = CurrencyCode("USD")
 internal val PREVIEW_START = YearMonth(2026, 10)
 internal val PREVIEW_MONTH = YearMonth(2026, 11)
 
+/** The preview's «today»: the last synthetic operation is dated this day, so November is the current month whatever the real date is. */
+internal val PREVIEW_TODAY = LocalDate(2026, 11, 29)
+
+/** Synthetic cases of the expected incomes under «Свободные». */
+internal enum class PreviewScenario(val argument: String) {
+    /** Free money is positive; two expected inflows, no verdict. */
+    Plain("plain"),
+
+    /** Free money is −11 190 ֏; the expected incomes cover it. */
+    Covers("covers"),
+
+    /** Free money is −11 190 ֏; the expected income does not cover it. */
+    Short("short"),
+
+    /** Free money is −11 190 ֏; nothing is expected. */
+    None("none"),
+}
+
+private const val OVER_DRAMS = 11_190L
+
+/** What «Отпуск» gets in November before the scenarios take more from the free money. */
+private val VACATION_ALLOCATED = amd(50_000)
+
 /** AMD whole drams → minor units. */
 private fun amd(drams: Long): Long = drams * 100
 
@@ -39,7 +66,7 @@ private fun amd(drams: Long): Long = drams * 100
  * Synthetic budget for the preview: two months of a made-up household, an overspent «Кафе», a refund,
  * a USD card, a transfer from savings and allocations set aside for December. No real data.
  */
-internal suspend fun seedPreviewData(koin: Koin): CategoryId {
+internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = PreviewScenario.Plain): CategoryId {
     val settings = koin.get<SettingsRepository>()
     val accounts = koin.get<AccountRepository>()
     val categories = koin.get<CategoryRepository>()
@@ -141,10 +168,45 @@ internal suspend fun seedPreviewData(koin: Koin): CategoryId {
             AllocationChange(transport, PREVIEW_MONTH, Money(amd(25_000), AMD)),
             AllocationChange(subscriptions, PREVIEW_MONTH, Money(amd(4_000), AMD)),
             AllocationChange(health, PREVIEW_MONTH, Money(amd(10_000), AMD)),
-            AllocationChange(vacation, PREVIEW_MONTH, Money(amd(50_000), AMD)),
+            AllocationChange(vacation, PREVIEW_MONTH, Money(VACATION_ALLOCATED, AMD)),
             AllocationChange(rent, YearMonth(2026, 12), Money(amd(200_000), AMD)),
             AllocationChange(groceries, YearMonth(2026, 12), Money(amd(110_000), AMD)),
         ),
     )
+
+    // After «today»: neither of these may reach the expected incomes.
+    expense(LocalDate(2026, 11, 30), card, amd(5_000), cafe, coffee)
+    operations.create(
+        OperationInput(LocalDate(2026, 11, 30), OperationDetails.Transfer(card, amd(10_000), cash, amd(10_000), null), null, emptySet()),
+    )
+
+    // The expected ones. Newer rows of one day come first in the budget, so they are created in reverse; the preview clock
+    // steps on every reading, so no two rows share a creation time.
+    val employer = payees.create("ООО «Арарат Софт»")
+    val payday = LocalDate(2026, 11, 30)
+    when (scenario) {
+        PreviewScenario.Plain -> {
+            operations.create(
+                OperationInput(payday, OperationDetails.Transfer(savings, amd(20_000), card, amd(20_000), null), null, emptySet()),
+            )
+            income(payday, card, amd(3_200), cashback)
+        }
+        PreviewScenario.Covers -> {
+            income(payday, card, amd(3_200), cashback)
+            income(payday, card, amd(850_000), salary, employer)
+        }
+        PreviewScenario.Short -> income(payday, card, amd(3_200), cashback)
+        PreviewScenario.None -> Unit
+    }
+
+    if (scenario != PreviewScenario.Plain) {
+        // Allocate more to «Отпуск» until the free money of November is −11 190 ֏, as on the canvas.
+        val snapshot = koin.get<BudgetService>().observeMonth(PREVIEW_MONTH).first() as BudgetSnapshot.Ready
+        val free = (snapshot.month as BudgetMonth.Active).free.total.amountMinor
+        budget.setAllocations(
+            listOf(AllocationChange(vacation, PREVIEW_MONTH, Money(VACATION_ALLOCATED + free + amd(OVER_DRAMS), AMD))),
+        )
+    }
     return cafe
 }
+

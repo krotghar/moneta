@@ -9,6 +9,7 @@ import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.navigation.BudgetRoute
 import app.moneytracker.core.navigation.EnvelopeDetailsRoute
 import app.moneytracker.core.navigation.Navigator
+import app.moneytracker.core.navigation.OperationEditorRoute
 import app.moneytracker.feature.budget.state.AllocateViewModel
 import app.moneytracker.feature.budget.state.BudgetViewModel
 import app.moneytracker.feature.budget.ui.BudgetScreen
@@ -25,12 +26,12 @@ import kotlin.uuid.Uuid
 
 fun NavGraphBuilder.budgetGraph(navigator: Navigator) {
     composable<BudgetRoute> { entry ->
-        BudgetDestination(month = entry.toRoute<BudgetRoute>().month, envelope = null, onBack = null)
+        BudgetDestination(month = entry.toRoute<BudgetRoute>().month, envelope = null, onBack = null, navigator = navigator)
     }
     composable<EnvelopeDetailsRoute> { entry ->
         val route = entry.toRoute<EnvelopeDetailsRoute>()
         val envelope = runCatching { CategoryId(Uuid.parse(route.categoryId)) }.getOrNull()
-        BudgetDestination(month = route.month, envelope = envelope, onBack = navigator::navigateBack)
+        BudgetDestination(month = route.month, envelope = envelope, onBack = navigator::navigateBack, navigator = navigator)
     }
 }
 
@@ -39,7 +40,7 @@ fun NavGraphBuilder.budgetGraph(navigator: Navigator) {
  * tab: it is a root, there is nothing to go back to.
  */
 @Composable
-private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: (() -> Unit)?) {
+private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: (() -> Unit)?, navigator: Navigator) {
     val clock = koinInject<Clock>()
     val currentMonth = remember(clock) { clock.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.yearMonth }
     val initialMonth = remember(month) { month?.let { runCatching { YearMonth.parse(it) }.getOrNull() } } ?: currentMonth
@@ -50,5 +51,6 @@ private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: (()
         allocateViewModel = { m -> koinViewModel<AllocateViewModel>(key = "allocate-$m") { parametersOf(m) } },
         initialSheet = envelope?.let { BudgetSheet.Envelope(it) },
         onBack = onBack,
+        onOpenOperation = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
     )
 }

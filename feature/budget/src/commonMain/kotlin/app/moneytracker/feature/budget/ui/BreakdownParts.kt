@@ -2,6 +2,15 @@ package app.moneytracker.feature.budget.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -125,4 +134,52 @@ internal fun operationCaption(line: BreakdownLine.OperationLine, names: BudgetNa
         parts += formatAmount(Money(kotlin.math.abs(line.original.amountMinor), line.original.currency), AmountSign.None)
     }
     return parts.joinToString(" · ")
+}
+
+/** «Итого» of the expected incomes: [BreakdownSum]'s layout, but with a «+» and in `planned`. */
+@Composable
+internal fun ExpectedSum(label: String, amount: Money) {
+    val colors = MoneyTrackerTheme.colors
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
+        Row(
+            Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Spacer(Modifier.width(24.dp))
+            Text(label, style = MoneyTrackerTheme.typography.titleSmall, color = colors.onSurface, modifier = Modifier.weight(1f))
+            Text(
+                withCurrencyGlyphs(formatAmount(amount, AmountSign.Plus)),
+                style = MoneyTrackerTheme.amountTypography.small.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+                color = MoneyTrackerTheme.extendedColors.planned,
+                softWrap = false,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(20.dp))
+        }
+    }
+}
+
+/** «Свободно станет −11 190 ֏ → 842 010 ֏»: a breakdown line whose right side is two amounts. */
+@Composable
+internal fun FreeAfterLine(from: Money, to: Money) {
+    val colors = MoneyTrackerTheme.colors
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.space4, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            MtIcon("account_balance_wallet", size = 20.dp, tint = colors.onSurfaceVariant)
+        }
+        // The caption stays on one line; the amounts take the rest and may wrap at the arrow.
+        Text("Свободно станет", style = MoneyTrackerTheme.typography.bodyMedium, color = colors.onSurface, softWrap = false, maxLines = 1)
+        Text(
+            withCurrencyGlyphs("${formatAmount(from, AmountSign.Auto)} → ${formatAmount(to, AmountSign.Auto)}"),
+            style = MoneyTrackerTheme.amountTypography.small.copy(fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.End),
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(20.dp))
+    }
 }

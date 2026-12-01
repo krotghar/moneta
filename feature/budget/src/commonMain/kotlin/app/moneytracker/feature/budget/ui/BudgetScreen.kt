@@ -41,6 +41,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneytracker.core.budget.BreakdownLine
@@ -65,18 +70,22 @@ import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.money.CurrencyMinorUnits
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.money.sum
+import app.moneytracker.core.model.operation.OperationId
 import app.moneytracker.feature.budget.state.AllocateEditor
 import app.moneytracker.feature.budget.state.AllocateUiState
 import app.moneytracker.feature.budget.state.AllocateViewModel
 import app.moneytracker.feature.budget.state.BudgetUiState
 import app.moneytracker.feature.budget.state.BudgetViewModel
 import app.moneytracker.feature.budget.state.EnvelopeUi
+import app.moneytracker.feature.budget.state.ExpectedIncomeUi
+import app.moneytracker.feature.budget.state.ExpectedVerdict
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
 /** Breakdown sheet opened over the month. */
 internal sealed interface BudgetSheet {
     data object Free : BudgetSheet
+    data object Expected : BudgetSheet
     data class Envelope(val categoryId: CategoryId) : BudgetSheet
 }
 
@@ -92,6 +101,7 @@ internal fun BudgetScreen(
     initialAllocate: YearMonth? = null,
     initialAllocateFocus: CategoryId? = null,
     onBack: (() -> Unit)? = null,
+    onOpenOperation: (OperationId) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var sheet by rememberSaveable(saver = BudgetSheetStateSaver) { mutableStateOf(initialSheet) }
@@ -140,6 +150,7 @@ internal fun BudgetScreen(
                 onPrevious = viewModel::showPreviousMonth,
                 onNext = viewModel::showNextMonth,
                 onOpenFree = { sheet = BudgetSheet.Free },
+                onOpenExpected = { sheet = BudgetSheet.Expected },
                 onOpenEnvelope = { if (current.canEdit && current.free != null) openEdit(it) else sheet = BudgetSheet.Envelope(it) },
                 onAllocate = { allocate = current.month },
             )
@@ -186,6 +197,7 @@ internal fun BudgetScreen(
                 DialogSystemBars()
                 when (openSheet) {
                     BudgetSheet.Free -> FreeSheet(ready)
+                    BudgetSheet.Expected -> ExpectedSheet(ready, onOpenOperation)
                     is BudgetSheet.Envelope -> EnvelopeSheet(
                         state = ready,
                         categoryId = openSheet.categoryId,
@@ -202,6 +214,10 @@ internal fun BudgetScreen(
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))
     }
 
+    // The expected incomes may be gone while their sheet is open: they arrived or were deleted.
+    LaunchedEffect(ready?.expected == null, sheet) {
+        if (ready != null && ready.expected == null && sheet == BudgetSheet.Expected) sheet = null
+    }
     // A month restored from a previous screen of another month is not shown.
     LaunchedEffect(ready?.month, allocate, edit?.month) {
         if (ready != null && allocate != null && allocate != ready.month) allocate = null
@@ -259,6 +275,7 @@ private fun MonthContent(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onOpenFree: () -> Unit,
+    onOpenExpected: () -> Unit,
     onOpenEnvelope: (CategoryId) -> Unit,
     onAllocate: () -> Unit,
 ) {
@@ -270,13 +287,16 @@ private fun MonthContent(
             Column(Modifier.padding(horizontal = Spacing.space4), verticalArrangement = Arrangement.spacedBy(Spacing.space3)) {
                 val free = state.free
                 if (free != null) {
-                    ToAssign(
-                        amount = free.total,
-                        caption = "на бюджетных счетах",
-                        onAmountClick = onOpenFree,
-                        onAssign = onAllocate,
-                        negativeHint = "Нажмите на конверт и уменьшите сумму — разница вернётся в Свободные.",
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.space1)) {
+                        ToAssign(
+                            amount = free.total,
+                            caption = "на бюджетных счетах",
+                            onAmountClick = onOpenFree,
+                            onAssign = onAllocate,
+                            negativeHint = "Нажмите на конверт и уменьшите сумму — разница вернётся в Свободные.",
+                        )
+                        state.expected?.let { ExpectedRow(it, onOpenExpected) }
+                    }
                 } else {
                     InfoPlate(
                         "Бюджет ведётся с ${RuDates.genitive(state.startMonth)} ${state.startMonth.year}. " +
@@ -316,6 +336,46 @@ private fun MonthContent(
                 }
             }
         }
+    }
+}
+
+/** Reference line under «Свободные»: what is expected up to the end of the month; opens the list of incomes. */
+@Composable
+private fun ExpectedRow(expected: ExpectedIncomeUi, onClick: () -> Unit) {
+    val colors = MoneyTrackerTheme.colors
+    val planned = MoneyTrackerTheme.extendedColors.planned
+    val short = expected.verdict is ExpectedVerdict.Short
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(MtShapes.xs)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = Spacing.space1, vertical = Spacing.space2),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            MtIcon(MtIcons.PLANNED, size = 18.dp, tint = planned)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                buildAnnotatedString {
+                    append("Ожидается до конца месяца: ")
+                    withStyle(SpanStyle(color = planned, fontWeight = FontWeight.Medium)) {
+                        append(withCurrencyGlyphs(formatAmount(expected.total, AmountSign.Plus)))
+                    }
+                },
+                style = MoneyTrackerTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                color = colors.onSurface,
+            )
+            Text(
+                withCurrencyGlyphs(expectedSubline(expected)),
+                style = MoneyTrackerTheme.typography.bodySmall,
+                color = if (short) colors.error else colors.onSurfaceVariant,
+            )
+        }
+        MtIcon("chevron_right", size = 20.dp, tint = colors.onSurfaceVariant)
     }
 }
 

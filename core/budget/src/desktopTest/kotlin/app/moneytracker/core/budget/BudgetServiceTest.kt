@@ -221,4 +221,96 @@ class BudgetServiceTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN a future income is created EXPECT the month of the budget is unchanged`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        currentDay.value = LocalDate(2026, 11, 20)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        operations.create(
+            OperationInput(LocalDate(2026, 11, 5), OperationDetails.Income(card, 300_000, null, null), null, emptySet()),
+        )
+        budget.setAllocations(listOf(AllocationChange(food, november, Money(50_000, AMD))))
+        val expected = (service.observeMonth(november).first() as BudgetSnapshot.Ready).month
+
+        // Do
+        operations.create(
+            OperationInput(LocalDate(2026, 11, 25), OperationDetails.Income(card, 250_000, null, null), null, emptySet()),
+        )
+        val actual = (service.observeMonth(november).first() as BudgetSnapshot.Ready).month
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a future income is created EXPECT it is in the expected income`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        currentDay.value = LocalDate(2026, 11, 20)
+        val card = accounts.create(cardInput)
+        val future = operations.create(
+            OperationInput(LocalDate(2026, 11, 25), OperationDetails.Income(card, 250_000, null, null), null, emptySet()),
+        )
+        val expected = listOf(future)
+
+        // Do
+        val snapshot = service.observeMonth(november).first() as BudgetSnapshot.Ready
+        val actual = snapshot.expectedIncome.items.map { it.operation.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the day of an expected income comes EXPECT it moves from the expected income to free money`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        currentDay.value = LocalDate(2026, 11, 20)
+        val card = accounts.create(cardInput)
+        operations.create(
+            OperationInput(LocalDate(2026, 11, 25), OperationDetails.Income(card, 250_000, null, null), null, emptySet()),
+        )
+        val expected = ExpectedIncome.NONE to Money(250_000, AMD)
+        val snapshots = async {
+            service.observeMonth(november)
+                .map { it as BudgetSnapshot.Ready }
+                .take(2)
+                .toList()
+        }
+        advanceUntilIdle()
+
+        // Do
+        currentDay.value = LocalDate(2026, 11, 25)
+        val (before, after) = snapshots.await()
+        val actual = after.expectedIncome to (after.month as BudgetMonth.Active).free.total - (before.month as BudgetMonth.Active).free.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a future income is deleted EXPECT it is not in the expected income`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        currentDay.value = LocalDate(2026, 11, 20)
+        val card = accounts.create(cardInput)
+        val future = operations.create(
+            OperationInput(LocalDate(2026, 11, 25), OperationDetails.Income(card, 250_000, null, null), null, emptySet()),
+        )
+        operations.delete(future)
+        val expected = ExpectedIncome.NONE
+
+        // Do
+        val actual = (service.observeMonth(november).first() as BudgetSnapshot.Ready).expectedIncome
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
