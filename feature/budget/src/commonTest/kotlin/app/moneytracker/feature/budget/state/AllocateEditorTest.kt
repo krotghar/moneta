@@ -1,0 +1,403 @@
+package app.moneytracker.feature.budget.state
+
+import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.designsystem.component.KeypadKey
+import kotlinx.datetime.YearMonth
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
+
+private val AMD = CurrencyCode("AMD")
+private val september = YearMonth(2026, 9)
+private val october = YearMonth(2026, 10)
+private val may = YearMonth(2026, 5)
+
+private val first = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000031"))
+private val second = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000032"))
+private val third = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000033"))
+
+private val firstRow = AllocateRow(first, "First", null, null, Money(0, AMD), Money(0, AMD), null)
+private val secondRow = AllocateRow(second, "Second", null, null, Money(0, AMD), Money(0, AMD), null)
+private val thirdRow = AllocateRow(third, "Third", null, null, Money(0, AMD), Money(0, AMD), null)
+private val rows = listOf(firstRow, secondRow, thirdRow)
+
+private val spentRow = firstRow.copy(lastMonthSpent = Money(1_420_000, AMD))
+private val bigSpentRow = firstRow.copy(lastMonthSpent = Money(3_750_000, AMD))
+private val overspentRow = firstRow.copy(available = Money(-630_000, AMD))
+
+class AllocateEditorTest {
+
+    @Test
+    fun `WHEN positive amount seeded EXPECT its expression`() {
+        // Prepare
+        val expected = "5000"
+
+        // Do
+        val actual = AllocateEditor.seed(Money(500_000, AMD), 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN zero amount seeded EXPECT empty expression`() {
+        // Prepare
+        val expected = ""
+
+        // Do
+        val actual = AllocateEditor.seed(Money(0, AMD), 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN negative amount seeded EXPECT zero minus its absolute value`() {
+        // Prepare
+        val expected = "0-5000"
+
+        // Do
+        val actual = AllocateEditor.seed(Money(-500_000, AMD), 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text is empty EXPECT zero to save`() {
+        // Prepare
+        val expected = 0L
+
+        // Do
+        val actual = AllocateEditor.valueToSave("", 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expression ends with an operator EXPECT value without it`() {
+        // Prepare
+        val expected = 1_200_000L
+
+        // Do
+        val actual = AllocateEditor.valueToSave("12000+", 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expression gives a negative result EXPECT it to save`() {
+        // Prepare
+        val expected = -20_000L
+
+        // Do
+        val actual = AllocateEditor.valueToSave("500-700", 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN last month text asked EXPECT spent amount expression`() {
+        // Prepare
+        val expected = "37500"
+
+        // Do
+        val actual = AllocateEditor.lastMonthText(bigSpentRow)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN overspending covered EXPECT it added to the current value`() {
+        // Prepare
+        val expected = "11300"
+
+        // Do
+        val actual = AllocateEditor.coverText("5000", Money(630_000, AMD))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN overspending covered with a dangling operator EXPECT it added to the value before the operator`() {
+        // Prepare
+        val expected = "18300"
+
+        // Do
+        val actual = AllocateEditor.coverText("12000+", Money(630_000, AMD))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget holds another amount than typed EXPECT it reseeded`() {
+        // Prepare
+        val expected: String? = "7000"
+
+        // Do
+        val actual = AllocateEditor.reseed("5000", firstRow.copy(allocated = Money(700_000, AMD)), 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget holds the typed amount EXPECT text kept`() {
+        // Prepare
+        val expected: String? = null
+
+        // Do
+        val actual = AllocateEditor.reseed("5000+", firstRow.copy(allocated = Money(500_000, AMD)), 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN late snapshot shows a value typed earlier EXPECT text kept`() {
+        // Prepare
+        val expected: String? = null
+
+        // Do
+        val actual = AllocateEditor.reseed("1", firstRow.copy(allocated = Money(1_200, AMD), typed = true), 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget shows a value nobody typed here EXPECT it reseeded`() {
+        // Prepare
+        val expected: String? = "7"
+
+        // Do
+        val actual = AllocateEditor.reseed("1", firstRow.copy(allocated = Money(700, AMD), typed = false), 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN typed amount is still pending EXPECT text kept`() {
+        // Prepare
+        val expected: String? = null
+
+        // Do
+        val actual = AllocateEditor.reseed("5000", firstRow.copy(allocated = Money(400_000, AMD), pending = true), 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN focus moves next from the middle EXPECT the following row`() {
+        // Prepare
+        val expected = third
+
+        // Do
+        val actual = AllocateEditor.next(rows, second)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN focus moves next from the last row EXPECT the first row`() {
+        // Prepare
+        val expected = first
+
+        // Do
+        val actual = AllocateEditor.next(rows, third)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN focus moves next with a single row EXPECT the same row`() {
+        // Prepare
+        val expected = first
+
+        // Do
+        val actual = AllocateEditor.next(listOf(firstRow), first)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no focus EXPECT the first row`() {
+        // Prepare
+        val expected = first
+
+        // Do
+        val actual = AllocateEditor.resolveFocus(rows, null, 0)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN focused row disappeared EXPECT the row at the same index`() {
+        // Prepare
+        val expected = third
+
+        // Do
+        val actual = AllocateEditor.resolveFocus(listOf(firstRow, thirdRow), second, 1)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN focused last row disappeared EXPECT the new last row`() {
+        // Prepare
+        val expected = second
+
+        // Do
+        val actual = AllocateEditor.resolveFocus(listOf(firstRow, secondRow), third, 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spent caption built EXPECT month in prepositional case and rounded amount`() {
+        // Prepare
+        val expected = "в октябре потрачено 14 ⁠200 ֏"
+
+        // Do
+        val actual = AllocateEditor.spentCaption(spentRow, october)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spent caption built without spending EXPECT no spending text`() {
+        // Prepare
+        val expected = "в октябре трат не было"
+
+        // Do
+        val actual = AllocateEditor.spentCaption(firstRow, october)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN captions built for several months EXPECT prepositional month names`() {
+        // Prepare
+        val expected = listOf("в сентябре трат не было", "в октябре трат не было", "в мае трат не было")
+
+        // Do
+        val actual = listOf(september, october, may).map { AllocateEditor.spentCaption(firstRow, it) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN last month chip built EXPECT amount without currency sign`() {
+        // Prepare
+        val expected = "как в октябре · 37 ⁠500"
+
+        // Do
+        val actual = AllocateEditor.lastMonthChip(bigSpentRow, october)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN cover chip built EXPECT overspending without currency sign`() {
+        // Prepare
+        val expected = "покрыть перерасход · 6 ⁠300"
+
+        // Do
+        val actual = AllocateEditor.coverChip(overspentRow)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN digit pressed on fresh focus with a saved amount EXPECT digit replaces it`() {
+        // Prepare
+        val expected = "7"
+
+        // Do
+        val actual = AllocateEditor.press("5000", KeypadKey.Digit(7), fresh = true, minorDigits = 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN comma pressed on fresh focus with a saved amount EXPECT zero and comma`() {
+        // Prepare
+        val expected = "0,"
+
+        // Do
+        val actual = AllocateEditor.press("5000", KeypadKey.Comma, fresh = true, minorDigits = 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN backspace pressed on fresh focus EXPECT one character erased`() {
+        // Prepare
+        val expected = "500"
+
+        // Do
+        val actual = AllocateEditor.press("5000", KeypadKey.Backspace, fresh = true, minorDigits = 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN plus pressed on fresh focus EXPECT it appended to the amount`() {
+        // Prepare
+        val expected = "5000+"
+
+        // Do
+        val actual = AllocateEditor.press("5000", KeypadKey.Plus, fresh = true, minorDigits = 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN digit pressed after the first press EXPECT it appended`() {
+        // Prepare
+        val expected = "57"
+
+        // Do
+        val actual = AllocateEditor.press("5", KeypadKey.Digit(7), fresh = false, minorDigits = 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN digit pressed on fresh focus with an empty field EXPECT plain typing`() {
+        // Prepare
+        val expected = "7"
+
+        // Do
+        val actual = AllocateEditor.press("", KeypadKey.Digit(7), fresh = true, minorDigits = 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

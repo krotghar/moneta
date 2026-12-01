@@ -4,6 +4,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import app.moneytracker.core.model.category.CategoryId
+import kotlinx.datetime.YearMonth
 import kotlin.uuid.Uuid
 
 private const val FREE = "free"
@@ -59,4 +60,10 @@ internal val BudgetSheetStateSaver: Saver<MutableState<BudgetSheet?>, String> = 
 internal val EndpointStateSaver: Saver<MutableState<Endpoint?>, String> = Saver(
     save = { state -> state.value.encode() },
     restore = { saved -> mutableStateOf(decodeEndpoint(saved)) },
+)
+
+/** Keeps the open «Распределить» across recreation: the month as `"YYYY-MM"`. */
+internal val AllocateMonthStateSaver: Saver<MutableState<YearMonth?>, String> = Saver(
+    save = { state -> state.value?.toString() },
+    restore = { saved -> mutableStateOf(runCatching { YearMonth.parse(saved) }.getOrNull()) },
 )

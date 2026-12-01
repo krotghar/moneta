@@ -9,6 +9,7 @@ import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.navigation.BudgetRoute
 import app.moneytracker.core.navigation.EnvelopeDetailsRoute
 import app.moneytracker.core.navigation.Navigator
+import app.moneytracker.feature.budget.state.AllocateViewModel
 import app.moneytracker.feature.budget.state.BudgetViewModel
 import app.moneytracker.feature.budget.ui.BudgetScreen
 import app.moneytracker.feature.budget.ui.BudgetSheet
@@ -43,5 +44,11 @@ private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: (()
     val currentMonth = remember(clock) { clock.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.yearMonth }
     val initialMonth = remember(month) { month?.let { runCatching { YearMonth.parse(it) }.getOrNull() } } ?: currentMonth
     val viewModel = koinViewModel<BudgetViewModel>(key = "budget-$initialMonth") { parametersOf(initialMonth) }
-    BudgetScreen(viewModel, currentMonth, initialSheet = envelope?.let { BudgetSheet.Envelope(it) }, onBack = onBack)
+    BudgetScreen(
+        viewModel,
+        currentMonth,
+        allocateViewModel = { m -> koinViewModel<AllocateViewModel>(key = "allocate-$m") { parametersOf(m) } },
+        initialSheet = envelope?.let { BudgetSheet.Envelope(it) },
+        onBack = onBack,
+    )
 }

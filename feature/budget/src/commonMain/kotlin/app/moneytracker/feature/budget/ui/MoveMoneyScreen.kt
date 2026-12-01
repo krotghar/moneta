@@ -334,7 +334,7 @@ private fun QuickAmounts(
     ChipRow {
         if (deficit != null) {
             MtFilterChip(
-                label = "Покрыть перерасход · ${formatAmount(Money(deficit, targetAvailable.currency), AmountSign.None)}",
+                label = "Покрыть перерасход · ${chipAmount(Money(deficit, targetAvailable.currency))}",
                 selected = currentMinor == deficit,
                 onClick = { onPick(deficit) },
                 leadingIcon = if (currentMinor == deficit) "check" else null,
@@ -343,7 +343,7 @@ private fun QuickAmounts(
         if (all != null) {
             val label = if (source is Endpoint.Free) "Все Свободные" else "Всё из «$sourceName»"
             MtFilterChip(
-                label = "$label · ${formatAmount(sourceAvailable, AmountSign.None)}",
+                label = "$label · ${chipAmount(sourceAvailable)}",
                 selected = currentMinor == all,
                 onClick = { onPick(all) },
                 leadingIcon = if (currentMinor == all) "check" else null,
@@ -351,3 +351,6 @@ private fun QuickAmounts(
         }
     }
 }
+
+/** Amount for a chip label: a no-break space between thousands, the thin pair is hardly visible in a chip. */
+private fun chipAmount(money: Money): String = formatAmount(money, AmountSign.None).replace("\u2009\u2060", "\u00A0")

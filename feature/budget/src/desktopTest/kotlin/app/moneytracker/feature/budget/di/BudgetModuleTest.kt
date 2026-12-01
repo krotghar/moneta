@@ -6,6 +6,7 @@ import app.moneytracker.core.database.DatabasePlatform
 import app.moneytracker.core.database.MoneyTrackerDatabase
 import app.moneytracker.core.database.databaseModule
 import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.feature.budget.state.AllocateViewModel
 import app.moneytracker.feature.budget.state.BudgetViewModel
 import app.moneytracker.feature.budget.state.EnvelopeViewModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,7 +23,7 @@ private val october = YearMonth(2026, 10)
 class BudgetModuleTest {
 
     @Test
-    fun `WHEN budget module loaded with database EXPECT both view models resolve`() {
+    fun `WHEN budget module loaded with database EXPECT all view models resolve`() {
         // Prepare
         val platform = object : DatabasePlatform {
             override val dispatcher: CoroutineDispatcher = StandardTestDispatcher()
@@ -34,11 +35,12 @@ class BudgetModuleTest {
         }
         val application = koinApplication { modules(databaseModule(platform), budgetModule) }
         val koin = application.koin
-        val expected = 2
+        val expected = 3
 
         // Do
         val resolved = listOf(
             koin.get<BudgetViewModel> { parametersOf(october) },
+            koin.get<AllocateViewModel> { parametersOf(october) },
             koin.get<EnvelopeViewModel> { parametersOf(CategoryId.UNCATEGORIZED, october) },
         )
         val actual = resolved.size

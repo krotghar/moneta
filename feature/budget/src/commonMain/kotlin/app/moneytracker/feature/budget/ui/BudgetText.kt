@@ -16,6 +16,10 @@ internal object RuDates {
         "января", "февраля", "марта", "апреля", "мая", "июня",
         "июля", "августа", "сентября", "октября", "ноября", "декабря",
     )
+    private val prepositional = listOf(
+        "январе", "феврале", "марте", "апреле", "мае", "июне",
+        "июле", "августе", "сентябре", "октябре", "ноябре", "декабре",
+    )
     private val short = listOf("янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
 
     /** «Ноябрь 2026». */
@@ -26,6 +30,9 @@ internal object RuDates {
 
     /** «ноября». */
     fun genitive(month: YearMonth): String = genitive[month.month.ordinal]
+
+    /** «ноябре»: «в ноябре потрачено». */
+    fun prepositional(month: YearMonth): String = prepositional[month.month.ordinal]
 
     /** «25 ноя». */
     fun shortDate(date: LocalDate): String = "${date.day} ${short[date.month.ordinal]}"

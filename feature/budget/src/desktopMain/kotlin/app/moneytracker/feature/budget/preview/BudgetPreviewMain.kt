@@ -26,6 +26,7 @@ import app.moneytracker.core.database.databaseModule
 import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.feature.budget.di.budgetModule
+import app.moneytracker.feature.budget.state.AllocateViewModel
 import app.moneytracker.feature.budget.state.BudgetUiState
 import app.moneytracker.feature.budget.state.BudgetViewModel
 import app.moneytracker.feature.budget.ui.BudgetScreen
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.YearMonth
 import org.jetbrains.skia.EncodedImageFormat
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
@@ -63,7 +65,7 @@ fun main(args: Array<String>) {
             val viewModel = remember { koin.get<BudgetViewModel> { parametersOf(PREVIEW_MONTH) } }
             MoneyTrackerTheme(darkTheme = dark) {
                 Box(Modifier.fillMaxSize()) {
-                    BudgetScreen(viewModel, PREVIEW_MONTH)
+                    BudgetScreen(viewModel, PREVIEW_MONTH, previewAllocateViewModel(koin))
                     Switch(checked = dark, onCheckedChange = { dark = it }, modifier = Modifier.align(Alignment.BottomEnd))
                 }
             }
@@ -83,14 +85,24 @@ private fun previewKoin(): Koin {
     return koinApplication { modules(databaseModule(platform), budgetModule) }.koin
 }
 
+/** A fresh «Распределить» model per month, kept for as long as the preview lives. */
+private fun previewAllocateViewModel(koin: Koin): @Composable (YearMonth) -> AllocateViewModel = { month ->
+    remember(month) { koin.get<AllocateViewModel> { parametersOf(month) } }
+}
+
 private fun snapshot(koin: Koin, cafe: CategoryId, dir: File) {
     dir.mkdirs()
+    val allocate = previewAllocateViewModel(koin)
     val screens: List<Pair<String, @Composable (BudgetViewModel) -> Unit>> = listOf(
-        "budget" to { vm -> BudgetScreen(vm, PREVIEW_MONTH) },
-        "envelope" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, initialSheet = BudgetSheet.Envelope(cafe)) },
-        "free" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, initialSheet = BudgetSheet.Free) },
+        "budget" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+        "envelope" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(cafe)) },
+        "free" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Free) },
         "move" to { vm ->
-            BudgetScreen(vm, PREVIEW_MONTH, initialMove = MoveRequest(from = null, to = Endpoint.Envelope(cafe), amountMinor = 630_000))
+            BudgetScreen(vm, PREVIEW_MONTH, allocate, initialMove = MoveRequest(from = null, to = Endpoint.Envelope(cafe), amountMinor = 630_000))
+        },
+        "allocate" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH) },
+        "allocate-cafe" to { vm ->
+            BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)
         },
     )
     val scale = 2f

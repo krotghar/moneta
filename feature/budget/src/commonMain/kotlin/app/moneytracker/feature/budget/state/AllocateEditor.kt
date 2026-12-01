@@ -1,0 +1,104 @@
+package app.moneytracker.feature.budget.state
+
+import app.moneytracker.core.designsystem.component.KeypadKey
+import app.moneytracker.core.designsystem.format.AmountSign
+import app.moneytracker.core.designsystem.format.formatAmount
+import app.moneytracker.core.designsystem.format.groupThousands
+import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.money.CurrencyMinorUnits
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.feature.budget.ui.AmountExpression
+import app.moneytracker.feature.budget.ui.RuDates
+import kotlinx.datetime.YearMonth
+
+/** Input and focus rules of the allocation screen, apart from the UI. */
+internal object AllocateEditor {
+
+    /** Expression a row gets when it takes the focus; zero is the empty text, a negative sum is «0 − 5 000». */
+    fun seed(allocated: Money, minorDigits: Int): String = textOf(allocated.amountMinor, minorDigits)
+
+    /** What to write to the budget for [text]; a dangling operator is left out: «100+» is 100. */
+    fun valueToSave(text: String, minorDigits: Int): Long? {
+        val finished = text.trimEnd('+', '-')
+        return if (finished.isEmpty()) 0L else AmountExpression(finished, minorDigits).valueMinor()
+    }
+
+    /**
+     * The text to show when the budget holds another amount for the focused [row] than [text] says and nothing typed
+     * is still on its way (e.g. money moved from the breakdown sheet); null when the text stays. A value typed here
+     * before is never an outside change: after 1 → 12 → 1 a late snapshot may show 12 again.
+     */
+    fun reseed(text: String, row: AllocateRow, minorDigits: Int): String? =
+        if (row.pending || row.typed || valueToSave(text, minorDigits) == row.allocated.amountMinor) null else seed(row.allocated, minorDigits)
+
+    fun lastMonthText(row: AllocateRow): String {
+        val spent = row.lastMonthSpent ?: return ""
+        return textOf(spent.amountMinor, CurrencyMinorUnits.of(spent.currency))
+    }
+
+    fun coverText(text: String, overspending: Money): String {
+        val digits = CurrencyMinorUnits.of(overspending.currency)
+        return textOf((valueToSave(text, digits) ?: 0L) + overspending.amountMinor, digits)
+    }
+
+    /**
+     * One key press. While the focus is [fresh] and the field shows a saved amount, a digit, «000» or the comma replace
+     * it (like select-all); backspace and the operators work on the amount as usual.
+     */
+    fun press(text: String, key: KeypadKey, fresh: Boolean, minorDigits: Int): String {
+        val replaces = fresh && text.isNotEmpty() && (key is KeypadKey.Digit || key == KeypadKey.TripleZero || key == KeypadKey.Comma)
+        return AmountExpression(if (replaces) "" else text, minorDigits).press(key).text
+    }
+
+    /** The row after [focused]; the last one is followed by the first. */
+    fun next(rows: List<AllocateRow>, focused: CategoryId?): CategoryId? {
+        if (rows.isEmpty()) return null
+        val index = rows.indexOfFirst { it.categoryId == focused }
+        return rows[(index + 1) % rows.size].categoryId
+    }
+
+    /**
+     * The row to keep the focus on after the list changed: [focused] if it is still there, otherwise the row at
+     * [lastIndex] (not past the end); without a focus — the first one.
+     */
+    fun resolveFocus(rows: List<AllocateRow>, focused: CategoryId?, lastIndex: Int): CategoryId? {
+        if (rows.isEmpty()) return null
+        if (focused == null) return rows.first().categoryId
+        if (rows.any { it.categoryId == focused }) return focused
+        return rows[lastIndex.coerceIn(0, rows.lastIndex)].categoryId
+    }
+
+    /** «в октябре потрачено 14 200 ֏». */
+    fun spentCaption(row: AllocateRow, previousMonth: YearMonth): String {
+        val month = RuDates.prepositional(previousMonth)
+        val spent = row.lastMonthSpent ?: return "в $month трат не было"
+        return "в $month потрачено ${formatAmount(spent, AmountSign.None, wholeUnits = true)}"
+    }
+
+    /** «как в октябре · 37 500». */
+    fun lastMonthChip(row: AllocateRow, previousMonth: YearMonth): String? {
+        val spent = row.lastMonthSpent ?: return null
+        return "как в ${RuDates.prepositional(previousMonth)} · ${plain(spent)}"
+    }
+
+    /** «покрыть перерасход · 6 300»; the exact sum, so the field zeroes «Доступно». */
+    fun coverChip(row: AllocateRow): String? =
+        row.overspending?.let { "покрыть перерасход · ${plain(it)}" }
+
+    private fun textOf(amountMinor: Long, minorDigits: Int): String = when {
+        amountMinor > 0 -> AmountExpression.of(amountMinor, minorDigits).text
+        amountMinor == 0L -> ""
+        else -> "0-" + AmountExpression.of(-amountMinor, minorDigits).text
+    }
+
+    /** Amount without the currency sign: whole units grouped by thousands, minor units only when not zero. */
+    private fun plain(money: Money): String {
+        val digits = CurrencyMinorUnits.of(money.currency)
+        var scale = 1L
+        repeat(digits) { scale *= 10 }
+        val whole = money.amountMinor / scale
+        val minor = money.amountMinor % scale
+        val grouped = groupThousands(whole.toString())
+        return if (minor == 0L) grouped else grouped + "," + minor.toString().padStart(digits, '0').trimEnd('0')
+    }
+}

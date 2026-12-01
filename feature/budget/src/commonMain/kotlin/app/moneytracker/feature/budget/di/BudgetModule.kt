@@ -4,6 +4,7 @@ import app.moneytracker.core.budget.BudgetService
 import app.moneytracker.core.budget.ExpectedRecurringSource
 import app.moneytracker.core.budget.NoExpectedRecurring
 import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.feature.budget.state.AllocateViewModel
 import app.moneytracker.feature.budget.state.BudgetViewModel
 import app.moneytracker.feature.budget.state.EnvelopeViewModel
 import kotlinx.coroutines.Dispatchers
@@ -29,5 +30,6 @@ val budgetModule: Module = module {
         )
     }
     viewModel { (month: YearMonth) -> BudgetViewModel(get(), get(), get(), get(), get(), get(), month) }
+    viewModel { (month: YearMonth) -> AllocateViewModel(get(), get(), month) }
     viewModel { (categoryId: CategoryId, month: YearMonth) -> EnvelopeViewModel(get(), get(), get(), get(), get(), categoryId, month) }
 }

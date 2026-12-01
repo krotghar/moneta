@@ -280,10 +280,10 @@ private fun AmountFieldSection() {
     Caption("Расход")
     AmountField("18 400", "֏ AMD", "Сумма расхода", labelEnd = "баланс 412 850 ֏", kind = AmountFieldKind.Expense)
     Caption("Перевод между валютами — две суммы")
-    AmountField("500,00", "$ USD", "Списать с «Карта USD»", labelEnd = "баланс 1 240,15 $", compact = true, showCaret = false, paired = true)
+    AmountField("500,00", "$ USD", "Списать с «Карта USD»", labelEnd = "баланс 1 240,15 $", compact = true, showCaret = false)
     RateLine("1 $ = 387,50 ֏ · курс из ваших сумм", onSwap = {})
     AmountField(
-        "193 750", "֏ AMD", "Зачислить на «Карта Ameria»", compact = true, focused = true, paired = true,
+        "193 750", "֏ AMD", "Зачислить на «Карта Ameria»", compact = true, focused = true,
         hint = "По курсу дня вышло бы 194\u2009\u2060100\u00A0֏ — разница 350\u00A0֏",
     )
     Caption("Ошибка")

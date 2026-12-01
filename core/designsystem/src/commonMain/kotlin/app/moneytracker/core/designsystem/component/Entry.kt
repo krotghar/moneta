@@ -63,8 +63,8 @@ enum class AmountFieldKind { Expense, Income, Neutral }
  * Amount field of quick entry, filled only from [Keypad] — the system keyboard never opens. [value] is the
  * already formatted amount or expression result («18 400»), [currency] — the account currency label («֏ AMD»):
  * the currency is not switched here, another currency means another account. [compact] — the two 32/40 fields
- * of a transfer between currencies. [focused] — the field the keypad types into when there are two of them. [paired] — the field is one of the
- * two of a transfer between currencies: idle gets a 1.5 `primary` 32 % outline, focused 2 `primary`; a single field has none.
+ * of a transfer between currencies. [focused] — the field the keypad types into when there are two of them.
+ * Outline: none when idle, 2 `primary` when [focused], 2 `error` on [error].
  * [labelContent] replaces the [label] text, e.g. with an account chooser chip.
  */
 @Composable
@@ -81,19 +81,16 @@ fun AmountField(
     error: Boolean = false,
     hint: String? = null,
     labelContent: (@Composable RowScope.() -> Unit)? = null,
-    paired: Boolean = false,
 ) {
     val colors = MoneyTrackerTheme.colors
     val extended = MoneyTrackerTheme.extendedColors
     val outlineWidth = when {
         error || focused -> 2.dp
-        paired -> 1.5.dp
         else -> 0.dp
     }
     val outline = when {
         error -> colors.error
         focused -> colors.primary
-        paired -> colors.primary.copy(alpha = 0.32f)
         else -> Color.Transparent
     }
     val hero = MoneyTrackerTheme.amountTypography.hero

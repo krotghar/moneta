@@ -64,6 +64,8 @@ import app.moneytracker.core.designsystem.theme.withCurrencyGlyphs
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.money.sum
+import app.moneytracker.feature.budget.state.AllocateUiState
+import app.moneytracker.feature.budget.state.AllocateViewModel
 import app.moneytracker.feature.budget.state.BudgetUiState
 import app.moneytracker.feature.budget.state.BudgetViewModel
 import app.moneytracker.feature.budget.state.EnvelopeUi
@@ -91,13 +93,17 @@ internal sealed interface BudgetSheet {
 internal fun BudgetScreen(
     viewModel: BudgetViewModel,
     currentMonth: YearMonth,
+    allocateViewModel: @Composable (YearMonth) -> AllocateViewModel,
     initialSheet: BudgetSheet? = null,
     initialMove: MoveRequest? = null,
+    initialAllocate: YearMonth? = null,
+    initialAllocateFocus: CategoryId? = null,
     onBack: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var sheet by rememberSaveable(saver = BudgetSheetStateSaver) { mutableStateOf(initialSheet) }
     var move by rememberSaveable(saver = MoveRequestStateSaver) { mutableStateOf(initialMove) }
+    var allocate by rememberSaveable(saver = AllocateMonthStateSaver) { mutableStateOf(initialAllocate) }
     // Set while an action is being saved, so a second ✓ cannot move the money twice.
     var saving by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -133,6 +139,7 @@ internal fun BudgetScreen(
                 onOpenFree = { sheet = BudgetSheet.Free },
                 onOpenEnvelope = { sheet = BudgetSheet.Envelope(it) },
                 onMove = { move = it },
+                onAllocate = { allocate = current.month },
             )
         }
 
@@ -163,6 +170,22 @@ internal fun BudgetScreen(
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))
     }
 
+    // A month restored from a previous screen of another month is not shown.
+    LaunchedEffect(ready?.month, allocate) {
+        if (ready != null && allocate != null && allocate != ready.month) allocate = null
+    }
+    // Declared before «Деньги в конверт», so that one opens on top of «Распределить» and returns to it.
+    if (ready != null && allocate == ready.month) {
+        AllocateDialog(
+            budget = ready,
+            allocateViewModel = allocateViewModel,
+            initialFocus = initialAllocateFocus,
+            snackbar = snackbar,
+            onMove = { move = it },
+            onClose = { allocate = null },
+        )
+    }
+
     // A full-screen dialog: it takes system back (Esc on desktop) and keeps taps from reaching the month.
     if (ready != null && request != null) {
         Dialog(onDismissRequest = ::closeMove, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -182,6 +205,43 @@ internal fun BudgetScreen(
     }
 }
 
+/** «Распределить» in a full-screen dialog: it takes system back (Esc on desktop) like «Деньги в конверт». */
+@Composable
+private fun AllocateDialog(
+    budget: BudgetUiState.Ready,
+    allocateViewModel: @Composable (YearMonth) -> AllocateViewModel,
+    initialFocus: CategoryId?,
+    snackbar: SnackbarHostState,
+    onMove: (MoveRequest) -> Unit,
+    onClose: () -> Unit,
+) {
+    val viewModel = allocateViewModel(budget.month)
+    // The pin is released here, not when the screen leaves the composition: a rotation recreates it with the focus.
+    val close = { viewModel.pin(null); onClose() }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(viewModel) {
+        viewModel.errors.collect { snackbar.showSnackbar("Не получилось: ${it.message.orEmpty()}") }
+    }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(MoneyTrackerTheme.colors.surface)) {
+            when (val current = state) {
+                AllocateUiState.Loading -> Unit
+                AllocateUiState.Unavailable -> LaunchedEffect(Unit) { close() }
+                is AllocateUiState.Ready -> AllocateScreen(
+                    state = current,
+                    budget = budget,
+                    initialFocus = initialFocus,
+                    onSetAllocated = viewModel::setAllocated,
+                    onPin = viewModel::pin,
+                    onMove = onMove,
+                    onClose = close,
+                )
+            }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))
+        }
+    }
+}
+
 @Composable
 private fun MonthContent(
     state: BudgetUiState.Ready,
@@ -192,6 +252,7 @@ private fun MonthContent(
     onOpenFree: () -> Unit,
     onOpenEnvelope: (CategoryId) -> Unit,
     onMove: (MoveRequest) -> Unit,
+    onAllocate: () -> Unit,
 ) {
     val main = state.mainCurrency
     val envelopes = state.envelopes
@@ -205,7 +266,7 @@ private fun MonthContent(
                         amount = free.total,
                         caption = "на бюджетных счетах",
                         onAmountClick = onOpenFree,
-                        onAssign = { onMove(MoveRequest(from = Endpoint.Free, to = null)) },
+                        onAssign = onAllocate,
                         negativeHint = "Заберите ${formatAmount(-free.total, AmountSign.None)} из конвертов, чтобы не тратить чужие деньги",
                     )
                 } else {
@@ -298,7 +359,7 @@ private fun MonthHeader(month: YearMonth, onBack: (() -> Unit)?, onPrevious: () 
 }
 
 @Composable
-private fun MonthChip(label: String) {
+internal fun MonthChip(label: String) {
     val colors = MoneyTrackerTheme.colors
     Box(
         Modifier.height(32.dp).clip(MtShapes.sm).background(colors.secondaryContainer).padding(horizontal = Spacing.space3),

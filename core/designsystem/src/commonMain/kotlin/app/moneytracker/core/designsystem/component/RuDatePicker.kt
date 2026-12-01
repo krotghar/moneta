@@ -3,8 +3,13 @@ package app.moneytracker.core.designsystem.component
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -39,6 +44,21 @@ fun RuDatePickerDialog(
                 }, variant = ButtonVariant.Text)
             },
             dismissButton = { MtButton("Отмена", onClick = onDismiss, variant = ButtonVariant.Text) },
-        ) { DatePicker(state) }
+        ) {
+            DatePicker(
+                state,
+                title = { Text("Выберите дату", Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp), style = MaterialTheme.typography.labelMedium) },
+                headline = {
+                    val date = state.selectedDateMillis?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date }
+                    Text(
+                        date?.let { "${it.day} ${RU_SHORT_MONTHS[it.month.ordinal]} ${it.year}" } ?: "Дата не выбрана",
+                        Modifier.padding(start = 24.dp, end = 12.dp, bottom = 12.dp),
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
+                },
+            )
+        }
     }
 }
+
+private val RU_SHORT_MONTHS = listOf("янв.", "февр.", "мар.", "апр.", "мая", "июн.", "июл.", "авг.", "сент.", "окт.", "нояб.", "дек.")
