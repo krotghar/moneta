@@ -64,7 +64,7 @@ private val extraAccount = AccountInput("Extra", AccountType.CASH, AMD, false, f
 private val groceries = CategoryInput(null, "Groceries", CategoryKind.EXPENSE, false, null, null)
 
 private val schemaV2 = object : SqlSchema<QueryResult.Value<Unit>> {
-    override val version: Long = 2
+    override val version: Long = MoneyTrackerDatabase.Schema.version + 1
 
     override fun create(driver: SqlDriver): QueryResult.Value<Unit> {
         MoneyTrackerDatabase.Schema.create(driver)
@@ -85,7 +85,7 @@ private val schemaV2 = object : SqlSchema<QueryResult.Value<Unit>> {
 }
 
 private val schemaFailingMigrate = object : SqlSchema<QueryResult.Value<Unit>> {
-    override val version: Long = 2
+    override val version: Long = MoneyTrackerDatabase.Schema.version + 1
 
     override fun create(driver: SqlDriver): QueryResult.Value<Unit> = MoneyTrackerDatabase.Schema.create(driver)
 
@@ -218,7 +218,7 @@ class BackupServiceTest {
         // Prepare
         seed(appV1)
         val file = exportedFile(serviceV1)
-        val expected = BackupInfo(NOW, 1, needsMigration = false)
+        val expected = BackupInfo(NOW, MoneyTrackerDatabase.Schema.version, needsMigration = false)
 
         // Do
         val actual = serviceV1.prepareRestore(RestoreSource(file.absolutePath)).info
@@ -265,7 +265,7 @@ class BackupServiceTest {
         // Prepare
         seed(appV1)
         val file = exportedFile(serviceV1)
-        val expected = BackupInfo(NOW, 1, needsMigration = true)
+        val expected = BackupInfo(NOW, MoneyTrackerDatabase.Schema.version, needsMigration = true)
 
         // Do
         val actual = serviceV2.prepareRestore(RestoreSource(file.absolutePath)).info
@@ -278,7 +278,10 @@ class BackupServiceTest {
     fun `WHEN newer backup restored EXPECT newer version error`() = runTest(dispatcher) {
         // Prepare
         val file = exportedFile(serviceV2)
-        val expected = BackupError.NewerVersion(backupVersion = 2, supportedVersion = 1)
+        val expected = BackupError.NewerVersion(
+            backupVersion = MoneyTrackerDatabase.Schema.version + 1,
+            supportedVersion = MoneyTrackerDatabase.Schema.version,
+        )
 
         // Do
         val actual = assertFailsWith<BackupException> {
@@ -569,7 +572,7 @@ class BackupServiceTest {
         // Prepare
         seed(appV1)
         val file = exportedFile(serviceV1)
-        val outside = PreparedRestore(BackupInfo(NOW, 1, needsMigration = false), file.absolutePath)
+        val outside = PreparedRestore(BackupInfo(NOW, MoneyTrackerDatabase.Schema.version, needsMigration = false), file.absolutePath)
         val expected = BackupError.Io
 
         // Do

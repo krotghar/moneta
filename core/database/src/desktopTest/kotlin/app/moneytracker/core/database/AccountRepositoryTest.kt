@@ -9,6 +9,7 @@ import app.moneytracker.core.model.account.AccountBalance
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.model.account.PaymentSystem
 import app.moneytracker.core.model.account.LoanTerms
 import app.moneytracker.core.model.common.AuthorId
 import app.moneytracker.core.model.common.DomainException
@@ -19,6 +20,7 @@ import app.moneytracker.core.model.common.RecordMeta
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.FixedDecimal
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.rate.Bank
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.operation.OperationInput
 import kotlinx.coroutines.async
@@ -388,6 +390,54 @@ class AccountRepositoryTest {
         // Do
         repository.update(id, renamedWallet)
         val actual = repository.observeAccount(id).first()?.meta?.authorId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rate settings updated EXPECT bank and payment system observed`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(wallet)
+        currentTime = T2
+        val expected = Triple(Bank.ARDSHINBANK, PaymentSystem.VISA, T2)
+
+        // Do
+        repository.updateRateSettings(id, Bank.ARDSHINBANK, PaymentSystem.VISA)
+        val account = repository.observeAccount(id).first()
+        val actual = Triple(account?.rateBank, account?.paymentSystem, account?.meta?.updatedAt)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account updated from input EXPECT rate settings kept`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(wallet)
+        repository.updateRateSettings(id, Bank.INECOBANK, PaymentSystem.MASTERCARD)
+        val expected = Bank.INECOBANK to PaymentSystem.MASTERCARD
+
+        // Do
+        repository.update(id, renamedWallet)
+        val account = repository.observeAccount(id).first()
+        val actual = account?.rateBank to account?.paymentSystem
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rate settings cleared EXPECT no bank and no payment system`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(wallet)
+        repository.updateRateSettings(id, Bank.ACBA, PaymentSystem.VISA)
+        val expected = null to null
+
+        // Do
+        repository.updateRateSettings(id, null, null)
+        val account = repository.observeAccount(id).first()
+        val actual = account?.rateBank to account?.paymentSystem
 
         // Check
         assertEquals(expected, actual)

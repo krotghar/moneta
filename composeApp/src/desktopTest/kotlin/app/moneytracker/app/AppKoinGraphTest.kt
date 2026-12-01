@@ -7,6 +7,7 @@ import app.moneytracker.core.database.DatabasePlatform
 import app.moneytracker.core.database.MoneyTrackerDatabase
 import app.moneytracker.core.database.databaseModule
 import app.moneytracker.core.model.repository.AccountRepository
+import app.moneytracker.core.model.repository.BankRateRepository
 import app.moneytracker.core.model.repository.BudgetRepository
 import app.moneytracker.core.model.repository.CategoryRepository
 import app.moneytracker.core.model.repository.ExchangeRateRepository
@@ -15,6 +16,8 @@ import app.moneytracker.core.model.repository.PayeeRepository
 import app.moneytracker.core.model.repository.RecurringOperationRepository
 import app.moneytracker.core.model.repository.SettingsRepository
 import app.moneytracker.core.model.repository.TagRepository
+import app.moneytracker.core.rates.AmountPrefill
+import app.moneytracker.core.rates.BankRatesRefresher
 import app.moneytracker.core.rates.ManualRates
 import app.moneytracker.core.rates.RateConverter
 import app.moneytracker.core.rates.RatesHistoryLoader
@@ -49,7 +52,7 @@ class AppKoinGraphTest {
             modules(listOf(appModule, databaseModule(platform), ratesModule, zenmoneyModule) + featureModules)
         }
         val koin = application.koin
-        val expected = 16
+        val expected = 19
 
         // Do
         val resolved = listOf(
@@ -66,6 +69,9 @@ class AppKoinGraphTest {
             koin.get<RatesHistoryLoader>(),
             koin.get<ManualRates>(),
             koin.get<RateConverter>(),
+            koin.get<BankRateRepository>(),
+            koin.get<BankRatesRefresher>(),
+            koin.get<AmountPrefill>(),
             koin.get<HistoricalRatesLoader>(),
             koin.get<ZenmoneyImporter>(),
             koin.get<ZenmoneyTokenStore>(),

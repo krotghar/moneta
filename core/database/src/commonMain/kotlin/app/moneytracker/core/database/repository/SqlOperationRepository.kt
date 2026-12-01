@@ -100,6 +100,9 @@ internal class SqlOperationRepository(
                 categoryId = columns.categoryId,
                 payeeId = columns.payeeId,
                 comment = input.comment,
+                originalAmount = columns.originalAmount,
+                originalCurrency = columns.originalCurrency,
+                conversionSource = columns.conversionSource,
                 updatedAt = now,
                 id = key,
             )
@@ -148,6 +151,9 @@ internal class SqlOperationRepository(
                 updated_at = now,
                 deleted_at = null,
                 author_id = authorId,
+                original_amount = columns.originalAmount,
+                original_currency = columns.originalCurrency,
+                conversion_source = columns.conversionSource,
             ),
         )
         input.tagIds.forEach { queries.insertTag(key, it.value.toString()) }

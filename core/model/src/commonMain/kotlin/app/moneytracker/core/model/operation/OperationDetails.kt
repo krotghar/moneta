@@ -3,6 +3,7 @@ package app.moneytracker.core.model.operation
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.common.DomainException
+import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.payee.PayeeId
 
 enum class OperationKind { EXPENSE, INCOME, TRANSFER, DEBT }
@@ -13,32 +14,55 @@ private fun requirePositive(amountMinor: Long) {
     if (amountMinor <= 0) throw DomainException.InvalidInput("Amount must be positive: $amountMinor")
 }
 
+private fun requireOriginal(original: Money?, source: ConversionSource?) {
+    if ((original == null) != (source == null)) {
+        throw DomainException.InvalidInput("Original amount and its conversion source go together")
+    }
+    original?.let { requirePositive(it.amountMinor) }
+}
+
 sealed interface OperationDetails {
     val kind: OperationKind
 
+    /**
+     * [amountMinor] is in the account currency and is what balances and the budget count. [original] is the amount in
+     * the currency of the purchase when it differs from the account currency; [conversionSource] says where
+     * [amountMinor] came from then.
+     */
     data class Expense(
         val accountId: AccountId,
         val amountMinor: Long,
         val categoryId: CategoryId?,
         val payeeId: PayeeId?,
+        val original: Money? = null,
+        val conversionSource: ConversionSource? = null,
     ) : OperationDetails {
         override val kind: OperationKind get() = OperationKind.EXPENSE
 
         init {
             requirePositive(amountMinor)
+            requireOriginal(original, conversionSource)
         }
     }
 
+    /**
+     * [amountMinor] is in the account currency and is what balances and the budget count. [original] is the amount in
+     * the currency of the purchase when it differs from the account currency; [conversionSource] says where
+     * [amountMinor] came from then.
+     */
     data class Income(
         val accountId: AccountId,
         val amountMinor: Long,
         val categoryId: CategoryId?,
         val payeeId: PayeeId?,
+        val original: Money? = null,
+        val conversionSource: ConversionSource? = null,
     ) : OperationDetails {
         override val kind: OperationKind get() = OperationKind.INCOME
 
         init {
             requirePositive(amountMinor)
+            requireOriginal(original, conversionSource)
         }
     }
 

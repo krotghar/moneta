@@ -10,6 +10,7 @@ import app.moneytracker.core.model.common.DomainException
 import app.moneytracker.core.model.common.ExternalRef
 import app.moneytracker.core.model.common.ExternalSource
 import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.operation.ConversionSource
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.payee.PayeeId
 import app.moneytracker.core.model.recurring.RecurringOperation
@@ -257,6 +258,8 @@ internal class ReferenceResolver(
                         details.amountMinor,
                         category.first,
                         optionalPayee(details.payee, (current as? OperationDetails.Expense)?.payeeId, current == null),
+                        details.original,
+                        details.original?.let { ConversionSource.IMPORT },
                     ),
                     category.second,
                 )
@@ -274,6 +277,8 @@ internal class ReferenceResolver(
                         details.amountMinor,
                         category.first,
                         optionalPayee(details.payee, (current as? OperationDetails.Income)?.payeeId, current == null),
+                        details.original,
+                        details.original?.let { ConversionSource.IMPORT },
                     ),
                     category.second,
                 )

@@ -5,6 +5,7 @@ import app.moneytracker.core.model.common.ExternalRef
 import app.moneytracker.core.model.common.ExternalSource
 import app.moneytracker.core.model.operation.NewOperation
 import app.moneytracker.core.model.operation.Operation
+import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.operation.OperationInput
 import app.moneytracker.core.model.repository.OperationRepository
 import app.moneytracker.imports.zenmoney.model.EntityKind
@@ -113,7 +114,12 @@ internal class OperationWriter(
         val input = item.toInput(resolved)
         val same = existing.date == input.date && existing.details == input.details &&
             existing.comment == input.comment && existing.tagIds == input.tagIds
-        when (lwwDecision(existing.meta.updatedAt, item.zenChanged, same)) {
+        val decision = if (!same && isOriginalBackfill(existing, input)) {
+            LwwDecision.UPDATE
+        } else {
+            lwwDecision(existing.meta.updatedAt, item.zenChanged, same)
+        }
+        when (decision) {
             LwwDecision.UNCHANGED -> report.unchanged(EntityKind.OPERATION)
             LwwDecision.LOCAL_EDIT_NEWER -> report.skipped(EntityKind.OPERATION, SkipReason.LOCAL_EDIT_NEWER)
             LwwDecision.UPDATE -> try {
@@ -136,6 +142,26 @@ internal class OperationWriter(
             }
             else -> report.skipped(EntityKind.OPERATION, SkipReason.LOCAL_EDIT_NEWER)
         }
+    }
+
+    /**
+     * Operations imported before 2.19 have no original amount. Adding it is not a local edit to protect by LWW: the
+     * rest of the operation must be the same, and the original amount must be absent here.
+     */
+    private fun isOriginalBackfill(existing: Operation, input: OperationInput): Boolean {
+        val existingDetails = existing.details
+        val incoming = input.details
+        val stripped = when {
+            existingDetails is OperationDetails.Expense && existingDetails.original == null &&
+                incoming is OperationDetails.Expense && incoming.original != null ->
+                incoming.copy(original = null, conversionSource = null)
+            existingDetails is OperationDetails.Income && existingDetails.original == null &&
+                incoming is OperationDetails.Income && incoming.original != null ->
+                incoming.copy(original = null, conversionSource = null)
+            else -> return false
+        }
+        return existing.date == input.date && existingDetails == stripped && existing.comment == input.comment &&
+            existing.tagIds == input.tagIds
     }
 
     private fun MappedOperation.toInput(resolved: DetailsResolution.Resolved) = OperationInput(

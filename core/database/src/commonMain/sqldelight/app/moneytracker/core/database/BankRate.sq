@@ -1,0 +1,23 @@
+CREATE TABLE bank_rate (
+    date INTEGER NOT NULL,
+    bank TEXT NOT NULL,
+    type TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    buy INTEGER CHECK (buy IS NULL OR buy > 0),
+    sell INTEGER CHECK (sell IS NULL OR sell > 0),
+    fetched_at INTEGER NOT NULL,
+    PRIMARY KEY (date, bank, type, currency),
+    CHECK (buy IS NOT NULL OR sell IS NOT NULL)
+);
+
+insert:
+INSERT OR REPLACE INTO bank_rate VALUES ?;
+
+deleteSnapshot:
+DELETE FROM bank_rate WHERE date = :date AND bank = :bank;
+
+selectSnapshot:
+SELECT * FROM bank_rate WHERE date = :date AND bank = :bank ORDER BY type, currency;
+
+latestDate:
+SELECT MAX(date) FROM bank_rate WHERE bank = :bank AND date >= :fromDate AND date <= :toDate;

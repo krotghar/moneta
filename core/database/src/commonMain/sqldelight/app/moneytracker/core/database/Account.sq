@@ -19,7 +19,9 @@ CREATE TABLE account (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     deleted_at INTEGER,
-    author_id TEXT NOT NULL
+    author_id TEXT NOT NULL,
+    rate_bank TEXT,
+    payment_system TEXT
 );
 
 CREATE UNIQUE INDEX account_external ON account(external_source, external_id) WHERE external_id IS NOT NULL;
@@ -45,6 +47,9 @@ UPDATE account SET
     terms_payoff_unit = :termsPayoffUnit,
     updated_at = :updatedAt
 WHERE id = :id;
+
+updateRateSettings:
+UPDATE account SET rate_bank = :rateBank, payment_system = :paymentSystem, updated_at = :updatedAt WHERE id = :id;
 
 softDelete:
 UPDATE account SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;

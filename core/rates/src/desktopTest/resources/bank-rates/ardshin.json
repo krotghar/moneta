@@ -1,0 +1,40 @@
+{
+ "data": {
+  "currencies": {
+   "cash": [
+    {
+     "type": "USD",
+     "buy": "357.5",
+     "sell": "362"
+    },
+    {
+     "type": "RUR",
+     "buy": "4.14",
+     "sell": "4.47"
+    }
+   ],
+   "no_cash": [
+    {
+     "type": "USD",
+     "buy": "358",
+     "sell": "362.5"
+    },
+    {
+     "type": "RUR",
+     "buy": "4.18",
+     "sell": "4.52"
+    },
+    {
+     "type": "GEL",
+     "buy": "135",
+     "sell": "144"
+    },
+    {
+     "type": "KZT",
+     "buy": ".75",
+     "sell": ".83"
+    }
+   ]
+  }
+ }
+}

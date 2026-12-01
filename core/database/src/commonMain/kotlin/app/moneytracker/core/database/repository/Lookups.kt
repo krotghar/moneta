@@ -33,6 +33,11 @@ internal fun MoneyTrackerDatabase.validateDetails(details: OperationDetails, tag
     }
     columns.payeeId?.let { requirePayee(it) }
     tagIds.forEach { requireTag(it.value.toString()) }
+    columns.originalCurrency?.let { originalCurrency ->
+        if (originalCurrency == (outcome ?: income)?.currency) {
+            throw DomainException.InvalidInput("Original amount must be in a currency other than the account's")
+        }
+    }
     if (outcome != null && income != null && outcome.currency == income.currency &&
         columns.outcomeAmount != columns.incomeAmount
     ) {

@@ -51,6 +51,7 @@ internal fun OperationRow.toDomain(tagIds: Set<TagId>): Operation = Operation(
     date = date.toLocalDate(),
     details = detailsFromColumns(
         kind, outcome_account_id, outcome_amount, income_account_id, income_amount, category_id, payee_id,
+        original_amount, original_currency, conversion_source,
     ),
     comment = comment,
     tagIds = tagIds,

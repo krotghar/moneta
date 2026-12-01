@@ -63,18 +63,22 @@ sealed interface PayeeRef {
 }
 
 sealed interface MappedDetails {
+    /** [original] — the amount in the currency of the purchase (`op*` of Zenmoney) when it differs from the account's. */
     data class Expense(
         val accountZenId: String,
         val amountMinor: Long,
         val categoryZenId: String?,
         val payee: PayeeRef?,
+        val original: Money? = null,
     ) : MappedDetails
 
+    /** [original] — the amount in the currency of the purchase (`op*` of Zenmoney) when it differs from the account's. */
     data class Income(
         val accountZenId: String,
         val amountMinor: Long,
         val categoryZenId: String?,
         val payee: PayeeRef?,
+        val original: Money? = null,
     ) : MappedDetails
 
     data class Transfer(

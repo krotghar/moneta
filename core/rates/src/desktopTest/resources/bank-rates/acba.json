@@ -1,0 +1,32 @@
+{
+ "message": "success",
+ "data": [
+  {
+   "currency": "USD",
+   "buy": "357.5",
+   "sell": "362.5",
+   "buycardsrate": "357.5",
+   "sellcardsrate": "362.5",
+   "buycashrate": "357.5",
+   "sellcashrate": "362"
+  },
+  {
+   "currency": "RUR",
+   "buy": "4.28",
+   "sell": "4.48",
+   "buycardsrate": "4.15",
+   "sellcardsrate": "4.48",
+   "buycashrate": "4.15",
+   "sellcashrate": "4.41"
+  },
+  {
+   "currency": "GEL",
+   "buy": "136",
+   "sell": "146",
+   "buycardsrate": "",
+   "sellcardsrate": "0",
+   "buycashrate": "136",
+   "sellcashrate": "146"
+  }
+ ]
+}

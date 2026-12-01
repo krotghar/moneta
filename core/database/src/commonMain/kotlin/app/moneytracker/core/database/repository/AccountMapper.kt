@@ -11,10 +11,12 @@ import app.moneytracker.core.model.account.Account
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountType
 import app.moneytracker.core.model.account.LoanTerms
+import app.moneytracker.core.model.account.PaymentSystem
 import app.moneytracker.core.model.common.PeriodUnit
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.FixedDecimal
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.rate.Bank
 import app.moneytracker.core.database.Account as AccountRow
 
 internal fun AccountRow.toDomain(): Account {
@@ -41,6 +43,8 @@ internal fun AccountRow.toDomain(): Account {
         },
         externalRef = externalRefOf(external_source, external_id),
         meta = metaOf(created_at, updated_at, deleted_at, author_id),
+        rateBank = rate_bank?.let(Bank::valueOf),
+        paymentSystem = payment_system?.let(PaymentSystem::valueOf),
     )
 }
 

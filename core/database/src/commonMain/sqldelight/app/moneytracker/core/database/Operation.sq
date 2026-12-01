@@ -17,6 +17,9 @@ CREATE TABLE operation (
     updated_at INTEGER NOT NULL,
     deleted_at INTEGER,
     author_id TEXT NOT NULL,
+    original_amount INTEGER,
+    original_currency TEXT,
+    conversion_source TEXT,
     CHECK ((outcome_account_id IS NULL) = (outcome_amount IS NULL)),
     CHECK ((income_account_id IS NULL) = (income_amount IS NULL)),
     CHECK (outcome_account_id IS NOT NULL OR income_account_id IS NOT NULL),
@@ -53,6 +56,9 @@ UPDATE operation SET
     category_id = :categoryId,
     payee_id = :payeeId,
     comment = :comment,
+    original_amount = :originalAmount,
+    original_currency = :originalCurrency,
+    conversion_source = :conversionSource,
     updated_at = :updatedAt
 WHERE id = :id;
 

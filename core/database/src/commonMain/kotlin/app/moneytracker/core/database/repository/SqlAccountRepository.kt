@@ -14,11 +14,13 @@ import app.moneytracker.core.model.account.Account
 import app.moneytracker.core.model.account.AccountBalance
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountInput
+import app.moneytracker.core.model.account.PaymentSystem
 import app.moneytracker.core.model.common.DomainException
 import app.moneytracker.core.model.common.ExternalRef
 import app.moneytracker.core.model.common.IdGenerator
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.rate.Bank
 import app.moneytracker.core.model.repository.AccountRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -75,6 +77,8 @@ internal class SqlAccountRepository(
                     updated_at = now,
                     deleted_at = null,
                     author_id = authorId,
+                    rate_bank = null,
+                    payment_system = null,
                 ),
             )
             logChange(EntityType.ACCOUNT, id.toString(), ChangeType.CREATE)
@@ -108,6 +112,15 @@ internal class SqlAccountRepository(
                 updatedAt = now,
                 id = key,
             )
+            logChange(EntityType.ACCOUNT, key, ChangeType.UPDATE)
+        }
+    }
+
+    override suspend fun updateRateSettings(id: AccountId, rateBank: Bank?, paymentSystem: PaymentSystem?) {
+        val key = id.value.toString()
+        writer.write {
+            database.requireAccount(key)
+            queries.updateRateSettings(rateBank?.name, paymentSystem?.name, now, key)
             logChange(EntityType.ACCOUNT, key, ChangeType.UPDATE)
         }
     }

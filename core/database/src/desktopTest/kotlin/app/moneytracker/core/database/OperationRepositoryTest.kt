@@ -19,6 +19,8 @@ import app.moneytracker.core.model.common.ExternalRef
 import app.moneytracker.core.model.common.ExternalSource
 import app.moneytracker.core.model.common.RecordMeta
 import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.operation.ConversionSource
 import app.moneytracker.core.model.operation.DebtDirection
 import app.moneytracker.core.model.operation.NewOperation
 import app.moneytracker.core.model.operation.Operation
@@ -107,6 +109,29 @@ private val expenseWithSystemCategory = OperationInput(
     comment = null,
     tagIds = emptySet(),
 )
+private val usdPurchase = Money(2_500, USD)
+private val expenseInDollars = OperationInput(
+    date = date,
+    details = OperationDetails.Expense(amdAccount, 906_250, category, null, usdPurchase, ConversionSource.BANK_CARD),
+    comment = null,
+    tagIds = emptySet(),
+)
+private val expenseInDollarsCorrected = expenseInDollars.copy(
+    details = OperationDetails.Expense(amdAccount, 905_000, category, null, usdPurchase, ConversionSource.MANUAL),
+)
+private val incomeInDollars = OperationInput(
+    date = date,
+    details = OperationDetails.Income(amdAccount, 3_580_000, null, null, Money(10_000, USD), ConversionSource.CBA),
+    comment = null,
+    tagIds = emptySet(),
+)
+private val expenseWithOriginalInAccountCurrency = OperationInput(
+    date = date,
+    details = OperationDetails.Expense(usdAccount, 2_500, null, null, usdPurchase, ConversionSource.MANUAL),
+    comment = null,
+    tagIds = emptySet(),
+)
+
 private val expenseFromMissingAccount = OperationInput(
     date = date,
     details = OperationDetails.Expense(AccountId(Uuid.parse("00000000-0000-0000-0000-0000000000ff")), 100, null, null),
@@ -444,5 +469,72 @@ class OperationRepositoryTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense with original amount created EXPECT original and source read back`() = runTest(dispatcher) {
+        // Prepare
+        val expected = expenseInDollars.details
+
+        // Do
+        val id = repository.create(expenseInDollars)
+        val actual = repository.observeOperation(id).first()?.details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income with original amount created in batch EXPECT original and source read back`() = runTest(dispatcher) {
+        // Prepare
+        val expected = listOf(incomeInDollars.details)
+
+        // Do
+        repository.createAll(listOf(NewOperation(incomeInDollars, null, null, null)))
+        val actual = repository.observeOperations().first().map { it.details }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN prefilled amount corrected by update EXPECT new amount and source`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInDollars)
+        val expected = expenseInDollarsCorrected.details
+
+        // Do
+        repository.update(id, expenseInDollarsCorrected)
+        val actual = repository.observeOperation(id).first()?.details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN original amount removed by update EXPECT plain operation`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInDollars)
+        val plain = expenseInDollars.copy(details = OperationDetails.Expense(amdAccount, 906_250, category, null))
+        val expected = plain.details
+
+        // Do
+        repository.update(id, plain)
+        val actual = repository.observeOperation(id).first()?.details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN original amount is in account currency EXPECT InvalidInput`() = runTest(dispatcher) {
+        // Prepare
+        val input = expenseWithOriginalInAccountCurrency
+
+        // Do
+        val action: suspend () -> Unit = { repository.create(input) }
+
+        // Check
+        assertFailsWith<DomainException.InvalidInput> { action() }
     }
 }

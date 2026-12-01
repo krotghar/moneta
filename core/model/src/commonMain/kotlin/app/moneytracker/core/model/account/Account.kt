@@ -7,6 +7,7 @@ import app.moneytracker.core.model.common.RecordMeta
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.FixedDecimal
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.rate.Bank
 import kotlinx.datetime.LocalDate
 import kotlin.jvm.JvmInline
 import kotlin.uuid.Uuid
@@ -15,6 +16,9 @@ import kotlin.uuid.Uuid
 value class AccountId(val value: Uuid)
 
 enum class AccountType { CASH, CARD, BANK_ACCOUNT, DEPOSIT, LOAN }
+
+/** The card scheme: Visa adds its 2 % markup when a purchase in a non-USD currency is converted to USD. */
+enum class PaymentSystem { VISA, MASTERCARD }
 
 data class LoanTerms(
     val interestRatePercent: FixedDecimal,
@@ -53,6 +57,9 @@ data class Account(
     val loanTerms: LoanTerms?,
     val externalRef: ExternalRef?,
     val meta: RecordMeta,
+    /** The bank whose rate converts a foreign-currency purchase on this account; `null` — the official rate. */
+    val rateBank: Bank? = null,
+    val paymentSystem: PaymentSystem? = null,
 )
 
 data class AccountBalance(val accountId: AccountId, val balance: Money)

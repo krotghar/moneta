@@ -5,6 +5,7 @@ import app.moneytracker.core.model.account.AccountBalance
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.model.account.PaymentSystem
 import app.moneytracker.core.model.common.AuthorId
 import app.moneytracker.core.model.common.ExternalRef
 import app.moneytracker.core.model.common.PeriodUnit
@@ -13,6 +14,7 @@ import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.OperationKind
+import app.moneytracker.core.model.rate.Bank
 import app.moneytracker.imports.zenmoney.ZenmoneyDiffSource
 import app.moneytracker.imports.zenmoney.ZenmoneyImporter
 import app.moneytracker.imports.zenmoney.ZenmoneyMapper
@@ -108,6 +110,8 @@ private class FakeAccountRepository : AccountRepository {
     override fun observeBalances(asOf: LocalDate?): Flow<List<AccountBalance>> = error("not used")
     override suspend fun create(input: AccountInput, externalRef: ExternalRef?): AccountId = error("not used")
     override suspend fun update(id: AccountId, input: AccountInput): Unit = error("not used")
+    override suspend fun updateRateSettings(id: AccountId, rateBank: Bank?, paymentSystem: PaymentSystem?): Unit =
+        error("not used")
     override suspend fun delete(id: AccountId): Unit = error("not used")
     override suspend fun findByExternalRef(ref: ExternalRef): Account? = error("not used")
 }

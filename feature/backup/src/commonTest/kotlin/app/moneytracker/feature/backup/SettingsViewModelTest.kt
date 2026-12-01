@@ -5,6 +5,7 @@ import app.moneytracker.core.model.account.AccountBalance
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.model.account.PaymentSystem
 import app.moneytracker.core.model.budget.BudgetSettings
 import app.moneytracker.core.model.category.Category
 import app.moneytracker.core.model.category.CategoryId
@@ -19,6 +20,7 @@ import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.CategoryRepository
 import app.moneytracker.core.model.repository.ExchangeRateRepository
 import app.moneytracker.core.model.money.FixedDecimal
+import app.moneytracker.core.model.rate.Bank
 import app.moneytracker.core.model.rate.ExchangeRate
 import app.moneytracker.core.model.rate.ExchangeRateId
 import app.moneytracker.core.model.rate.ExchangeRateInput
@@ -130,6 +132,8 @@ class SettingsViewModelTest {
         override fun observeBalances(asOf: LocalDate?): Flow<List<AccountBalance>> = error("unexpected")
         override suspend fun create(input: AccountInput, externalRef: ExternalRef?) = error("unexpected")
         override suspend fun update(id: AccountId, input: AccountInput) = error("unexpected")
+        override suspend fun updateRateSettings(id: AccountId, rateBank: Bank?, paymentSystem: PaymentSystem?) =
+            error("unexpected")
         override suspend fun delete(id: AccountId) = error("unexpected")
         override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")
     }

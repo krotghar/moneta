@@ -5,6 +5,7 @@ import app.moneytracker.core.database.internal.LocalAuthorProvider
 import app.moneytracker.core.database.internal.RandomIdGenerator
 import app.moneytracker.core.database.internal.RecordWriter
 import app.moneytracker.core.database.repository.SqlAccountRepository
+import app.moneytracker.core.database.repository.SqlBankRateRepository
 import app.moneytracker.core.database.repository.SqlBudgetRepository
 import app.moneytracker.core.database.repository.SqlCategoryRepository
 import app.moneytracker.core.database.repository.SqlExchangeRateRepository
@@ -19,6 +20,7 @@ import app.moneytracker.core.model.common.ClockTodaySource
 import app.moneytracker.core.model.common.IdGenerator
 import app.moneytracker.core.model.common.TodaySource
 import app.moneytracker.core.model.repository.AccountRepository
+import app.moneytracker.core.model.repository.BankRateRepository
 import app.moneytracker.core.model.repository.BudgetRepository
 import app.moneytracker.core.model.repository.CategoryRepository
 import app.moneytracker.core.model.repository.ExchangeRateRepository
@@ -48,5 +50,6 @@ fun databaseModule(platform: DatabasePlatform): Module = module {
     single<RecurringOperationRepository> { SqlRecurringOperationRepository(get(), get(), get(), platform.dispatcher) }
     single<BudgetRepository> { SqlBudgetRepository(get(), get(), get(), platform.dispatcher) }
     single<ExchangeRateRepository> { SqlExchangeRateRepository(get(), get(), get(), platform.dispatcher) }
+    single<BankRateRepository> { SqlBankRateRepository(get(), platform.dispatcher) }
     single<SettingsRepository> { SqlSettingsRepository(get(), get(), platform.dispatcher) }
 }

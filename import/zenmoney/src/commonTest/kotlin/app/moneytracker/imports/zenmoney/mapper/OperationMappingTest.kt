@@ -1,5 +1,7 @@
 package app.moneytracker.imports.zenmoney.mapper
 
+import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.DebtDirection
 import app.moneytracker.imports.zenmoney.dto.ZenAccount
 import app.moneytracker.imports.zenmoney.dto.ZenAmount
@@ -68,6 +70,15 @@ private val expectedExpense = MappedOperation(
     recurringZenId = null,
     zenCreated = Instant.fromEpochSeconds(1_700_000_000),
     zenChanged = Instant.fromEpochSeconds(1_700_000_100),
+)
+
+private val expenseInDollarsTx = expenseTx.copy(opOutcome = ZenAmount("3.25"), opOutcomeInstrument = 2)
+private val incomeInDollarsTx = expenseTx.copy(
+    id = "tx-income",
+    income = ZenAmount("1000"),
+    outcome = ZenAmount("0"),
+    opIncome = ZenAmount("12"),
+    opIncomeInstrument = 2,
 )
 
 private val incomeTx = expenseTx.copy(
@@ -568,6 +579,59 @@ class OperationMappingTest {
         // Do
         val result = mapper.map(diff, emptySet(), today)
         val actual = Pair(result.operations, result.warnings)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense has amount in another currency EXPECT original amount`() {
+        // Prepare
+        val diff = baseDiff.copy(transaction = listOf(expenseInDollarsTx))
+        val expected = listOf(
+            expectedExpense.copy(
+                details = MappedDetails.Expense("acc-rub-1", 25050, null, null, Money(325, CurrencyCode("USD"))),
+            ),
+        )
+
+        // Do
+        val actual = mapper.map(diff, emptySet(), today).operations
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income has amount in another currency EXPECT original amount`() {
+        // Prepare
+        val diff = baseDiff.copy(transaction = listOf(incomeInDollarsTx))
+        val expected = MappedDetails.Income("acc-rub-1", 100000, null, null, Money(1_200, CurrencyCode("USD")))
+
+        // Do
+        val actual = mapper.map(diff, emptySet(), today).operations.single().details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN original amount is in account currency or of unknown instrument EXPECT operation without it`() {
+        // Prepare
+        val diff = baseDiff.copy(
+            transaction = listOf(
+                expenseTx.copy(id = "tx-same", opOutcome = ZenAmount("250.5"), opOutcomeInstrument = 1),
+                expenseTx.copy(id = "tx-unknown", opOutcome = ZenAmount("3"), opOutcomeInstrument = 99),
+                expenseTx.copy(id = "tx-zero", opOutcome = ZenAmount("0"), opOutcomeInstrument = 2),
+            ),
+        )
+        val expected = listOf(
+            MappedDetails.Expense("acc-rub-1", 25050, null, null),
+            MappedDetails.Expense("acc-rub-1", 25050, null, null),
+            MappedDetails.Expense("acc-rub-1", 25050, null, null),
+        )
+
+        // Do
+        val actual = mapper.map(diff, emptySet(), today).operations.map { it.details }
 
         // Check
         assertEquals(expected, actual)

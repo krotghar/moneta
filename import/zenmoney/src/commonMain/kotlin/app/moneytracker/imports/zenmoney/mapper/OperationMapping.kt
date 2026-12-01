@@ -28,11 +28,15 @@ internal class RawShape(
     val tags: List<String>,
     val merchant: String?,
     val payee: String?,
+    val opIncome: ZenAmount? = null,
+    val opIncomeInstrument: Int? = null,
+    val opOutcome: ZenAmount? = null,
+    val opOutcomeInstrument: Int? = null,
 )
 
 internal fun ZenTransaction.shape() = RawShape(
     incomeAccount, outcomeAccount, income, outcome, incomeInstrument, outcomeInstrument,
-    tag.orEmpty(), merchant, payee,
+    tag.orEmpty(), merchant, payee, opIncome, opIncomeInstrument, opOutcome, opOutcomeInstrument,
 )
 
 internal fun ZenReminder.shape() = RawShape(
@@ -75,6 +79,18 @@ private fun payeeRefOf(context: MappingContext, merchant: String?, payee: String
 }
 
 private fun skipped(reason: SkipReason): Classification = Classification.Skipped(reason)
+
+/**
+ * The amount in the currency of the purchase. It is only a detail of the operation, so an unreadable or pointless one
+ * (unknown instrument, the account currency, not positive) is dropped instead of skipping the operation.
+ */
+private fun originalOf(context: MappingContext, amount: ZenAmount?, instrument: Int?, accountCurrency: CurrencyCode): Money? {
+    if (amount == null) return null
+    val currency = instrument?.let { context.currencies[it] }?.takeIf { it != accountCurrency } ?: return null
+    val converted = amount.toMinorOrNull(currency)?.takeIf { it.minor > 0 } ?: return null
+    if (converted.rounded) context.notes.roundedAmounts++
+    return Money(converted.minor, currency)
+}
 
 private fun instrumentIssue(context: MappingContext, instrument: Int?, accountCurrency: CurrencyCode): SkipReason? {
     val currency = instrument?.let { context.currencies[it] } ?: return SkipReason.UNKNOWN_INSTRUMENT
@@ -122,7 +138,10 @@ internal fun classify(shape: RawShape, context: MappingContext): Classification 
     val payee = payeeRefOf(context, shape.merchant, shape.payee)
     return when (kind) {
         OperationKind.EXPENSE -> Classification.Mapped(
-            details = MappedDetails.Expense(shape.outcomeAccount!!, out.minor, category, payee),
+            details = MappedDetails.Expense(
+                shape.outcomeAccount!!, out.minor, category, payee,
+                originalOf(context, shape.opOutcome, shape.opOutcomeInstrument, outCurrency!!),
+            ),
             labelZenIds = labels,
             kind = kind,
             amount = Money(out.minor, outCurrency!!),
@@ -131,7 +150,10 @@ internal fun classify(shape: RawShape, context: MappingContext): Classification 
             payee = payee,
         )
         OperationKind.INCOME -> Classification.Mapped(
-            details = MappedDetails.Income(shape.incomeAccount!!, inc.minor, category, payee),
+            details = MappedDetails.Income(
+                shape.incomeAccount!!, inc.minor, category, payee,
+                originalOf(context, shape.opIncome, shape.opIncomeInstrument, inCurrency!!),
+            ),
             labelZenIds = labels,
             kind = kind,
             amount = Money(inc.minor, inCurrency!!),

@@ -17,6 +17,7 @@ import app.moneytracker.core.model.common.ExternalSource
 import app.moneytracker.core.model.common.PeriodUnit
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.operation.ConversionSource
 import app.moneytracker.core.model.operation.DebtDirection
 import app.moneytracker.core.model.operation.NewOperation
 import app.moneytracker.core.model.operation.OperationDetails
@@ -109,6 +110,9 @@ private val expenseOperation = MappedOperation(
     recurringZenId = "rem-rent",
     zenCreated = zenOld,
     zenChanged = zenOld,
+)
+private val expenseInDollars = expenseOperation.copy(
+    details = MappedDetails.Expense("acc-cash", 15_000, "cat-cafe", PayeeRef.Merchant("m-shop"), Money(4_200, USD)),
 )
 private val incomeOperation = expenseOperation.copy(
     zenId = "op-income",
@@ -373,6 +377,60 @@ class ImporterTest {
 
         // Do
         val actual = runImport().entities.getValue(EntityKind.OPERATION).skipped
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation has amount in another currency EXPECT original stored with import source`() = runTest {
+        // Prepare
+        mapped = baseImport.copy(operations = listOf(expenseInDollars))
+        val expected = Money(4_200, USD) to ConversionSource.IMPORT
+
+        // Do
+        runImport()
+        val details = assertNotNull(operations.findByExternalRef(zenRef("op-expense"))).details as OperationDetails.Expense
+        val actual = details.original to details.conversionSource
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation imported before original amounts reimported EXPECT original filled despite older change`() = runTest {
+        // Prepare
+        runImport()
+        now = importTime + 1.hours
+        mapped = baseImport.copy(operations = listOf(expenseInDollars))
+        val expected = Money(4_200, USD) to mapOf(EntityKind.OPERATION to 1)
+
+        // Do
+        val report = runImport()
+        val details = assertNotNull(operations.findByExternalRef(zenRef("op-expense"))).details as OperationDetails.Expense
+        val actual = details.original to report.entities.filterValues { it.updated > 0 }.mapValues { it.value.updated }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation edited here and original amount comes EXPECT our edit kept without original`() = runTest {
+        // Prepare
+        runImport()
+        now = importTime + 1.hours
+        val ours = assertNotNull(operations.findByExternalRef(zenRef("op-expense")))
+        operations.update(
+            ours.id,
+            OperationInput(ours.date, (ours.details as OperationDetails.Expense).copy(amountMinor = 1_000), ours.comment, ours.tagIds),
+        )
+        now = importTime + 2.hours
+        mapped = baseImport.copy(operations = listOf(expenseInDollars))
+        val expected = (ours.details as OperationDetails.Expense).copy(amountMinor = 1_000)
+
+        // Do
+        runImport()
+        val actual = assertNotNull(operations.findByExternalRef(zenRef("op-expense"))).details
 
         // Check
         assertEquals(expected, actual)

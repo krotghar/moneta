@@ -122,6 +122,11 @@ data class ZenTransaction(
     val outcomeAccount: String? = null,
     val incomeInstrument: Int? = null,
     val outcomeInstrument: Int? = null,
+    /** The amount in the currency of the purchase when it differs from the account currency. */
+    val opIncome: ZenAmount? = null,
+    val opIncomeInstrument: Int? = null,
+    val opOutcome: ZenAmount? = null,
+    val opOutcomeInstrument: Int? = null,
     val tag: List<String>? = null,
     val merchant: String? = null,
     val payee: String? = null,

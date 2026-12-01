@@ -4,7 +4,9 @@ import app.moneytracker.core.model.account.Account
 import app.moneytracker.core.model.account.AccountBalance
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountInput
+import app.moneytracker.core.model.account.PaymentSystem
 import app.moneytracker.core.model.common.ExternalRef
+import app.moneytracker.core.model.rate.Bank
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.LocalDate
 
@@ -19,7 +21,10 @@ interface AccountRepository {
      */
     fun observeBalances(asOf: LocalDate?): Flow<List<AccountBalance>>
     suspend fun create(input: AccountInput, externalRef: ExternalRef? = null): AccountId
+    /** Leaves [Account.rateBank] and [Account.paymentSystem] as they are: they change only via [updateRateSettings]. */
     suspend fun update(id: AccountId, input: AccountInput)
+
+    suspend fun updateRateSettings(id: AccountId, rateBank: Bank?, paymentSystem: PaymentSystem?)
 
     /** Throws Conflict if live operations or recurring operations reference the account. */
     suspend fun delete(id: AccountId)

@@ -36,6 +36,9 @@ internal class SqlRecurringOperationRepository(
         writer.write {
             database.validateDetails(input.details)
             val columns = input.details.toColumns()
+            if (columns.originalAmount != null) {
+                throw DomainException.InvalidInput("Recurring operations do not keep an original amount")
+            }
             queries.insert(
                 RecurringOperationRow(
                     id = id.toString(),
@@ -71,6 +74,9 @@ internal class SqlRecurringOperationRepository(
                 ?: throw DomainException.NotFound("RecurringOperation", key)
             database.validateDetails(input.details)
             val columns = input.details.toColumns()
+            if (columns.originalAmount != null) {
+                throw DomainException.InvalidInput("Recurring operations do not keep an original amount")
+            }
             queries.update(
                 kind = columns.kind,
                 outcomeAccountId = columns.outcomeAccountId,
