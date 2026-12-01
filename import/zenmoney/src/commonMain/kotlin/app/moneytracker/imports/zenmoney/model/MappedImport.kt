@@ -116,6 +116,11 @@ data class MappedAllocation(
     val amount: Money,
     val externalId: String,
     val zenChanged: Instant,
+    /**
+     * Set when Zenmoney has nothing entered: the row only clears an allocation imported earlier,
+     * otherwise it is skipped with this reason.
+     */
+    val zeroSkipReason: SkipReason? = null,
 )
 
 data class MappedRecurring(

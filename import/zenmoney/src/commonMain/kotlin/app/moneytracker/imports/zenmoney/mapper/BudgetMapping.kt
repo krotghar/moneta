@@ -12,7 +12,10 @@ import kotlin.time.Instant
 
 private const val TOTAL_ROW_TAG = "00000000-0000-0000-0000-000000000000"
 
-/** Only what the user entered (`outcome`) is moved; planned amounts and income are not. */
+/**
+ * Only what the user entered (`outcome`) is moved; planned amounts and income are not.
+ * A zero `outcome` is kept as a zero allocation so that a repeated import can clear what it brought earlier.
+ */
 internal fun mapBudgets(
     diff: ZenmoneyDiff,
     mainCurrency: CurrencyCode?,
@@ -48,27 +51,28 @@ internal fun mapBudgets(
             notes.skip(EntityKind.ALLOCATION, SkipReason.INVALID_AMOUNT)
             continue
         }
-        if (outcome.minor == 0L) {
-            val reason = if (income.minor != 0L) SkipReason.BUDGET_INCOME_NOT_MOVED else SkipReason.BUDGET_ZERO
-            notes.skip(EntityKind.ALLOCATION, reason)
-            continue
+        val zeroSkipReason = when {
+            outcome.minor != 0L -> null
+            income.minor != 0L -> SkipReason.BUDGET_INCOME_NOT_MOVED
+            else -> SkipReason.BUDGET_ZERO
         }
         val month = YearMonth(date.year, date.month)
         if (firstMonth != null && month < firstMonth) {
-            notes.skip(EntityKind.ALLOCATION, SkipReason.BUDGET_BEFORE_HISTORY)
+            notes.skip(EntityKind.ALLOCATION, zeroSkipReason ?: SkipReason.BUDGET_BEFORE_HISTORY)
             continue
         }
         if (tag !in categoryZenIds) {
-            notes.skip(EntityKind.ALLOCATION, SkipReason.BUDGET_NO_CATEGORY)
+            notes.skip(EntityKind.ALLOCATION, zeroSkipReason ?: SkipReason.BUDGET_NO_CATEGORY)
             continue
         }
-        if (outcome.rounded) notes.roundedAmounts++
+        if (outcome.rounded && zeroSkipReason == null) notes.roundedAmounts++
         result += MappedAllocation(
             categoryZenId = tag,
             month = month,
             amount = Money(outcome.minor, currency),
             externalId = "$tag|${budget.date}",
             zenChanged = Instant.fromEpochSeconds(budget.changed),
+            zeroSkipReason = zeroSkipReason,
         )
     }
     return result

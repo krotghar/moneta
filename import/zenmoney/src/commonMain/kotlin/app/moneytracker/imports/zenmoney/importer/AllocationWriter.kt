@@ -23,6 +23,10 @@ internal class AllocationWriter(
         val accepted = items.mapNotNull { item ->
             val category = resolver.categoryRef(item.categoryZenId)
             when {
+                item.zeroSkipReason != null &&
+                    (category == null || category.deletedLocally ||
+                        (mainCurrency != null && item.amount.currency != mainCurrency)) ->
+                    report.skipped(EntityKind.ALLOCATION, item.zeroSkipReason)
                 mainCurrency != null && item.amount.currency != mainCurrency ->
                     report.skipped(EntityKind.ALLOCATION, SkipReason.BUDGET_CURRENCY_DIFFERS)
                 category == null -> report.skipped(EntityKind.ALLOCATION, SkipReason.BUDGET_NO_CATEGORY)
@@ -44,9 +48,11 @@ internal class AllocationWriter(
         for ((item, categoryId) in accepted) {
             val ref = ExternalRef(ExternalSource.ZENMONEY, item.externalId)
             val change = AllocationChange(categoryId, item.month, item.amount, ref)
-            val isReference = item.month < startMonth
+            val isReference = item.month < startMonth && item.zeroSkipReason == null
             val existing = budget.findAllocationByExternalRef(ref)
             when {
+                item.zeroSkipReason != null && (existing == null || existing.meta.deletedAt != null) ->
+                    report.skipped(EntityKind.ALLOCATION, item.zeroSkipReason)
                 existing != null && existing.meta.deletedAt != null -> report.deletedHere(EntityKind.ALLOCATION)
                 existing != null -> when (
                     lwwDecision(existing.meta.updatedAt, item.zenChanged, existing.amount == item.amount)

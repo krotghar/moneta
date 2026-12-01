@@ -5,6 +5,11 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneytracker.core.database.DatabasePlatform
 import app.moneytracker.core.database.MoneyTrackerDatabase
 import app.moneytracker.core.database.databaseModule
+import app.moneytracker.core.model.budget.AllocationChange
+import app.moneytracker.core.model.common.ExternalRef
+import app.moneytracker.core.model.common.ExternalSource
+import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.BudgetRepository
 import app.moneytracker.core.model.repository.CategoryRepository
@@ -29,8 +34,10 @@ import app.moneytracker.imports.zenmoney.model.SkipReason
 import app.moneytracker.imports.zenmoney.rates.UnavailableHistoricalRates
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.YearMonth
 import org.koin.core.Koin
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -38,8 +45,10 @@ import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 private val firstRunTime = Instant.parse("2026-11-30T10:00:00Z")
@@ -83,6 +92,20 @@ private val syntheticDiff = ZenmoneyDiff(
     ),
 )
 
+private val november = YearMonth(2026, 11)
+private val amd = CurrencyCode("AMD")
+private val zeroedInZenmoneySeconds = (firstRunTime + 12.hours).epochSeconds
+
+private val novemberZeroedDiff = syntheticDiff.copy(
+    budget = listOf(
+        syntheticDiff.budget.first(),
+        ZenBudget(
+            tag = "t-food", date = "2026-11-01", income = ZenAmount("0"), outcome = ZenAmount("0"),
+            changed = zeroedInZenmoneySeconds,
+        ),
+    ),
+)
+
 class ImporterEndToEndTest {
     private var now = firstRunTime
     private val clock = object : Clock {
@@ -106,7 +129,16 @@ class ImporterEndToEndTest {
         application.close()
     }
 
-    private suspend fun runImport(): ImportReport = DefaultZenmoneyImporter(
+    private val budget get() = koin.get<BudgetRepository>()
+
+    private suspend fun novemberFoodAmount(): Money? =
+        budget.observeAllocations(november, november).first().singleOrNull()?.amount
+
+    private suspend fun foodId() = assertNotNull(
+        koin.get<CategoryRepository>().findByExternalRef(ExternalRef(ExternalSource.ZENMONEY, "t-food")),
+    ).id
+
+    private suspend fun runImport(diff: ZenmoneyDiff = syntheticDiff): ImportReport = DefaultZenmoneyImporter(
         DefaultZenmoneyMapper(),
         koin.get<AccountRepository>(),
         koin.get<CategoryRepository>(),
@@ -119,7 +151,7 @@ class ImporterEndToEndTest {
         UnavailableHistoricalRates,
         clock,
         TimeZone.UTC,
-    ).import(syntheticDiff, emptySet()) {}
+    ).import(diff, emptySet()) {}
 
     @Test
     fun `WHEN first import of mapped diff EXPECT no balance mismatches`() = runTest {
@@ -170,6 +202,97 @@ class ImporterEndToEndTest {
 
         // Do
         val actual = runImport().entities.values.sumOf { it.skipped[SkipReason.ACCOUNT_KEPT_LOCAL] ?: 0 }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN imported allocation zeroed in Zenmoney later EXPECT it zeroed here`() = runTest {
+        // Prepare
+        runImport()
+        now = firstRunTime + 1.days
+        val expected = Money(0, amd)
+
+        // Do
+        runImport(novemberZeroedDiff)
+        val actual = novemberFoodAmount()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN imported allocation zeroed in Zenmoney later EXPECT it counted as updated`() = runTest {
+        // Prepare
+        runImport()
+        now = firstRunTime + 1.days
+        val expected = 1
+
+        // Do
+        val actual = runImport(novemberZeroedDiff).entities.getValue(EntityKind.ALLOCATION).updated
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN zeroed allocation imported again EXPECT it unchanged`() = runTest {
+        // Prepare
+        runImport()
+        now = firstRunTime + 1.days
+        runImport(novemberZeroedDiff)
+        now = firstRunTime + 2.days
+        val expected = 2
+
+        // Do
+        val actual = runImport(novemberZeroedDiff).entities.getValue(EntityKind.ALLOCATION).unchanged
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN imported allocation changed here after zeroed in Zenmoney EXPECT our value kept`() = runTest {
+        // Prepare
+        runImport()
+        now = firstRunTime + 18.hours
+        budget.setAllocations(listOf(AllocationChange(foodId(), november, Money(7, amd))))
+        now = firstRunTime + 1.days
+        val expected = Money(7, amd)
+
+        // Do
+        runImport(novemberZeroedDiff)
+        val actual = novemberFoodAmount()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN imported allocation changed here before zeroed in Zenmoney EXPECT it zeroed here`() = runTest {
+        // Prepare
+        runImport()
+        now = firstRunTime + 6.hours
+        budget.setAllocations(listOf(AllocationChange(foodId(), november, Money(7, amd))))
+        now = firstRunTime + 1.days
+        val expected = Money(0, amd)
+
+        // Do
+        runImport(novemberZeroedDiff)
+        val actual = novemberFoodAmount()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN zero budget row has nothing to clear here EXPECT skipped as zero`() = runTest {
+        // Prepare
+        val expected = mapOf(SkipReason.BUDGET_ZERO to 1)
+
+        // Do
+        val actual = runImport(novemberZeroedDiff).entities.getValue(EntityKind.ALLOCATION).skipped
 
         // Check
         assertEquals(expected, actual)

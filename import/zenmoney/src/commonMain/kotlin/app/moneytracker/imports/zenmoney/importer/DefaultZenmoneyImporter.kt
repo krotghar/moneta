@@ -82,7 +82,7 @@ internal class DefaultZenmoneyImporter(
         }
 
         val referenceAllocations = AllocationWriter(budget, resolver, report).write(mapped.allocations, applied.startMonth, applied.mainCurrency)
-        stage(ImportStage.ALLOCATIONS, mapped.allocations.size)
+        stage(ImportStage.ALLOCATIONS, mapped.allocations.count { it.zeroSkipReason == null })
 
         val ratesResult = loadRates(mapped.accounts.map { it.input.currency }, applied, mapped.firstOperationDate, today)
         stage(ImportStage.RATES, 1)

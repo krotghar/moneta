@@ -72,6 +72,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -128,6 +129,14 @@ private val debtOperation = incomeOperation.copy(
 
 private val cafeOctoberAllocation = MappedAllocation("cat-cafe", october, Money(30_000, AMD), "cat-cafe|2026-10-01", zenOld)
 private val cafeNovemberAllocation = MappedAllocation("cat-cafe", november, Money(50_000, AMD), "cat-cafe|2026-11-01", zenOld)
+
+private val zenZeroed = Instant.parse("2026-11-30T12:00:00Z")
+private val cafeOctoberZeroed = cafeOctoberAllocation.copy(
+    amount = Money(0, AMD), zenChanged = zenZeroed, zeroSkipReason = SkipReason.BUDGET_ZERO,
+)
+private val cafeNovemberZeroed = cafeNovemberAllocation.copy(
+    amount = Money(0, AMD), zenChanged = zenZeroed, zeroSkipReason = SkipReason.BUDGET_ZERO,
+)
 
 private val rentRecurring = MappedRecurring(
     zenId = "rem-rent",
@@ -1487,6 +1496,105 @@ class ImporterTest {
 
         // Do
         val actual = runImport().entities.getValue(EntityKind.OPERATION).skipped
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN zero allocation and category deleted here EXPECT skipped as zero`() = runTest {
+        // Prepare
+        mapped = referenceOnlyImport
+        runImport()
+        categories.delete(assertNotNull(categories.findByExternalRef(zenRef("cat-cafe"))).id)
+        now = importTime + 1.days
+        mapped = referenceOnlyImport.copy(allocations = listOf(cafeNovemberZeroed))
+        val expected = mapOf(SkipReason.BUDGET_ZERO to 1)
+
+        // Do
+        val actual = runImport().entities.getValue(EntityKind.ALLOCATION).skipped
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN zero allocation and our main currency differs EXPECT skipped as zero`() = runTest {
+        // Prepare
+        settings.setMainCurrency(USD)
+        mapped = referenceOnlyImport.copy(allocations = listOf(cafeNovemberZeroed))
+        val expected = mapOf(SkipReason.BUDGET_ZERO to 1)
+
+        // Do
+        val actual = runImport().entities.getValue(EntityKind.ALLOCATION).skipped
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN zero allocation and user value without import key EXPECT user value kept`() = runTest {
+        // Prepare
+        mapped = referenceOnlyImport
+        runImport()
+        val cafe = assertNotNull(categories.findByExternalRef(zenRef("cat-cafe"))).id
+        budget.setAllocations(listOf(AllocationChange(cafe, november, Money(7, AMD))))
+        now = importTime + 1.days
+        mapped = referenceOnlyImport.copy(allocations = listOf(cafeNovemberZeroed))
+        val expected = Money(7, AMD)
+
+        // Do
+        runImport()
+        val actual = budget.observeAllocations(november, november).first().single().amount
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN zero allocation and user value without import key EXPECT skipped as zero`() = runTest {
+        // Prepare
+        mapped = referenceOnlyImport
+        runImport()
+        val cafe = assertNotNull(categories.findByExternalRef(zenRef("cat-cafe"))).id
+        budget.setAllocations(listOf(AllocationChange(cafe, november, Money(7, AMD))))
+        now = importTime + 1.days
+        mapped = referenceOnlyImport.copy(allocations = listOf(cafeNovemberZeroed))
+        val expected = mapOf(SkipReason.BUDGET_ZERO to 1)
+
+        // Do
+        val actual = runImport().entities.getValue(EntityKind.ALLOCATION).skipped
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN reference allocation zeroed in Zenmoney EXPECT it not counted as reference`() = runTest {
+        // Prepare
+        mapped = referenceOnlyImport.copy(allocations = listOf(cafeOctoberAllocation))
+        runImport()
+        now = importTime + 1.days
+        mapped = referenceOnlyImport.copy(allocations = listOf(cafeOctoberZeroed))
+        val expected = 0
+
+        // Do
+        val actual = runImport().referenceAllocations
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN zero allocations mapped EXPECT them not counted in allocations progress`() = runTest {
+        // Prepare
+        mapped = referenceOnlyImport.copy(allocations = listOf(cafeOctoberAllocation, cafeNovemberZeroed))
+        val progress = mutableListOf<ImportProgress>()
+        val expected = listOf(1)
+
+        // Do
+        runImport { progress += it }
+        val actual = progress.filter { it.stage == ImportStage.ALLOCATIONS }.map { it.done }
 
         // Check
         assertEquals(expected, actual)

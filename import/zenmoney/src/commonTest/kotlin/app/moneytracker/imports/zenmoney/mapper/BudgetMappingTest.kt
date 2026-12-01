@@ -76,10 +76,23 @@ class BudgetMappingTest {
     }
 
     @Test
-    fun `WHEN budget outcome is zero EXPECT skipped as zero`() {
+    fun `WHEN budget outcome is zero EXPECT zero allocation with zero skip reason`() {
         // Prepare
         val diff = baseDiff.copy(budget = listOf(enteredBudget.copy(outcome = ZenAmount("0"))))
-        val expected = listOf(MappedSkip(EntityKind.ALLOCATION, SkipReason.BUDGET_ZERO))
+        val expected = listOf(expectedAllocation.copy(amount = Money(0, RUB), zeroSkipReason = SkipReason.BUDGET_ZERO))
+
+        // Do
+        val actual = mapper.map(diff, emptySet(), today).allocations
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget outcome is zero EXPECT nothing skipped by mapper`() {
+        // Prepare
+        val diff = baseDiff.copy(budget = listOf(enteredBudget.copy(outcome = ZenAmount("0"))))
+        val expected = emptyList<MappedSkip>()
 
         // Do
         val actual = mapper.map(diff, emptySet(), today).skips
@@ -89,10 +102,25 @@ class BudgetMappingTest {
     }
 
     @Test
-    fun `WHEN budget row has only income EXPECT skipped as income not moved`() {
+    fun `WHEN budget row has only income EXPECT zero allocation with income not moved reason`() {
         // Prepare
         val diff = baseDiff.copy(budget = listOf(enteredBudget.copy(income = ZenAmount("500"), outcome = ZenAmount("0"))))
-        val expected = listOf(MappedSkip(EntityKind.ALLOCATION, SkipReason.BUDGET_INCOME_NOT_MOVED))
+        val expected = listOf(
+            expectedAllocation.copy(amount = Money(0, RUB), zeroSkipReason = SkipReason.BUDGET_INCOME_NOT_MOVED),
+        )
+
+        // Do
+        val actual = mapper.map(diff, emptySet(), today).allocations
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN zero budget row precedes the first operation month EXPECT skipped as zero`() {
+        // Prepare
+        val diff = baseDiff.copy(budget = listOf(enteredBudget.copy(date = "2023-12-01", outcome = ZenAmount("0"))))
+        val expected = listOf(MappedSkip(EntityKind.ALLOCATION, SkipReason.BUDGET_ZERO))
 
         // Do
         val actual = mapper.map(diff, emptySet(), today).skips
@@ -198,6 +226,32 @@ class BudgetMappingTest {
     fun `WHEN budget rows exist EXPECT planned amounts warning`() {
         // Prepare
         val diff = baseDiff.copy(budget = listOf(enteredBudget))
+        val expected = listOf(ImportWarning(ImportWarningKind.BUDGET_INCLUDES_PLANNED))
+
+        // Do
+        val actual = mapper.map(diff, emptySet(), today).warnings
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN zero budget row has unknown tag EXPECT skipped as zero`() {
+        // Prepare
+        val diff = baseDiff.copy(budget = listOf(enteredBudget.copy(tag = "tag-unknown", outcome = ZenAmount("0"))))
+        val expected = listOf(MappedSkip(EntityKind.ALLOCATION, SkipReason.BUDGET_ZERO))
+
+        // Do
+        val actual = mapper.map(diff, emptySet(), today).skips
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget outcome rounds to zero EXPECT no rounding warning`() {
+        // Prepare
+        val diff = baseDiff.copy(budget = listOf(enteredBudget.copy(outcome = ZenAmount("0.001"))))
         val expected = listOf(ImportWarning(ImportWarningKind.BUDGET_INCLUDES_PLANNED))
 
         // Do
