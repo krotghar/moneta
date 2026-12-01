@@ -24,11 +24,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** The app theme may differ from the system one: the system bar icons follow the app theme. */
+    /**
+     * The app theme may differ from the system one: the system bar icons follow the app theme. A fixed light or dark
+     * style, not `auto`: with `auto` the system puts its contrast scrim under the three-button navigation bar.
+     */
     private fun applySystemBars(dark: Boolean) {
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
-            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
-        )
+        val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
 }

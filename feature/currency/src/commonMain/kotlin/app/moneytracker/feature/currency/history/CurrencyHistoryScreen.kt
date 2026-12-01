@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.moneytracker.core.designsystem.component.DialogSystemBars
 import app.moneytracker.core.designsystem.component.ButtonVariant
 import app.moneytracker.core.designsystem.component.ListHeader
 import app.moneytracker.core.designsystem.component.MtButton
@@ -147,6 +148,7 @@ internal fun CurrencyHistoryContent(
             containerColor = colors.surfaceContainerLow,
             scrimColor = colors.scrim,
         ) {
+            DialogSystemBars()
             ManualRateSheetBody(
                 currency = state.currency,
                 date = editDate,
@@ -283,6 +285,7 @@ internal fun ManualRateForm(
             value = input,
             onValueChange = onInput,
             placeholder = "Курс, например 400,12",
+            isError = error != null,
         )
         if (error != null) {
             Text(

@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.moneytracker.core.designsystem.component.DialogSystemBars
 import app.moneytracker.core.designsystem.component.AmountField
 import app.moneytracker.core.designsystem.component.CategoryAvatar
 import app.moneytracker.core.designsystem.component.ChipRow
@@ -235,6 +236,7 @@ internal fun MoveMoneyScreen(
             scrimColor = MoneyTrackerTheme.colors.scrim,
             shape = MtShapes.sheet,
         ) {
+            DialogSystemBars()
             val other = if (side == Side.From) target else source
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = Spacing.space4)) {
                 Text(
@@ -334,7 +336,7 @@ private fun QuickAmounts(
     ChipRow {
         if (deficit != null) {
             MtFilterChip(
-                label = "Покрыть перерасход · ${chipAmount(Money(deficit, targetAvailable.currency))}",
+                label = "Покрыть перерасход · ${formatAmount(Money(deficit, targetAvailable.currency), AmountSign.None)}",
                 selected = currentMinor == deficit,
                 onClick = { onPick(deficit) },
                 leadingIcon = if (currentMinor == deficit) "check" else null,
@@ -343,7 +345,7 @@ private fun QuickAmounts(
         if (all != null) {
             val label = if (source is Endpoint.Free) "Все Свободные" else "Всё из «$sourceName»"
             MtFilterChip(
-                label = "$label · ${chipAmount(sourceAvailable)}",
+                label = "$label · ${formatAmount(sourceAvailable, AmountSign.None)}",
                 selected = currentMinor == all,
                 onClick = { onPick(all) },
                 leadingIcon = if (currentMinor == all) "check" else null,
@@ -351,6 +353,3 @@ private fun QuickAmounts(
         }
     }
 }
-
-/** Amount for a chip label: a no-break space between thousands, the thin pair is hardly visible in a chip. */
-private fun chipAmount(money: Money): String = formatAmount(money, AmountSign.None).replace("\u2009\u2060", "\u00A0")

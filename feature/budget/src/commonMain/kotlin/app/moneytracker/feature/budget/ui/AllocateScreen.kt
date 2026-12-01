@@ -11,17 +11,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +41,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import app.moneytracker.core.designsystem.component.DialogSystemBars
+import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.designsystem.theme.Radius
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -189,9 +188,8 @@ internal fun AllocateScreen(
     // operation entry. Decided by the window, not by the space left, so the layout does not jump.
     val window = LocalWindowInfo.current.containerSize
     val windowHeight = with(LocalDensity.current) { window.height.toDp() }
-    val surface = Modifier.fillMaxSize().background(MoneyTrackerTheme.colors.surface).windowInsetsPadding(WindowInsets.safeDrawing)
     if (window.width > window.height && windowHeight < LANDSCAPE_MAX_HEIGHT) {
-        Row(surface) {
+        Row(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 AllocateHeader(state.month, onClose)
                 AllocateFreeCard(state.free)
@@ -208,7 +206,7 @@ internal fun AllocateScreen(
             ) { keypad() }
         }
     } else {
-        Column(surface) {
+        Column(Modifier.fillMaxSize()) {
             AllocateHeader(state.month, onClose)
             AllocateFreeCard(state.free)
             list(Modifier.weight(1f))
@@ -232,6 +230,7 @@ internal fun AllocateScreen(
             shape = MtShapes.sheet,
             dragHandle = null,
         ) {
+            DialogSystemBars()
             EnvelopeSheet(
                 state = budget,
                 categoryId = opened,
@@ -359,7 +358,13 @@ private fun AllocateRowItem(
             horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CategoryAvatar(categoryIcon(row.icon), categoryColor(row.color, row.categoryId), size = 32.dp, iconSize = 18.dp)
+            val uncategorized = row.categoryId == CategoryId.UNCATEGORIZED
+            CategoryAvatar(
+                icon = if (uncategorized) "block" else categoryIcon(row.icon),
+                color = if (uncategorized) CategoryColor.Graphite else categoryColor(row.color, row.categoryId),
+                size = 32.dp,
+                iconSize = 18.dp,
+            )
             Column(
                 Modifier
                     .weight(1f)

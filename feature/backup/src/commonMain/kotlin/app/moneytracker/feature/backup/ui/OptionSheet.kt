@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.moneytracker.core.designsystem.component.DialogSystemBars
 import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.designsystem.theme.MtShapes
 import app.moneytracker.core.designsystem.theme.Spacing
@@ -44,6 +45,7 @@ internal fun <T> OptionSheet(
         containerColor = colors.surfaceContainerLow,
         scrimColor = colors.scrim,
     ) {
+        DialogSystemBars()
         Column(Modifier.navigationBarsPadding().padding(bottom = Spacing.space4)) {
             Column(
                 Modifier.padding(horizontal = Spacing.space4),

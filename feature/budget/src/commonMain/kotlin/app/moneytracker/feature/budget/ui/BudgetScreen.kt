@@ -28,8 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.setValue
@@ -47,11 +45,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneytracker.core.budget.BreakdownLine
 import app.moneytracker.core.budget.BudgetWarning
+import app.moneytracker.core.designsystem.component.DialogSystemBars
 import app.moneytracker.core.designsystem.component.EnvelopeGroupHeader
 import app.moneytracker.core.designsystem.component.EnvelopeNote
 import app.moneytracker.core.designsystem.component.EnvelopeNoteKind
 import app.moneytracker.core.designsystem.component.EnvelopeRow
 import app.moneytracker.core.designsystem.component.MtButton
+import app.moneytracker.core.designsystem.component.MtFullScreenDialog
 import app.moneytracker.core.designsystem.component.ToAssign
 import app.moneytracker.core.designsystem.format.AmountSign
 import app.moneytracker.core.designsystem.format.formatAmount
@@ -153,6 +153,7 @@ internal fun BudgetScreen(
                 shape = MtShapes.sheet,
                 dragHandle = null,
             ) {
+                DialogSystemBars()
                 when (openSheet) {
                     BudgetSheet.Free -> FreeSheet(ready)
                     is BudgetSheet.Envelope -> EnvelopeSheet(
@@ -188,19 +189,17 @@ internal fun BudgetScreen(
 
     // A full-screen dialog: it takes system back (Esc on desktop) and keeps taps from reaching the month.
     if (ready != null && request != null) {
-        Dialog(onDismissRequest = ::closeMove, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(Modifier.fillMaxSize()) {
-                MoveMoneyScreen(
-                    state = ready,
-                    request = request,
-                    saving = saving,
-                    onClose = ::closeMove,
-                    onAssign = { categoryId, amount -> save { done -> viewModel.assign(categoryId, amount, done) } },
-                    onMove = { from, to, amount -> save { done -> viewModel.move(from, to, amount, done) } },
-                    onReturn = { categoryId, amount -> save { done -> viewModel.returnToFree(categoryId, amount, done) } },
-                )
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))
-            }
+        MtFullScreenDialog(onDismissRequest = ::closeMove) {
+            MoveMoneyScreen(
+                state = ready,
+                request = request,
+                saving = saving,
+                onClose = ::closeMove,
+                onAssign = { categoryId, amount -> save { done -> viewModel.assign(categoryId, amount, done) } },
+                onMove = { from, to, amount -> save { done -> viewModel.move(from, to, amount, done) } },
+                onReturn = { categoryId, amount -> save { done -> viewModel.returnToFree(categoryId, amount, done) } },
+            )
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))
         }
     }
 }
@@ -222,23 +221,21 @@ private fun AllocateDialog(
     LaunchedEffect(viewModel) {
         viewModel.errors.collect { snackbar.showSnackbar("Не получилось: ${it.message.orEmpty()}") }
     }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(MoneyTrackerTheme.colors.surface)) {
-            when (val current = state) {
-                AllocateUiState.Loading -> Unit
-                AllocateUiState.Unavailable -> LaunchedEffect(Unit) { close() }
-                is AllocateUiState.Ready -> AllocateScreen(
-                    state = current,
-                    budget = budget,
-                    initialFocus = initialFocus,
-                    onSetAllocated = viewModel::setAllocated,
-                    onPin = viewModel::pin,
-                    onMove = onMove,
-                    onClose = close,
-                )
-            }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))
+    MtFullScreenDialog(onDismissRequest = close) {
+        when (val current = state) {
+            AllocateUiState.Loading -> Unit
+            AllocateUiState.Unavailable -> LaunchedEffect(Unit) { close() }
+            is AllocateUiState.Ready -> AllocateScreen(
+                state = current,
+                budget = budget,
+                initialFocus = initialFocus,
+                onSetAllocated = viewModel::setAllocated,
+                onPin = viewModel::pin,
+                onMove = onMove,
+                onClose = close,
+            )
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))
     }
 }
 

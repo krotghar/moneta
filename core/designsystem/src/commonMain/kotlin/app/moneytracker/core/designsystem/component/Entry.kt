@@ -425,7 +425,7 @@ fun TagsField(
     }
 }
 
-/** Plain one-line text field (comment). */
+/** Plain one-line text field (comment). [isError] paints the underline `error`. */
 @Composable
 fun TextInputField(
     icon: String,
@@ -435,11 +435,12 @@ fun TextInputField(
     placeholder: String = "",
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    isError: Boolean = false,
 ) {
     val colors = MoneyTrackerTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    FieldRow(icon, modifier, focused) {
+    FieldRow(icon, modifier, focused, isError) {
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(placeholder, style = FieldTextStyle(), color = colors.onSurfaceVariant, maxLines = 1)
             BasicTextField(
@@ -461,10 +462,17 @@ fun TextInputField(
 private fun FieldTextStyle() = MoneyTrackerTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp)
 
 @Composable
-private fun FieldRow(icon: String, modifier: Modifier, focused: Boolean, content: @Composable RowScope.() -> Unit) {
+private fun FieldRow(
+    icon: String,
+    modifier: Modifier,
+    focused: Boolean,
+    isError: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+) {
     val colors = MoneyTrackerTheme.colors
     val inGroup = LocalInFieldGroup.current
     val lineColor = when {
+        isError -> colors.error
         focused -> colors.primary
         inGroup -> Color.Transparent
         else -> colors.outlineVariant

@@ -47,7 +47,8 @@ import app.moneytracker.core.model.money.Money
 /**
  * «Свободно для распределения» card in the budget header, always in the main currency. Above zero —
  * `primary-container` and the «Распределить» button; zero — `surface-container-low` without a button; below
- * zero — `error-container`, [negativeLabel] and [negativeHint] (how much to take back from envelopes).
+ * zero — `error-container`, [negativeLabel], [negativeHint] (how much to take back from envelopes) and the button:
+ * envelope amounts are corrected through it.
  * The figure is followed by `chevron_right` and is a link to its breakdown ([onAmountClick]).
  */
 @Composable
@@ -86,7 +87,7 @@ fun ToAssign(
         if (amount.amountMinor < 0 && negativeHint != null) {
             Text(withCurrencyGlyphs(negativeHint), style = MoneyTrackerTheme.typography.bodySmall, color = content)
         }
-        if (amount.amountMinor > 0) {
+        if (amount.amountMinor != 0L) {
             Row(Modifier.padding(top = Spacing.space2)) {
                 MtButton(assignLabel, onAssign, icon = "input")
             }

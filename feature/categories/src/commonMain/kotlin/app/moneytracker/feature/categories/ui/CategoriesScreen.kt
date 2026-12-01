@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.moneytracker.core.designsystem.component.DialogSystemBars
 import app.moneytracker.core.designsystem.component.ButtonVariant
 import app.moneytracker.core.designsystem.component.CategoryAvatar
 import app.moneytracker.core.designsystem.component.MtButton
@@ -260,6 +261,7 @@ private fun CategorySheet(request: SheetRequest, onDismiss: () -> Unit) {
         containerColor = MoneyTrackerTheme.colors.surfaceContainerLow,
         shape = MtShapes.sheet,
     ) {
+        DialogSystemBars()
         Text(
             if (request.parent == null) "Новая категория" else "Новая подкатегория",
             style = MoneyTrackerTheme.typography.titleLarge,
