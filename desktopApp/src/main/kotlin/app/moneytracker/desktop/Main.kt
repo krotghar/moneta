@@ -1,5 +1,8 @@
 package app.moneytracker.desktop
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -7,6 +10,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.moneytracker.app.App
 import app.moneytracker.core.database.DesktopDatabasePlatform
+import org.jetbrains.skia.Image
 import java.io.File
 
 /**
@@ -25,7 +29,8 @@ fun main(args: Array<String>) {
         ?: File(System.getProperty("user.home"), ".money-tracker/money-tracker.db")
     application {
         val windowState = if (phone) rememberWindowState(size = DpSize(390.dp, 844.dp)) else rememberWindowState()
-        Window(onCloseRequest = ::exitApplication, title = "Money Tracker", state = windowState) {
+        val icon = remember { BitmapPainter(loadIcon()) }
+        Window(onCloseRequest = ::exitApplication, title = "Money Tracker", icon = icon, state = windowState) {
             App(DesktopDatabasePlatform(database), darkTheme = darkTheme)
         }
     }
@@ -33,3 +38,7 @@ fun main(args: Array<String>) {
 
 private fun Array<String>.optionValue(name: String): String? =
     firstOrNull { it.startsWith("$name=") }?.substringAfter('=')
+
+private fun loadIcon() =
+    Image.makeFromEncoded(checkNotNull(object {}.javaClass.getResourceAsStream("/icon-512.png")).use { it.readBytes() })
+        .toComposeImageBitmap()
