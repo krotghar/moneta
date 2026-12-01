@@ -4,6 +4,7 @@ import app.moneytracker.core.model.budget.AllocationChange
 import app.moneytracker.core.model.budget.BudgetSettings
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.common.DomainException
+import app.moneytracker.core.model.common.TodaySource
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.rate.ExchangeRate
@@ -46,6 +47,7 @@ class BudgetService(
     private val budget: BudgetRepository,
     private val rates: ExchangeRateRepository,
     private val expectedRecurring: ExpectedRecurringSource,
+    private val today: TodaySource,
     private val computeDispatcher: CoroutineDispatcher,
 ) {
     /** Allocation changes read the current amount and write a new one; this keeps them from interleaving. */
@@ -68,25 +70,28 @@ class BudgetService(
             .map { list -> list.map { it.currency }.filter { it != mainCurrency }.toSet() }
             .distinctUntilChanged()
             .flatMapLatest { currencies -> observeRates(currencies, mainCurrency) }
-        val inputFlow = combine(
+        val inputOnDay = combine(
             accountsFlow,
             categories.observeCategories(includeArchived = true),
             operations.observeOperations(),
             budget.observeAllocations(ALLOCATIONS_FROM, ALLOCATIONS_TO),
             ratesFlow,
         ) { accountList, categoryList, operationList, allocationList, rateList ->
-            BudgetInput(
-                mainCurrency = mainCurrency,
-                startMonth = startMonth,
-                accounts = accountList,
-                categories = categoryList,
-                operations = operationList,
-                allocations = allocationList,
-                rates = RateTable(rateList, mainCurrency),
-            )
+            { day: LocalDate ->
+                BudgetInput(
+                    mainCurrency = mainCurrency,
+                    startMonth = startMonth,
+                    accounts = accountList,
+                    categories = categoryList,
+                    operations = operationList,
+                    allocations = allocationList,
+                    rates = RateTable(rateList, mainCurrency),
+                    today = day,
+                )
+            }
         }
-        return combine(inputFlow, expectedRecurring.observeExpected(month)) { input, expected ->
-            val ledger = BudgetCalculator.calculate(input, month)
+        return combine(inputOnDay, today.observeToday(), expectedRecurring.observeExpected(month)) { input, day, expected ->
+            val ledger = BudgetCalculator.calculate(input(day), month)
             BudgetSnapshot.Ready(ledger.month(month, expected)) as BudgetSnapshot
         }.flowOn(computeDispatcher)
     }

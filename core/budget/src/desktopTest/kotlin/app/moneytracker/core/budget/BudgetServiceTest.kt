@@ -27,8 +27,13 @@ import app.moneytracker.core.model.repository.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -44,6 +49,7 @@ private val USD = CurrencyCode("USD")
 private val september = YearMonth(2026, 9)
 private val october = YearMonth(2026, 10)
 private val november = YearMonth(2026, 11)
+private val december = YearMonth(2026, 12)
 private val foodInput = CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null)
 private val rentInput = CategoryInput(null, "Rent", CategoryKind.EXPENSE, false, null, null)
 private val usdCardInput = AccountInput(
@@ -74,6 +80,7 @@ class BudgetServiceTest {
     private val operations = application.koin.get<OperationRepository>()
     private val budget = application.koin.get<BudgetRepository>()
     private val rates = application.koin.get<ExchangeRateRepository>()
+    private val currentDay = MutableStateFlow(LocalDate(2026, 12, 31))
     private val service = BudgetService(
         settings = settings,
         accounts = accounts,
@@ -82,6 +89,7 @@ class BudgetServiceTest {
         budget = budget,
         rates = rates,
         expectedRecurring = NoExpectedRecurring,
+        today = { currentDay },
         computeDispatcher = dispatcher,
     )
 
@@ -242,6 +250,33 @@ class BudgetServiceTest {
         // Do
         val snapshot = service.observeMonth(october).first() as BudgetSnapshot.Ready
         val actual = (snapshot.month as BudgetMonth.Active).free.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the date of a planned income comes EXPECT free money is recounted with it`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val card = accounts.create(cardInput)
+        operations.create(
+            OperationInput(LocalDate(2026, 12, 25), OperationDetails.Income(card, 300_000, null, null), null, emptySet()),
+        )
+        currentDay.value = LocalDate(2026, 12, 1)
+        val expected = listOf(Money(100_000, AMD), Money(400_000, AMD))
+        val freeMoney = async {
+            service.observeMonth(december)
+                .map { ((it as BudgetSnapshot.Ready).month as BudgetMonth.Active).free.total }
+                .take(2)
+                .toList()
+        }
+        advanceUntilIdle()
+
+        // Do
+        currentDay.value = LocalDate(2026, 12, 25)
+        val actual = freeMoney.await()
 
         // Check
         assertEquals(expected, actual)

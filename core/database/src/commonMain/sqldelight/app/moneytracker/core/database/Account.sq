@@ -69,7 +69,7 @@ SELECT
 accountBalances:
 SELECT a.id, a.currency,
        CAST(a.start_balance
-       + COALESCE((SELECT SUM(o.income_amount) FROM operation o WHERE o.income_account_id = a.id AND o.deleted_at IS NULL), 0)
-       - COALESCE((SELECT SUM(o.outcome_amount) FROM operation o WHERE o.outcome_account_id = a.id AND o.deleted_at IS NULL), 0) AS INTEGER) AS balance
+       + COALESCE((SELECT SUM(o.income_amount) FROM operation o WHERE o.income_account_id = a.id AND o.deleted_at IS NULL AND (:asOf IS NULL OR o.date <= :asOf)), 0)
+       - COALESCE((SELECT SUM(o.outcome_amount) FROM operation o WHERE o.outcome_account_id = a.id AND o.deleted_at IS NULL AND (:asOf IS NULL OR o.date <= :asOf)), 0) AS INTEGER) AS balance
 FROM account a
 WHERE a.deleted_at IS NULL;

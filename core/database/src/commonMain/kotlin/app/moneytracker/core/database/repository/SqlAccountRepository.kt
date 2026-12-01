@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 import app.moneytracker.core.database.Account as AccountRow
 
 internal class SqlAccountRepository(
@@ -42,8 +43,8 @@ internal class SqlAccountRepository(
     override fun observeAccount(id: AccountId): Flow<Account?> =
         queries.selectById(id.value.toString()).asFlow().mapToOneOrNull(dispatcher).map { it?.toDomain() }
 
-    override fun observeBalances(): Flow<List<AccountBalance>> =
-        queries.accountBalances { id, currency, balance ->
+    override fun observeBalances(asOf: LocalDate?): Flow<List<AccountBalance>> =
+        queries.accountBalances(asOf?.toDbDate()) { id, currency, balance ->
             AccountBalance(AccountId(id.toUuid()), Money(balance, CurrencyCode(currency)))
         }.asFlow().mapToList(dispatcher)
 

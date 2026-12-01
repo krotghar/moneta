@@ -6,6 +6,7 @@ import app.moneytracker.core.model.account.Account
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.category.Category
 import app.moneytracker.core.model.common.DomainException
+import app.moneytracker.core.model.common.TodaySource
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.Operation
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -49,7 +51,8 @@ sealed interface AccountCardUiState {
     /**
      * [confirmBudgetChange] is the flag value waiting for the user's confirmation (P7), `null` when there is no
      * dialog. [form] is the account as a form, shown when [editing]. [convertedBalance] is the balance in the main
-     * currency at today's rate, `null` when the account is in the main currency or there is no rate.
+     * currency at today's rate, `null` when the account is in the main currency or there is no rate. [operations] are
+     * dated up to today, [planned] are later ones.
      */
     data class Content(
         val account: Account,
@@ -58,6 +61,7 @@ sealed interface AccountCardUiState {
         val subtitle: String,
         val hasOperations: Boolean,
         val operations: List<AccountHistoryDay>,
+        val planned: AccountPlannedBlock?,
         val canShowAll: Boolean,
         val t13Note: String?,
         val confirmBudgetChange: Boolean?,
@@ -69,6 +73,7 @@ sealed interface AccountCardUiState {
 private data class CardLocal(val showAll: Boolean = false, val confirm: Boolean? = null, val editing: Boolean = false)
 
 private data class CardData(
+    val day: LocalDate,
     val account: Account?,
     val accounts: List<Account>,
     val balances: Map<AccountId, Money>,
@@ -87,6 +92,7 @@ class AccountCardViewModel(
     private val exchangeRates: ExchangeRateRepository,
     private val rateConverter: RateConverter,
     private val clock: Clock,
+    today: TodaySource,
 ) : ViewModel() {
     private val operationFilter = OperationFilter(accountId = accountId)
     private val local = MutableStateFlow(CardLocal())
@@ -97,11 +103,11 @@ class AccountCardViewModel(
     private val data: Flow<CardData> = combine(
         accounts.observeAccount(accountId),
         accounts.observeAccounts(includeArchived = true),
-        accounts.observeBalances(),
+        today.observeToday().flatMapLatest { day -> accounts.observeBalances(asOf = day).map { day to it } },
         operations.observeOperations(operationFilter),
         categories.observeCategories(includeArchived = true),
-    ) { account, accountList, balanceList, operationList, categoryList ->
-        CardData(account, accountList, balanceList.associate { it.accountId to it.balance }, operationList, categoryList)
+    ) { account, accountList, (day, balanceList), operationList, categoryList ->
+        CardData(day, account, accountList, balanceList.associate { it.accountId to it.balance }, operationList, categoryList)
     }
 
     private val budgetSettings = settings.observeBudgetSettings()
@@ -121,9 +127,12 @@ class AccountCardViewModel(
     val state: StateFlow<AccountCardUiState> = combine(data, budgetSettings, local, convertedBalance) { card, budget, ui, converted ->
         val account = card.account ?: return@combine AccountCardUiState.NotFound
         val main = budget.mainCurrency ?: RatesCalendar.AMD
-        val today = RatesCalendar.today(clock)
+        val today = card.day
         val balance = card.balances[account.id] ?: account.startBalance
-        val shown = if (ui.showAll) card.operations else card.operations.take(RECENT_COUNT)
+        val (planned, past) = card.operations.partition { it.date > today }
+        val shown = if (ui.showAll) past else past.take(RECENT_COUNT)
+        val accountsById = card.accounts.associateBy { it.id }
+        val categoriesById = card.categories.associateBy { it.id }
         AccountCardUiState.Content(
             account = account,
             balance = balance,
@@ -133,11 +142,12 @@ class AccountCardViewModel(
             operations = AccountOperationsMapper.map(
                 operations = shown,
                 accountId = accountId,
-                accountsById = card.accounts.associateBy { it.id },
-                categoriesById = card.categories.associateBy { it.id },
+                accountsById = accountsById,
+                categoriesById = categoriesById,
                 today = today,
             ),
-            canShowAll = !ui.showAll && card.operations.size > RECENT_COUNT,
+            planned = AccountOperationsMapper.planned(planned, account, accountsById, categoriesById, today),
+            canShowAll = !ui.showAll && past.size > RECENT_COUNT,
             t13Note = t13Note(account, main),
             confirmBudgetChange = ui.confirm,
             editing = ui.editing,

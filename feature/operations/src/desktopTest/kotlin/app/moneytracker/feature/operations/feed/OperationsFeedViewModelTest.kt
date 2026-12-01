@@ -5,6 +5,8 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneytracker.core.database.DatabasePlatform
 import app.moneytracker.core.database.MoneyTrackerDatabase
+import app.moneytracker.core.designsystem.format.AmountSign
+import app.moneytracker.core.designsystem.format.formatAmount
 import app.moneytracker.core.database.databaseModule
 import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.account.AccountType
@@ -26,6 +28,9 @@ import app.moneytracker.core.rates.di.ratesModule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -48,6 +53,7 @@ import kotlin.time.Instant
 private val dram = CurrencyCode("AMD")
 private val november30 = LocalDate(2026, 11, 30)
 private val october31 = LocalDate(2026, 10, 31)
+private val december25 = LocalDate(2026, 12, 25)
 private val cardInput = AccountInput("Карта", AccountType.CARD, dram, true, false, 0, LocalDate(2026, 1, 1), null)
 private val cashInput = AccountInput("Наличные", AccountType.CASH, dram, true, false, 0, LocalDate(2026, 1, 1), null)
 private val foodInput = CategoryInput(null, "Еда", CategoryKind.EXPENSE, false, null, null)
@@ -83,7 +89,7 @@ class OperationsFeedViewModelTest {
         application.close()
     }
 
-    private fun viewModel() = OperationsFeedViewModel(
+    private fun viewModel(day: Flow<LocalDate> = flowOf(LocalDate(2026, 11, 30))) = OperationsFeedViewModel(
         operations = operations,
         accounts = accounts,
         categories = categories,
@@ -94,6 +100,7 @@ class OperationsFeedViewModelTest {
         rateConverter = koin.get(),
         clock = clock,
         planned = NoPlannedOperations,
+        today = { day },
     )
 
     @Test
@@ -124,6 +131,68 @@ class OperationsFeedViewModelTest {
         // Do
         advanceUntilIdle()
         val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation is dated after today EXPECT it is not among the days`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        operations.create(OperationInput(december25, OperationDetails.Income(card, 300_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf(1_000L)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations are dated after today EXPECT planned block lists them nearest first with their total`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val later = operations.create(
+            OperationInput(LocalDate(2026, 12, 31), OperationDetails.Expense(card, 50_000, null, null), null, emptySet()),
+        )
+        val salary = operations.create(
+            OperationInput(december25, OperationDetails.Income(card, 300_000, null, null), null, emptySet()),
+        )
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = Triple("Запланировано · 2", listOf(salary, later), formatAmount(Money(250_000, dram), AmountSign.Auto))
+
+        // Do
+        advanceUntilIdle()
+        val planned = (viewModel.state.value as FeedUiState.Content).planned
+        val actual = Triple(planned?.title, planned?.rows?.map { it.operationId }, planned?.total)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the date of a planned operation comes EXPECT it moves from the planned block to the days`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        operations.create(OperationInput(december25, OperationDetails.Income(card, 300_000, null, null), null, emptySet()))
+        val currentDay = MutableStateFlow(november30)
+        val viewModel = viewModel(currentDay)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = null to listOf(300_000L)
+
+        // Do
+        currentDay.value = december25
+        advanceUntilIdle()
+        val content = viewModel.state.value as FeedUiState.Content
+        val actual = content.planned to content.days.flatMap { it.rows }.map { it.amount.amountMinor }
 
         // Check
         assertEquals(expected, actual)

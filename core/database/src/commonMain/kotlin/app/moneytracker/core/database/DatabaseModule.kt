@@ -13,8 +13,11 @@ import app.moneytracker.core.database.repository.SqlPayeeRepository
 import app.moneytracker.core.database.repository.SqlRecurringOperationRepository
 import app.moneytracker.core.database.repository.SqlSettingsRepository
 import app.moneytracker.core.database.repository.SqlTagRepository
+import app.moneytracker.core.model.common.AppCalendar
 import app.moneytracker.core.model.common.AuthorProvider
+import app.moneytracker.core.model.common.ClockTodaySource
 import app.moneytracker.core.model.common.IdGenerator
+import app.moneytracker.core.model.common.TodaySource
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.BudgetRepository
 import app.moneytracker.core.model.repository.CategoryRepository
@@ -33,6 +36,7 @@ fun databaseModule(platform: DatabasePlatform): Module = module {
     single<SqlDriver> { platform.createDriver() } onClose { it?.close() }
     single { MoneyTrackerDatabase(get()) }
     single<Clock> { Clock.System }
+    single<TodaySource> { ClockTodaySource(get(), AppCalendar.timeZone) }
     single<IdGenerator> { RandomIdGenerator }
     single<AuthorProvider> { LocalAuthorProvider(get(), get()) }
     single { RecordWriter(get(), get(), get(), platform.dispatcher) }

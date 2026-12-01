@@ -24,6 +24,7 @@ val budgetModule: Module = module {
             budget = get(),
             rates = get(),
             expectedRecurring = get(),
+            today = get(),
             computeDispatcher = Dispatchers.Default,
         )
     }

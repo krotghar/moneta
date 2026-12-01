@@ -11,7 +11,7 @@ internal class BalanceCheck(
     private val resolver: ReferenceResolver,
 ) {
     suspend fun check(mapped: List<MappedAccount>): List<BalanceMismatch> {
-        val actualById = accounts.observeBalances().first().associate { it.accountId to it.balance }
+        val actualById = accounts.observeBalances(asOf = null).first().associate { it.accountId to it.balance }
         return mapped.mapNotNull { account ->
             val id = resolver.liveAccountId(account.zenId) ?: return@mapNotNull null
             val actual = actualById[id] ?: return@mapNotNull null

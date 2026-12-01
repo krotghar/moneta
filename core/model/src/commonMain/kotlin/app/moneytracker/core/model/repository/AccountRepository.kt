@@ -6,14 +6,18 @@ import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.common.ExternalRef
 import kotlinx.coroutines.flow.Flow
+import kotlinx.datetime.LocalDate
 
 interface AccountRepository {
     /** Ordered by name (case-insensitive, Unicode-aware). */
     fun observeAccounts(includeArchived: Boolean = true): Flow<List<Account>>
     fun observeAccount(id: AccountId): Flow<Account?>
 
-    /** startBalance + sum(income) - sum(outcome). */
-    fun observeBalances(): Flow<List<AccountBalance>>
+    /**
+     * startBalance + sum(income) - sum(outcome) of the operations dated on or before [asOf]; `null` counts all of them,
+     * including planned ones (the import check against Zenmoney balances).
+     */
+    fun observeBalances(asOf: LocalDate?): Flow<List<AccountBalance>>
     suspend fun create(input: AccountInput, externalRef: ExternalRef? = null): AccountId
     suspend fun update(id: AccountId, input: AccountInput)
 

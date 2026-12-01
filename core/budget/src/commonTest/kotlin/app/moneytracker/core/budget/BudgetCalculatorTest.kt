@@ -201,6 +201,10 @@ private val novemberUsdExpense = Operation(
     OperationId(Uuid.parse("00000000-0000-0000-0000-000000000130")), LocalDate(2026, 11, 6),
     OperationDetails.Expense(usdCard, 700, food, null), null, emptySet(), null, null, null, meta,
 )
+private val salaryOnDecember25 = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000131")), LocalDate(2026, 12, 25),
+    OperationDetails.Income(card, 110_000, salary, null), null, emptySet(), null, null, null, meta,
+)
 private val decemberFoodUsd = BudgetAllocation(
     BudgetAllocationId(Uuid.parse("00000000-0000-0000-0000-000000000210")), food, december, Money(100, USD), null, meta,
 )
@@ -254,6 +258,7 @@ private val baseInput = BudgetInput(
     operations = emptyList(),
     allocations = emptyList(),
     rates = RateTable(emptyList(), AMD),
+    today = LocalDate(2026, 12, 31),
 )
 
 private val cardOpening = BreakdownLine.OpeningBalanceLine(card, october.firstDay, Money(100_000, AMD), null, Money(100_000, AMD))
@@ -572,6 +577,26 @@ class BudgetCalculatorTest {
         // Do
         val month = BudgetCalculator.calculate(input, november).month(november) as BudgetMonth.Active
         val actual = month.envelopes.first { it.categoryId == food }.available
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income is dated later in the current month EXPECT free money excludes it until that date`() {
+        // Prepare
+        val input = baseInput.copy(
+            startMonth = december,
+            accounts = listOf(cardAccount),
+            operations = listOf(salaryOnDecember25),
+            allocations = listOf(decemberFood40),
+            today = LocalDate(2026, 12, 1),
+        )
+        val expected = Money(100_000 - 40_000, AMD)
+
+        // Do
+        val month = BudgetCalculator.calculate(input, december).month(december) as BudgetMonth.Active
+        val actual = month.free.total
 
         // Check
         assertEquals(expected, actual)

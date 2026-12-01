@@ -105,7 +105,7 @@ private class FakeAccountRepository : AccountRepository {
     }
 
     override fun observeAccount(id: AccountId): Flow<Account?> = error("not used")
-    override fun observeBalances(): Flow<List<AccountBalance>> = error("not used")
+    override fun observeBalances(asOf: LocalDate?): Flow<List<AccountBalance>> = error("not used")
     override suspend fun create(input: AccountInput, externalRef: ExternalRef?): AccountId = error("not used")
     override suspend fun update(id: AccountId, input: AccountInput): Unit = error("not used")
     override suspend fun delete(id: AccountId): Unit = error("not used")

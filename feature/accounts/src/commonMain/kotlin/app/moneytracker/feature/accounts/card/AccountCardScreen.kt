@@ -34,6 +34,10 @@ import app.moneytracker.core.designsystem.component.ButtonVariant
 import app.moneytracker.core.designsystem.component.ListHeader
 import app.moneytracker.core.designsystem.component.MtButton
 import app.moneytracker.core.designsystem.component.OperationRow
+import app.moneytracker.core.designsystem.component.PlannedOperationRow
+import app.moneytracker.core.designsystem.component.iconName
+import app.moneytracker.core.designsystem.format.AmountSign
+import app.moneytracker.core.designsystem.format.formatAmount
 import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.designsystem.theme.MtShapes
 import app.moneytracker.core.designsystem.theme.Spacing
@@ -184,7 +188,30 @@ private fun CardContent(
                     if (state.canShowAll) MtButton("Все", onShowAll, variant = ButtonVariant.Text)
                 }
             }
-            if (state.operations.isEmpty()) {
+            val planned = state.planned
+            if (planned != null) {
+                item(key = "planned-header") {
+                    ListHeader(
+                        title = "Запланировано · ${planned.rows.size}",
+                        planned = true,
+                        trailing = formatAmount(planned.total, AmountSign.Auto),
+                    )
+                }
+                items(planned.rows, key = { "planned-${it.row.id.value}" }) { item ->
+                    PlannedOperationRow(
+                        title = item.row.title,
+                        subtitle = item.row.subtitle,
+                        icon = item.row.avatar.iconName,
+                        badge = item.badge,
+                        amount = item.row.amount,
+                        onClick = { onOpenOperation(item.row.id) },
+                        onSkip = null,
+                        onPost = null,
+                        amountKind = item.row.amountKind,
+                    )
+                }
+            }
+            if (state.operations.isEmpty() && planned == null) {
                 item {
                     Text(
                         "Операций по счёту пока нет",

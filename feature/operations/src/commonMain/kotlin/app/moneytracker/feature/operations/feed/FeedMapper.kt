@@ -3,6 +3,7 @@ package app.moneytracker.feature.operations.feed
 import app.moneytracker.core.designsystem.component.AmountKind
 import app.moneytracker.core.designsystem.component.OperationAvatar
 import app.moneytracker.core.designsystem.component.TagLabel
+import app.moneytracker.core.designsystem.component.iconName
 import app.moneytracker.core.designsystem.format.RuDates
 import app.moneytracker.core.designsystem.icon.MtIcons
 import app.moneytracker.core.designsystem.mapping.categoryColorOf
@@ -64,19 +65,37 @@ internal object FeedMapper {
         rates: FeedRates?,
         today: LocalDate,
     ): List<FeedDay> {
-        val context = Context(
-            accounts = accounts.associateBy { it.id },
-            categories = categories.associateBy { it.id },
-            payees = payees.associateBy { it.id },
-            tags = tags.associateBy { it.id },
-            mainCurrency = mainCurrency,
-            rates = rates,
-        )
+        val context = Context.of(accounts, categories, payees, tags, mainCurrency, rates)
         return operations
             .groupBy { it.date }
             .map { (date, dayOperations) ->
                 FeedDay(RuDates.dayHeader(date, today), dayOperations.map { row(it, context) })
             }
+    }
+
+    /** Operations dated after [today], nearest first, as rows of the «Запланировано» block. */
+    fun planned(
+        operations: List<Operation>,
+        accounts: List<Account>,
+        categories: List<Category>,
+        payees: List<Payee>,
+        tags: List<Tag>,
+        today: LocalDate,
+    ): List<PlannedOperation> {
+        val context = Context.of(accounts, categories, payees, tags, mainCurrency = null, rates = null)
+        return operations.sortedBy { it.date }.map { operation ->
+            val row = row(operation, context)
+            PlannedOperation(
+                id = operation.id.value.toString(),
+                title = row.title,
+                subtitle = row.subtitle,
+                icon = row.avatar.iconName,
+                badge = RuDates.shortDate(operation.date, today),
+                amount = row.amount,
+                amountKind = row.amountKind,
+                operationId = operation.id,
+            )
+        }
     }
 
     private class Context(
@@ -87,6 +106,24 @@ internal object FeedMapper {
         val mainCurrency: CurrencyCode?,
         val rates: FeedRates?,
     ) {
+        companion object {
+            fun of(
+                accounts: List<Account>,
+                categories: List<Category>,
+                payees: List<Payee>,
+                tags: List<Tag>,
+                mainCurrency: CurrencyCode?,
+                rates: FeedRates?,
+            ) = Context(
+                accounts = accounts.associateBy { it.id },
+                categories = categories.associateBy { it.id },
+                payees = payees.associateBy { it.id },
+                tags = tags.associateBy { it.id },
+                mainCurrency = mainCurrency,
+                rates = rates,
+            )
+        }
+
         fun accountName(id: AccountId): String = accounts[id]?.name ?: UNKNOWN
 
         fun converted(money: Money, date: LocalDate): Money? {

@@ -83,7 +83,7 @@ internal class EntryViewModel(
             operations.observeOperations(),
             categories.observeCategories(includeArchived = true),
         ) { accountList, operationList, categoryList -> Triple(accountList, operationList, categoryList) },
-        combine(payees.observePayees(), tags.observeTags(includeArchived = true), accounts.observeBalances()) { payeeList, tagList, balances ->
+        combine(payees.observePayees(), tags.observeTags(includeArchived = true), accounts.observeBalances(asOf = today())) { payeeList, tagList, balances ->
             Triple(payeeList, tagList, balances.associate { it.accountId to it.balance })
         },
     ) { (accountList, operationList, categoryList), (payeeList, tagList, balances) ->

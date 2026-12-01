@@ -2,6 +2,9 @@ package app.moneytracker.feature.accounts.list
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneytracker.core.model.account.Account
+import app.moneytracker.core.model.account.AccountBalance
+import app.moneytracker.core.model.common.TodaySource
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.ExchangeRateRepository
@@ -15,11 +18,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
-import kotlin.time.Clock
 
 sealed interface AccountsUiState {
     data object Loading : AccountsUiState
@@ -39,23 +42,29 @@ class AccountsViewModel(
     settings: SettingsRepository,
     private val exchangeRates: ExchangeRateRepository,
     private val rateConverter: RateConverter,
-    private val clock: Clock,
+    today: TodaySource,
 ) : ViewModel() {
+
+    private data class Input(
+        val accounts: List<Account>,
+        val balances: List<AccountBalance>,
+        val day: LocalDate,
+        val mainCurrency: CurrencyCode?,
+    )
 
     val state: StateFlow<AccountsUiState> = combine(
         accounts.observeAccounts(includeArchived = true),
-        accounts.observeBalances(),
+        today.observeToday().flatMapLatest { day -> accounts.observeBalances(asOf = day).map { day to it } },
         settings.observeBudgetSettings(),
         rateWrites(),
-    ) { accountList, balanceList, budgetSettings, _ -> Triple(accountList, balanceList, budgetSettings.mainCurrency) }
-        .mapLatest { (accountList, balanceList, chosenMain) ->
+    ) { accountList, (day, balanceList), budgetSettings, _ -> Input(accountList, balanceList, day, budgetSettings.mainCurrency) }
+        .mapLatest { (accountList, balanceList, day, chosenMain) ->
             val main = chosenMain ?: RatesCalendar.AMD
-            val today = RatesCalendar.today(clock)
             val foreign = accountList.filter { !it.archived }.map { it.currency }.toSet() + main
-            val rates = rateConverter.table(foreign, today)
+            val rates = rateConverter.table(foreign, day)
             val balances = balanceList.associate { it.accountId to it.balance }
             AccountsUiState.Content(
-                summary = AccountsSummaryBuilder.compute(accountList, balances, main, rates, today),
+                summary = AccountsSummaryBuilder.compute(accountList, balances, main, rates, day),
                 mainCurrency = main,
                 mainCurrencyChosen = chosenMain != null,
             ) as AccountsUiState

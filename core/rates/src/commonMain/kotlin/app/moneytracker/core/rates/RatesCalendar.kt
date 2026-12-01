@@ -1,5 +1,6 @@
 package app.moneytracker.core.rates
 
+import app.moneytracker.core.model.common.AppCalendar
 import app.moneytracker.core.model.money.CurrencyCode
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -11,7 +12,7 @@ object RatesCalendar {
     val AMD: CurrencyCode = CurrencyCode("AMD")
 
     /** Rate dates are Yerevan calendar dates, as published by the Central Bank of Armenia. */
-    val yerevan: TimeZone = TimeZone.of("Asia/Yerevan")
+    val yerevan: TimeZone = AppCalendar.timeZone
 
     /** The earliest date the CBA archive answers for. */
     val OFFICIAL_HISTORY_START: LocalDate = LocalDate(2000, 1, 11)

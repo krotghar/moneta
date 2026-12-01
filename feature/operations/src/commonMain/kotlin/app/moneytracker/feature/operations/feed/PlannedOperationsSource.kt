@@ -1,10 +1,15 @@
 package app.moneytracker.feature.operations.feed
 
+import app.moneytracker.core.designsystem.component.AmountKind
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.operation.OperationId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
-/** A recurring operation that is due but not posted yet; shown in the «Запланировано» block of the feed. */
+/**
+ * Shown in the «Запланировано» block of the feed: a recurring operation that is due but not posted yet, or an
+ * operation dated after today ([operationId] is set, the row opens it).
+ */
 data class PlannedOperation(
     val id: String,
     val title: String,
@@ -12,7 +17,8 @@ data class PlannedOperation(
     val icon: String,
     val badge: String,
     val amount: Money,
-    val income: Boolean,
+    val amountKind: AmountKind,
+    val operationId: OperationId? = null,
 )
 
 /** Where the feed takes planned operations from. Replaced by the recurring operations feature (3.1). */

@@ -127,7 +127,7 @@ class SettingsViewModelTest {
         override fun observeAccounts(includeArchived: Boolean): Flow<List<Account>> =
             accounts.map { list -> list.filter { includeArchived || !it.archived } }
         override fun observeAccount(id: AccountId) = error("unexpected")
-        override fun observeBalances(): Flow<List<AccountBalance>> = error("unexpected")
+        override fun observeBalances(asOf: LocalDate?): Flow<List<AccountBalance>> = error("unexpected")
         override suspend fun create(input: AccountInput, externalRef: ExternalRef?) = error("unexpected")
         override suspend fun update(id: AccountId, input: AccountInput) = error("unexpected")
         override suspend fun delete(id: AccountId) = error("unexpected")

@@ -19,12 +19,14 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import org.koin.dsl.koinApplication
 import java.util.Properties
@@ -61,6 +63,7 @@ class EnvelopeViewModelTest {
         budget = application.koin.get(),
         rates = application.koin.get(),
         expectedRecurring = NoExpectedRecurring,
+        today = { flowOf(LocalDate(2026, 12, 31)) },
         computeDispatcher = dispatcher,
     )
 

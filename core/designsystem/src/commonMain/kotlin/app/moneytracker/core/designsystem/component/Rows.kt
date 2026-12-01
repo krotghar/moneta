@@ -40,6 +40,13 @@ sealed interface OperationAvatar {
     data object Transfer : OperationAvatar
 }
 
+/** The icon of the avatar alone, for [PlannedOperationRow]. */
+val OperationAvatar.iconName: String
+    get() = when (this) {
+        is OperationAvatar.Category -> icon
+        OperationAvatar.Transfer -> MtIcons.TRANSFER
+    }
+
 /** A tag shown under the operation subtitle. */
 data class TagLabel(val name: String, val color: TagColor)
 
@@ -109,8 +116,8 @@ fun OperationRow(
 }
 
 /**
- * Not yet posted recurring operation: dashed `planned` frame, dashed avatar, badge «по плану · дата», amount in
- * `planned`, actions «Пропустить» and «Провести». Until posted it does not touch balances or envelopes.
+ * Not yet posted operation: dashed `planned` frame, dashed avatar, badge «по плану · дата», amount in `planned`,
+ * actions «Пропустить» and «Провести» when both are given. Until posted it does not touch balances or envelopes.
  */
 @Composable
 fun PlannedOperationRow(
@@ -120,10 +127,10 @@ fun PlannedOperationRow(
     badge: String,
     amount: Money,
     onClick: () -> Unit,
-    onSkip: () -> Unit,
-    onPost: () -> Unit,
+    onSkip: (() -> Unit)?,
+    onPost: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    income: Boolean = false,
+    amountKind: AmountKind = AmountKind.Expense,
     skipLabel: String = "Пропустить",
     postLabel: String = "Провести",
 ) {
@@ -149,14 +156,16 @@ fun PlannedOperationRow(
                     SubtitleText(subtitle)
                 }
             }
-            Amount(amount, if (income) AmountKind.Income else AmountKind.Expense, color = planned)
+            Amount(amount, amountKind, color = planned)
         }
-        Row(
-            Modifier.fillMaxWidth().padding(top = Spacing.space1),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.space2, Alignment.End),
-        ) {
-            MtButton(skipLabel, onSkip, variant = ButtonVariant.Text)
-            MtButton(postLabel, onPost, variant = ButtonVariant.Planned, icon = "check")
+        if (onSkip != null && onPost != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = Spacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.space2, Alignment.End),
+            ) {
+                MtButton(skipLabel, onSkip, variant = ButtonVariant.Text)
+                MtButton(postLabel, onPost, variant = ButtonVariant.Planned, icon = "check")
+            }
         }
     }
 }

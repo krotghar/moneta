@@ -32,7 +32,10 @@ import app.moneytracker.feature.accounts.today
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -40,7 +43,9 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import org.koin.dsl.koinApplication
 import java.util.Properties
 import kotlin.test.AfterTest
@@ -57,6 +62,7 @@ private val fixedClock = object : Clock {
 
 private val cardUsdInput = AccountInput("Карта USD", AccountType.CARD, USD, true, false, 120_140, today, null)
 private val yesterday = today.minus(DatePeriod(days = 1))
+private val tomorrow = today.plus(DatePeriod(days = 1))
 private val depositInput = AccountInput("Вклад", AccountType.DEPOSIT, AMD, true, false, 0, today, null)
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -88,7 +94,8 @@ class AccountCardViewModelTest {
         application.close()
     }
 
-    private fun viewModel(id: AccountId) = AccountCardViewModel(id, accounts, operations, categories, settings, exchangeRates, application.koin.get<RateConverter>(), fixedClock)
+    private fun viewModel(id: AccountId, day: Flow<LocalDate> = flowOf(today)) =
+        AccountCardViewModel(id, accounts, operations, categories, settings, exchangeRates, application.koin.get<RateConverter>(), fixedClock, { day })
 
     private fun expense(id: AccountId) = OperationInput(today, OperationDetails.Expense(id, 1_000, null, null), null, emptySet())
 
@@ -375,6 +382,72 @@ class AccountCardViewModelTest {
     }
 
     @Test
+    fun `WHEN income is dated after today EXPECT balance does not include it`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        operations.create(OperationInput(today, OperationDetails.Income(id, 2_000, null, null), null, emptySet()))
+        operations.create(OperationInput(tomorrow, OperationDetails.Income(id, 300_000, null, null), null, emptySet()))
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = Money(2_000, AMD)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountCardUiState.Content).balance
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations are dated after today EXPECT they are planned with their date and not in the history`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        operations.create(OperationInput(today, OperationDetails.Income(id, 2_000, null, null), null, emptySet()))
+        val salary = operations.create(OperationInput(tomorrow, OperationDetails.Income(id, 300_000, null, null), null, emptySet()))
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = Triple(
+            listOf(salary to RuDates.shortDate(tomorrow, today)),
+            Money(300_000, AMD),
+            listOf(listOf(2_000L)),
+        )
+
+        // Do
+        advanceUntilIdle()
+        val content = viewModel.state.value as AccountCardUiState.Content
+        val actual = Triple(
+            content.planned?.rows?.map { it.row.id to it.badge },
+            content.planned?.total,
+            content.operations.map { day -> day.rows.map { it.amount.amountMinor } },
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the date of a planned income comes EXPECT it moves to the history and the balance`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        operations.create(OperationInput(tomorrow, OperationDetails.Income(id, 300_000, null, null), null, emptySet()))
+        val currentDay = MutableStateFlow(today)
+        val viewModel = viewModel(id, currentDay)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = Triple(null, listOf(listOf(300_000L)), Money(300_000, AMD))
+
+        // Do
+        currentDay.value = tomorrow
+        advanceUntilIdle()
+        val content = viewModel.state.value as AccountCardUiState.Content
+        val actual = Triple(content.planned, content.operations.map { day -> day.rows.map { it.amount.amountMinor } }, content.balance)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN operations on two dates EXPECT two days with feed headers and no date in captions`() = runTest(dispatcher) {
         // Prepare
         val id = accounts.create(depositInput)
@@ -414,7 +487,7 @@ class AccountCardViewModelTest {
                 return real.table(currencies, until)
             }
         }
-        val viewModel = AccountCardViewModel(id, accounts, operations, categories, settings, exchangeRates, counting, fixedClock)
+        val viewModel = AccountCardViewModel(id, accounts, operations, categories, settings, exchangeRates, counting, fixedClock, { flowOf(today) })
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         val expected = calls

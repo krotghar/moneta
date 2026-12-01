@@ -8,8 +8,11 @@ import app.moneytracker.core.database.databaseModule
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.model.operation.OperationDetails
+import app.moneytracker.core.model.operation.OperationInput
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.ExchangeRateRepository
+import app.moneytracker.core.model.repository.OperationRepository
 import app.moneytracker.core.model.repository.SettingsRepository
 import app.moneytracker.core.model.money.FixedDecimal
 import app.moneytracker.core.model.rate.ExchangeRateInput
@@ -22,24 +25,21 @@ import app.moneytracker.feature.accounts.today
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.plus
 import org.koin.dsl.koinApplication
 import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.time.Clock
-import kotlin.time.Instant
-
-private val fixedClock = object : Clock {
-    override fun now(): Instant = Instant.parse("2026-11-30T12:00:00Z")
-}
 
 private val cashInput = AccountInput("Наличные", AccountType.CASH, AMD, true, false, 100_000, today, null)
 private val cardUsdInput = AccountInput("Карта USD", AccountType.CARD, USD, true, false, 10_000, today, null)
@@ -59,8 +59,9 @@ class AccountsViewModelTest {
     private val application = koinApplication { modules(databaseModule(platform), ratesModule) }
     private val accounts = application.koin.get<AccountRepository>()
     private val settings = application.koin.get<SettingsRepository>()
+    private val operations = application.koin.get<OperationRepository>()
     private val exchangeRates = application.koin.get<ExchangeRateRepository>()
-    private fun viewModel() = AccountsViewModel(accounts, settings, exchangeRates, application.koin.get<RateConverter>(), fixedClock)
+    private fun viewModel() = AccountsViewModel(accounts, settings, exchangeRates, application.koin.get<RateConverter>(), { flowOf(today) })
 
     @BeforeTest
     fun setUp() {
@@ -86,6 +87,26 @@ class AccountsViewModelTest {
         // Do
         advanceUntilIdle()
         val actual = (viewModel.state.value as AccountsUiState.Content).summary.total.amountMinor
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income is dated after today EXPECT budget group total does not include it`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        settings.setMainCurrency(AMD)
+        val id = accounts.create(cashInput)
+        operations.create(
+            OperationInput(today.plus(DatePeriod(days = 1)), OperationDetails.Income(id, 300_000, null, null), null, emptySet()),
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = 100_000L
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountsUiState.Content).summary.inBudget.total.amountMinor
 
         // Check
         assertEquals(expected, actual)

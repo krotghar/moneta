@@ -32,6 +32,12 @@ data class AccountOperationRow(
 /** One day of the account history: its header as in the feed and the operations of that day. */
 data class AccountHistoryDay(val header: String, val rows: List<AccountOperationRow>)
 
+/** An operation dated after today: [badge] is its date. */
+data class AccountPlannedRow(val row: AccountOperationRow, val badge: String)
+
+/** The «Запланировано» block of the card: [total] is the effect of the planned operations on this account. */
+data class AccountPlannedBlock(val total: Money, val rows: List<AccountPlannedRow>)
+
 /** Rows of «История операции» in the account card: the operations of one account seen from that account. */
 internal object AccountOperationsMapper {
 
@@ -47,6 +53,36 @@ internal object AccountOperationsMapper {
             AccountHistoryDay(RuDates.dayHeader(date, today), rows(dayOperations, accountId, accountsById, categoriesById))
         }
         .filter { it.rows.isNotEmpty() }
+
+    /** [operations] are dated after [today]; `null` when there are none. */
+    fun planned(
+        operations: List<Operation>,
+        account: Account,
+        accountsById: Map<AccountId, Account>,
+        categoriesById: Map<CategoryId, Category>,
+        today: LocalDate,
+    ): AccountPlannedBlock? {
+        if (operations.isEmpty()) return null
+        val sorted = operations.sortedBy { it.date }
+        val rows = sorted.mapNotNull { operation ->
+            rows(listOf(operation), account.id, accountsById, categoriesById).singleOrNull()
+                ?.let { AccountPlannedRow(it, RuDates.shortDate(operation.date, today)) }
+        }
+        val total = sorted.sumOf { effectOn(it, account.id) }
+        return AccountPlannedBlock(Money(total, account.currency), rows)
+    }
+
+    /** How the operation changes the balance of [accountId], in its currency. */
+    private fun effectOn(operation: Operation, accountId: AccountId): Long = when (val details = operation.details) {
+        is OperationDetails.Expense -> -details.amountMinor
+        is OperationDetails.Income -> details.amountMinor
+        is OperationDetails.Transfer -> when (accountId) {
+            details.fromAccountId -> -details.fromAmountMinor
+            details.toAccountId -> details.toAmountMinor
+            else -> 0
+        }
+        is OperationDetails.Debt -> if (details.direction == DebtDirection.GIVEN) -details.amountMinor else details.amountMinor
+    }
 
     private fun rows(
         operations: List<Operation>,

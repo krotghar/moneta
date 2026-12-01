@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneytracker.core.designsystem.component.AmountKind
 import app.moneytracker.core.designsystem.format.AmountSign
 import app.moneytracker.core.designsystem.format.RuDates
 import app.moneytracker.core.designsystem.format.formatAmount
@@ -13,6 +14,7 @@ import app.moneytracker.core.model.account.Account
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.category.Category
 import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.common.TodaySource
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.Operation
@@ -78,6 +80,7 @@ internal class OperationsFeedViewModel(
     private val rateConverter: RateConverter,
     private val clock: Clock,
     planned: PlannedOperationsSource,
+    today: TodaySource,
 ) : ViewModel() {
     /** The filter and the page limit change together: a new filter starts from the first page. */
     private data class Query(val filter: FeedFilter, val limit: Int)
@@ -98,11 +101,11 @@ internal class OperationsFeedViewModel(
         combine(
             observeFilteredAndAll(current.toOperationFilter()),
             reference,
-            planned.observe(),
+            combine(planned.observe(), today.observeToday()) { plannedList, day -> plannedList to day },
             query,
-        ) { (filtered, allOperations), ref, plannedList, latest ->
+        ) { (filtered, allOperations), ref, (plannedList, day), latest ->
             // Until flatMapLatest switches, the previous filter may still see the reset limit of the next one.
-            if (latest.filter != current) null else content(current, filtered, allOperations, ref, plannedList, latest.limit)
+            if (latest.filter != current) null else content(current, filtered, allOperations, ref, plannedList, day, latest.limit)
         }.filterNotNull()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), FeedUiState.Loading)
 
@@ -157,11 +160,11 @@ internal class OperationsFeedViewModel(
         allOperations: List<Operation>,
         ref: Reference,
         plannedList: List<PlannedOperation>,
+        today: LocalDate,
         shownLimit: Int,
     ): FeedUiState.Content {
-        val today = RatesCalendar.today(clock)
         val categoryIds = current.categoryIds(ref.categories)
-        val matching = filtered.filter { current.accepts(it, categoryIds) }
+        val (future, matching) = filtered.filter { current.accepts(it, categoryIds) }.partition { it.date > today }
         val shown = if (current.month == null) firstDays(matching, shownLimit) else matching
         val days = FeedMapper.map(
             operations = shown,
@@ -191,7 +194,10 @@ internal class OperationsFeedViewModel(
                 tag = menus.tags.firstOrNull { it.value == current.tagId }?.label ?: TAGS,
             ),
             menus = menus,
-            planned = plannedBlock(plannedList),
+            planned = plannedBlock(
+                plannedList,
+                FeedMapper.planned(future, ref.accounts, ref.categories, ref.payees, ref.tags, today),
+            ),
             days = days,
             isEmpty = days.isEmpty(),
             emptyTitle = when {
@@ -203,14 +209,23 @@ internal class OperationsFeedViewModel(
         )
     }
 
-    private fun plannedBlock(items: List<PlannedOperation>): PlannedBlock? {
+    /** Due recurring operations first, then the operations dated after today. Transfers do not change the total. */
+    private fun plannedBlock(due: List<PlannedOperation>, future: List<PlannedOperation>): PlannedBlock? {
+        val items = due + future
         if (items.isEmpty()) return null
-        val currencies = items.map { it.amount.currency }.toSet()
+        val currencies = items.filter { it.amountKind != AmountKind.Transfer }.map { it.amount.currency }.toSet()
         val total = currencies.singleOrNull()?.let { currency ->
-            val sum = items.sumOf { if (it.income) it.amount.amountMinor else -it.amount.amountMinor }
+            val sum = items.sumOf {
+                when (it.amountKind) {
+                    AmountKind.Income, AmountKind.PlannedIncome -> it.amount.amountMinor
+                    AmountKind.Transfer, AmountKind.Balance -> 0
+                    AmountKind.Expense, AmountKind.PlannedExpense -> -it.amount.amountMinor
+                }
+            }
             formatAmount(Money(sum, currency), AmountSign.Auto)
         }
-        return PlannedBlock("Запланировано на сегодня · ${items.size}", total, items)
+        val title = if (future.isEmpty()) "Запланировано на сегодня · ${items.size}" else "Запланировано · ${items.size}"
+        return PlannedBlock(title, total, items)
     }
 
     private fun Operation.accountIds(): List<AccountId> = when (val d = details) {

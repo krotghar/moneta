@@ -27,6 +27,8 @@ data class BudgetInput(
     val operations: List<Operation>,
     val allocations: List<BudgetAllocation>,
     val rates: RateTable,
+    /** Operations dated after it are planned and count nowhere until their date. */
+    val today: LocalDate,
 )
 
 /**
@@ -43,7 +45,8 @@ data class BudgetInput(
  * a category of kind "both" counts as an income category for incomes.
  * Outflows (envelope activity) are expenses, given debts and transfers from budget accounts to
  * tracking accounts; without a category they go to [CategoryId.UNCATEGORIZED]. Transfers between
- * budget accounts are ignored. The `inBudget` flag has no history (P7).
+ * budget accounts are ignored. The `inBudget` flag has no history (P7). Operations dated after [BudgetInput.today]
+ * are left out.
  */
 object BudgetCalculator {
 
@@ -122,6 +125,7 @@ object BudgetCalculator {
             if (accounts[accountId]?.currency == input.mainCurrency) amountMinor else null
 
         for (operation in input.operations) {
+            if (operation.date > input.today) continue
             when (val details = operation.details) {
                 is OperationDetails.Expense -> if (isBudget(details.accountId)) {
                     adjustOpening(operation, details.accountId, -details.amountMinor)

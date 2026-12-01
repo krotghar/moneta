@@ -234,7 +234,29 @@ class AccountRepositoryTest {
         )
 
         // Do
-        val actual = repository.observeBalances().first().toSet()
+        val actual = repository.observeBalances(asOf = null).first().toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN balances observed as of a date EXPECT operations after it are not counted`() = runTest(dispatcher) {
+        // Prepare
+        val walletId = repository.create(wallet)
+        operations.create(
+            OperationInput(LocalDate(2026, 3, 1), OperationDetails.Income(walletId, 5_000, null, null), null, emptySet()),
+        )
+        operations.create(
+            OperationInput(LocalDate(2026, 3, 2), OperationDetails.Expense(walletId, 3_000, null, null), null, emptySet()),
+        )
+        operations.create(
+            OperationInput(LocalDate(2026, 3, 25), OperationDetails.Income(walletId, 70_000, null, null), null, emptySet()),
+        )
+        val expected = listOf(AccountBalance(walletId, Money(wallet.startBalanceMinor + 5_000 - 3_000, AMD)))
+
+        // Do
+        val actual = repository.observeBalances(asOf = LocalDate(2026, 3, 2)).first()
 
         // Check
         assertEquals(expected, actual)

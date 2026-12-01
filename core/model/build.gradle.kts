@@ -9,5 +9,8 @@ kotlin {
             api(libs.kotlinx.coroutines.core)
             implementation(libs.bignum)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+        }
     }
 }
