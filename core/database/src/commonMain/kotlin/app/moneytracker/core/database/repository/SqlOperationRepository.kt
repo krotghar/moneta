@@ -121,6 +121,19 @@ internal class SqlOperationRepository(
         }
     }
 
+    override suspend fun restore(id: OperationId) {
+        val key = id.value.toString()
+        writer.write {
+            val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+                ?: throw DomainException.NotFound("Operation", key)
+            if (row.deleted_at == null) return@write
+            val tagIds = queries.selectTagsFor(key).executeAsList().map { TagId(it.toUuid()) }.toSet()
+            database.validateDetails(row.toDomain(tagIds).details, tagIds)
+            queries.restore(now, key)
+            logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
+        }
+    }
+
     override suspend fun findByExternalRef(ref: ExternalRef): Operation? = withContext(dispatcher) {
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.let { row ->
             row.toDomain(queries.selectTagsFor(row.id).executeAsList().map { TagId(it.toUuid()) }.toSet())

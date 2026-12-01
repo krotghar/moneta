@@ -65,8 +65,14 @@ WHERE id = :id;
 softDelete:
 UPDATE operation SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
 
+restore:
+UPDATE operation SET deleted_at = NULL, updated_at = :updatedAt WHERE id = :id;
+
 selectById:
 SELECT * FROM operation WHERE id = :id AND deleted_at IS NULL;
+
+selectByIdIncludingDeleted:
+SELECT * FROM operation WHERE id = :id;
 
 selectByExternal:
 SELECT * FROM operation

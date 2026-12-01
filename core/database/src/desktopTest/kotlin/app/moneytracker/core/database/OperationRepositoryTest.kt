@@ -537,4 +537,58 @@ class OperationRepositoryTest {
         // Check
         assertFailsWith<DomainException.InvalidInput> { action() }
     }
+
+    @Test
+    fun `WHEN deleted operation restored EXPECT it observed with same id, meta, import key and tags`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInput, zmOperation, "SHOP 123 YEREVAN")
+        val expected = listOf(repository.observeOperation(id).first())
+        repository.delete(id)
+
+        // Do
+        repository.restore(id)
+        val actual = repository.observeOperations().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN live operation restored EXPECT it unchanged`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInput)
+        val expected = repository.observeOperation(id).first()
+
+        // Do
+        repository.restore(id)
+        val actual = repository.observeOperation(id).first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN unknown operation restored EXPECT NotFound`() = runTest(dispatcher) {
+        // Prepare
+        val unknown = OperationId(Uuid.parse("00000000-0000-0000-0000-0000000000fe"))
+
+        // Do / Check
+        assertFailsWith<DomainException.NotFound> { repository.restore(unknown) }
+    }
+
+    @Test
+    fun `WHEN operation restored after its tag deleted EXPECT NotFound and operation stays deleted`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInput)
+        repository.delete(id)
+        tags.delete(tag1)
+        val expected = emptyList<Operation>()
+
+        // Do
+        assertFailsWith<DomainException.NotFound> { repository.restore(id) }
+        val actual = repository.observeOperations().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
