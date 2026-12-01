@@ -115,7 +115,7 @@ private fun StepRow(step: ProgressStep) {
             step.note?.let { Text(it, style = typography.bodySmall, color = colors.onSurfaceVariant) }
         }
         step.count?.let {
-            Text(it, style = MoneyTrackerTheme.amountTypography.small, color = colors.onSurfaceVariant)
+            Text(it, style = MoneyTrackerTheme.amountTypography.small, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
         }
     }
 }

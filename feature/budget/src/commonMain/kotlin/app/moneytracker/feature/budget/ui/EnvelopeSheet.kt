@@ -107,6 +107,8 @@ private fun SheetTitle(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
                     available.amountMinor < 0 -> extended.budgetOver
                     else -> MoneyTrackerTheme.colors.onSurfaceVariant
                 },
+                softWrap = false,
+                maxLines = 1,
             )
         }
     }
@@ -255,6 +257,7 @@ private fun SpentTab(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
             amount = -line.amount,
             amountKind = AmountKind.Expense,
             onClick = {},
+            dense = true,
         )
     }
     val hidden = spending.size - visible.size
@@ -277,6 +280,8 @@ private fun SpentTab(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
                 withCurrencyGlyphs(formatAmount(spending.drop(VISIBLE_OPERATIONS).map { it.amount }.sum(main), AmountSign.Auto)),
                 style = MoneyTrackerTheme.amountTypography.small,
                 color = MoneyTrackerTheme.colors.onSurface,
+                softWrap = false,
+                maxLines = 1,
             )
         }
     }

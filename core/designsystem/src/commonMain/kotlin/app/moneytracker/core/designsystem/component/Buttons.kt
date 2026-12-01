@@ -43,7 +43,8 @@ enum class ButtonVariant {
     Planned,
 }
 
-/** M3 button: 40 high, label a verb with a capital letter and no full stop; [icon] is a Material Symbols name. */
+/** M3 button: 40 high, label a verb with a capital letter and no full stop; [icon] is a Material Symbols name.
+ * [contentColor] recolours the text and icon of the Text and Outlined variants, e.g. `error` for «Удалить». */
 @Composable
 fun MtButton(
     text: String,
@@ -52,14 +53,16 @@ fun MtButton(
     variant: ButtonVariant = ButtonVariant.Filled,
     icon: String? = null,
     enabled: Boolean = true,
+    contentColor: Color = Color.Unspecified,
 ) {
     val colors = MoneyTrackerTheme.colors
-    val (container, content) = when (variant) {
+    val (container, defaultContent) = when (variant) {
         ButtonVariant.Filled -> colors.primary to colors.onPrimary
         ButtonVariant.Tonal -> colors.secondaryContainer to colors.onSecondaryContainer
         ButtonVariant.Outlined, ButtonVariant.Text -> Color.Transparent to colors.primary
         ButtonVariant.Planned -> colors.tertiary to colors.onTertiary
     }
+    val content = if (contentColor != Color.Unspecified && (variant == ButtonVariant.Text || variant == ButtonVariant.Outlined)) contentColor else defaultContent
     val horizontal = when (variant) {
         ButtonVariant.Text -> Spacing.space3
         ButtonVariant.Planned -> 14.dp

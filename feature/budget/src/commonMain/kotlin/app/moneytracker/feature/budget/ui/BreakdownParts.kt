@@ -37,6 +37,8 @@ internal fun BreakdownTotal(amount: Money, negativeIsOver: Boolean = true) {
         withCurrencyGlyphs(formatAmount(amount, AmountSign.Auto)),
         style = MoneyTrackerTheme.amountTypography.large,
         color = color,
+        softWrap = false,
+        maxLines = 1,
         modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space2),
     )
 }
@@ -46,7 +48,7 @@ internal fun BreakdownTotal(amount: Money, negativeIsOver: Boolean = true) {
 internal fun BreakdownGroup(title: String, amount: Money, color: Color = Color.Unspecified) {
     val style = MoneyTrackerTheme.typography.titleSmall
     Row(
-        Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3, bottom = Spacing.space1),
+        Modifier.fillMaxWidth().padding(start = Spacing.space4, end = 46.dp, top = Spacing.space3, bottom = Spacing.space1),
         horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
     ) {
         Text(title, style = style, color = MoneyTrackerTheme.colors.onSurface, modifier = Modifier.weight(1f))
@@ -54,6 +56,8 @@ internal fun BreakdownGroup(title: String, amount: Money, color: Color = Color.U
             withCurrencyGlyphs(formatAmount(amount, AmountSign.Explicit)),
             style = style.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
             color = if (color != Color.Unspecified) color else MoneyTrackerTheme.colors.onSurface,
+            softWrap = false,
+            maxLines = 1,
         )
     }
 }

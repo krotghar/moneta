@@ -4,6 +4,8 @@ import app.moneytracker.core.budget.BreakdownLine
 import app.moneytracker.core.budget.Figure
 import app.moneytracker.core.designsystem.component.EnvelopeNote
 import app.moneytracker.core.designsystem.component.EnvelopeNoteKind
+import app.moneytracker.core.designsystem.format.AmountSign
+import app.moneytracker.core.designsystem.format.formatAmount
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.money.CurrencyCode
@@ -45,10 +47,10 @@ class EnvelopeTextTest {
     @Test
     fun `WHEN envelope has spending EXPECT caption with spent of allocated without refunds`() {
         // Prepare
-        val expected = "расход 12 500 ֏ из 10 000 ֏"
+        val expected = listOf("расход 12 ⁠500 ֏ из 10 ⁠000 ֏", "расход 12 ⁠500 ֏")
 
         // Do
-        val actual = envelopeCaption(overspent)
+        val actual = envelopeCaptionVariants(overspent)
 
         // Check
         assertEquals(expected, actual)
@@ -57,10 +59,26 @@ class EnvelopeTextTest {
     @Test
     fun `WHEN envelope has carryover and no spending EXPECT caption with carryover plus allocation`() {
         // Prepare
-        val expected = "перенос 3 000 ֏ + 10 000 ֏"
+        val expected = listOf("перенос 3 ⁠000 ֏ + 10 ⁠000 ֏", "перенос 3 ⁠000 ֏")
 
         // Do
-        val actual = envelopeCaption(untouched)
+        val actual = envelopeCaptionVariants(untouched)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN amounts have minor units EXPECT whole amounts rounded half away from zero`() {
+        // Prepare
+        val expected = listOf("1\u2009\u2060000\u00a0֏", "13\u00a0֏", "\u221213\u00a0֏")
+
+        // Do
+        val actual = listOf(
+            formatAmount(Money(99_950, AMD), AmountSign.Auto, wholeUnits = true),
+            formatAmount(Money(1_250, AMD), AmountSign.Auto, wholeUnits = true),
+            formatAmount(Money(-1_250, AMD), AmountSign.Auto, wholeUnits = true),
+        )
 
         // Check
         assertEquals(expected, actual)

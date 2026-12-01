@@ -97,7 +97,7 @@ internal fun AccountFormContent(
                 }
             }
             Labeled("Начальный остаток") {
-                TextInputField("account_balance_wallet", form.startBalance, { form = form.copy(startBalance = it) }, placeholder = "0")
+                TextInputField("account_balance_wallet", form.startBalance, { form = form.copy(startBalance = it) }, placeholder = "0", visualTransformation = GroupedAmountTransformation)
             }
             Labeled("Дата начала") {
                 LinkField("calendar_today", fullDate(form.startDate), { datePickerOpen = true })
@@ -123,7 +123,7 @@ internal fun AccountFormContent(
                 )
             }
             if (onDelete != null) {
-                MtButton("Удалить счёт", { deleteOpen = true }, variant = ButtonVariant.Text, icon = "delete")
+                MtButton("Удалить счёт", { deleteOpen = true }, variant = ButtonVariant.Text, icon = "delete", contentColor = colors.error)
             }
             Column(Modifier.height(Spacing.space6)) {}
         }
@@ -142,7 +142,7 @@ internal fun AccountFormContent(
             onDismissRequest = { deleteOpen = false },
             title = { Text("Удалить счёт?") },
             text = { Text("Счёт «${initial.name}» исчезнет из списка. Если на него ссылаются операции, удалить его нельзя — тогда его можно скрыть.") },
-            confirmButton = { MtButton("Удалить", { deleteOpen = false; onDelete() }, variant = ButtonVariant.Text) },
+            confirmButton = { MtButton("Удалить", { deleteOpen = false; onDelete() }, variant = ButtonVariant.Text, contentColor = colors.error) },
             dismissButton = { MtButton("Отмена", { deleteOpen = false }, variant = ButtonVariant.Text) },
         )
     }

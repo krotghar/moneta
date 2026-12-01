@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.input.VisualTransformation
+import app.moneytracker.core.designsystem.format.toInputAmountText
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -60,7 +62,8 @@ enum class AmountFieldKind { Expense, Income, Neutral }
  * Amount field of quick entry, filled only from [Keypad] — the system keyboard never opens. [value] is the
  * already formatted amount or expression result («18 400»), [currency] — the account currency label («֏ AMD»):
  * the currency is not switched here, another currency means another account. [compact] — the two 32/40 fields
- * of a transfer between currencies. [focused] — the field the keypad types into when there are two of them.
+ * of a transfer between currencies. [focused] — the field the keypad types into when there are two of them. [paired] — the field is one of the
+ * two of a transfer between currencies: idle gets a 1.5 `primary` 32 % outline, focused 2 `primary`; a single field has none.
  * [labelContent] replaces the [label] text, e.g. with an account chooser chip.
  */
 @Composable
@@ -77,16 +80,24 @@ fun AmountField(
     error: Boolean = false,
     hint: String? = null,
     labelContent: (@Composable RowScope.() -> Unit)? = null,
+    paired: Boolean = false,
 ) {
     val colors = MoneyTrackerTheme.colors
     val extended = MoneyTrackerTheme.extendedColors
+    val outlineWidth = when {
+        error || focused -> 2.dp
+        paired -> 1.5.dp
+        else -> 0.dp
+    }
     val outline = when {
         error -> colors.error
         focused -> colors.primary
+        paired -> colors.primary.copy(alpha = 0.32f)
         else -> Color.Transparent
     }
     val hero = MoneyTrackerTheme.amountTypography.hero
-    val valueStyle = if (compact) hero.copy(fontSize = 32.sp, lineHeight = 40.sp) else hero
+    val proportional = hero.copy(fontFeatureSettings = "pnum")
+    val valueStyle = if (compact) proportional.copy(fontSize = 32.sp, lineHeight = 40.sp) else proportional
     val valueColor = when (kind) {
         AmountFieldKind.Expense -> extended.amountExpense
         AmountFieldKind.Income -> extended.amountIncome
@@ -97,7 +108,7 @@ fun AmountField(
             .fillMaxWidth()
             .clip(MtShapes.lg)
             .background(colors.surfaceContainerLow)
-            .border(2.dp, outline, MtShapes.lg)
+            .border(outlineWidth, outline, MtShapes.lg)
             .padding(horizontal = Spacing.space4, vertical = Spacing.space3),
         verticalArrangement = Arrangement.spacedBy(Spacing.space1),
     ) {
@@ -110,10 +121,10 @@ fun AmountField(
                     Text(withCurrencyGlyphs(label), style = labelStyle, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (labelEnd != null) Text(withCurrencyGlyphs(labelEnd), style = labelStyle, color = colors.onSurfaceVariant, maxLines = 1)
+            if (labelEnd != null) Text(withCurrencyGlyphs(labelEnd), style = labelStyle, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-            AmountText(value, valueStyle, valueColor, Modifier.alignByBaseline())
+            AmountText(toInputAmountText(value), valueStyle, valueColor, Modifier.alignByBaseline())
             if (showCaret) {
                 val caretHeight = with(LocalDensity.current) { (valueStyle.fontSize * 0.9f).toDp() }
                 Box(Modifier.align(Alignment.CenterVertically).width(2.dp).height(caretHeight).background(colors.primary))
@@ -424,6 +435,7 @@ fun TextInputField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     placeholder: String = "",
+    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     val colors = MoneyTrackerTheme.colors
     val interaction = remember { MutableInteractionSource() }
@@ -435,6 +447,7 @@ fun TextInputField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
+                visualTransformation = visualTransformation,
                 textStyle = FieldTextStyle().copy(color = colors.onSurface),
                 cursorBrush = SolidColor(colors.primary),
                 interactionSource = interaction,

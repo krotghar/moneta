@@ -16,7 +16,7 @@ private val plus = KeypadKey.Plus
 private val minus = KeypadKey.Minus
 private val backspace = KeypadKey.Backspace
 
-private const val NBSP = " "
+private const val THOUSANDS = "\u2009\u2060"
 private const val MINUS_SIGN = "−"
 
 class AmountExpressionTest {
@@ -25,7 +25,7 @@ class AmountExpressionTest {
     fun `WHEN digits typed EXPECT thousands grouped in display`() {
         // Prepare
         val keys = listOf(one, two, tripleZero)
-        val expected = "12${NBSP}000"
+        val expected = "12${THOUSANDS}000"
 
         // Do
         val actual = keys.fold(AmountExpression()) { expression, key -> expression.apply(key, 2) }.display
@@ -190,7 +190,7 @@ class AmountExpressionTest {
     fun `WHEN more than twelve integer digits typed EXPECT extra digits ignored`() {
         // Prepare
         val keys = List(13) { nine }
-        val expected = "999${NBSP}999${NBSP}999${NBSP}999"
+        val expected = "999${THOUSANDS}999${THOUSANDS}999${THOUSANDS}999"
 
         // Do
         val actual = keys.fold(AmountExpression()) { expression, key -> expression.apply(key, 2) }.display
@@ -319,7 +319,7 @@ class AmountExpressionTest {
     @Test
     fun `WHEN amount from whole minor units EXPECT no comma and grouped thousands`() {
         // Prepare
-        val expected = "18${NBSP}400"
+        val expected = "18${THOUSANDS}400"
 
         // Do
         val actual = AmountExpression.ofMinor(1_840_000, 2).display
@@ -331,7 +331,7 @@ class AmountExpressionTest {
     @Test
     fun `WHEN amount from minor units of currency without minor digits EXPECT grouped integer`() {
         // Prepare
-        val expected = "5${NBSP}000"
+        val expected = "5${THOUSANDS}000"
 
         // Do
         val actual = AmountExpression.ofMinor(5_000, 0).display

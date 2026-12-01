@@ -70,12 +70,16 @@ fun SecondaryAmount(
     prefix: String = "≈",
 ) {
     AmountText(
-        text = "$prefix ${formatAmount(money, AmountSign.Auto)}",
+        text = secondaryAmountText(money, prefix),
         style = MoneyTrackerTheme.amountTypography.small,
         color = MoneyTrackerTheme.colors.onSurfaceVariant,
         modifier = modifier,
     )
 }
+
+/** `≈ 16 470 ֏` — rounded to whole units; any other [prefix] (`→`, the exact credited sum) keeps the minor units. */
+internal fun secondaryAmountText(money: Money, prefix: String): String =
+    "$prefix ${formatAmount(money, AmountSign.Auto, wholeUnits = prefix == "≈")}"
 
 @Composable
 internal fun AmountText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {

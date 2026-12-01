@@ -4,6 +4,7 @@ import app.moneytracker.core.model.account.AccountType
 import app.moneytracker.core.model.category.Category
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.category.CategoryKind
+import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.common.AuthorId
 import app.moneytracker.core.model.common.RecordMeta
@@ -248,6 +249,30 @@ class AccountTextsTest {
 
         // Do
         val actual = t13Note(cardUsd, USD)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN balance converted EXPECT approx text with thin space groups and no-break space before sign`() {
+        // Prepare
+        val expected = "≈ 480\u2009\u2060560\u00A0֏ по курсу на сегодня"
+
+        // Do
+        val actual = approxToday(Money(48_056_000, AMD))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN converted balance has minor units EXPECT approx text rounded to whole units`() {
+        // Prepare
+        val expected = "≈ 480\u2009\u2060561\u00A0֏ по курсу на сегодня"
+
+        // Do
+        val actual = approxToday(Money(48_056_050, AMD))
 
         // Check
         assertEquals(expected, actual)

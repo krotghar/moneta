@@ -103,4 +103,16 @@ class AccountFormTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN start balance has thin space with word joiner EXPECT balance parsed`() {
+        // Prepare
+        val expected = 124_015L
+
+        // Do
+        val actual = (validForm.copy(startBalance = "1\u2009\u2060240,15").validate() as AccountFormResult.Valid).input.startBalanceMinor
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

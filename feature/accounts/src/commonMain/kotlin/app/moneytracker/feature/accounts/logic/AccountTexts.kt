@@ -8,7 +8,10 @@ import app.moneytracker.core.model.category.Category
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.common.PeriodUnit
 import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.designsystem.format.AmountSign
 import app.moneytracker.core.designsystem.format.currencySymbol
+import app.moneytracker.core.designsystem.format.formatAmount
 import app.moneytracker.core.model.operation.OperationDetails
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -110,3 +113,6 @@ internal fun budgetFlagInfo(inBudget: Boolean): String = if (inBudget) {
 } else {
     "Перевод с бюджетного счёта сюда считается расходом бюджета. Доходы на этот счёт в «Свободные» не попадают."
 }
+
+/** `≈ 480 560 ֏ по курсу на сегодня`: the balance of a foreign currency account in the main currency. */
+internal fun approxToday(converted: Money): String = "≈ ${formatAmount(converted, AmountSign.Auto, wholeUnits = true)} по курсу на сегодня"

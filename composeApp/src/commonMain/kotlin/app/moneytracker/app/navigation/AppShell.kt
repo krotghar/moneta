@@ -1,15 +1,13 @@
 package app.moneytracker.app.navigation
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -19,6 +17,7 @@ import androidx.navigation.compose.rememberNavController
 import app.moneytracker.core.designsystem.component.MtFab
 import app.moneytracker.core.designsystem.component.MtNavigationBar
 import app.moneytracker.core.designsystem.component.NavItem
+import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.navigation.AccountsRoute
 import app.moneytracker.core.navigation.BudgetRoute
 import app.moneytracker.core.navigation.OperationEditorRoute
@@ -49,23 +48,29 @@ internal fun AppShell() {
     } ?: -1
     val showFab = destination?.let { current -> fabRoutes.any { route -> current.hierarchy.any { it.hasRoute(route) } } } == true
 
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            AppNavHost(navController, navigator)
-            if (showFab) {
-                MtFab(
-                    onClick = { navController.navigate(OperationEditorRoute()) },
-                    contentDescription = "Новая операция",
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+    Scaffold(
+        bottomBar = {
+            if (selectedIndex >= 0) {
+                MtNavigationBar(
+                    items = tabs.map { it.item },
+                    selectedIndex = selectedIndex,
+                    onSelect = { navController.switchTab(tabs[it].route) },
                 )
             }
-        }
-        if (selectedIndex >= 0) {
-            MtNavigationBar(
-                items = tabs.map { it.item },
-                selectedIndex = selectedIndex,
-                onSelect = { navController.switchTab(tabs[it].route) },
-            )
+        },
+        floatingActionButton = {
+            if (showFab) {
+                MtFab(
+                    onClick = { navigator.navigateTo(OperationEditorRoute()) },
+                    contentDescription = "Новая операция",
+                )
+            }
+        },
+        containerColor = MoneyTrackerTheme.colors.surface,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    ) { padding ->
+        Box(Modifier.padding(padding)) {
+            AppNavHost(navController, navigator)
         }
     }
 }

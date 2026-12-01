@@ -119,7 +119,7 @@ private fun SkippedLine(row: SkippedRow) {
             style = MoneyTrackerTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
         )
-        Text(row.count, style = MoneyTrackerTheme.amountTypography.small, color = colors.onSurfaceVariant)
+        Text(row.count, style = MoneyTrackerTheme.amountTypography.small, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
     }
 }
 
@@ -147,7 +147,7 @@ private fun WarningLine(notice: SummaryNotice) {
             color = colors.onSurface,
         )
         if (notice.count != null) {
-            Text(notice.count, style = MoneyTrackerTheme.amountTypography.small, color = colors.onSurfaceVariant)
+            Text(notice.count, style = MoneyTrackerTheme.amountTypography.small, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
         }
     }
 }

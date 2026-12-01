@@ -22,7 +22,10 @@ enum class AmountSign {
     Explicit,
 }
 
-internal const val THOUSANDS_SEPARATOR = '\u00A0'
+/** Thin space (U+2009) plus word joiner (U+2060): looks like a thin space, but a number is never split across lines. */
+internal const val THOUSANDS_SEPARATOR = "\u2009\u2060"
+/** Six-per-em space (U+2006): thousands separator of amount input fields, where digits are proportional. */
+const val INPUT_THOUSANDS_SEPARATOR = "\u2006"
 internal const val NBSP = '\u00A0'
 internal const val MINUS = '\u2212'
 
@@ -44,17 +47,18 @@ private val symbols = mapOf(
 fun currencySymbol(currency: CurrencyCode): String = symbols[currency.value] ?: currency.value
 
 /**
- * Russian money format: `18 400 ֏`, `−42,50 $`, `+850 000 ֏`. Thousands are separated by a
- * no-break space, decimals by a comma, the currency sign follows after a no-break space.
+ * Russian money format (with [wholeUnits] — rounded to whole units, no minor digits, for `≈`): `18 400 ֏`, `−42,50 $`, `+850 000 ֏`. Thousands are separated by a
+ * thin space with a word joiner (U+2009 U+2060), decimals by a comma, the currency sign follows after a no-break space.
  */
-fun formatAmount(amountMinor: Long, currency: CurrencyCode, sign: AmountSign): String {
+fun formatAmount(exactMinor: Long, currency: CurrencyCode, sign: AmountSign, wholeUnits: Boolean = false): String {
+    val amountMinor = if (wholeUnits) roundToWholeUnits(exactMinor, currency) else exactMinor
     val negative = amountMinor < 0
     val digits = amountMinor.toString().removePrefix("-")
     val minorUnits = CurrencyMinorUnits.of(currency)
     val padded = digits.padStart(minorUnits + 1, '0')
     val major = padded.dropLast(minorUnits)
     val minor = padded.takeLast(minorUnits)
-    val showMinor = minorUnits > 0 && !(currency.value in hideZeroMinor && minor.all { it == '0' })
+    val showMinor = !wholeUnits && minorUnits > 0 && !(currency.value in hideZeroMinor && minor.all { it == '0' })
     val prefix = when (sign) {
         AmountSign.Minus -> MINUS.toString()
         AmountSign.Plus -> "+"
@@ -74,7 +78,23 @@ fun formatAmount(amountMinor: Long, currency: CurrencyCode, sign: AmountSign): S
     }
 }
 
-fun formatAmount(money: Money, sign: AmountSign): String = formatAmount(money.amountMinor, money.currency, sign)
+fun formatAmount(money: Money, sign: AmountSign, wholeUnits: Boolean = false): String =
+    formatAmount(money.amountMinor, money.currency, sign, wholeUnits)
 
-/** Groups digits by three with a no-break space: `1284650` → `1 284 650`. */
-fun groupThousands(digits: String): String = digits.reversed().chunked(3).joinToString(THOUSANDS_SEPARATOR.toString()).reversed()
+/**
+ * Rounds to whole major units, half away from zero; the result is still in minor units (`12 349,50` →
+ * `12 350,00`, `−0,50` → `−1,00`). With [formatAmount] `wholeUnits = true` it is the one rounding of every `≈`.
+ */
+fun roundToWholeUnits(amountMinor: Long, currency: CurrencyCode): Long {
+    var unit = 1L
+    repeat(CurrencyMinorUnits.of(currency)) { unit *= 10 }
+    val magnitude = (kotlin.math.abs(amountMinor) + unit / 2) / unit * unit
+    return if (amountMinor < 0) -magnitude else magnitude
+}
+
+/** Groups digits by three with a thin space and word joiner: `1284650` → `1 284 650`. */
+fun groupThousands(digits: String, separator: String = THOUSANDS_SEPARATOR): String =
+    digits.reversed().chunked(3).map { it.reversed() }.reversed().joinToString(separator)
+
+/** Amount text for an input field: thousands separated by [INPUT_THOUSANDS_SEPARATOR] instead of the usual pair. */
+fun toInputAmountText(formatted: String): String = formatted.replace(THOUSANDS_SEPARATOR, INPUT_THOUSANDS_SEPARATOR)

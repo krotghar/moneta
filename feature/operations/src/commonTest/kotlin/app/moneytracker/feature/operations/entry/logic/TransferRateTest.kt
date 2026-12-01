@@ -10,6 +10,7 @@ private val AMD = CurrencyCode("AMD")
 private val USD = CurrencyCode("USD")
 private val JPY = CurrencyCode("JPY")
 private const val NBSP = " "
+private const val THOUSANDS = "\u2009\u2060"
 
 class TransferRateTest {
 
@@ -76,7 +77,7 @@ class TransferRateTest {
     @Test
     fun `WHEN second amount is empty EXPECT day hint without difference`() {
         // Prepare
-        val expected = "По курсу дня вышло бы 194${NBSP}100${NBSP}֏"
+        val expected = "По курсу дня вышло бы 194${THOUSANDS}100${NBSP}֏"
 
         // Do
         val actual = TransferRate.dayHint(null, Money(194_100_00, AMD))
@@ -88,7 +89,7 @@ class TransferRateTest {
     @Test
     fun `WHEN second amount differs from the day rate EXPECT difference in hint`() {
         // Prepare
-        val expected = "По курсу дня вышло бы 194${NBSP}100${NBSP}֏ — разница 350${NBSP}֏"
+        val expected = "По курсу дня вышло бы 194${THOUSANDS}100${NBSP}֏ — разница 350${NBSP}֏"
 
         // Do
         val actual = TransferRate.dayHint(Money(193_750_00, AMD), Money(194_100_00, AMD))
@@ -100,7 +101,7 @@ class TransferRateTest {
     @Test
     fun `WHEN second amount equals the day rate EXPECT hint without difference`() {
         // Prepare
-        val expected = "По курсу дня вышло бы 194${NBSP}100${NBSP}֏"
+        val expected = "По курсу дня вышло бы 194${THOUSANDS}100${NBSP}֏"
 
         // Do
         val actual = TransferRate.dayHint(Money(194_100_00, AMD), Money(194_100_00, AMD))

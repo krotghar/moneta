@@ -295,7 +295,7 @@ private fun TagDialog(
                 if (tag != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
                         MtButton(if (tag.archived) "Показать" else "Скрыть", { onToggleArchived(tag) }, variant = ButtonVariant.Text)
-                        MtButton("Удалить", { onDelete(tag) }, variant = ButtonVariant.Text)
+                        MtButton("Удалить", { onDelete(tag) }, variant = ButtonVariant.Text, contentColor = MoneyTrackerTheme.colors.error)
                     }
                 }
             }

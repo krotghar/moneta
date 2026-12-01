@@ -177,6 +177,22 @@ class CurrencyViewModelsTest {
     }
 
     @Test
+    fun `WHEN manual rate typed with thin space and word joiner between thousands EXPECT parsed rate saved`() = runTest {
+        // Prepare
+        val manualRates = RecordingManualRates()
+        val viewModel = CurrencyHistoryViewModel(USD, ListRepository(listOf(usdFri, usdMon)), manualRates, monNoon)
+        val expected = listOf(Triple(USD, mon, FixedDecimal.parse("1401.25")))
+
+        // Do
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+        viewModel.setManualRate(mon, "1\u2009\u2060401,25")
+        val actual = manualRates.sets
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN manual rate is invalid EXPECT validation error returned and nothing saved`() = runTest {
         // Prepare
         val manualRates = RecordingManualRates()

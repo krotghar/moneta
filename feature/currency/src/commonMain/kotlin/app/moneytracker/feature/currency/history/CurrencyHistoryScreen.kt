@@ -181,6 +181,8 @@ private fun CurrentRateCard(state: CurrencyHistoryState, current: ExchangeRate?,
             withCurrencyGlyphs(if (current == null) "—" else "${formatRate(current.rate)} ֏"),
             style = MoneyTrackerTheme.amountTypography.large,
             color = colors.onSurface,
+            maxLines = 1,
+            softWrap = false,
         )
         Text(
             if (current == null) "Курс ещё не загружен" else "${formatDate(current.date, state.today)} · ${sourceLabel(current.source)}",
@@ -215,6 +217,8 @@ private fun HistoryRow(rate: ExchangeRate, today: LocalDate, onClick: () -> Unit
             withCurrencyGlyphs("${formatRate(rate.rate)} ֏"),
             style = MoneyTrackerTheme.amountTypography.medium,
             color = colors.onSurface,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

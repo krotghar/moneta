@@ -13,6 +13,7 @@ import app.moneytracker.core.model.operation.OperationKind
 import app.moneytracker.core.model.repository.CategoryRepository
 import app.moneytracker.core.model.repository.PayeeRepository
 import app.moneytracker.core.model.repository.TagRepository
+import app.moneytracker.core.model.tag.TagId
 import app.moneytracker.core.model.tag.TagInput
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -186,6 +187,23 @@ class PickerViewModelsTest {
         viewModel.create("Trip")
         val expected = setOf(tags.findByName("Trip")!!)
         val actual = viewModel.result()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tag creation is submitted EXPECT chosen set with the new tag is passed out without any UI scope`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = TagPickerViewModel(tags, application.koin.get(), emptySet())
+        val passedOut = mutableListOf<Set<TagId>>()
+        viewModel.onChange = { passedOut += it }
+
+        // Do
+        viewModel.submitCreate("Trip")
+        advanceUntilIdle()
+        val expected = listOf(setOf(tags.findByName("Trip")!!))
+        val actual = passedOut.toList()
 
         // Check
         assertEquals(expected, actual)

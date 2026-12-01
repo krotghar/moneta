@@ -21,25 +21,29 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.moneytracker.core.designsystem.component.Amount
 import app.moneytracker.core.designsystem.component.AmountKind
 import app.moneytracker.core.designsystem.component.ButtonVariant
+import app.moneytracker.core.designsystem.component.ListHeader
 import app.moneytracker.core.designsystem.component.MtButton
 import app.moneytracker.core.designsystem.component.OperationRow
 import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.designsystem.theme.MtShapes
 import app.moneytracker.core.designsystem.theme.Spacing
+import app.moneytracker.core.designsystem.theme.withCurrencyGlyphs
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.navigation.Navigator
 import app.moneytracker.core.navigation.OperationEditorRoute
 import app.moneytracker.feature.accounts.editor.AccountFormContent
 import app.moneytracker.feature.accounts.logic.AccountErrors
+import app.moneytracker.feature.accounts.logic.approxToday
 import app.moneytracker.feature.accounts.logic.budgetFlagHint
 import app.moneytracker.feature.accounts.logic.budgetFlagInfo
 import app.moneytracker.feature.accounts.ui.HeaderIconButton
@@ -49,7 +53,6 @@ import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
 
 /** Card of an account (`AccountEditorRoute(id)`): balance, budget flag, recent operations, editing. */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun AccountCardScreen(navigator: Navigator, accountId: String) {
     val id = runCatching { AccountId(Uuid.parse(accountId)) }.getOrNull()
@@ -67,7 +70,11 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
             AccountCardUiState.Loading -> Unit
             AccountCardUiState.NotFound -> NotFoundContent(navigator::navigateBack)
             is AccountCardUiState.Content -> if (current.editing) {
-                BackHandler(enabled = true) { viewModel.cancelEdit() }
+                NavigationBackHandler(
+                    state = rememberNavigationEventState(NavigationEventInfo.None),
+                    isBackEnabled = true,
+                    onBackCompleted = viewModel::cancelEdit,
+                )
                 AccountFormContent(
                     title = "Изменить счёт",
                     initial = current.form,
@@ -144,6 +151,15 @@ private fun CardContent(
                     Card(verticalGap = Spacing.space1) {
                         Text("Баланс", style = MoneyTrackerTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                         Amount(state.balance, AmountKind.Balance, style = MoneyTrackerTheme.amountTypography.large)
+                        state.convertedBalance?.let {
+                            Text(
+                                withCurrencyGlyphs(approxToday(it)),
+                                style = MoneyTrackerTheme.amountTypography.small,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                         Text(state.subtitle, style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                     Card(verticalGap = Spacing.space3) {
@@ -164,7 +180,7 @@ private fun CardContent(
                     Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space2, top = Spacing.space4),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Последние операции", style = MoneyTrackerTheme.typography.titleSmall, color = colors.onSurface, modifier = Modifier.weight(1f))
+                    Text("История операций", style = MoneyTrackerTheme.typography.titleSmall, color = colors.onSurface, modifier = Modifier.weight(1f))
                     if (state.canShowAll) MtButton("Все", onShowAll, variant = ButtonVariant.Text)
                 }
             }
@@ -178,15 +194,18 @@ private fun CardContent(
                     )
                 }
             }
-            items(state.operations, key = { it.id.value.toString() }) { row ->
-                OperationRow(
-                    title = row.title,
-                    subtitle = row.subtitle,
-                    avatar = row.avatar,
-                    amount = row.amount,
-                    amountKind = row.amountKind,
-                    onClick = { onOpenOperation(row.id) },
-                )
+            state.operations.forEach { day ->
+                item(key = "day-${day.header}") { ListHeader(title = day.header) }
+                items(day.rows, key = { it.id.value.toString() }) { row ->
+                    OperationRow(
+                        title = row.title,
+                        subtitle = row.subtitle,
+                        avatar = row.avatar,
+                        amount = row.amount,
+                        amountKind = row.amountKind,
+                        onClick = { onOpenOperation(row.id) },
+                    )
+                }
             }
             item { Box(Modifier.height(24.dp)) }
         }

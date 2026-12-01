@@ -26,6 +26,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,9 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.moneytracker.core.designsystem.component.ButtonVariant
 import app.moneytracker.core.designsystem.component.CategoryAvatar
-import app.moneytracker.core.designsystem.component.MtButton
 import app.moneytracker.core.designsystem.component.MtTagChip
 import app.moneytracker.core.designsystem.format.RuDates
 import app.moneytracker.core.designsystem.format.ruPlural
@@ -277,13 +276,13 @@ private fun PayeeRow(item: PayeeItem, today: kotlinx.datetime.LocalDate?, onClic
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TagPickerPage(initial: Set<TagId>, onDone: (Set<TagId>) -> Unit, onBack: () -> Unit) {
+internal fun TagPickerPage(initial: Set<TagId>, onChange: (Set<TagId>) -> Unit, onBack: () -> Unit) {
     val key = rememberSaveable { Uuid.random().toString() }
     val viewModel = koinViewModel<TagPickerViewModel>(key = key, parameters = { parametersOf(initial) })
     val state by viewModel.state.collectAsState()
     val colors = MoneyTrackerTheme.colors
-    val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    SideEffect { viewModel.onChange = onChange }
     LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
     Column(Modifier.fillMaxSize().background(colors.surface)) {
         SearchHeader(state.query, viewModel::setQuery, "Найти или создать метку", onBack)
@@ -293,7 +292,9 @@ internal fun TagPickerPage(initial: Set<TagId>, onDone: (Set<TagId>) -> Unit, on
                     Column(Modifier.padding(horizontal = Spacing.space4), verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
                         Text("Выбрано · ${state.selected.size}", style = MoneyTrackerTheme.typography.labelLarge, color = colors.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-                            state.selected.forEach { tag -> SelectedTag(tag) { viewModel.toggle(tag.id) } }
+                            state.selected.forEach { tag ->
+                                SelectedTag(tag) { viewModel.toggle(tag.id) }
+                            }
                         }
                     }
                 }
@@ -301,7 +302,7 @@ internal fun TagPickerPage(initial: Set<TagId>, onDone: (Set<TagId>) -> Unit, on
             state.createName?.let { name ->
                 item(key = "create") {
                     PickRow(
-                        onClick = { scope.launch { viewModel.create(name) } },
+                        onClick = { viewModel.submitCreate(name) },
                         leading = { IconCircle("add") },
                         title = "Создать метку «$name»",
                         subtitle = "цвет выберется автоматически",
@@ -328,12 +329,6 @@ internal fun TagPickerPage(initial: Set<TagId>, onDone: (Set<TagId>) -> Unit, on
             }
         }
         SnackbarHost(snackbar)
-        MtButton(
-            text = "Готово",
-            onClick = { onDone(viewModel.result()) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.space4, vertical = Spacing.space3),
-            variant = ButtonVariant.Filled,
-        )
     }
 }
 

@@ -6,13 +6,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.backhandler.BackHandler
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import app.moneytracker.core.navigation.Navigator
 import app.moneytracker.feature.imports.ImportUiState
 import app.moneytracker.feature.imports.ImportViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun ImportRouteScreen(navigator: Navigator) {
     val viewModel = koinViewModel<ImportViewModel>()
@@ -34,6 +35,10 @@ internal fun ImportRouteScreen(navigator: Navigator) {
             onFinish = navigator::navigateBack,
         )
     }
-    BackHandler(enabled = state is ImportUiState.RuleSelection, onBack = actions.onBackToToken)
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = state is ImportUiState.RuleSelection,
+        onBackCompleted = actions.onBackToToken,
+    )
     ImportScreen(state, tokenSaveFailed, tokenText, { tokenText = it }, actions)
 }

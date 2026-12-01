@@ -16,6 +16,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -62,12 +66,27 @@ internal class TagPickerViewModel(
 
     val messages: Flow<String> = messageChannel.receiveAsFlow()
 
+    /**
+     * Receives the chosen set after every change. It is called from the view model scope, so a tag created
+     * a moment before leaving the page still reaches the operation.
+     */
+    var onChange: (Set<TagId>) -> Unit = {}
+
+    init {
+        selection.drop(1).onEach { onChange(it) }.launchIn(viewModelScope)
+    }
+
     fun setQuery(text: String) {
         query.value = text
     }
 
     fun toggle(id: TagId) {
         selection.update { if (id in it) it - id else it + id }
+    }
+
+    /** [create] in the view model scope: closing the page does not cancel it. */
+    fun submitCreate(name: String) {
+        viewModelScope.launch { create(name) }
     }
 
     /** Takes an existing tag with this name or makes a new one, and marks it chosen. */

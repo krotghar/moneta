@@ -39,7 +39,7 @@ data class AccountForm(
         val code = currency.trim().uppercase()
         val currencyCode = if (CURRENCY_PATTERN.matches(code)) CurrencyCode(code) else null
         if (currencyCode == null) errors += AccountFormError.BadCurrency
-        val balanceText = startBalance.filterNot { it.isWhitespace() }.replace(',', '.')
+        val balanceText = startBalance.filterNot { it.isWhitespace() || it == '\u2060' }.replace(',', '.')
         val balanceMinor = if (currencyCode == null) {
             null
         } else if (balanceText.isEmpty()) {

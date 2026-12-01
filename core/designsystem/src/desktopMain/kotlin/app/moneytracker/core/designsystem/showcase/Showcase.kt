@@ -160,6 +160,7 @@ private fun ButtonSection() {
         MtButton("Ещё одну", {}, variant = ButtonVariant.Tonal)
         MtButton("Экспорт", {}, variant = ButtonVariant.Outlined, icon = "file_download")
         MtButton("Отмена", {}, variant = ButtonVariant.Text)
+        MtButton("Удалить", {}, variant = ButtonVariant.Text, icon = "delete", contentColor = MoneyTrackerTheme.colors.error)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
         MtButton("Провести", {}, variant = ButtonVariant.Planned, icon = "check")
@@ -251,6 +252,10 @@ private fun OperationSection() {
         onClick = {}, secondaryAmount = amd(193_750), secondaryPrefix = "→",
     )
     OperationRow(
+        "Карта USD → Карта Ameria", "курс 387,50", OperationAvatar.Transfer, usd(50_000), AmountKind.Transfer,
+        onClick = {}, secondaryAmount = amd(193_750), secondaryPrefix = "→", dense = true,
+    )
+    OperationRow(
         "Онлайн-кинотеатр", "Карта USD · ежемесячно", OperationAvatar.Category("subscriptions", CategoryColor.Lilac),
         usd(799), AmountKind.Expense, onClick = {}, secondaryAmount = amd(3_100),
     )
@@ -275,11 +280,11 @@ private fun AmountFieldSection() {
     Caption("Расход")
     AmountField("18 400", "֏ AMD", "Сумма расхода", labelEnd = "баланс 412 850 ֏", kind = AmountFieldKind.Expense)
     Caption("Перевод между валютами — две суммы")
-    AmountField("500,00", "$ USD", "Списать с «Карта USD»", labelEnd = "баланс 1 240,15 $", compact = true, showCaret = false)
+    AmountField("500,00", "$ USD", "Списать с «Карта USD»", labelEnd = "баланс 1 240,15 $", compact = true, showCaret = false, paired = true)
     RateLine("1 $ = 387,50 ֏ · курс из ваших сумм", onSwap = {})
     AmountField(
-        "193 750", "֏ AMD", "Зачислить на «Карта Ameria»", compact = true, focused = true,
-        hint = "По курсу дня вышло бы 194 100\u00A0֏ — разница 350\u00A0֏",
+        "193 750", "֏ AMD", "Зачислить на «Карта Ameria»", compact = true, focused = true, paired = true,
+        hint = "По курсу дня вышло бы 194\u2009\u2060100\u00A0֏ — разница 350\u00A0֏",
     )
     Caption("Ошибка")
     AmountField("0", "֏ AMD", "Сумма расхода", kind = AmountFieldKind.Expense, error = true, hint = "Введите сумму больше нуля")
@@ -329,6 +334,7 @@ private fun ToAssignSection() {
 @Composable
 private fun EnvelopeSection() {
     EnvelopeGroupHeader("Повседневное", "доступно 17 500 ֏")
+    EnvelopeGroupHeader("Повседневное", "доступно 17 500 ֏", icon = "chevron_right")
     EnvelopeRow("Продукты", "shopping_cart", CategoryColor.Green, "расход 98 600 из 110 000", amd(23_800), onClick = {})
     EnvelopeRow(
         "Подписки", "subscriptions", CategoryColor.Lilac, "расход 3 100 из 4 000", amd(900), onClick = {},

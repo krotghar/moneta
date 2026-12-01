@@ -7,8 +7,13 @@ import app.moneytracker.core.navigation.Route
 internal class NavControllerNavigator(
     private val navController: NavHostController,
 ) : Navigator {
+    private val repeatGuard = RepeatNavigationGuard()
+
+    /** A repeat of the same route while the screen it opened is still on top (a double tap) is ignored. */
     override fun navigateTo(route: Route) {
+        if (!repeatGuard.allows(route, navController.currentBackStackEntry?.id)) return
         navController.navigate(route)
+        repeatGuard.remember(route, navController.currentBackStackEntry?.id)
     }
 
     /**

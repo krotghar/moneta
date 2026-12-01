@@ -91,7 +91,7 @@ internal fun typography(family: FontFamily): Typography {
 }
 
 internal fun amountTypography(family: FontFamily) = AmountTypography(
-    hero = style(family, 44, 52, FontWeight.SemiBold, letterSpacing = (-0.5).sp, tabular = true),
+    hero = style(family, 40, 48, FontWeight.Medium, letterSpacing = (-0.5).sp, tabular = true),
     large = style(family, 28, 36, FontWeight.SemiBold, tabular = true),
     medium = style(family, 16, 24, FontWeight.SemiBold, tabular = true),
     small = style(family, 13, 18, FontWeight.Medium, tabular = true),

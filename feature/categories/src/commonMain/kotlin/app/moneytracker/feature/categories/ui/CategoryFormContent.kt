@@ -7,9 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -46,11 +45,12 @@ import app.moneytracker.feature.categories.logic.CategoryIcons
 import app.moneytracker.feature.categories.state.CategoryEditorState
 import app.moneytracker.feature.categories.state.CategoryEditorViewModel
 
+private const val ICONS_PER_ROW = 8
+private val ICON_ROW_GAP = 6.dp
 private val kindOptions = listOf("Расход", "Доход", "Оба")
 private val kinds = listOf(CategoryKind.EXPENSE, CategoryKind.INCOME, CategoryKind.BOTH)
 
 /** Category form shared by the editor screen and the bottom sheet of the categories screen. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CategoryFormContent(state: CategoryEditorState.Ready, viewModel: CategoryEditorViewModel, modifier: Modifier = Modifier) {
     val colors = MoneyTrackerTheme.colors
@@ -67,32 +67,39 @@ internal fun CategoryFormContent(state: CategoryEditorState.Ready, viewModel: Ca
         MtSegmentedButton(kindOptions, kinds.indexOf(form.kind), { viewModel.setKind(kinds[it]) }, Modifier.fillMaxWidth())
         ParentField(state, viewModel)
         Section("Иконка") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-                CategoryIcons.forEach { icon ->
-                    val chosen = icon == form.icon
-                    Box(
-                        Modifier.size(40.dp).clip(MtShapes.full)
-                            .background(if (chosen) colors.secondaryContainer else colors.surfaceContainerHigh)
-                            .clickable(role = Role.RadioButton) { viewModel.setIcon(icon) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MtIcon(icon, size = 22.dp, tint = if (chosen) colors.onSecondaryContainer else colors.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(ICON_ROW_GAP)) {
+                CategoryIcons.chunked(ICONS_PER_ROW).forEach { rowIcons ->
+                    Row(Modifier.fillMaxWidth()) {
+                        rowIcons.forEach { icon ->
+                            val chosen = icon == form.icon
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                Box(
+                                    Modifier.size(40.dp).clip(MtShapes.full)
+                                        .background(if (chosen) colors.secondaryContainer else colors.surfaceContainerHigh)
+                                        .clickable(role = Role.RadioButton) { viewModel.setIcon(icon) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    MtIcon(icon, size = 22.dp, tint = if (chosen) colors.onSecondaryContainer else colors.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        repeat(ICONS_PER_ROW - rowIcons.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
         }
         Section("Цвет") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.space3), verticalArrangement = Arrangement.spacedBy(Spacing.space3)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 CategoryColor.entries.forEachIndexed { index, color ->
                     val chosen = index == form.colorIndex
                     Box(
-                        Modifier.size(40.dp).clip(MtShapes.full)
-                            .then(if (chosen) Modifier.border(BorderStroke(2.dp, colors.primary), MtShapes.full) else Modifier)
+                        Modifier.size(36.dp).clip(MtShapes.full)
                             .clickable(role = Role.RadioButton) { viewModel.setColor(index) }
                             .semantics { contentDescription = "Цвет ${index + 1}" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        CategoryAvatar("check".takeIf { chosen } ?: "", color, size = 32.dp, iconSize = 18.dp)
+                        CategoryAvatar("check".takeIf { chosen } ?: "", color, size = 36.dp, iconSize = 18.dp)
+                        if (chosen) Box(Modifier.size(36.dp).border(BorderStroke(2.dp, colors.primary), MtShapes.full))
                     }
                 }
             }
@@ -103,7 +110,7 @@ internal fun CategoryFormContent(state: CategoryEditorState.Ready, viewModel: Ca
         }
         MtButton("Сохранить", viewModel::save, Modifier.fillMaxWidth())
         if (state.isEdit) {
-            MtButton("Удалить", { confirmDelete = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Text, icon = "delete")
+            MtButton("Удалить", { confirmDelete = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Text, icon = "delete", contentColor = colors.error)
         }
     }
     if (confirmDelete) {
@@ -111,7 +118,9 @@ internal fun CategoryFormContent(state: CategoryEditorState.Ready, viewModel: Ca
             onDismissRequest = { confirmDelete = false },
             title = { Text("Удалить категорию?") },
             text = { Text("Категорию без операций и подкатегорий можно удалить. Иначе отправьте её в архив.") },
-            confirmButton = { MtButton("Удалить", { confirmDelete = false; viewModel.delete() }, variant = ButtonVariant.Text) },
+            confirmButton = {
+                MtButton("Удалить", { confirmDelete = false; viewModel.delete() }, variant = ButtonVariant.Text, contentColor = colors.error)
+            },
             dismissButton = { MtButton("Отмена", { confirmDelete = false }, variant = ButtonVariant.Text) },
         )
     }

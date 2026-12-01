@@ -33,12 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import app.moneytracker.core.designsystem.component.ButtonVariant
 import app.moneytracker.core.designsystem.component.CategoryPicker
 import app.moneytracker.core.designsystem.component.FieldGroup
@@ -76,7 +78,6 @@ private enum class EntryPage { Main, Categories, Payee, Tags }
 
 private val kindOptions = listOf("Расход", "Доход", "Перевод")
 
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun EntryRoute(navigator: Navigator, operationId: String?) {
     val viewModel = koinViewModel<EntryViewModel> { parametersOf(operationId?.let { OperationId(Uuid.parse(it)) }) }
@@ -88,7 +89,11 @@ internal fun EntryRoute(navigator: Navigator, operationId: String?) {
         launch { viewModel.closed.collect { navigator.navigateBack() } }
     }
 
-    BackHandler(enabled = page != EntryPage.Main) { page = EntryPage.Main }
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = page != EntryPage.Main,
+        onBackCompleted = { page = EntryPage.Main },
+    )
 
     val ready = state as? EntryUiState.Ready
     when {
@@ -121,10 +126,7 @@ internal fun EntryRoute(navigator: Navigator, operationId: String?) {
         )
         page == EntryPage.Tags && ready != null -> TagPickerPage(
             initial = ready.tagIds,
-            onDone = {
-                viewModel.setTags(it)
-                page = EntryPage.Main
-            },
+            onChange = viewModel::setTags,
             onBack = { page = EntryPage.Main },
         )
         else -> EntryMain(state, viewModel, snackbar, navigator, isEdit = operationId != null, onOpenPage = { page = it })
@@ -168,7 +170,7 @@ private fun EntryMain(
                 MtButton("Удалить", onClick = {
                     confirmDelete = false
                     viewModel.delete()
-                }, variant = ButtonVariant.Text)
+                }, variant = ButtonVariant.Text, contentColor = MoneyTrackerTheme.colors.error)
             },
             dismissButton = { MtButton("Отмена", onClick = { confirmDelete = false }, variant = ButtonVariant.Text) },
         )

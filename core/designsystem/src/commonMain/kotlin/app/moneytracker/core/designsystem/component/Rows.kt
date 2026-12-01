@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.moneytracker.core.designsystem.icon.MtIcon
 import app.moneytracker.core.designsystem.icon.MtIcons
 import app.moneytracker.core.designsystem.theme.CategoryColor
@@ -46,6 +47,7 @@ data class TagLabel(val name: String, val color: TagColor)
  * Feed row: avatar 40 · title and subtitle · amount on the right, from 64 high. Title — category («Категория /
  * подкатегория»), subtitle — payee · account · comment. [secondaryAmount] — the second grey line: conversion
  * to the main currency (`≈`) or the credited side of a transfer between currencies ([secondaryPrefix] `→`).
+ * [dense] — 56 high with 4 dp padding, for the rows of a breakdown.
  * [subtitleIcon] — a small icon before the subtitle (`undo` for a refund, `event_repeat` for a posted recurring).
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -63,13 +65,14 @@ fun OperationRow(
     subtitleIcon: String? = null,
     tags: List<TagLabel> = emptyList(),
     onLongClick: (() -> Unit)? = null,
+    dense: Boolean = false,
 ) {
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
+            .heightIn(min = if (dense) 56.dp else 64.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = Spacing.space4, vertical = Spacing.space2),
+            .padding(horizontal = Spacing.space4, vertical = if (dense) Spacing.space1 else Spacing.space2),
         horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -92,9 +95,15 @@ fun OperationRow(
                 }
             }
         }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Amount(amount, amountKind)
-            if (secondaryAmount != null) SecondaryAmount(secondaryAmount, prefix = secondaryPrefix)
+        Column(horizontalAlignment = Alignment.End) {
+            Amount(amount, amountKind, style = MoneyTrackerTheme.amountTypography.medium.copy(lineHeight = 20.sp))
+            if (secondaryAmount != null) {
+                AmountText(
+                    text = secondaryAmountText(secondaryAmount, secondaryPrefix),
+                    style = MoneyTrackerTheme.amountTypography.small.copy(lineHeight = 16.sp),
+                    color = MoneyTrackerTheme.colors.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -184,6 +193,7 @@ fun ListHeader(
                 style = MoneyTrackerTheme.amountTypography.small.copy(lineHeight = MoneyTrackerTheme.typography.titleSmall.lineHeight),
                 color = if (planned) accent else colors.onSurfaceVariant,
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }

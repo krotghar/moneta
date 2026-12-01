@@ -6,13 +6,17 @@ import app.moneytracker.core.model.account.Account
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.category.Category
 import app.moneytracker.core.model.common.DomainException
+import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.Operation
 import app.moneytracker.core.model.operation.OperationFilter
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.ExchangeRateRepository
 import app.moneytracker.core.model.repository.OperationRepository
 import app.moneytracker.core.model.repository.SettingsRepository
+import app.moneytracker.core.rates.Conversion
+import app.moneytracker.core.rates.RateConverter
 import app.moneytracker.core.rates.RatesCalendar
 import app.moneytracker.feature.accounts.logic.AccountErrors
 import app.moneytracker.feature.accounts.logic.AccountForm
@@ -20,17 +24,22 @@ import app.moneytracker.feature.accounts.logic.AccountFormResult
 import app.moneytracker.feature.accounts.logic.cardSubtitle
 import app.moneytracker.feature.accounts.logic.t13Note
 import app.moneytracker.feature.accounts.logic.toInput
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 
 sealed interface AccountCardUiState {
@@ -39,14 +48,16 @@ sealed interface AccountCardUiState {
 
     /**
      * [confirmBudgetChange] is the flag value waiting for the user's confirmation (P7), `null` when there is no
-     * dialog. [form] is the account as a form, shown when [editing].
+     * dialog. [form] is the account as a form, shown when [editing]. [convertedBalance] is the balance in the main
+     * currency at today's rate, `null` when the account is in the main currency or there is no rate.
      */
     data class Content(
         val account: Account,
         val balance: Money,
+        val convertedBalance: Money?,
         val subtitle: String,
         val hasOperations: Boolean,
-        val operations: List<AccountOperationRow>,
+        val operations: List<AccountHistoryDay>,
         val canShowAll: Boolean,
         val t13Note: String?,
         val confirmBudgetChange: Boolean?,
@@ -66,12 +77,15 @@ private data class CardData(
 )
 
 /** Account card: balance, the «Учитывать в бюджете» flag with the P7 confirmation, recent operations, editing. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class AccountCardViewModel(
     private val accountId: AccountId,
     private val accounts: AccountRepository,
     private val operations: OperationRepository,
     categories: CategoryRepository,
     settings: SettingsRepository,
+    private val exchangeRates: ExchangeRateRepository,
+    private val rateConverter: RateConverter,
     private val clock: Clock,
 ) : ViewModel() {
     private val operationFilter = OperationFilter(accountId = accountId)
@@ -90,12 +104,30 @@ class AccountCardViewModel(
         CardData(account, accountList, balanceList.associate { it.accountId to it.balance }, operationList, categoryList)
     }
 
-    val state: StateFlow<AccountCardUiState> = combine(data, settings.observeBudgetSettings(), local) { card, budget, ui ->
+    private val budgetSettings = settings.observeBudgetSettings()
+
+    /**
+     * The balance in the main currency at today's rate. It depends only on the balance, the main currency and the
+     * rates, so switching editing, dialogs or «Все» does not reload rates.
+     */
+    private val convertedBalance: Flow<Money?> = combine(
+        data.map { card -> card.account?.let { card.balances[it.id] ?: it.startBalance } },
+        budgetSettings.map { it.mainCurrency ?: RatesCalendar.AMD },
+    ) { balance, main -> balance to main }
+        .distinctUntilChanged()
+        .combine(rateWrites()) { balanceAndMain, _ -> balanceAndMain }
+        .mapLatest { (balance, main) -> balance?.let { convertedBalance(it, main) } }
+
+    val state: StateFlow<AccountCardUiState> = combine(data, budgetSettings, local, convertedBalance) { card, budget, ui, converted ->
         val account = card.account ?: return@combine AccountCardUiState.NotFound
+        val main = budget.mainCurrency ?: RatesCalendar.AMD
+        val today = RatesCalendar.today(clock)
+        val balance = card.balances[account.id] ?: account.startBalance
         val shown = if (ui.showAll) card.operations else card.operations.take(RECENT_COUNT)
         AccountCardUiState.Content(
             account = account,
-            balance = card.balances[account.id] ?: account.startBalance,
+            balance = balance,
+            convertedBalance = converted,
             subtitle = cardSubtitle(account),
             hasOperations = card.operations.isNotEmpty(),
             operations = AccountOperationsMapper.map(
@@ -103,15 +135,24 @@ class AccountCardViewModel(
                 accountId = accountId,
                 accountsById = card.accounts.associateBy { it.id },
                 categoriesById = card.categories.associateBy { it.id },
-                today = RatesCalendar.today(clock),
+                today = today,
             ),
             canShowAll = !ui.showAll && card.operations.size > RECENT_COUNT,
-            t13Note = t13Note(account, budget.mainCurrency ?: RatesCalendar.AMD),
+            t13Note = t13Note(account, main),
             confirmBudgetChange = ui.confirm,
             editing = ui.editing,
             form = AccountForm.of(account),
-        )
+        ) as AccountCardUiState
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), AccountCardUiState.Loading)
+
+    private suspend fun convertedBalance(balance: Money, main: CurrencyCode): Money? {
+        if (balance.currency == main) return null
+        return (rateConverter.convert(balance, main, RatesCalendar.today(clock)) as? Conversion.Converted)?.result
+    }
+
+    /** Fires on every write to the rates table, so the converted balance is recounted when a rate arrives. */
+    private fun rateWrites(): Flow<Unit> =
+        exchangeRates.observeRateOnOrBefore(WATCHED_CURRENCY, RatesCalendar.AMD, EARLIEST).map { }
 
     /** Texts for a snackbar: rejected actions. */
     val messages: Flow<String> = messageChannel.receiveAsFlow()
@@ -209,6 +250,8 @@ class AccountCardViewModel(
         }
 
     private companion object {
+        val WATCHED_CURRENCY = CurrencyCode("USD")
+        val EARLIEST = LocalDate(1900, 1, 1)
         const val RECENT_COUNT = 5
         const val STOP_TIMEOUT_MILLIS = 5_000L
     }

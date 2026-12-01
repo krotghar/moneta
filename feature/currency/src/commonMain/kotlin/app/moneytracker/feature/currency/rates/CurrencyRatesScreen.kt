@@ -153,6 +153,8 @@ private fun RateRow(row: CurrencyRateRow, today: LocalDate, onClick: () -> Unit)
                 withCurrencyGlyphs("${formatRate(rate.rate)} ֏"),
                 style = MoneyTrackerTheme.amountTypography.medium,
                 color = colors.onSurface,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

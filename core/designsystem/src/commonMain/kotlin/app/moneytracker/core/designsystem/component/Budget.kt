@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,7 +48,7 @@ import app.moneytracker.core.model.money.Money
  * «Свободно для распределения» card in the budget header, always in the main currency. Above zero —
  * `primary-container` and the «Распределить» button; zero — `surface-container-low` without a button; below
  * zero — `error-container`, [negativeLabel] and [negativeHint] (how much to take back from envelopes).
- * The figure is a link to its breakdown ([onAmountClick]).
+ * The figure is followed by `chevron_right` and is a link to its breakdown ([onAmountClick]).
  */
 @Composable
 fun ToAssign(
@@ -76,14 +77,11 @@ fun ToAssign(
             Text(if (amount.amountMinor < 0) negativeLabel else label, style = labelStyle, color = content, modifier = Modifier.weight(1f))
             Text(caption, style = labelStyle, color = content)
         }
-        AmountText(
+        AmountWithChevron(
             text = formatAmount(amount, AmountSign.Auto),
             style = MoneyTrackerTheme.amountTypography.large,
             color = content,
-            modifier = Modifier
-                .clip(MtShapes.xs)
-                .clickable(role = Role.Button, onClick = onAmountClick)
-                .dottedUnderline(colors.outline),
+            onClick = onAmountClick,
         )
         if (amount.amountMinor < 0 && negativeHint != null) {
             Text(withCurrencyGlyphs(negativeHint), style = MoneyTrackerTheme.typography.bodySmall, color = content)
@@ -93,6 +91,29 @@ fun ToAssign(
                 MtButton(assignLabel, onAssign, icon = "input")
             }
         }
+    }
+}
+
+/**
+ * Figure followed by a `chevron_right` 20 `on-surface-variant` 2 dp away: the mark of a figure that opens its
+ * breakdown. With [onClick] the whole figure with the arrow is the touch target.
+ */
+@Composable
+fun AmountWithChevron(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier
+            .then(if (onClick != null) Modifier.clip(MtShapes.xs).clickable(role = Role.Button, onClick = onClick) else Modifier),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AmountText(text, style, color)
+        MtIcon("chevron_right", size = 20.dp, tint = MoneyTrackerTheme.colors.onSurfaceVariant)
     }
 }
 
@@ -114,7 +135,8 @@ data class EnvelopeNote(val kind: EnvelopeNoteKind, val text: String)
  * Envelope of a category in the month. On the right — «Доступно» as large coloured text without a plate:
  * above zero `budget-ok`, zero `on-surface-variant`, below zero `budget-over` with `−`. Under the name —
  * [caption] («расход 98 600 из 110 000»), one line. [note] — one more line, [goal] — the slot for a goal (В2).
- * Tapping the row opens the envelope breakdown, tapping «Доступно» ([onAvailableClick]) moves money.
+ * «Доступно» is followed by a `chevron_right`. Tapping the row opens the envelope breakdown, tapping the figure
+ * «Доступно» ([onAvailableClick]) moves money.
  */
 @Composable
 fun EnvelopeRow(
@@ -164,23 +186,26 @@ fun EnvelopeRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            AmountText(
-                text = formatAmount(available, AmountSign.Auto),
-                style = MoneyTrackerTheme.amountTypography.medium.copy(
-                    fontSize = 18.sp,
-                    fontWeight = if (available.amountMinor == 0L) FontWeight.Medium else FontWeight.SemiBold,
-                ),
-                color = availableColor,
-                modifier = Modifier
-                    .onSizeChanged { availableWidth = it.width }
-                    .then(
-                        if (onAvailableClick != null) {
-                            Modifier.clip(MtShapes.xs).clickable(role = Role.Button, onClick = onAvailableClick)
-                        } else {
-                            Modifier
-                        },
+            Row(
+                Modifier.onSizeChanged { availableWidth = it.width },
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AmountText(
+                    text = formatAmount(available, AmountSign.Auto),
+                    style = MoneyTrackerTheme.amountTypography.medium.copy(
+                        fontSize = 18.sp,
+                        fontWeight = if (available.amountMinor == 0L) FontWeight.Medium else FontWeight.SemiBold,
                     ),
-            )
+                    color = availableColor,
+                    modifier = if (onAvailableClick != null) {
+                        Modifier.clip(MtShapes.xs).clickable(role = Role.Button, onClick = onAvailableClick)
+                    } else {
+                        Modifier
+                    },
+                )
+                MtIcon("chevron_right", size = 20.dp, tint = colors.onSurfaceVariant)
+            }
         }
         val indent = Modifier.padding(start = 32.dp + gap)
         if (note != null) {
@@ -216,18 +241,35 @@ fun EnvelopeGoal(progress: Float, caption: String, modifier: Modifier = Modifier
     }
 }
 
-/** Group of envelopes — the parent category — with its «доступно» total on the right. */
+/**
+ * Group of envelopes — the parent category — with its «доступно» total on the right. [icon] — an optional
+ * 18 dp icon `on-surface-variant` 2 dp after the name (`chevron_right`, `expand_more`).
+ */
 @Composable
-fun EnvelopeGroupHeader(name: String, trailing: String, modifier: Modifier = Modifier) {
+fun EnvelopeGroupHeader(name: String, trailing: String, modifier: Modifier = Modifier, icon: String? = null) {
     Row(
         modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4, bottom = Spacing.space1),
         horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
     ) {
-        Text(name, style = MoneyTrackerTheme.typography.titleSmall, color = MoneyTrackerTheme.colors.onSurface, modifier = Modifier.weight(1f).alignByBaseline())
+        Row(
+            Modifier.weight(1f).alignByBaseline(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                name,
+                style = MoneyTrackerTheme.typography.titleSmall,
+                color = MoneyTrackerTheme.colors.onSurface,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (icon != null) MtIcon(icon, size = 18.dp, tint = MoneyTrackerTheme.colors.onSurfaceVariant)
+        }
         Text(
             withCurrencyGlyphs(trailing),
             style = MoneyTrackerTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             color = MoneyTrackerTheme.colors.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.alignByBaseline(),
         )
     }
@@ -276,7 +318,7 @@ fun BreakdownHeader(title: String, total: Money, modifier: Modifier = Modifier, 
 
 /**
  * Source line of a figure: icon · title with a [caption] · signed amount. [onClick] makes the title a link to
- * its own breakdown (dotted underline). [planned] — the reference «Ожидается» block in `planned`, not in the total.
+ * its own breakdown: the line ends with a `chevron_right`. [planned] — the reference «Ожидается» block in `planned`, not in the total.
  */
 @Composable
 fun BreakdownLine(
@@ -306,7 +348,6 @@ fun BreakdownLine(
                 withCurrencyGlyphs(title),
                 style = MoneyTrackerTheme.typography.bodyMedium,
                 color = colors.onSurface,
-                modifier = if (onClick != null) Modifier.dottedUnderline(colors.outline) else Modifier,
             )
             if (caption != null) {
                 Text(withCurrencyGlyphs(caption), style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant)
@@ -321,6 +362,11 @@ fun BreakdownLine(
                 else -> colors.onSurface
             },
         )
+        if (onClick != null) {
+            MtIcon("chevron_right", size = 20.dp, tint = colors.onSurfaceVariant)
+        } else {
+            Spacer(Modifier.width(20.dp))
+        }
     }
 }
 
@@ -341,6 +387,7 @@ fun BreakdownSum(label: String, amount: Money, modifier: Modifier = Modifier, co
                 style = MoneyTrackerTheme.amountTypography.small.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
                 color = if (color != Color.Unspecified) color else colors.onSurface,
             )
+            Spacer(Modifier.width(20.dp))
         }
     }
 }

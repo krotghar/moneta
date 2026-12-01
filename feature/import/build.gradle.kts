@@ -6,7 +6,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(projects.import.zenmoney)
-            implementation(libs.compose.ui.backhandler)
+            implementation(libs.androidx.navigationevent.compose)
         }
         getByName("desktopMain").dependencies {
             implementation(compose.desktop.currentOs)

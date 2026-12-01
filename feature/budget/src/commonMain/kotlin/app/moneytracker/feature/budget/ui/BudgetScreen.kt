@@ -35,6 +35,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneytracker.core.budget.BreakdownLine
@@ -44,7 +52,6 @@ import app.moneytracker.core.designsystem.component.EnvelopeNote
 import app.moneytracker.core.designsystem.component.EnvelopeNoteKind
 import app.moneytracker.core.designsystem.component.EnvelopeRow
 import app.moneytracker.core.designsystem.component.MtButton
-import app.moneytracker.core.designsystem.component.MtFilterChip
 import app.moneytracker.core.designsystem.component.ToAssign
 import app.moneytracker.core.designsystem.format.AmountSign
 import app.moneytracker.core.designsystem.format.formatAmount
@@ -220,15 +227,19 @@ private fun MonthContent(
                     modifier = Modifier.clickable { onOpenEnvelope(group.categoryId) },
                     name = group.name,
                     trailing = if (available.isEmpty()) "" else "доступно " + formatAmount(available.sum(main), AmountSign.Auto),
+                    icon = "chevron_right",
                 )
             }
             items(group.envelopes, key = { "env-${it.categoryId.value}" }) { envelope ->
+                val available = envelope.available?.total ?: (envelope.allocated.total + envelope.activity.total)
+                BoxWithConstraints {
+                    val caption = fittingCaption(envelopeCaptionVariants(envelope), available, maxWidth)
                 EnvelopeRow(
                     name = envelope.name,
                     icon = categoryIcon(envelope.icon),
                     color = categoryColor(envelope.color, envelope.categoryId),
-                    caption = envelopeCaption(envelope),
-                    available = envelope.available?.total ?: (envelope.allocated.total + envelope.activity.total),
+                    caption = caption,
+                    available = available,
                     onClick = { onOpenEnvelope(envelope.categoryId) },
                     onAvailableClick = if (state.canEdit) {
                         { onMove(MoveRequest(from = Endpoint.Free, to = Endpoint.Envelope(envelope.categoryId))) }
@@ -237,9 +248,26 @@ private fun MonthContent(
                     },
                     note = envelopeNote(envelope),
                 )
+                }
             }
         }
     }
+}
+
+/** First caption variant that fits the row's one line next to «Доступно»; the shortest one otherwise. Measured, never cut. */
+@Composable
+private fun fittingCaption(variants: List<String>, available: Money, rowWidth: Dp): String {
+    val measurer = rememberTextMeasurer()
+    val captionStyle = MoneyTrackerTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+    val availableStyle = MoneyTrackerTheme.amountTypography.medium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    val density = LocalDensity.current
+    val availableWidth = measurer.measure(withCurrencyGlyphs(formatAmount(available, AmountSign.Auto)), availableStyle, softWrap = false, maxLines = 1).size.width
+    // row paddings 16 + 16, avatar 32 and gap 10, gap 10 before «Доступно», its arrow 20 and gap 2.
+    val reserved = with(density) { (Spacing.space4 * 2 + 32.dp + 10.dp + 10.dp + 22.dp).toPx() } + availableWidth
+    val limit = with(density) { rowWidth.toPx() } - reserved
+    return variants.firstOrNull { variant ->
+        measurer.measure(withCurrencyGlyphs(variant), captionStyle, softWrap = false, maxLines = 1).size.width <= limit
+    } ?: variants.last()
 }
 
 @Composable
@@ -254,14 +282,29 @@ private fun MonthHeader(month: YearMonth, onBack: (() -> Unit)?, onPrevious: () 
                 MtIcon("arrow_back", tint = MoneyTrackerTheme.colors.onSurface, contentDescription = "Назад")
             }
         }
-        Text("Бюджет", style = MoneyTrackerTheme.typography.headlineSmall, color = MoneyTrackerTheme.colors.onSurface, modifier = Modifier.weight(1f))
-        IconButton(onClick = onPrevious) {
-            MtIcon("chevron_left", tint = MoneyTrackerTheme.colors.onSurfaceVariant, contentDescription = "Предыдущий месяц")
+        Text("Бюджет", style = MoneyTrackerTheme.typography.headlineSmall, color = MoneyTrackerTheme.colors.onSurface, softWrap = false, maxLines = 1)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.space1)) {
+                IconButton(onClick = onPrevious) {
+                    MtIcon("chevron_left", tint = MoneyTrackerTheme.colors.onSurfaceVariant, contentDescription = "Предыдущий месяц")
+                }
+                MonthChip(RuDates.title(month))
+                IconButton(onClick = onNext) {
+                    MtIcon("chevron_right", tint = MoneyTrackerTheme.colors.onSurfaceVariant, contentDescription = "Следующий месяц")
+                }
+            }
         }
-        MtFilterChip(label = RuDates.title(month), selected = true, onClick = {})
-        IconButton(onClick = onNext) {
-            MtIcon("chevron_right", tint = MoneyTrackerTheme.colors.onSurfaceVariant, contentDescription = "Следующий месяц")
-        }
+    }
+}
+
+@Composable
+private fun MonthChip(label: String) {
+    val colors = MoneyTrackerTheme.colors
+    Box(
+        Modifier.height(32.dp).clip(MtShapes.sm).background(colors.secondaryContainer).padding(horizontal = Spacing.space3),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MoneyTrackerTheme.typography.labelLarge, color = colors.onSecondaryContainer, softWrap = false, maxLines = 1)
     }
 }
 
@@ -270,24 +313,23 @@ private fun Totals(envelopes: List<EnvelopeUi>, main: app.moneytracker.core.mode
     val allocated = envelopes.map { it.allocated.total }.sum(main)
     val spent = -envelopes.flatMap { it.activity.lines }.map { it.amount }.filter { it.amountMinor < 0 }.sum(main)
     val available = envelopes.mapNotNull { it.available?.total }.sum(main)
-    Row(
-        Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3, bottom = Spacing.space1),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
-    ) {
-        TotalCell("Распределено", allocated, Modifier.weight(1f), TextAlign.Start)
-        TotalCell("Расход", spent, Modifier.weight(1f), TextAlign.Start)
-        if (!beforeStart) TotalCell("Доступно", available, Modifier.weight(1f), TextAlign.End) else Spacer(Modifier.weight(1f))
+    Column(Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3, bottom = Spacing.space1)) {
+        TotalRow("Распределено", allocated)
+        TotalRow("Расход", spent)
+        if (!beforeStart) TotalRow("Доступно", available)
     }
 }
 
 @Composable
-private fun TotalCell(label: String, amount: Money, modifier: Modifier, align: TextAlign) {
-    Column(modifier, horizontalAlignment = if (align == TextAlign.End) Alignment.End else Alignment.Start) {
-        Text(label, style = MoneyTrackerTheme.typography.bodySmall, color = MoneyTrackerTheme.colors.onSurfaceVariant)
+private fun TotalRow(label: String, amount: Money) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MoneyTrackerTheme.typography.bodyMedium, color = MoneyTrackerTheme.colors.onSurfaceVariant, modifier = Modifier.weight(1f))
         Text(
             withCurrencyGlyphs(formatAmount(amount, AmountSign.Auto)),
-            style = MoneyTrackerTheme.amountTypography.small.copy(fontSize = MoneyTrackerTheme.typography.bodyMedium.fontSize),
+            style = MoneyTrackerTheme.amountTypography.small.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
             color = MoneyTrackerTheme.colors.onSurface,
+            softWrap = false,
+            maxLines = 1,
         )
     }
 }
@@ -301,19 +343,6 @@ private fun WarningsPlate(warnings: List<BudgetWarning>) {
         icon = MtIcons.WARNING,
         inset = 0.dp,
     )
-}
-
-/** «расход 98 600 из 110 000» or, before any spending, «перенос 3 000 + 15 000». */
-internal fun envelopeCaption(envelope: EnvelopeUi): String {
-    val currency = envelope.allocated.total.currency
-    val spent = -envelope.activity.lines.map { it.amount }.filter { it.amountMinor < 0 }.sum(currency)
-    val carry = envelope.carryover?.total
-    val allocated = envelope.allocated.total
-    return if (spent.isZero && carry != null && carry.amountMinor > 0) {
-        "перенос ${formatAmount(carry, AmountSign.None)} + ${formatAmount(allocated, AmountSign.Auto)}"
-    } else {
-        "расход ${formatAmount(spent, AmountSign.None)} из ${formatAmount(allocated, AmountSign.Auto)}"
-    }
 }
 
 internal fun envelopeNote(envelope: EnvelopeUi): EnvelopeNote? {

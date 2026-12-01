@@ -29,7 +29,10 @@ data class AccountOperationRow(
     val amountKind: AmountKind,
 )
 
-/** Rows of «Последние операции» in the account card: the operations of one account seen from that account. */
+/** One day of the account history: its header as in the feed and the operations of that day. */
+data class AccountHistoryDay(val header: String, val rows: List<AccountOperationRow>)
+
+/** Rows of «История операции» in the account card: the operations of one account seen from that account. */
 internal object AccountOperationsMapper {
 
     fun map(
@@ -38,10 +41,22 @@ internal object AccountOperationsMapper {
         accountsById: Map<AccountId, Account>,
         categoriesById: Map<CategoryId, Category>,
         today: LocalDate,
+    ): List<AccountHistoryDay> = operations
+        .groupBy { it.date }
+        .map { (date, dayOperations) ->
+            AccountHistoryDay(RuDates.dayHeader(date, today), rows(dayOperations, accountId, accountsById, categoriesById))
+        }
+        .filter { it.rows.isNotEmpty() }
+
+    private fun rows(
+        operations: List<Operation>,
+        accountId: AccountId,
+        accountsById: Map<AccountId, Account>,
+        categoriesById: Map<CategoryId, Category>,
     ): List<AccountOperationRow> = operations.mapNotNull { operation ->
         val details = operation.details
         val meaning = budgetMeaning(details, accountsById, categoriesById)
-        val subtitle = "${RuDates.shortDate(operation.date, today)} · $meaning"
+        val subtitle = meaning
         when (details) {
             is OperationDetails.Expense -> {
                 val currency = accountsById[details.accountId]?.currency ?: return@mapNotNull null

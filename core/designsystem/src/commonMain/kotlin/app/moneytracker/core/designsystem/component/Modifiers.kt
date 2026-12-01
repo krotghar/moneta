@@ -2,8 +2,6 @@ package app.moneytracker.core.designsystem.component
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -30,16 +28,3 @@ fun Modifier.dashedBorder(width: Dp, color: Color, shape: Shape, dash: Dp = 4.dp
             )
         }
     }
-
-/** Dotted underline of a budget figure: the figure is a link to its Breakdown. */
-fun Modifier.dottedUnderline(color: Color, offset: Dp = 3.dp): Modifier = drawWithContent {
-    drawContent()
-    val y = size.height - 4.dp.toPx() + offset.toPx() / 2
-    drawLine(
-        color = color,
-        start = Offset(0f, y),
-        end = Offset(size.width, y),
-        strokeWidth = 1.5.dp.toPx(),
-        pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.5.dp.toPx(), 2.5.dp.toPx())),
-    )
-}

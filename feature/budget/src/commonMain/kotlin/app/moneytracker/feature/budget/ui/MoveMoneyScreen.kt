@@ -312,6 +312,8 @@ private fun EndpointRow(
                     endpoint is Endpoint.Free -> colors.onSurface
                     else -> extended.budgetOk
                 },
+                softWrap = false,
+                maxLines = 1,
             )
         }
     }

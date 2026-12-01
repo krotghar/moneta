@@ -8,13 +8,25 @@ import app.moneytracker.core.database.databaseModule
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.designsystem.format.RuDates
+import app.moneytracker.core.model.money.FixedDecimal
+import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.operation.OperationInput
 import app.moneytracker.core.model.repository.AccountRepository
+import app.moneytracker.core.model.rate.ExchangeRateInput
+import app.moneytracker.core.model.rate.RateSource
 import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.ExchangeRateRepository
 import app.moneytracker.core.model.repository.OperationRepository
 import app.moneytracker.core.model.repository.SettingsRepository
+import app.moneytracker.core.model.money.CurrencyCode
+import app.moneytracker.core.rates.Conversion
+import app.moneytracker.core.rates.RateConverter
+import app.moneytracker.core.rates.RateTable
+import app.moneytracker.core.rates.di.ratesModule
 import app.moneytracker.feature.accounts.AMD
+import app.moneytracker.feature.accounts.USD
 import app.moneytracker.feature.accounts.logic.AccountForm
 import app.moneytracker.feature.accounts.today
 import kotlinx.coroutines.CoroutineDispatcher
@@ -27,6 +39,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.minus
 import org.koin.dsl.koinApplication
 import java.util.Properties
 import kotlin.test.AfterTest
@@ -41,6 +55,8 @@ private val fixedClock = object : Clock {
     override fun now(): Instant = Instant.parse("2026-11-30T12:00:00Z")
 }
 
+private val cardUsdInput = AccountInput("Карта USD", AccountType.CARD, USD, true, false, 120_140, today, null)
+private val yesterday = today.minus(DatePeriod(days = 1))
 private val depositInput = AccountInput("Вклад", AccountType.DEPOSIT, AMD, true, false, 0, today, null)
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -54,11 +70,12 @@ class AccountCardViewModelTest {
             MoneyTrackerDatabase.Schema,
         )
     }
-    private val application = koinApplication { modules(databaseModule(platform)) }
+    private val application = koinApplication { modules(databaseModule(platform), ratesModule) }
     private val accounts = application.koin.get<AccountRepository>()
     private val operations = application.koin.get<OperationRepository>()
     private val categories = application.koin.get<CategoryRepository>()
     private val settings = application.koin.get<SettingsRepository>()
+    private val exchangeRates = application.koin.get<ExchangeRateRepository>()
 
     @BeforeTest
     fun setUp() {
@@ -71,7 +88,7 @@ class AccountCardViewModelTest {
         application.close()
     }
 
-    private fun viewModel(id: AccountId) = AccountCardViewModel(id, accounts, operations, categories, settings, fixedClock)
+    private fun viewModel(id: AccountId) = AccountCardViewModel(id, accounts, operations, categories, settings, exchangeRates, application.koin.get<RateConverter>(), fixedClock)
 
     private fun expense(id: AccountId) = OperationInput(today, OperationDetails.Expense(id, 1_000, null, null), null, emptySet())
 
@@ -227,7 +244,7 @@ class AccountCardViewModelTest {
 
         // Do
         advanceUntilIdle()
-        val actual = (viewModel.state.value as AccountCardUiState.Content).operations.size
+        val actual = (viewModel.state.value as AccountCardUiState.Content).operations.sumOf { it.rows.size }
 
         // Check
         assertEquals(expected, actual)
@@ -245,7 +262,7 @@ class AccountCardViewModelTest {
         // Do
         viewModel.showAll()
         advanceUntilIdle()
-        val actual = (viewModel.state.value as AccountCardUiState.Content).operations.size
+        val actual = (viewModel.state.value as AccountCardUiState.Content).operations.sumOf { it.rows.size }
 
         // Check
         assertEquals(expected, actual)
@@ -281,6 +298,132 @@ class AccountCardViewModelTest {
         viewModel.save(form)
         advanceUntilIdle()
         val actual = accounts.observeAccount(id).first()!!.name
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN foreign account has rate for today EXPECT balance converted by that rate`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        val id = accounts.create(cardUsdInput)
+        exchangeRates.upsert(ExchangeRateInput(today, USD, AMD, FixedDecimal.parse("400"), RateSource.CBA))
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected: Money? = Money(48_056_000, AMD)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountCardUiState.Content).convertedBalance
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account is in main currency EXPECT no converted balance`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        val id = accounts.create(depositInput)
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected: Money? = null
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountCardUiState.Content).convertedBalance
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN foreign account has no rate EXPECT no converted balance`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        val id = accounts.create(cardUsdInput)
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected: Money? = null
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountCardUiState.Content).convertedBalance
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rate appears after first emission EXPECT balance converted`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        val id = accounts.create(cardUsdInput)
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected: Money? = Money(48_056_000, AMD)
+
+        // Do
+        exchangeRates.upsert(ExchangeRateInput(today, USD, AMD, FixedDecimal.parse("400"), RateSource.CBA))
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountCardUiState.Content).convertedBalance
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations on two dates EXPECT two days with feed headers and no date in captions`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        operations.create(OperationInput(today, OperationDetails.Expense(id, 1_000, null, null), null, emptySet()))
+        operations.create(OperationInput(yesterday, OperationDetails.Income(id, 2_000, null, null), null, emptySet()))
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf(
+            RuDates.dayHeader(today, today) to listOf("расход"),
+            RuDates.dayHeader(yesterday, today) to listOf("доход"),
+        )
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountCardUiState.Content).operations.map { day -> day.header to day.rows.map { it.subtitle } }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN editing mode toggled EXPECT rates not loaded again`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        val id = accounts.create(cardUsdInput)
+        exchangeRates.upsert(ExchangeRateInput(today, USD, AMD, FixedDecimal.parse("400"), RateSource.CBA))
+        val real = application.koin.get<RateConverter>()
+        var calls = 0
+        val counting = object : RateConverter {
+            override suspend fun convert(amount: Money, target: CurrencyCode, date: kotlinx.datetime.LocalDate): Conversion {
+                calls++
+                return real.convert(amount, target, date)
+            }
+
+            override suspend fun table(currencies: Set<CurrencyCode>, until: kotlinx.datetime.LocalDate): RateTable {
+                calls++
+                return real.table(currencies, until)
+            }
+        }
+        val viewModel = AccountCardViewModel(id, accounts, operations, categories, settings, exchangeRates, counting, fixedClock)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = calls
+
+        // Do
+        viewModel.startEdit()
+        viewModel.cancelEdit()
+        advanceUntilIdle()
+        val actual = calls
 
         // Check
         assertEquals(expected, actual)
