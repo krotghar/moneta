@@ -19,15 +19,12 @@ import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.designsystem.theme.MtShapes
 import app.moneytracker.core.designsystem.theme.Spacing
 
-/** 64 high top bar: back arrow, title and an optional action icon on the right. */
+/** 64 high top bar: back arrow and title. */
 @Composable
 internal fun ScreenHeader(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    actionIcon: String? = null,
-    actionDescription: String = "",
-    onAction: () -> Unit = {},
 ) {
     Row(modifier.fillMaxWidth().height(64.dp).padding(horizontal = Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
         HeaderIcon("arrow_back", "Назад", onBack)
@@ -38,7 +35,6 @@ internal fun ScreenHeader(
             modifier = Modifier.weight(1f).padding(horizontal = Spacing.space2),
             maxLines = 1,
         )
-        if (actionIcon != null) HeaderIcon(actionIcon, actionDescription, onAction)
     }
 }
 

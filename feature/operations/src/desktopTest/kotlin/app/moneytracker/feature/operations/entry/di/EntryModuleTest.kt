@@ -11,6 +11,7 @@ import app.moneytracker.core.model.operation.OperationId
 import app.moneytracker.core.rates.Conversion
 import app.moneytracker.core.rates.RateConverter
 import app.moneytracker.core.rates.RateTable
+import app.moneytracker.feature.operations.deletion.di.deletionModule
 import app.moneytracker.feature.operations.entry.EntryViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -47,7 +48,7 @@ class EntryModuleTest {
                 }
             }
         }
-        val application = koinApplication { modules(databaseModule(platform), rates, entryModule) }
+        val application = koinApplication { modules(databaseModule(platform), rates, deletionModule, entryModule) }
         val koin = application.koin
         val expected = 2
 

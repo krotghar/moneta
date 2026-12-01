@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,6 +42,7 @@ import app.moneytracker.core.designsystem.component.DialogSystemBars
 import app.moneytracker.core.designsystem.component.ButtonVariant
 import app.moneytracker.core.designsystem.component.ListHeader
 import app.moneytracker.core.designsystem.component.MtButton
+import app.moneytracker.core.designsystem.component.MtExtendedFab
 import app.moneytracker.core.designsystem.component.TextInputField
 import app.moneytracker.core.designsystem.format.currencySymbol
 import app.moneytracker.core.designsystem.icon.MtIcon
@@ -114,7 +116,7 @@ internal fun CurrencyHistoryContent(
         Column(Modifier.fillMaxSize()) {
             CurrencyTopBar("${state.currency.value} — курс к драму", onBack)
             LazyColumn(Modifier.weight(1f)) {
-                item { CurrentRateCard(state, current, onEdit = { editDateIso = state.today.toString() }) }
+                item { CurrentRateCard(state, current) }
                 item { ListHeader("За год") }
                 if (state.rates.isEmpty()) {
                     item {
@@ -129,8 +131,15 @@ internal fun CurrencyHistoryContent(
                 items(state.rates, key = { it.id.value.toString() }) { rate ->
                     HistoryRow(rate, state.today, onClick = { editDateIso = rate.date.toString() })
                 }
+                item { Spacer(Modifier.height(88.dp)) }
             }
         }
+        MtExtendedFab(
+            "Задать курс",
+            { editDateIso = state.today.toString() },
+            Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            icon = "edit",
+        )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4)) { data ->
             Snackbar(
                 data,
@@ -166,7 +175,7 @@ internal fun CurrencyHistoryContent(
 }
 
 @Composable
-private fun CurrentRateCard(state: CurrencyHistoryState, current: ExchangeRate?, onEdit: () -> Unit) {
+private fun CurrentRateCard(state: CurrencyHistoryState, current: ExchangeRate?) {
     val colors = MoneyTrackerTheme.colors
     val symbol = currencySymbol(state.currency)
     Column(
@@ -191,8 +200,6 @@ private fun CurrentRateCard(state: CurrencyHistoryState, current: ExchangeRate?,
             style = MoneyTrackerTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )
-        Spacer(Modifier.padding(top = Spacing.space2))
-        MtButton("Задать курс вручную", onClick = onEdit, variant = ButtonVariant.Tonal, icon = MtIcons.MANUAL)
     }
 }
 

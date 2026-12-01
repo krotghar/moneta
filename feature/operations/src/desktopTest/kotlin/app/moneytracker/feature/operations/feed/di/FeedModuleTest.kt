@@ -6,6 +6,7 @@ import app.moneytracker.core.database.DatabasePlatform
 import app.moneytracker.core.database.MoneyTrackerDatabase
 import app.moneytracker.core.database.databaseModule
 import app.moneytracker.core.rates.di.ratesModule
+import app.moneytracker.feature.operations.deletion.di.deletionModule
 import app.moneytracker.feature.operations.feed.OperationsFeedViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -27,7 +28,7 @@ class FeedModuleTest {
                 MoneyTrackerDatabase.Schema,
             )
         }
-        val application = koinApplication { modules(databaseModule(platform), ratesModule, feedModule) }
+        val application = koinApplication { modules(databaseModule(platform), ratesModule, deletionModule, feedModule) }
         val expected = OperationsFeedViewModel::class
 
         // Do

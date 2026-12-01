@@ -120,7 +120,7 @@ fun MtFab(
     }
 }
 
-/** Extended FAB «Операция» for the empty feed; built like [MtFab]. */
+/** Template 1: extended FAB with a verb («Изменить», «Сохранить»…); built like [MtFab]. */
 @Composable
 fun MtExtendedFab(
     text: String,

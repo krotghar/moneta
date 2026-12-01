@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -25,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -53,6 +54,7 @@ import app.moneytracker.core.designsystem.component.FieldGroup
 import app.moneytracker.core.designsystem.component.Keypad
 import app.moneytracker.core.designsystem.component.LinkField
 import app.moneytracker.core.designsystem.component.MtButton
+import app.moneytracker.core.designsystem.component.MtExtendedFab
 import app.moneytracker.core.designsystem.component.MtFilterChip
 import app.moneytracker.core.designsystem.component.MtSegmentedButton
 import app.moneytracker.core.designsystem.component.RuDatePickerDialog
@@ -105,6 +107,11 @@ internal fun EntryRoute(navigator: Navigator, operationId: String?) {
     )
 
     val ready = state as? EntryUiState.Ready
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = page == EntryPage.Main && ready != null && ready.keypadVisible && ready.isEdit,
+        onBackCompleted = viewModel::closeKeypad,
+    )
     when {
         page == EntryPage.Categories && ready != null -> CategoryAllPage(
             mode = when (ready.categoryMode) {
@@ -152,7 +159,6 @@ private fun EntryMain(
     onOpenPage: (EntryPage) -> Unit,
 ) {
     val colors = MoneyTrackerTheme.colors
-    var confirmDelete by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(colors.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
         when (state) {
             EntryUiState.Loading -> EntryHeader(if (isEdit) "Изменить операцию" else "Новая операция", onClose = navigator::navigateBack)
@@ -161,28 +167,41 @@ private fun EntryMain(
                 EntryMessage("Операция не найдена")
             }
             EntryUiState.Unsupported -> {
-                EntryHeader("Изменить операцию", onClose = navigator::navigateBack, onDelete = { confirmDelete = true })
+                EntryHeader("Изменить операцию", onClose = navigator::navigateBack)
                 EntryMessage("Долги пока нельзя редактировать — их можно только удалить")
+                Spacer(Modifier.weight(1f))
+                EntryBottomRow(onDelete = viewModel::delete, onSave = null)
             }
-            is EntryUiState.Ready -> ReadyContent(
-                state, viewModel, snackbar, navigator, onOpenPage, onDelete = { confirmDelete = true },
-            )
+            is EntryUiState.Ready -> ReadyContent(state, viewModel, snackbar, navigator, onOpenPage)
         }
         if (state !is EntryUiState.Ready) SnackbarHost(snackbar)
     }
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Удалить операцию?") },
-            text = { Text("Операция исчезнет из ленты и из бюджета.") },
-            confirmButton = {
-                MtButton("Удалить", onClick = {
-                    confirmDelete = false
-                    viewModel.delete()
-                }, variant = ButtonVariant.Text, contentColor = MoneyTrackerTheme.colors.error)
-            },
-            dismissButton = { MtButton("Отмена", onClick = { confirmDelete = false }, variant = ButtonVariant.Text) },
-        )
+}
+
+@Composable
+private fun DeleteOperationButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    MtButton(
+        "Удалить операцию",
+        onClick,
+        modifier,
+        variant = ButtonVariant.Text,
+        icon = "delete",
+        contentColor = MoneyTrackerTheme.colors.error,
+    )
+}
+
+/** Without the keypad: «Удалить операцию» on the left, the FAB «Сохранить» on the right. */
+@Composable
+private fun EntryBottomRow(onDelete: () -> Unit, onSave: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.height(48.dp).offset(x = (-12).dp), contentAlignment = Alignment.CenterStart) {
+            DeleteOperationButton(onDelete)
+        }
+        if (onSave != null) MtExtendedFab("Сохранить", onSave, icon = "check")
     }
 }
 
@@ -203,14 +222,12 @@ private fun ColumnScope.ReadyContent(
     snackbar: SnackbarHostState,
     navigator: Navigator,
     onOpenPage: (EntryPage) -> Unit,
-    onDelete: () -> Unit,
 ) {
     var datePicker by remember { mutableStateOf(false) }
     val header = @Composable {
         EntryHeader(
             title = state.title,
             onClose = navigator::navigateBack,
-            onDelete = if (state.isEdit) onDelete else null,
             dateChip = state.dateChip,
             onDate = { datePicker = true },
         )
@@ -220,11 +237,18 @@ private fun ColumnScope.ReadyContent(
     val window = LocalWindowInfo.current.containerSize
     val windowHeight = with(LocalDensity.current) { window.height.toDp() }
     Box(Modifier.fillMaxWidth().weight(1f)) {
-        if (window.width > window.height && windowHeight < LANDSCAPE_MAX_HEIGHT) {
+        if (!state.keypadVisible) {
+            Column(Modifier.fillMaxSize()) {
+                header()
+                EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f), showDelete = false)
+                SnackbarHost(snackbar)
+                EntryBottomRow(onDelete = viewModel::delete, onSave = viewModel::save)
+            }
+        } else if (window.width > window.height && windowHeight < LANDSCAPE_MAX_HEIGHT) {
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     header()
-                    EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f))
+                    EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f), showDelete = state.isEdit)
                     SnackbarHost(snackbar)
                 }
                 Box(
@@ -242,7 +266,7 @@ private fun ColumnScope.ReadyContent(
         } else {
             Column(Modifier.fillMaxSize()) {
                 header()
-                EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f))
+                EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f), showDelete = state.isEdit)
                 SnackbarHost(snackbar)
                 Column(
                     Modifier.fillMaxWidth().clip(MtShapes.sheet).background(MoneyTrackerTheme.colors.surfaceContainerLow).padding(Spacing.space3),
@@ -261,6 +285,7 @@ private fun EntryForm(
     viewModel: EntryViewModel,
     onOpenPage: (EntryPage) -> Unit,
     modifier: Modifier,
+    showDelete: Boolean,
 ) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
@@ -276,6 +301,8 @@ private fun EntryForm(
                 label = state.from.label,
                 labelEnd = state.from.labelEnd,
                 kind = state.from.kind,
+                showCaret = state.keypadVisible,
+                modifier = Modifier.clickable { viewModel.openKeypad() },
             )
             if (state.kind == EntryKind.Transfer) {
                 Text("Откуда", style = MoneyTrackerTheme.typography.labelMedium, color = MoneyTrackerTheme.colors.onSurfaceVariant)
@@ -319,6 +346,7 @@ private fun EntryForm(
             if (state.showTags) TagsField(state.tagLabels, onClick = { onOpenPage(EntryPage.Tags) })
             TextInputField("notes", state.comment, viewModel::setComment, placeholder = "Комментарий")
         }
+        if (showDelete) DeleteOperationButton(viewModel::delete, Modifier.offset(x = (-12).dp))
     }
 }
 
@@ -335,7 +363,6 @@ internal fun AccountChips(accounts: List<AccountChipUi>, onSelect: (app.moneytra
 private fun EntryHeader(
     title: String,
     onClose: () -> Unit,
-    onDelete: (() -> Unit)? = null,
     dateChip: String? = null,
     onDate: () -> Unit = {},
 ) {
@@ -354,7 +381,6 @@ private fun EntryHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (onDelete != null) HeaderButton("delete", "Удалить операцию", onDelete)
         if (dateChip != null) {
             MtFilterChip("\u00A0$dateChip\u00A0", selected = false, onClick = onDate, leadingIcon = "calendar_today", compact = true)
             Box(Modifier.size(Spacing.space2))

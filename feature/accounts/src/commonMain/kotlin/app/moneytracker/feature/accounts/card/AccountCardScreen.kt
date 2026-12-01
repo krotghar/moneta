@@ -33,6 +33,7 @@ import app.moneytracker.core.designsystem.component.AmountKind
 import app.moneytracker.core.designsystem.component.ButtonVariant
 import app.moneytracker.core.designsystem.component.ListHeader
 import app.moneytracker.core.designsystem.component.MtButton
+import app.moneytracker.core.designsystem.component.MtExtendedFab
 import app.moneytracker.core.designsystem.component.OperationRow
 import app.moneytracker.core.designsystem.component.PlannedOperationRow
 import app.moneytracker.core.designsystem.component.iconName
@@ -91,11 +92,11 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                 CardContent(
                     state = current,
                     onBack = navigator::navigateBack,
-                    onEdit = viewModel::startEdit,
                     onFlag = viewModel::requestBudgetFlag,
                     onShowAll = viewModel::showAll,
                     onOpenOperation = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
                 )
+                MtExtendedFab("Изменить", viewModel::startEdit, Modifier.align(Alignment.BottomEnd).padding(16.dp), icon = "edit")
                 current.confirmBudgetChange?.let {
                     AlertDialog(
                         onDismissRequest = viewModel::dismissBudgetChange,
@@ -107,7 +108,9 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        // 96 above the screen bottom like the FAB stack of the canvas; above the «⋮» too while editing.
+        val editing = (state as? AccountCardUiState.Content)?.editing == true
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (editing) 144.dp else 96.dp))
     }
 }
 
@@ -130,7 +133,6 @@ private fun NotFoundContent(onBack: () -> Unit) {
 private fun CardContent(
     state: AccountCardUiState.Content,
     onBack: () -> Unit,
-    onEdit: () -> Unit,
     onFlag: (Boolean) -> Unit,
     onShowAll: () -> Unit,
     onOpenOperation: (app.moneytracker.core.model.operation.OperationId) -> Unit,
@@ -144,7 +146,6 @@ private fun CardContent(
         ) {
             HeaderIconButton("arrow_back", "Назад", onBack)
             Text(account.name, style = MoneyTrackerTheme.typography.titleLarge, color = colors.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
-            HeaderIconButton("edit", "Изменить счёт", onEdit)
         }
         LazyColumn(Modifier.weight(1f)) {
             item {
@@ -234,7 +235,7 @@ private fun CardContent(
                     )
                 }
             }
-            item { Box(Modifier.height(24.dp)) }
+            item { Box(Modifier.height(88.dp)) }
         }
     }
 }

@@ -2,6 +2,11 @@ package app.moneytracker.core.designsystem.showcase
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import app.moneytracker.core.designsystem.component.MtFabStack
+import app.moneytracker.core.designsystem.component.MtFabMenu
+import app.moneytracker.core.designsystem.component.FabMenuItem
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -80,6 +85,7 @@ private fun usd(minor: Long) = Money(minor, USD)
 internal val showcaseSections: List<Pair<String, @Composable ColumnScope.() -> Unit>> = listOf(
     "Amount" to { AmountSection() },
     "Button" to { ButtonSection() },
+    "FabMenu" to { FabMenuSection() },
     "SegmentedButton" to { SegmentedSection() },
     "NavigationBar" to { NavigationSection() },
     "Chip" to { ChipSection() },
@@ -156,6 +162,40 @@ private fun AmountSection() {
     Amount(amd(1_284_650), AmountKind.Transfer, style = MoneyTrackerTheme.amountTypography.large)
     Amount(usd(4_250), AmountKind.Expense)
     SecondaryAmount(amd(16_470))
+}
+
+@Composable
+private fun FabMenuSection() {
+    var menu by remember { mutableStateOf(true) }
+    var stack by remember { mutableStateOf(true) }
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space4)) {
+        Box(Modifier.size(width = 240.dp, height = 300.dp)) {
+            MtFabMenu(
+                expanded = menu,
+                onExpandedChange = { menu = it },
+                items = listOf(
+                    FabMenuItem("Операция", "receipt_long") {},
+                    FabMenuItem("Счёт", "account_balance_wallet") {},
+                ),
+            )
+        }
+        Box(Modifier.size(width = 240.dp, height = 300.dp)) {
+            MtFabStack(
+                mainText = "Сохранить",
+                mainIcon = "check",
+                onMain = {},
+                items = listOf(
+                    FabMenuItem("Скрыть счёт", "visibility_off") {},
+                    FabMenuItem("Удалить счёт", "delete", danger = true) {},
+                ),
+                expanded = stack,
+                onExpandedChange = { stack = it },
+            )
+        }
+        Box(Modifier.size(width = 240.dp, height = 300.dp)) {
+            MtExtendedFab("Изменить", {}, Modifier.align(Alignment.BottomEnd).padding(16.dp), icon = "edit")
+        }
+    }
 }
 
 @Composable

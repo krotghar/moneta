@@ -50,7 +50,7 @@ internal object EntryUiMapper {
     private const val NO_CATEGORY_ICON = "block"
     private const val PICKER_SLOTS = 7
 
-    fun ready(draft: EntryDraft, data: EntryData, isEdit: Boolean, dayConverted: Money?, today: LocalDate): EntryUiState.Ready {
+    fun ready(draft: EntryDraft, data: EntryData, isEdit: Boolean, dayConverted: Money?, today: LocalDate, keypadVisible: Boolean): EntryUiState.Ready {
         val from = data.accounts.firstOrNull { it.id == draft.accountId }
         val to = if (draft.kind == EntryKind.Transfer) data.accounts.firstOrNull { it.id == draft.toAccountId } else null
         val isFx = from != null && to != null && from.currency != to.currency
@@ -73,6 +73,7 @@ internal object EntryUiMapper {
             from = fromField(draft, from, isFx, data.balances),
             to = to?.takeIf { isFx }?.let { toField(draft.toAmount, it) },
             focused = if (isFx) draft.focusedField else AmountSlot.From,
+            keypadVisible = keypadVisible,
             fromAccounts = ordered.map { chip(it, it.id == draft.accountId) },
             toAccounts = ordered.map { chip(it, it.id == draft.toAccountId) },
             fromAccountName = from?.name.orEmpty(),

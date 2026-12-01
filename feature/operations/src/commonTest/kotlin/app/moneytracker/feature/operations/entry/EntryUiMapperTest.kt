@@ -45,7 +45,7 @@ class EntryUiMapperTest {
         val expected = "Возврат — в конверт «Food»"
 
         // Do
-        val actual = EntryUiMapper.ready(draft, data, false, null, date).refundNote
+        val actual = EntryUiMapper.ready(draft, data, false, null, date, true).refundNote
 
         // Check
         assertEquals(expected, actual)
@@ -56,7 +56,7 @@ class EntryUiMapperTest {
         // Prepare
         val draft = incomeDraft.copy(categoryId = salaryId)
         // Do
-        val actual = EntryUiMapper.ready(draft, data, false, null, date).refundNote
+        val actual = EntryUiMapper.ready(draft, data, false, null, date, true).refundNote
 
         // Check
         assertNull(actual)

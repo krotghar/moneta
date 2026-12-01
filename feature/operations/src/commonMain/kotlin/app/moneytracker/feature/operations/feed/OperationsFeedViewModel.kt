@@ -19,6 +19,7 @@ import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.Operation
 import app.moneytracker.core.model.operation.OperationDetails
+import app.moneytracker.core.model.operation.OperationId
 import app.moneytracker.core.model.payee.Payee
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.CategoryRepository
@@ -31,6 +32,7 @@ import app.moneytracker.core.model.tag.Tag
 import app.moneytracker.core.model.tag.TagId
 import app.moneytracker.core.rates.RateConverter
 import app.moneytracker.core.rates.RatesCalendar
+import app.moneytracker.feature.operations.deletion.OperationDeletion
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -81,6 +83,7 @@ internal class OperationsFeedViewModel(
     private val clock: Clock,
     planned: PlannedOperationsSource,
     today: TodaySource,
+    private val deletion: OperationDeletion,
 ) : ViewModel() {
     /** The filter and the page limit change together: a new filter starts from the first page. */
     private data class Query(val filter: FeedFilter, val limit: Int)
@@ -108,6 +111,8 @@ internal class OperationsFeedViewModel(
             if (latest.filter != current) null else content(current, filtered, allOperations, ref, plannedList, day, latest.limit)
         }.filterNotNull()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), FeedUiState.Loading)
+
+    fun delete(id: OperationId) = deletion.delete(id)
 
     /** `null` — all time. */
     fun setMonth(month: YearMonth?) = setFilter { it.copy(month = month) }

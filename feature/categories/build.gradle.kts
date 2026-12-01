@@ -4,6 +4,9 @@ plugins {
 
 kotlin {
     sourceSets {
+        commonMain.dependencies {
+            implementation(libs.androidx.navigationevent.compose)
+        }
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
         }

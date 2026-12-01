@@ -41,6 +41,8 @@ internal sealed interface EntryUiState {
         /** Second field, only for a transfer between currencies. */
         val to: AmountFieldUi?,
         val focused: AmountSlot,
+        /** The keypad is shown (a new operation: at once, an edit: after a touch on the amount). */
+        val keypadVisible: Boolean,
         /** Accounts of the «Откуда» row (the only row of an expense or an income). */
         val fromAccounts: List<AccountChipUi>,
         val toAccounts: List<AccountChipUi>,

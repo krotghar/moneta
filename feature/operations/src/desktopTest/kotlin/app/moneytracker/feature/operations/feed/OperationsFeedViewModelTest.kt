@@ -25,7 +25,10 @@ import app.moneytracker.core.model.repository.ExchangeRateRepository
 import app.moneytracker.core.model.repository.SettingsRepository
 import app.moneytracker.core.model.repository.OperationRepository
 import app.moneytracker.core.rates.di.ratesModule
+import app.moneytracker.feature.operations.deletion.RepositoryOperationDeletion
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -47,6 +50,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -74,6 +78,7 @@ class OperationsFeedViewModelTest {
     private val accounts = koin.get<AccountRepository>()
     private val categories = koin.get<CategoryRepository>()
     private val operations = koin.get<OperationRepository>()
+    private val deletion = RepositoryOperationDeletion(operations, CoroutineScope(SupervisorJob() + dispatcher))
     private val clock = object : Clock {
         override fun now(): Instant = Instant.parse("2026-11-30T08:00:00Z")
     }
@@ -101,6 +106,7 @@ class OperationsFeedViewModelTest {
         clock = clock,
         planned = NoPlannedOperations,
         today = { day },
+        deletion = deletion,
     )
 
     @Test
@@ -422,5 +428,79 @@ class OperationsFeedViewModelTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation is deleted from the feed EXPECT it leaves the days while the other stays`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val removed = operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 2_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(2_000L)
+
+        // Do
+        viewModel.delete(removed)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN planned operation is deleted from the feed EXPECT planned block gone`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val future = operations.create(OperationInput(december25, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.delete(future)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).planned
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN deletion is undone EXPECT the operation is back in the days`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.delete(id)
+        advanceUntilIdle()
+        val expected = listOf(1_000L)
+
+        // Do
+        deletion.undo(id)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation is deleted from the feed EXPECT its id pending in the deletion`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+
+        // Do
+        viewModel.delete(id)
+        advanceUntilIdle()
+
+        // Check
+        assertEquals(id, deletion.pending.value)
     }
 }

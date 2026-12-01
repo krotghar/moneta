@@ -22,11 +22,14 @@ import app.moneytracker.core.model.repository.TagRepository
 import app.moneytracker.core.rates.Conversion
 import app.moneytracker.core.rates.RateConverter
 import app.moneytracker.core.rates.RateTable
+import app.moneytracker.feature.operations.deletion.RepositoryOperationDeletion
 import app.moneytracker.feature.operations.entry.logic.AmountSlot
 import app.moneytracker.feature.operations.entry.logic.CategoryMode
 import app.moneytracker.feature.operations.entry.logic.EntryKind
 import app.moneytracker.feature.operations.picker.PayeePick
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -87,6 +90,7 @@ class EntryViewModelTest {
     private val operations = application.koin.get<OperationRepository>()
     private val payees = application.koin.get<PayeeRepository>()
     private val tags = application.koin.get<TagRepository>()
+    private val deletion = RepositoryOperationDeletion(operations, CoroutineScope(SupervisorJob() + dispatcher))
 
     @BeforeTest
     fun setUp() {
@@ -106,7 +110,7 @@ class EntryViewModelTest {
         accounts.create(cashInput)
         val food = categories.create(foodInput)
         categories.create(taxiInput)
-        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         backgroundScope.launch { viewModel.state.collect {} }
         val expected = card to food.value.toString()
 
@@ -124,7 +128,7 @@ class EntryViewModelTest {
         // Prepare
         val card = accounts.create(cardInput)
         val food = categories.create(foodInput)
-        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         val expected = listOf(OperationInput(today, OperationDetails.Expense(card, 1_840_000, food, null), null, emptySet()))
@@ -144,7 +148,7 @@ class EntryViewModelTest {
         // Prepare
         val card = accounts.create(cardInput)
         val usd = accounts.create(usdInput)
-        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         val expected = listOf(OperationDetails.Transfer(usd, 50_000, card, 19_375_000, null))
@@ -169,7 +173,7 @@ class EntryViewModelTest {
         // Prepare
         val card = accounts.create(cardInput)
         val usd = accounts.create(usdInput)
-        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         val expected = "По курсу дня вышло бы 777 ֏"
@@ -192,7 +196,7 @@ class EntryViewModelTest {
         val card = accounts.create(cardInput)
         val deposit = accounts.create(depositInput)
         categories.create(foodInput)
-        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         val expected = listOf(OperationDetails.Transfer(card, 500_000, deposit, 500_000, null))
@@ -215,7 +219,7 @@ class EntryViewModelTest {
         val card = accounts.create(cardInput)
         val deposit = accounts.create(depositInput)
         categories.create(foodInput)
-        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         val expected = CategoryMode.None
@@ -238,7 +242,7 @@ class EntryViewModelTest {
         categories.create(foodInput)
         val taxi = categories.create(taxiInput)
         val shop = payees.create("Shop")
-        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         val expected = taxi.value.toString()
@@ -258,7 +262,7 @@ class EntryViewModelTest {
         val card = accounts.create(cardInput)
         val food = categories.create(foodInput)
         val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 1_840_000, food, null), "milk", emptySet()))
-        val viewModel = EntryViewModel(id, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(id, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         val expected = OperationInput(today, OperationDetails.Expense(card, 50_000, food, null), "milk", emptySet())
@@ -275,19 +279,19 @@ class EntryViewModelTest {
     }
 
     @Test
-    fun `WHEN existing operation deleted EXPECT record gone and screen closed`() = runTest(dispatcher) {
+    fun `WHEN existing operation deleted EXPECT deletion pending, record removed and screen closed`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 1_840_000, null, null), null, emptySet()))
-        val viewModel = EntryViewModel(id, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(id, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
-        val expected = 0 to Unit
+        val expected = Triple(id, 0, Unit)
 
         // Do
         viewModel.delete()
         advanceUntilIdle()
-        val actual = operations.observeOperations().first().size to viewModel.closed.first()
+        val actual = Triple(deletion.pending.value, operations.observeOperations().first().size, viewModel.closed.first())
 
         // Check
         assertEquals(expected, actual)
@@ -297,7 +301,7 @@ class EntryViewModelTest {
     fun `WHEN saved without amount EXPECT message and nothing created`() = runTest(dispatcher) {
         // Prepare
         accounts.create(cardInput)
-        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         val expected = "Введите сумму" to 0
@@ -316,7 +320,7 @@ class EntryViewModelTest {
         // Prepare
         accounts.create(cardInput)
         val food = categories.create(foodInput)
-        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         categories.delete(food)
@@ -337,7 +341,7 @@ class EntryViewModelTest {
     fun `WHEN saved twice in a row EXPECT one operation and one closed event`() = runTest(dispatcher) {
         // Prepare
         accounts.create(cardInput)
-        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         val closedEvents = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.closed.collect { closedEvents.add(it) } }
         backgroundScope.launch { viewModel.state.collect {} }
@@ -362,7 +366,7 @@ class EntryViewModelTest {
         // Prepare
         val usd = accounts.create(usdInput)
         val jpy = accounts.create(jpyInput)
-        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         viewModel.selectAccount(usd)
@@ -376,5 +380,91 @@ class EntryViewModelTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new entry opened EXPECT keypad visible`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
+        backgroundScope.launch { viewModel.state.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).keypadVisible
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN existing operation opened EXPECT keypad hidden`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(id, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
+        backgroundScope.launch { viewModel.state.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).keypadVisible
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN keypad opened for existing operation EXPECT keypad visible`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(id, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.openKeypad()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).keypadVisible
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN keypad closed after it was opened EXPECT keypad hidden`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(id, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.openKeypad()
+
+        // Do
+        viewModel.closeKeypad()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).keypadVisible
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN field of existing operation focused EXPECT keypad visible`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(id, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.focus(AmountSlot.To)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).keypadVisible
+
+        // Check
+        assertEquals(true, actual)
     }
 }

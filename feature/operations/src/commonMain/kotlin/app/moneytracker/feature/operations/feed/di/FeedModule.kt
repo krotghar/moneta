@@ -10,5 +10,5 @@ import org.koin.dsl.module
 internal val feedModule: Module = module {
     // Replaced by recurring operations (3.1).
     single<PlannedOperationsSource> { NoPlannedOperations }
-    viewModel { OperationsFeedViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { OperationsFeedViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 }

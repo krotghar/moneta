@@ -2,6 +2,7 @@ package app.moneytracker.feature.accounts.list
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,12 +23,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import app.moneytracker.core.designsystem.component.AccountRow
 import app.moneytracker.core.designsystem.component.Amount
 import app.moneytracker.core.designsystem.component.AmountKind
 import app.moneytracker.core.designsystem.component.ButtonVariant
+import app.moneytracker.core.designsystem.component.FabMenuItem
 import app.moneytracker.core.designsystem.component.ListHeader
 import app.moneytracker.core.designsystem.component.MtButton
+import app.moneytracker.core.designsystem.component.MtFabMenu
 import app.moneytracker.core.designsystem.format.AmountSign
 import app.moneytracker.core.designsystem.format.currencySymbol
 import app.moneytracker.core.designsystem.format.formatAmount
@@ -39,10 +45,10 @@ import app.moneytracker.core.designsystem.theme.withCurrencyGlyphs
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.navigation.AccountEditorRoute
 import app.moneytracker.core.navigation.Navigator
+import app.moneytracker.core.navigation.OperationEditorRoute
 import app.moneytracker.feature.accounts.logic.AccountGroup
 import app.moneytracker.feature.accounts.logic.AccountItem
 import app.moneytracker.feature.accounts.logic.AccountsSummary
-import app.moneytracker.feature.accounts.ui.HeaderIconButton
 import org.koin.compose.viewmodel.koinViewModel
 
 internal const val OFF_BUDGET_LABEL = "вне бюджета"
@@ -51,11 +57,27 @@ internal const val OFF_BUDGET_LABEL = "вне бюджета"
 fun AccountsScreen(navigator: Navigator) {
     val viewModel = koinViewModel<AccountsViewModel>()
     val state by viewModel.state.collectAsState()
-    AccountsContent(
-        state = state,
-        onAdd = { navigator.navigateTo(AccountEditorRoute()) },
-        onOpen = { navigator.navigateTo(AccountEditorRoute(it.value.toString())) },
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = menuExpanded,
+        onBackCompleted = { menuExpanded = false },
     )
+    Box(Modifier.fillMaxSize()) {
+        AccountsContent(
+            state = state,
+            onAdd = { navigator.navigateTo(AccountEditorRoute()) },
+            onOpen = { navigator.navigateTo(AccountEditorRoute(it.value.toString())) },
+        )
+        MtFabMenu(
+            expanded = menuExpanded,
+            onExpandedChange = { menuExpanded = it },
+            items = listOf(
+                FabMenuItem("Операция", "receipt_long") { navigator.navigateTo(OperationEditorRoute()) },
+                FabMenuItem("Счёт", "account_balance_wallet") { navigator.navigateTo(AccountEditorRoute()) },
+            ),
+        )
+    }
 }
 
 @Composable
@@ -67,7 +89,6 @@ private fun AccountsContent(state: AccountsUiState, onAdd: () -> Unit, onOpen: (
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Счета", style = MoneyTrackerTheme.typography.headlineSmall, color = colors.onSurface, modifier = Modifier.weight(1f))
-            HeaderIconButton("add", "Добавить счёт", onAdd)
         }
         when (state) {
             AccountsUiState.Loading -> Unit

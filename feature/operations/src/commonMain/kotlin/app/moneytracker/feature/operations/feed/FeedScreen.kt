@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,7 +22,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,6 +41,7 @@ import app.moneytracker.core.designsystem.component.ListHeader
 import app.moneytracker.core.designsystem.component.MtFilterChip
 import app.moneytracker.core.designsystem.component.OperationRow
 import app.moneytracker.core.designsystem.component.PlannedOperationRow
+import app.moneytracker.core.designsystem.icon.MtIcon
 import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.designsystem.theme.Spacing
 import app.moneytracker.core.model.account.AccountId
@@ -61,6 +67,7 @@ internal fun FeedRoute(navigator: Navigator) {
         onCategory = viewModel::setCategory,
         onTag = viewModel::setTag,
         onLoadMore = viewModel::loadMore,
+        onDelete = viewModel::delete,
     )
 }
 
@@ -73,6 +80,7 @@ private fun FeedScreen(
     onCategory: (CategoryId?) -> Unit,
     onTag: (TagId?) -> Unit,
     onLoadMore: () -> Unit,
+    onDelete: (OperationId) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = Spacing.space4), contentAlignment = Alignment.CenterStart) {
@@ -82,7 +90,7 @@ private fun FeedScreen(
             FeedUiState.Loading -> Unit
             is FeedUiState.Content -> {
                 FilterChips(state, onMonth, onAccount, onCategory, onTag)
-                FeedList(state, onOpen, onLoadMore)
+                FeedList(state, onOpen, onLoadMore, onDelete)
             }
         }
     }
@@ -134,7 +142,7 @@ private fun <T : Any> FilterChip(
 }
 
 @Composable
-private fun FeedList(state: FeedUiState.Content, onOpen: (OperationId) -> Unit, onLoadMore: () -> Unit) {
+private fun FeedList(state: FeedUiState.Content, onOpen: (OperationId) -> Unit, onLoadMore: () -> Unit, onDelete: (OperationId) -> Unit) {
     val planned = state.planned
     if (state.isEmpty && planned == null) {
         EmptyFeed(state.emptyTitle)
@@ -162,37 +170,77 @@ private fun FeedList(state: FeedUiState.Content, onOpen: (OperationId) -> Unit, 
             items(planned.rows, key = { "planned-${it.id}" }) { item ->
                 val operationId = item.operationId
                 // Recurring rows get their actions with recurring operations (3.1); until then they only show.
-                PlannedOperationRow(
-                    title = item.title,
-                    subtitle = item.subtitle,
-                    icon = item.icon,
-                    badge = item.badge,
-                    amount = item.amount,
-                    onClick = { if (operationId != null) onOpen(operationId) },
-                    onSkip = null,
-                    onPost = null,
-                    amountKind = item.amountKind,
-                )
+                SwipeToDelete(enabled = operationId != null, onDelete = { if (operationId != null) onDelete(operationId) }) {
+                    PlannedOperationRow(
+                        title = item.title,
+                        subtitle = item.subtitle,
+                        icon = item.icon,
+                        badge = item.badge,
+                        amount = item.amount,
+                        onClick = { if (operationId != null) onOpen(operationId) },
+                        onSkip = null,
+                        onPost = null,
+                        amountKind = item.amountKind,
+                    )
+                }
             }
         }
         state.days.forEach { day ->
             item(key = "day-${day.header}") { ListHeader(title = day.header) }
             items(day.rows, key = { it.operationId.value.toString() }) { row ->
-                OperationRow(
-                    title = row.title,
-                    subtitle = row.subtitle,
-                    avatar = row.avatar,
-                    amount = row.amount,
-                    amountKind = row.amountKind,
-                    onClick = { onOpen(row.operationId) },
-                    secondaryAmount = row.secondary,
-                    secondaryPrefix = row.secondaryPrefix,
-                    subtitleIcon = row.subtitleIcon,
-                    tags = row.tags,
-                )
+                SwipeToDelete(enabled = true, onDelete = { onDelete(row.operationId) }) {
+                    OperationRow(
+                        title = row.title,
+                        subtitle = row.subtitle,
+                        avatar = row.avatar,
+                        amount = row.amount,
+                        amountKind = row.amountKind,
+                        onClick = { onOpen(row.operationId) },
+                        secondaryAmount = row.secondary,
+                        secondaryPrefix = row.secondaryPrefix,
+                        subtitleIcon = row.subtitleIcon,
+                        tags = row.tags,
+                    )
+                }
             }
         }
         item(key = "fab-space") { Spacer(Modifier.height(88.dp)) }
+    }
+}
+
+/** Swipe to the left deletes the row (the snackbar «Вернуть» is shown by the app shell); [enabled] off — no swipe. */
+@Composable
+private fun SwipeToDelete(enabled: Boolean, onDelete: () -> Unit, content: @Composable () -> Unit) {
+    if (!enabled) {
+        content()
+        return
+    }
+    val colors = MoneyTrackerTheme.colors
+    val currentOnDelete by rememberUpdatedState(onDelete)
+    // Not saved: a row that comes back after «Вернуть» is a new composition and starts settled.
+    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+    val swipeState = remember {
+        SwipeToDismissBoxState(
+            initialValue = SwipeToDismissBoxValue.Settled,
+            positionalThreshold = threshold,
+        )
+    }
+    SwipeToDismissBox(
+        state = swipeState,
+        onDismiss = { currentOnDelete() },
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            Row(
+                Modifier.fillMaxSize().background(colors.errorContainer).padding(end = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MtIcon("delete", tint = colors.onErrorContainer)
+                Text("Удалить", style = MoneyTrackerTheme.typography.labelLarge, color = colors.onErrorContainer)
+            }
+        },
+    ) {
+        Box(Modifier.background(colors.surface)) { content() }
     }
 }
 

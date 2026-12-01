@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,16 +35,22 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import app.moneytracker.core.designsystem.component.DialogSystemBars
 import app.moneytracker.core.designsystem.component.ButtonVariant
 import app.moneytracker.core.designsystem.component.CategoryAvatar
+import app.moneytracker.core.designsystem.component.FabMenuItem
 import app.moneytracker.core.designsystem.component.MtButton
+import app.moneytracker.core.designsystem.component.MtFabMenu
 import app.moneytracker.core.designsystem.component.MtSegmentedButton
 import app.moneytracker.core.designsystem.component.MtTagChip
 import app.moneytracker.core.designsystem.icon.MtIcon
@@ -89,22 +96,19 @@ internal fun CategoriesScreen(
     val snackbar = remember { SnackbarHostState() }
     var sheet by remember { mutableStateOf<SheetRequest?>(null) }
     var tagDialog by remember { mutableStateOf<TagDialogRequest?>(null) }
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = menuExpanded,
+        onBackCompleted = { menuExpanded = false },
+    )
     val colors = MoneyTrackerTheme.colors
     Box(Modifier.fillMaxSize().background(colors.surface)) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(
                 title = "Категории и метки",
                 onBack = onBack,
-                actionIcon = "add",
-                actionDescription = "Добавить",
-                onAction = {
-                    when (state.segment) {
-                        CategorySegment.Tags -> tagDialog = TagDialogRequest(null)
-                        CategorySegment.Incomes -> sheet = SheetRequest(null, CategoryKind.INCOME)
-                        CategorySegment.Expenses -> sheet = SheetRequest(null, CategoryKind.EXPENSE)
-                    }
-                },
             )
             MtSegmentedButton(
                 options = segmentOptions,
@@ -123,9 +127,20 @@ internal fun CategoriesScreen(
                     )
                 }
                 TagsBlock(state.tags) { tagDialog = TagDialogRequest(it) }
+                Spacer(Modifier.height(88.dp))
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        MtFabMenu(
+            expanded = menuExpanded,
+            onExpandedChange = { menuExpanded = it },
+            items = listOf(
+                FabMenuItem("Метка", "sell") { tagDialog = TagDialogRequest(null) },
+                FabMenuItem("Категория", "category") {
+                    sheet = SheetRequest(null, if (state.segment == CategorySegment.Incomes) CategoryKind.INCOME else CategoryKind.EXPENSE)
+                },
+            ),
+        )
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 96.dp))
     }
     sheet?.let { request ->
         CategorySheet(request, onDismiss = { sheet = null })
@@ -294,6 +309,13 @@ private fun TagDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название") }, singleLine = true)
+                if (tag == null) {
+                    Text(
+                        "Цвет метки подберётся сам.",
+                        style = MoneyTrackerTheme.typography.bodySmall,
+                        color = MoneyTrackerTheme.colors.onSurfaceVariant,
+                    )
+                }
                 if (tag != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
                         MtButton(if (tag.archived) "Показать" else "Скрыть", { onToggleArchived(tag) }, variant = ButtonVariant.Text)
@@ -302,7 +324,7 @@ private fun TagDialog(
                 }
             }
         },
-        confirmButton = { MtButton("Сохранить", { onSave(name) }, variant = ButtonVariant.Text) },
+        confirmButton = { MtButton(if (tag == null) "Создать" else "Сохранить", { onSave(name) }, variant = ButtonVariant.Text) },
         dismissButton = { MtButton("Отмена", onDismiss, variant = ButtonVariant.Text) },
     )
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
@@ -31,7 +30,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import app.moneytracker.core.designsystem.component.ButtonVariant
 import app.moneytracker.core.designsystem.component.CategoryAvatar
 import app.moneytracker.core.designsystem.component.MtButton
 import app.moneytracker.core.designsystem.component.MtSegmentedButton
@@ -52,10 +50,14 @@ private val kinds = listOf(CategoryKind.EXPENSE, CategoryKind.INCOME, CategoryKi
 
 /** Category form shared by the editor screen and the bottom sheet of the categories screen. */
 @Composable
-internal fun CategoryFormContent(state: CategoryEditorState.Ready, viewModel: CategoryEditorViewModel, modifier: Modifier = Modifier) {
+internal fun CategoryFormContent(
+    state: CategoryEditorState.Ready,
+    viewModel: CategoryEditorViewModel,
+    modifier: Modifier = Modifier,
+    showSaveButton: Boolean = true,
+) {
     val colors = MoneyTrackerTheme.colors
     val form = state.form
-    var confirmDelete by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().padding(horizontal = Spacing.space4), verticalArrangement = Arrangement.spacedBy(Spacing.space4)) {
         OutlinedTextField(
             value = form.name,
@@ -108,21 +110,7 @@ internal fun CategoryFormContent(state: CategoryEditorState.Ready, viewModel: Ca
             Text("В архиве", style = MoneyTrackerTheme.typography.bodyLarge, color = colors.onSurface, modifier = Modifier.weight(1f))
             Switch(checked = form.archived, onCheckedChange = viewModel::setArchived)
         }
-        MtButton("Сохранить", viewModel::save, Modifier.fillMaxWidth())
-        if (state.isEdit) {
-            MtButton("Удалить", { confirmDelete = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Text, icon = "delete", contentColor = colors.error)
-        }
-    }
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Удалить категорию?") },
-            text = { Text("Категорию без операций и подкатегорий можно удалить. Иначе отправьте её в архив.") },
-            confirmButton = {
-                MtButton("Удалить", { confirmDelete = false; viewModel.delete() }, variant = ButtonVariant.Text, contentColor = colors.error)
-            },
-            dismissButton = { MtButton("Отмена", { confirmDelete = false }, variant = ButtonVariant.Text) },
-        )
+        if (showSaveButton) MtButton("Сохранить", viewModel::save, Modifier.fillMaxWidth())
     }
 }
 

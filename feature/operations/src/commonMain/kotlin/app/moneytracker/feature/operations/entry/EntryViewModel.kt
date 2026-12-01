@@ -21,6 +21,7 @@ import app.moneytracker.core.model.tag.TagId
 import app.moneytracker.core.rates.Conversion
 import app.moneytracker.core.rates.RateConverter
 import app.moneytracker.core.rates.RatesCalendar
+import app.moneytracker.feature.operations.deletion.OperationDeletion
 import app.moneytracker.feature.operations.entry.logic.AmountResult
 import app.moneytracker.feature.operations.entry.logic.AmountSlot
 import app.moneytracker.feature.operations.entry.logic.CategoryMode
@@ -60,6 +61,7 @@ internal class EntryViewModel(
     tags: TagRepository,
     private val rateConverter: RateConverter,
     private val clock: Clock,
+    private val deletion: OperationDeletion,
 ) : ViewModel() {
 
     private sealed interface Load {
@@ -75,6 +77,7 @@ internal class EntryViewModel(
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
     private val load = MutableStateFlow<Load>(Load.Loading)
     private val draft = MutableStateFlow<EntryDraft?>(null)
+    private val keypad = MutableStateFlow(operationId == null)
     private var busy = false
 
     private val data: StateFlow<EntryData?> = combine(
@@ -105,7 +108,7 @@ internal class EntryViewModel(
         }
     }
 
-    val state: StateFlow<EntryUiState> = combine(load, draft, data, dayConverted) { loadState, current, loaded, converted ->
+    val state: StateFlow<EntryUiState> = combine(load, draft, data, dayConverted, keypad) { loadState, current, loaded, converted, keypadVisible ->
         when (loadState) {
             Load.Loading -> EntryUiState.Loading
             Load.NotFound -> EntryUiState.NotFound
@@ -114,7 +117,7 @@ internal class EntryViewModel(
                 if (current == null || loaded == null) {
                     EntryUiState.Loading
                 } else {
-                    EntryUiMapper.ready(current, loaded, operationId != null, converted, today())
+                    EntryUiMapper.ready(current, loaded, operationId != null, converted, today(), keypadVisible)
                 }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EntryUiState.Loading)
@@ -171,7 +174,18 @@ internal class EntryViewModel(
         if (effectiveSlot(old, loaded) == AmountSlot.From) old.copy(amount = old.amount.cleared()) else old.copy(toAmount = old.toAmount.cleared())
     }
 
-    fun focus(slot: AmountSlot) = change { old, _ -> old.copy(focusedField = slot) }
+    fun openKeypad() {
+        keypad.value = true
+    }
+
+    fun closeKeypad() {
+        keypad.value = false
+    }
+
+    fun focus(slot: AmountSlot) {
+        keypad.value = true
+        change { old, _ -> old.copy(focusedField = slot) }
+    }
 
     fun selectAccount(id: AccountId) = change { old, loaded ->
         if (old.accountId == id) return@change old
@@ -225,7 +239,9 @@ internal class EntryViewModel(
     fun delete() {
         val id = operationId ?: return
         if (busy) return
-        run(failure = { "Не удалось удалить операцию" }) { operations.delete(id) }
+        busy = true
+        deletion.delete(id)
+        viewModelScope.launch { closedChannel.send(Unit) }
     }
 
     private fun run(failure: (DomainException) -> String, action: suspend () -> Unit) {
