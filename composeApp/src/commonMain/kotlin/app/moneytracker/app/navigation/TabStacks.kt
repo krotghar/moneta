@@ -7,12 +7,13 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import app.moneytracker.core.navigation.CurrencyCalculatorRoute
 import app.moneytracker.core.navigation.ImportRoute
 import app.moneytracker.core.navigation.OperationEditorRoute
 
 internal const val FIRST_TAB = 0
 
-private val barlessRoutes = listOf(OperationEditorRoute::class, ImportRoute::class)
+private val barlessRoutes = listOf(OperationEditorRoute::class, ImportRoute::class, CurrencyCalculatorRoute::class)
 
 /**
  * The bottom bar tabs, each with its own back stack in its own [NavHostController]: switching tabs keeps every

@@ -37,6 +37,7 @@ import app.moneytracker.core.designsystem.component.EnvelopeNote
 import app.moneytracker.core.designsystem.component.EnvelopeNoteKind
 import app.moneytracker.core.designsystem.component.EnvelopeRow
 import app.moneytracker.core.designsystem.component.FieldGroup
+import app.moneytracker.core.designsystem.component.CalcKeypad
 import app.moneytracker.core.designsystem.component.Keypad
 import app.moneytracker.core.designsystem.component.LinkField
 import app.moneytracker.core.designsystem.component.ListHeader
@@ -85,7 +86,11 @@ internal val showcaseSections: List<Pair<String, @Composable ColumnScope.() -> U
     "OperationRow" to { OperationSection() },
     "AccountRow" to { AccountSection() },
     "AmountField" to { AmountFieldSection() },
-    "Keypad" to { Keypad(onKey = {}, onDone = {}, onClear = {}) },
+    "Keypad" to {
+        Keypad(onKey = {}, onDone = {}, onClear = {})
+        Caption("Калькулятор")
+        CalcKeypad(onKey = {})
+    },
     "CategoryPicker" to { CategoryPickerSection() },
     "InlineField" to { InlineFieldSection() },
     "ToAssign" to { ToAssignSection() },

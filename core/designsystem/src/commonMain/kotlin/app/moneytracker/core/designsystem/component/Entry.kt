@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -221,6 +222,83 @@ fun Keypad(
     }
 }
 
+/** Key of [CalcKeypad]. */
+sealed interface CalcKey {
+    data class Digit(val value: Int) : CalcKey {
+        init {
+            require(value in 0..9) { "Digit must be 0..9: $value" }
+        }
+    }
+
+    data object Comma : CalcKey
+    data object TripleZero : CalcKey
+    data object Plus : CalcKey
+    data object Minus : CalcKey
+    data object Times : CalcKey
+    data object Divide : CalcKey
+    data object Backspace : CalcKey
+    data object Clear : CalcKey
+    data object Equals : CalcKey
+}
+
+/** Keypad of the «Калькулятор валют» screen, 4×5: digits, `,`, `000`, `+ − × ÷`, `C`, backspace and `=` over two columns; `fillHeight` makes the five rows share the height given. */
+@Composable
+fun CalcKeypad(
+    onKey: (CalcKey) -> Unit,
+    modifier: Modifier = Modifier,
+    backspaceContentDescription: String = "Стереть",
+    fillHeight: Boolean = false,
+) {
+    CompositionLocalProvider(LocalKeysFillHeight provides fillHeight) {
+        CalcKeypadRows(onKey, modifier, backspaceContentDescription, fillHeight)
+    }
+}
+
+@Composable
+private fun CalcKeypadRows(
+    onKey: (CalcKey) -> Unit,
+    modifier: Modifier,
+    backspaceContentDescription: String,
+    fillHeight: Boolean,
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+        val rowModifier = if (fillHeight) Modifier.weight(1f) else Modifier
+        Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+            CalcDigit(1, onKey); CalcDigit(2, onKey); CalcDigit(3, onKey)
+            Key(
+                KeyStyle.Op,
+                onClick = { onKey(CalcKey.Backspace) },
+                onLongClick = { onKey(CalcKey.Clear) },
+                description = backspaceContentDescription,
+            ) { MtIcon("backspace", tint = it) }
+        }
+        Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+            CalcDigit(4, onKey); CalcDigit(5, onKey); CalcDigit(6, onKey)
+            TextKey("+", KeyStyle.Op, "Плюс") { onKey(CalcKey.Plus) }
+        }
+        Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+            CalcDigit(7, onKey); CalcDigit(8, onKey); CalcDigit(9, onKey)
+            TextKey("−", KeyStyle.Op, "Минус") { onKey(CalcKey.Minus) }
+        }
+        Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+            TextKey(",", KeyStyle.Digit) { onKey(CalcKey.Comma) }
+            CalcDigit(0, onKey)
+            TextKey("000", KeyStyle.Digit) { onKey(CalcKey.TripleZero) }
+            TextKey("×", KeyStyle.Op, "Умножить") { onKey(CalcKey.Times) }
+        }
+        Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+            Row(Modifier.weight(1f).then(if (fillHeight) Modifier.fillMaxHeight() else Modifier), horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+                TextKey("C", KeyStyle.Op, "Очистить") { onKey(CalcKey.Clear) }
+                TextKey("÷", KeyStyle.Op, "Разделить") { onKey(CalcKey.Divide) }
+            }
+            TextKey("=", KeyStyle.Done, "Посчитать") { onKey(CalcKey.Equals) }
+        }
+    }
+}
+
+/** [CalcKeypad] `fillHeight`: the keys share the height they are given instead of the fixed 56. */
+private val LocalKeysFillHeight = staticCompositionLocalOf { false }
+
 private enum class KeyStyle { Digit, Op, Done }
 
 @Composable
@@ -228,12 +306,20 @@ private fun RowScope.DigitKey(value: Int, onKey: (KeypadKey) -> Unit) =
     TextKey(value.toString(), KeyStyle.Digit) { onKey(KeypadKey.Digit(value)) }
 
 @Composable
-private fun RowScope.TextKey(label: String, style: KeyStyle, onClick: () -> Unit) {
-    Key(style, onClick = onClick) { color ->
+private fun RowScope.CalcDigit(value: Int, onKey: (CalcKey) -> Unit) =
+    TextKey(value.toString(), KeyStyle.Digit) { onKey(CalcKey.Digit(value)) }
+
+@Composable
+private fun RowScope.TextKey(label: String, style: KeyStyle, description: String? = null, onClick: () -> Unit) {
+    Key(style, onClick = onClick, description = description) { color ->
         Text(
             label,
             style = MoneyTrackerTheme.amountTypography.medium.copy(
-                fontSize = if (style == KeyStyle.Op) 22.sp else 24.sp,
+                fontSize = when (style) {
+                    KeyStyle.Op -> 22.sp
+                    KeyStyle.Done -> 28.sp
+                    KeyStyle.Digit -> 24.sp
+                },
                 lineHeight = 32.sp,
                 fontWeight = FontWeight.Medium,
             ),
@@ -260,7 +346,7 @@ private fun RowScope.Key(
     Box(
         Modifier
             .weight(1f)
-            .height(56.dp)
+            .then(if (LocalKeysFillHeight.current) Modifier.fillMaxHeight() else Modifier.height(56.dp))
             .clip(MtShapes.md)
             .background(container)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)

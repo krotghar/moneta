@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.moneytracker.core.designsystem.component.ButtonVariant
 import app.moneytracker.core.designsystem.component.ListHeader
 import app.moneytracker.core.designsystem.component.MtButton
+import app.moneytracker.core.designsystem.component.MtExtendedFab
 import app.moneytracker.core.designsystem.format.currencySymbol
 import app.moneytracker.core.designsystem.icon.MtIcon
 import app.moneytracker.core.designsystem.icon.MtIcons
@@ -47,10 +49,11 @@ import org.koin.compose.viewmodel.koinViewModel
 internal fun CurrencyRatesScreen(
     onBack: () -> Unit,
     onOpenCurrency: (CurrencyCode) -> Unit,
+    onOpenCalculator: () -> Unit,
     viewModel: CurrencyRatesViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    CurrencyRatesContent(state, onBack, viewModel::refresh, onOpenCurrency)
+    CurrencyRatesContent(state, onBack, viewModel::refresh, onOpenCurrency, onOpenCalculator)
 }
 
 /** List of tracked currencies with their rate to AMD and the refresh card on top. */
@@ -60,27 +63,36 @@ internal fun CurrencyRatesContent(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onOpenCurrency: (CurrencyCode) -> Unit,
+    onOpenCalculator: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MoneyTrackerTheme.colors
     Column(modifier.fillMaxSize().background(colors.surface)) {
         CurrencyTopBar("Курсы валют", onBack)
-        LazyColumn(Modifier.weight(1f)) {
-            item { RefreshCard(state.refresh, state.today, onRefresh) }
-            item { ListHeader("Курс к драму") }
-            if (state.rows.isEmpty()) {
-                item {
-                    Text(
-                        "Курсы нужны, когда есть счёт в другой валюте. Добавьте такой счёт — курс загрузится сам.",
-                        style = MoneyTrackerTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space2),
-                    )
+        Box(Modifier.weight(1f)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                item { RefreshCard(state.refresh, state.today, onRefresh) }
+                item { ListHeader("Курс к драму") }
+                if (state.rows.isEmpty()) {
+                    item {
+                        Text(
+                            "Курсы нужны, когда есть счёт в другой валюте. Добавьте такой счёт — курс загрузится сам.",
+                            style = MoneyTrackerTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space2),
+                        )
+                    }
+                }
+                items(state.rows, key = { it.currency.value }) { row ->
+                    RateRow(row, state.today, onClick = { onOpenCurrency(row.currency) })
                 }
             }
-            items(state.rows, key = { it.currency.value }) { row ->
-                RateRow(row, state.today, onClick = { onOpenCurrency(row.currency) })
-            }
+            MtExtendedFab(
+                "Калькулятор",
+                onOpenCalculator,
+                Modifier.align(Alignment.BottomEnd).padding(Spacing.space4),
+                icon = "calculate",
+            )
         }
     }
 }

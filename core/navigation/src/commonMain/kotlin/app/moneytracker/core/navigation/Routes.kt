@@ -36,6 +36,9 @@ data object CurrenciesRoute : Route
 data class CurrencyRatesRoute(val currencyCode: String) : Route
 
 @Serializable
+data object CurrencyCalculatorRoute : Route
+
+@Serializable
 data class BudgetRoute(val month: String? = null) : Route
 
 @Serializable

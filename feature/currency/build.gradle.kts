@@ -6,6 +6,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(projects.core.rates)
+            implementation(libs.bignum)
         }
         getByName("desktopMain").dependencies {
             implementation(compose.desktop.currentOs)

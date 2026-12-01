@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
+import app.moneytracker.core.designsystem.component.CalcKey
 import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.designsystem.theme.MtShapes
 import app.moneytracker.core.model.common.AuthorId
@@ -27,6 +28,9 @@ import app.moneytracker.core.model.rate.ExchangeRate
 import app.moneytracker.core.model.rate.ExchangeRateId
 import app.moneytracker.core.model.rate.RateSource
 import app.moneytracker.core.rates.RefreshResult
+import app.moneytracker.feature.currency.calculator.CalcExpression
+import app.moneytracker.feature.currency.calculator.buildCalculatorState
+import app.moneytracker.feature.currency.calculator.CurrencyCalculatorContent
 import app.moneytracker.feature.currency.history.CurrencyHistoryContent
 import app.moneytracker.feature.currency.history.CurrencyHistoryState
 import app.moneytracker.feature.currency.history.ManualRateError
@@ -83,18 +87,23 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
                 ),
                 today,
             ),
-            onBack = {}, onRefresh = {}, onOpenCurrency = {},
+            onBack = {}, onRefresh = {}, onOpenCurrency = {}, onOpenCalculator = {},
         )
     },
     "rates-progress" to {
-        CurrencyRatesContent(CurrencyRatesState(rows, RefreshStatus.InProgress, today), {}, {}, {})
+        CurrencyRatesContent(CurrencyRatesState(rows, RefreshStatus.InProgress, today), {}, {}, {}, {})
     },
     "rates-failed" to {
         CurrencyRatesContent(
             CurrencyRatesState(emptyList(), RefreshStatus.Finished(RefreshResult.Failed(RuntimeException())), today),
-            {}, {}, {},
+            {}, {}, {}, {},
         )
     },
+    "calc-expression" to { CalcPreview(listOf(CalcKey.Digit(1), CalcKey.Digit(0), CalcKey.Digit(0), CalcKey.Times, CalcKey.Digit(3))) },
+    "calc-result" to {
+        CalcPreview(listOf(CalcKey.Digit(1), CalcKey.Digit(0), CalcKey.Digit(0), CalcKey.Times, CalcKey.Digit(3), CalcKey.Equals))
+    },
+    "calc-div-zero" to { CalcPreview(listOf(CalcKey.Digit(5), CalcKey.Divide, CalcKey.Digit(0))) },
     "history" to {
         CurrencyHistoryContent(CurrencyHistoryState(USD, today, history, null), {}, { _, _ -> null }, {}, {})
     },
@@ -113,6 +122,18 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
         }
     },
 )
+
+private val calcRates: Map<CurrencyCode, ExchangeRate?> = rows.associate { it.currency to it.rate }
+
+/** The calculator on USD with the [keys] pressed; the state is built by the same function as in the view model. */
+@Composable
+private fun CalcPreview(keys: List<CalcKey>) {
+    val expression = keys.fold(CalcExpression()) { acc, key -> acc.press(key) }
+    CurrencyCalculatorContent(
+        buildCalculatorState(calcRates, expression, USD, today),
+        onBack = {}, onKey = {}, onSelect = {},
+    )
+}
 
 /** `./gradlew :feature:currency:run --args="<dir>"` renders the currency screens in both themes to PNG. */
 fun main(args: Array<String>) {

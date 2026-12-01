@@ -9,6 +9,7 @@ import androidx.navigation.createGraph
 import app.moneytracker.core.navigation.AccountEditorRoute
 import app.moneytracker.core.navigation.AccountsRoute
 import app.moneytracker.core.navigation.CategoriesRoute
+import app.moneytracker.core.navigation.CurrencyCalculatorRoute
 import app.moneytracker.core.navigation.ImportRoute
 import app.moneytracker.core.navigation.OperationEditorRoute
 import app.moneytracker.core.navigation.OperationsRoute
@@ -37,6 +38,7 @@ class TabStacksTest {
         composable<AccountsRoute> {}
         composable<AccountEditorRoute> {}
         composable<ImportRoute> {}
+        composable<CurrencyCalculatorRoute> {}
         composable<CategoriesRoute> {}
     }
     private val operationsTab = NavHostController().apply {
@@ -225,6 +227,18 @@ class TabStacksTest {
     fun `WHEN import is shown EXPECT the bottom bar is hidden`() {
         // Prepare
         operationsTab.navigate(ImportRoute)
+
+        // Do
+        val actual = operationsTab.currentBackStack.value.showsNavigationBar()
+
+        // Check
+        assertFalse(actual)
+    }
+
+    @Test
+    fun `WHEN currency calculator is shown EXPECT the bottom bar is hidden`() {
+        // Prepare
+        operationsTab.navigate(CurrencyCalculatorRoute)
 
         // Do
         val actual = operationsTab.currentBackStack.value.showsNavigationBar()
