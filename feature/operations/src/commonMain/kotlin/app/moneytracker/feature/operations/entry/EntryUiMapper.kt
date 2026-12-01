@@ -1,0 +1,158 @@
+package app.moneytracker.feature.operations.entry
+
+import app.moneytracker.core.designsystem.component.AmountFieldKind
+import app.moneytracker.core.designsystem.component.CategoryPickerItem
+import app.moneytracker.core.designsystem.component.TagLabel
+import app.moneytracker.core.designsystem.component.iconName
+import app.moneytracker.core.designsystem.format.AmountSign
+import app.moneytracker.core.designsystem.format.RuDates
+import app.moneytracker.core.designsystem.format.currencySymbol
+import app.moneytracker.core.designsystem.format.formatAmount
+import app.moneytracker.core.designsystem.mapping.categoryColorOf
+import app.moneytracker.core.designsystem.mapping.iconOrFallback
+import app.moneytracker.core.designsystem.mapping.tagColorOf
+import app.moneytracker.core.designsystem.theme.CategoryColor
+import app.moneytracker.core.model.account.Account
+import app.moneytracker.core.model.account.AccountId
+import app.moneytracker.core.model.category.Category
+import app.moneytracker.core.model.category.CategoryKind
+import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.money.CurrencyMinorUnits
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.operation.Operation
+import app.moneytracker.core.model.payee.Payee
+import app.moneytracker.core.model.tag.Tag
+import app.moneytracker.feature.operations.entry.logic.AmountExpression
+import app.moneytracker.feature.operations.entry.logic.AmountResult
+import app.moneytracker.feature.operations.entry.logic.AmountSlot
+import app.moneytracker.feature.operations.entry.logic.CategoryMode
+import app.moneytracker.feature.operations.entry.logic.CategoryRule
+import app.moneytracker.feature.operations.entry.logic.EntryDefaults
+import app.moneytracker.feature.operations.entry.logic.EntryDraft
+import app.moneytracker.feature.operations.entry.logic.EntryKind
+import app.moneytracker.feature.operations.entry.logic.TransferRate
+import kotlinx.datetime.LocalDate
+
+/** Everything the entry screen reads from the repositories. */
+internal data class EntryData(
+    val accounts: List<Account>,
+    val operations: List<Operation>,
+    val categories: List<Category>,
+    val payees: List<Payee>,
+    val tags: List<Tag>,
+    val balances: Map<AccountId, Money>,
+)
+
+internal object EntryUiMapper {
+
+    const val NO_CATEGORY_KEY = "none"
+    private const val NO_CATEGORY_NAME = "Без категории"
+    private const val NO_CATEGORY_ICON = "block"
+    private const val PICKER_SLOTS = 7
+
+    fun ready(draft: EntryDraft, data: EntryData, isEdit: Boolean, dayConverted: Money?, today: LocalDate): EntryUiState.Ready {
+        val from = data.accounts.firstOrNull { it.id == draft.accountId }
+        val to = if (draft.kind == EntryKind.Transfer) data.accounts.firstOrNull { it.id == draft.toAccountId } else null
+        val isFx = from != null && to != null && from.currency != to.currency
+        val mode = CategoryRule.modeFor(draft.kind, from, to)
+        val keep = setOfNotNull(draft.accountId, draft.toAccountId)
+        val ordered = EntryDefaults.orderedAccounts(data.accounts, data.operations, keep)
+        val fromMinorDigits = from?.let { CurrencyMinorUnits.of(it.currency) } ?: 0
+        val toMinorDigits = to?.let { CurrencyMinorUnits.of(it.currency) } ?: 0
+        val toMoney = to?.let { (draft.toAmount.evaluate(toMinorDigits) as? AmountResult.Value)?.let { v -> Money(v.minor, to.currency) } }
+        val fromMoney = from?.let { (draft.amount.evaluate(fromMinorDigits) as? AmountResult.Value)?.let { v -> Money(v.minor, from.currency) } }
+
+        return EntryUiState.Ready(
+            isEdit = isEdit,
+            title = if (isEdit) "Изменить операцию" else "Новая операция",
+            date = draft.date,
+            dateChip = RuDates.dateChip(draft.date, today),
+            kind = draft.kind,
+            kindIndex = draft.kind.ordinal,
+            isFx = isFx,
+            from = fromField(draft, from, isFx, data.balances),
+            to = to?.takeIf { isFx }?.let { toField(draft.toAmount, it) },
+            focused = if (isFx) draft.focusedField else AmountSlot.From,
+            fromAccounts = ordered.map { chip(it, it.id == draft.accountId) },
+            toAccounts = ordered.map { chip(it, it.id == draft.toAccountId) },
+            fromAccountName = from?.name.orEmpty(),
+            toAccountName = to?.name.orEmpty(),
+            rateText = if (isFx && fromMoney != null && toMoney != null) TransferRate.text(fromMoney, toMoney)?.plus(TransferRate.SUFFIX) else null,
+            dayHint = if (isFx) TransferRate.dayHint(toMoney, dayConverted) else null,
+            categoryMode = mode,
+            categoryItems = categoryItems(draft, data, mode),
+            selectedCategoryKey = selectedKey(draft, mode),
+            refundNote = refundNote(draft, data, mode),
+            selectedCategoryId = if (mode == CategoryMode.None) null else draft.categoryId,
+            showPayee = draft.kind != EntryKind.Transfer,
+            payeeName = data.payees.firstOrNull { it.id == draft.payeeId }?.name.orEmpty(),
+            hasPayee = draft.payeeId != null,
+            showTags = TAGS_ON_ENTRY,
+            tagIds = draft.tagIds,
+            tagLabels = data.tags.filter { it.id in draft.tagIds }.map { TagLabel(it.name, tagColorOf(it.id)) },
+            comment = draft.comment,
+        )
+    }
+
+    fun currencyLabel(account: Account): String {
+        val symbol = currencySymbol(account.currency)
+        return if (symbol == account.currency.value) symbol else "$symbol ${account.currency.value}"
+    }
+
+    private fun chip(account: Account, selected: Boolean) =
+        AccountChipUi(account.id, account.name, account.type.iconName(), selected)
+
+    private fun fromField(draft: EntryDraft, from: Account?, isFx: Boolean, balances: Map<AccountId, Money>): AmountFieldUi {
+        val balance = from?.let { balances[it.id] }?.let { "баланс ${formatAmount(it, AmountSign.Auto)}" }
+        val currency = from?.let(::currencyLabel).orEmpty()
+        val display = draft.amount.display
+        return when {
+            isFx -> AmountFieldUi("Списать с", balance, display, currency, AmountFieldKind.Neutral)
+            draft.kind == EntryKind.Expense -> AmountFieldUi("Сумма расхода", balance, display, currency, AmountFieldKind.Expense)
+            draft.kind == EntryKind.Income -> AmountFieldUi(
+                "Сумма дохода",
+                balance,
+                if (draft.amount == AmountExpression()) display else "+$display",
+                currency,
+                AmountFieldKind.Income,
+            )
+            else -> AmountFieldUi("Сумма перевода", "одна валюта — одна сумма", display, currency, AmountFieldKind.Neutral)
+        }
+    }
+
+    private fun toField(amount: AmountExpression, to: Account) =
+        AmountFieldUi("Зачислить на", to.currency.value, amount.display, currencyLabel(to), AmountFieldKind.Neutral)
+
+    private fun selectedKey(draft: EntryDraft, mode: CategoryMode): String? = when {
+        mode == CategoryMode.None -> null
+        draft.categoryId != null -> draft.categoryId.value.toString()
+        mode == CategoryMode.TransferOptional -> NO_CATEGORY_KEY
+        else -> null
+    }
+
+    private fun categoryItems(draft: EntryDraft, data: EntryData, mode: CategoryMode): List<CategoryPickerItem> {
+        if (mode == CategoryMode.None) return emptyList()
+        val optional = mode == CategoryMode.TransferOptional
+        val slots = if (optional) PICKER_SLOTS - 1 else PICKER_SLOTS
+        val ranked = EntryDefaults.rankCategories(data.categories, data.operations, CategoryRule.allowedKinds(mode))
+        val top = ranked.take(slots)
+        val selected = draft.categoryId?.let { id -> data.categories.firstOrNull { it.id == id } }
+        val shown = if (selected != null && top.none { it.id == selected.id }) listOf(selected) + top.take(slots - 1) else top
+        val items = shown.map(::item)
+        return if (optional) listOf(CategoryPickerItem(NO_CATEGORY_KEY, NO_CATEGORY_NAME, NO_CATEGORY_ICON, CategoryColor.Graphite)) + items else items
+    }
+
+    /** An income on an expense category returns money to its envelope (P8). */
+    private fun refundNote(draft: EntryDraft, data: EntryData, mode: CategoryMode): String? {
+        if (mode != CategoryMode.Income) return null
+        val category = data.categories.firstOrNull { it.id == draft.categoryId } ?: return null
+        return if (category.kind == CategoryKind.EXPENSE) "Возврат — в конверт «${category.name}»" else null
+    }
+
+    private fun item(category: Category) = CategoryPickerItem(
+        category.id.value.toString(),
+        category.name,
+        iconOrFallback(category.icon),
+        categoryColorOf(category.color, category.id),
+    )
+}

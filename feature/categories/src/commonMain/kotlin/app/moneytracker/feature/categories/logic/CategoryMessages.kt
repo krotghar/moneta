@@ -1,0 +1,34 @@
+package app.moneytracker.feature.categories.logic
+
+import app.moneytracker.core.model.common.DomainException
+
+/** User-facing texts of repository errors, chosen by the action and the exception type, never by its text. */
+object CategoryMessages {
+    const val ENTER_NAME = "Введите название"
+
+    fun saveCategory(error: DomainException, hasParent: Boolean): String = when (error) {
+        is DomainException.Conflict ->
+            if (hasParent) "У категории есть подкатегории — она может быть только верхнего уровня" else "Категорию нельзя изменить"
+        is DomainException.InvalidInput ->
+            if (hasParent) "Подкатегории бывают только одного уровня" else ENTER_NAME
+        is DomainException.NotFound -> "Категория уже удалена"
+    }
+
+    fun deleteCategory(error: DomainException): String = when (error) {
+        is DomainException.Conflict -> "Категорию нельзя удалить: в ней есть операции или подкатегории. Её можно отправить в архив."
+        is DomainException.NotFound -> "Категория уже удалена"
+        is DomainException.InvalidInput -> "Не удалось удалить категорию"
+    }
+
+    fun saveTag(error: DomainException): String = when (error) {
+        is DomainException.InvalidInput -> ENTER_NAME
+        is DomainException.NotFound -> "Метка уже удалена"
+        is DomainException.Conflict -> "Не удалось сохранить метку"
+    }
+
+    fun deleteTag(error: DomainException): String = when (error) {
+        is DomainException.Conflict -> "Метку нельзя удалить: она стоит на операциях. Её можно скрыть."
+        is DomainException.NotFound -> "Метка уже удалена"
+        is DomainException.InvalidInput -> "Не удалось удалить метку"
+    }
+}

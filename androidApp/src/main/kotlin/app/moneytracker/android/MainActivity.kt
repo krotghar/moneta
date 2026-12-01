@@ -1,8 +1,10 @@
 package app.moneytracker.android
 
 import android.content.Context
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.remember
@@ -18,7 +20,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             val databasePlatform = remember { AndroidDatabasePlatform(appContext) }
             val platformModules = remember { listOf(module { single<Context> { appContext } }) }
-            App(databasePlatform, platformModules)
+            App(databasePlatform, platformModules, onDarkThemeResolved = ::applySystemBars)
         }
+    }
+
+    /** The app theme may differ from the system one: the system bar icons follow the app theme. */
+    private fun applySystemBars(dark: Boolean) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+        )
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -25,10 +26,12 @@ import app.moneytracker.core.designsystem.resources.material_symbols_rounded
 import app.moneytracker.core.designsystem.resources.material_symbols_rounded_filled
 import org.jetbrains.compose.resources.Font
 
+private const val LIGATURE_WIDTH_LIMIT = 1.5f
+
 /**
  * Material Symbols Rounded icon drawn by its ligature name (`"shopping_cart"`, `"event_repeat"`), so a
  * category icon stored as a string is rendered as is. [filled] — the filled glyph (active navigation item).
- * The size is in dp and does not follow the user's font scale.
+ * A name the font has no ligature for is replaced by [fallback]. The size is in dp and does not follow the user's font scale.
  */
 @Composable
 fun MtIcon(
@@ -38,10 +41,26 @@ fun MtIcon(
     size: Dp = 24.dp,
     filled: Boolean = false,
     tint: Color = LocalContentColor.current,
+    fallback: String = "category",
 ) {
     val font = Font(if (filled) Res.font.material_symbols_rounded_filled else Res.font.material_symbols_rounded)
     val family = remember(font) { FontFamily(font) }
     val fontSize = with(LocalDensity.current) { size.toSp() }
+    val sizePx = with(LocalDensity.current) { size.toPx() }
+    val style = TextStyle(
+        color = tint,
+        fontFamily = family,
+        fontSize = fontSize,
+        lineHeight = fontSize,
+        textAlign = TextAlign.Center,
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+    )
+    val measurer = rememberTextMeasurer()
+    // A name that is not a ligature of the font is drawn as letters and is much wider than one glyph.
+    val shown = remember(name, fallback, family, fontSize) {
+        val width = measurer.measure(name, style, maxLines = 1, softWrap = false).size.width
+        if (width > sizePx * LIGATURE_WIDTH_LIMIT) fallback else name
+    }
     Box(
         modifier.size(size).clearAndSetSemantics {
             if (contentDescription != null) {
@@ -52,15 +71,8 @@ fun MtIcon(
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
-            text = name,
-            style = TextStyle(
-                color = tint,
-                fontFamily = family,
-                fontSize = fontSize,
-                lineHeight = fontSize,
-                textAlign = TextAlign.Center,
-                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
-            ),
+            text = shown,
+            style = style,
             maxLines = 1,
             softWrap = false,
         )

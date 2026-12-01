@@ -1,0 +1,44 @@
+package app.moneytracker.core.designsystem.component
+
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
+
+/** Runs [content] with the Russian locale for the Material calendar, whatever the system locale is. */
+@Composable
+internal expect fun RussianLocale(content: @Composable () -> Unit)
+
+/**
+ * Material calendar dialog in Russian (month names, headline, accessibility texts) regardless of the system
+ * locale. [confirmLabel] is the confirm button text; the dismiss button is «Отмена».
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RuDatePickerDialog(
+    initial: LocalDate,
+    onPick: (LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+    confirmLabel: String = "Готово",
+) {
+    RussianLocale {
+        val state = rememberDatePickerState(initialSelectedDateMillis = initial.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds())
+        DatePickerDialog(
+            onDismissRequest = onDismiss,
+            confirmButton = {
+                MtButton(confirmLabel, onClick = {
+                    val picked = state.selectedDateMillis?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date }
+                    if (picked != null) onPick(picked)
+                    onDismiss()
+                }, variant = ButtonVariant.Text)
+            },
+            dismissButton = { MtButton("Отмена", onClick = onDismiss, variant = ButtonVariant.Text) },
+        ) { DatePicker(state) }
+    }
+}

@@ -9,14 +9,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import app.moneytracker.core.designsystem.icon.MtIcon
 import app.moneytracker.core.designsystem.theme.Elevation
@@ -87,7 +91,12 @@ fun MtButton(
     }
 }
 
-/** FAB `+`: opens quick entry on the feed and budget screens. */
+/**
+ * FAB `+`: opens quick entry on the feed and budget screens.
+ *
+ * Built like the M3 `IconButton` of the screen headers: one `Modifier.clickable(role = Button)` node with the
+ * described icon inside, not on the M3 `FloatingActionButton`, whose click did not reach the macOS accessibility tree.
+ */
 @Composable
 fun MtFab(
     onClick: () -> Unit,
@@ -95,19 +104,20 @@ fun MtFab(
     modifier: Modifier = Modifier,
     icon: String = "add",
 ) {
-    FloatingActionButton(
-        onClick = onClick,
-        modifier = modifier.size(56.dp),
-        shape = MtShapes.lg,
-        containerColor = MoneyTrackerTheme.colors.primary,
-        contentColor = MoneyTrackerTheme.colors.onPrimary,
-        elevation = FloatingActionButtonDefaults.elevation(Elevation.level3, Elevation.level3, Elevation.level3, Elevation.level3),
+    Box(
+        modifier
+            .size(56.dp)
+            .shadow(Elevation.level3, MtShapes.lg)
+            .clip(MtShapes.lg)
+            .background(MoneyTrackerTheme.colors.primary)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        MtIcon(icon, contentDescription = contentDescription)
+        MtIcon(icon, contentDescription = contentDescription, tint = MoneyTrackerTheme.colors.onPrimary)
     }
 }
 
-/** Extended FAB «Операция» for the empty feed. */
+/** Extended FAB «Операция» for the empty feed; built like [MtFab]. */
 @Composable
 fun MtExtendedFab(
     text: String,
@@ -115,17 +125,18 @@ fun MtExtendedFab(
     modifier: Modifier = Modifier,
     icon: String = "add",
 ) {
-    ExtendedFloatingActionButton(
-        onClick = onClick,
-        modifier = modifier.height(56.dp),
-        shape = MtShapes.lg,
-        containerColor = MoneyTrackerTheme.colors.primary,
-        contentColor = MoneyTrackerTheme.colors.onPrimary,
-        elevation = FloatingActionButtonDefaults.elevation(Elevation.level3, Elevation.level3, Elevation.level3, Elevation.level3),
+    Row(
+        modifier
+            .height(56.dp)
+            .shadow(Elevation.level3, MtShapes.lg)
+            .clip(MtShapes.lg)
+            .background(MoneyTrackerTheme.colors.primary)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = Spacing.space4, end = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space3, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space3), verticalAlignment = Alignment.CenterVertically) {
-            MtIcon(icon)
-            Text(text, style = MoneyTrackerTheme.typography.labelLarge)
-        }
+        MtIcon(icon, tint = MoneyTrackerTheme.colors.onPrimary)
+        Text(text, style = MoneyTrackerTheme.typography.labelLarge, color = MoneyTrackerTheme.colors.onPrimary)
     }
 }
