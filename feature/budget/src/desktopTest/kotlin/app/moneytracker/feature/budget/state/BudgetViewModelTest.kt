@@ -107,7 +107,7 @@ class BudgetViewModelTest {
         val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, september)
 
         // Do
-        viewModel.assign(food, Money(5_000, AMD))
+        viewModel.setAllocated(food, Money(5_000, AMD))
         val actual = viewModel.errors.first()
 
         // Check
@@ -125,7 +125,7 @@ class BudgetViewModelTest {
         var actual = false
 
         // Do
-        viewModel.assign(food, Money(5_000, AMD)) { actual = true }
+        viewModel.setAllocated(food, Money(5_000, AMD)) { actual = true }
         advanceUntilIdle()
 
         // Check
@@ -144,7 +144,7 @@ class BudgetViewModelTest {
         var actual = false
 
         // Do
-        viewModel.assign(food, Money(5_000, AMD)) { actual = true }
+        viewModel.setAllocated(food, Money(5_000, AMD)) { actual = true }
         advanceUntilIdle()
 
         // Check

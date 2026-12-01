@@ -349,7 +349,7 @@ private fun EnvelopeSection() {
         note = EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход"),
     )
     EnvelopeRow("Аренда", "key", CategoryColor.Terracotta, "расход 200 000 из 200 000", amd(0), onClick = {})
-    EnvelopeRow("Отпуск", "beach_access", CategoryColor.Teal, "перенос 180 000 + 50 000", amd(230_000), onClick = {})
+    EnvelopeRow("Отпуск", "beach_access", CategoryColor.Teal, "перенос 180 000 + 50 000", amd(230_000), onClick = {}, chevron = false)
 }
 
 @Composable
@@ -368,8 +368,8 @@ private fun BreakdownSection() {
             Modifier.padding(top = Spacing.space3),
         )
         ChipRow(Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3)) {
-            MtButton("Покрыть из конверта", {}, icon = "swap_horiz")
-            MtButton("Из Свободных", {}, variant = ButtonVariant.Outlined, icon = "input")
+            MtButton("Покрыть из Свободных · 6 300", {}, icon = "input")
+            MtButton("Изменить сумму", {}, variant = ButtonVariant.Outlined, icon = "edit")
         }
     }
 }

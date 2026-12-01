@@ -26,7 +26,6 @@ import app.moneytracker.core.model.repository.OperationRepository
 import app.moneytracker.core.model.repository.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -51,7 +50,6 @@ private val october = YearMonth(2026, 10)
 private val november = YearMonth(2026, 11)
 private val december = YearMonth(2026, 12)
 private val foodInput = CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null)
-private val rentInput = CategoryInput(null, "Rent", CategoryKind.EXPENSE, false, null, null)
 private val usdCardInput = AccountInput(
     "USD card", AccountType.CARD, USD, inBudget = true, archived = false,
     startBalanceMinor = 0, startDate = LocalDate(2026, 1, 1), loanTerms = null,
@@ -99,57 +97,6 @@ class BudgetServiceTest {
     }
 
     @Test
-    fun `WHEN amount assigned to envelope EXPECT it is added to existing allocation`() = runTest(dispatcher) {
-        // Prepare
-        settings.setMainCurrency(AMD)
-        settings.setBudgetStartMonth(october)
-        val food = categories.create(foodInput)
-        budget.setAllocations(listOf(AllocationChange(food, november, Money(10_000, AMD))))
-        val expected = listOf(Money(15_000, AMD))
-
-        // Do
-        service.assign(food, november, Money(5_000, AMD))
-        val actual = budget.observeAllocations(november, november).first().map { it.amount }
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN more returned to free money than allocated EXPECT allocation becomes negative`() = runTest(dispatcher) {
-        // Prepare
-        settings.setMainCurrency(AMD)
-        settings.setBudgetStartMonth(october)
-        val food = categories.create(foodInput)
-        val expected = listOf(Money(-5_000, AMD))
-
-        // Do
-        service.returnToFree(food, november, Money(5_000, AMD))
-        val actual = budget.observeAllocations(november, november).first().map { it.amount }
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN amount moved between envelopes EXPECT one decreases and the other increases`() = runTest(dispatcher) {
-        // Prepare
-        settings.setMainCurrency(AMD)
-        settings.setBudgetStartMonth(october)
-        val food = categories.create(foodInput)
-        val rent = categories.create(rentInput)
-        budget.setAllocations(listOf(AllocationChange(food, november, Money(10_000, AMD))))
-        val expected = mapOf(food to Money(6_000, AMD), rent to Money(4_000, AMD))
-
-        // Do
-        service.move(food, rent, november, Money(4_000, AMD))
-        val actual = budget.observeAllocations(november, november).first().associate { it.categoryId to it.amount }
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
     fun `WHEN allocated amount typed EXPECT it replaces the allocation`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)
@@ -167,56 +114,28 @@ class BudgetServiceTest {
     }
 
     @Test
-    fun `WHEN assigning to month before budget start EXPECT invalid input`() = runTest(dispatcher) {
+    fun `WHEN allocating to month before budget start EXPECT invalid input`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
         val food = categories.create(foodInput)
 
         // Do
-        val action = suspend { service.assign(food, september, Money(5_000, AMD)) }
+        val action = suspend { service.setAllocated(food, september, Money(5_000, AMD)) }
 
         // Check
         assertFailsWith<DomainException.InvalidInput> { action() }
     }
 
     @Test
-    fun `WHEN assigning zero EXPECT invalid input`() = runTest(dispatcher) {
+    fun `WHEN allocating in other than main currency EXPECT invalid input`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
         val food = categories.create(foodInput)
 
         // Do
-        val action = suspend { service.assign(food, november, Money(0, AMD)) }
-
-        // Check
-        assertFailsWith<DomainException.InvalidInput> { action() }
-    }
-
-    @Test
-    fun `WHEN assigning in other than main currency EXPECT invalid input`() = runTest(dispatcher) {
-        // Prepare
-        settings.setMainCurrency(AMD)
-        settings.setBudgetStartMonth(october)
-        val food = categories.create(foodInput)
-
-        // Do
-        val action = suspend { service.assign(food, november, Money(5_000, USD)) }
-
-        // Check
-        assertFailsWith<DomainException.InvalidInput> { action() }
-    }
-
-    @Test
-    fun `WHEN moving to the same envelope EXPECT invalid input`() = runTest(dispatcher) {
-        // Prepare
-        settings.setMainCurrency(AMD)
-        settings.setBudgetStartMonth(october)
-        val food = categories.create(foodInput)
-
-        // Do
-        val action = suspend { service.move(food, food, november, Money(5_000, AMD)) }
+        val action = suspend { service.setAllocated(food, november, Money(5_000, USD)) }
 
         // Check
         assertFailsWith<DomainException.InvalidInput> { action() }
@@ -277,26 +196,6 @@ class BudgetServiceTest {
         // Do
         currentDay.value = LocalDate(2026, 12, 25)
         val actual = freeMoney.await()
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN two amounts assigned at once EXPECT both are added`() = runTest(dispatcher) {
-        // Prepare
-        settings.setMainCurrency(AMD)
-        settings.setBudgetStartMonth(october)
-        val food = categories.create(foodInput)
-        budget.setAllocations(listOf(AllocationChange(food, november, Money(10_000, AMD))))
-        val expected = listOf(Money(20_000, AMD))
-
-        // Do
-        listOf(
-            async { service.assign(food, november, Money(5_000, AMD)) },
-            async { service.assign(food, november, Money(5_000, AMD)) },
-        ).awaitAll()
-        val actual = budget.observeAllocations(november, november).first().map { it.amount }
 
         // Check
         assertEquals(expected, actual)

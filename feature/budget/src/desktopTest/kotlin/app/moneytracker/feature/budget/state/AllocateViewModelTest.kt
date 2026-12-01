@@ -133,12 +133,11 @@ class AllocateViewModelTest {
     }
 
     @Test
-    fun `WHEN money moved from the envelope after the typed amount was confirmed EXPECT row shows the moved amount and is not pending`() = runTest(dispatcher) {
+    fun `WHEN allocation changed outside after the typed amount was confirmed EXPECT row shows the outside amount and is not pending`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
         val food = categories.create(foodInput)
-        val cafe = categories.create(cafeInput)
         val viewModel = AllocateViewModel(service, categories, october)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
@@ -147,7 +146,7 @@ class AllocateViewModelTest {
         val expected = Money(3_000, AMD) to false
 
         // Do
-        service.move(food, cafe, october, Money(2_000, AMD))
+        service.setAllocated(food, october, Money(3_000, AMD))
         advanceUntilIdle()
         val row = (viewModel.state.value as AllocateUiState.Ready).rows.first { it.categoryId == food }
         val actual = row.allocated to row.pending

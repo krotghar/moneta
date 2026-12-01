@@ -42,8 +42,10 @@ import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.designsystem.theme.Spacing
 import app.moneytracker.core.designsystem.theme.withCurrencyGlyphs
 import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.money.sum
 import app.moneytracker.core.model.operation.OperationKind
+import app.moneytracker.feature.budget.state.AllocateEditor
 import app.moneytracker.feature.budget.state.BudgetUiState
 import app.moneytracker.feature.budget.state.EnvelopeUi
 import kotlinx.datetime.minusMonth
@@ -52,9 +54,12 @@ import app.moneytracker.core.designsystem.component.BreakdownLine as BreakdownRo
 
 private const val VISIBLE_OPERATIONS = 4
 
-/** Breakdown of one envelope: «Доступно», «Распределено» and «Расход» tabs and the money actions. */
+/**
+ * Breakdown of one envelope: «Доступно», «Распределено» and «Расход» tabs. [onEdit] opens the amount edit, with the
+ * amount to start from (null — as allocated); without it the sheet has no actions (in «Распределить» the row edits).
+ */
 @Composable
-internal fun EnvelopeSheet(state: BudgetUiState.Ready, categoryId: CategoryId, onMove: (MoveRequest) -> Unit) {
+internal fun EnvelopeSheet(state: BudgetUiState.Ready, categoryId: CategoryId, onEdit: ((Money?) -> Unit)?) {
     val envelope = state.envelopes.firstOrNull { it.categoryId == categoryId }
     var tab by remember { mutableIntStateOf(0) }
     BreakdownSheet(Modifier.verticalScroll(rememberScrollState())) {
@@ -75,8 +80,8 @@ internal fun EnvelopeSheet(state: BudgetUiState.Ready, categoryId: CategoryId, o
             modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
         )
         when (tab) {
-            0 -> AvailableTab(envelope, state, onShowAllocated = { tab = 1 }, onShowSpent = { tab = 2 }, onMove = onMove)
-            1 -> AllocatedTab(envelope, state)
+            0 -> AvailableTab(envelope, state, onShowAllocated = { tab = 1 }, onShowSpent = { tab = 2 }, onEdit = onEdit)
+            1 -> AllocatedTab(envelope, state, onEdit)
             else -> SpentTab(envelope, state)
         }
     }
@@ -121,7 +126,7 @@ private fun AvailableTab(
     state: BudgetUiState.Ready,
     onShowAllocated: () -> Unit,
     onShowSpent: () -> Unit,
-    onMove: (MoveRequest) -> Unit,
+    onEdit: ((Money?) -> Unit)?,
 ) {
     val main = state.mainCurrency
     val spending = envelope.activity.lines.filter { it.amount.amountMinor < 0 }
@@ -196,30 +201,30 @@ private fun AvailableTab(
             modifier = Modifier.padding(top = Spacing.space4),
         )
     }
-    val target = Endpoint.Envelope(envelope.categoryId)
+    if (onEdit == null) return
     FlowRow(
         Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4),
         horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
         verticalArrangement = Arrangement.spacedBy(Spacing.space2),
     ) {
         if (total.amountMinor < 0) {
-            MtButton("Покрыть из конверта", { onMove(MoveRequest(from = null, to = target, amountMinor = -total.amountMinor)) }, icon = "swap_horiz")
             MtButton(
-                "Из Свободных",
-                { onMove(MoveRequest(from = Endpoint.Free, to = target, amountMinor = -total.amountMinor)) },
-                variant = ButtonVariant.Outlined,
+                "Покрыть из Свободных · ${AllocateEditor.plain(-total)}",
+                { onEdit(envelope.allocated.total - total) },
                 icon = "input",
             )
-        } else {
-            MtButton("Распределить", { onMove(MoveRequest(from = Endpoint.Free, to = target)) }, icon = "input")
-            MtButton("Перекинуть", { onMove(MoveRequest(from = target, to = null)) }, variant = ButtonVariant.Outlined, icon = "swap_horiz")
-            MtButton("Забрать", { onMove(MoveRequest(from = target, to = Endpoint.Free)) }, variant = ButtonVariant.Text)
         }
+        EditAmountButton(onEdit)
     }
 }
 
 @Composable
-private fun AllocatedTab(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
+private fun EditAmountButton(onEdit: (Money?) -> Unit) {
+    MtButton("Изменить сумму", { onEdit(null) }, variant = ButtonVariant.Outlined, icon = "edit")
+}
+
+@Composable
+private fun AllocatedTab(envelope: EnvelopeUi, state: BudgetUiState.Ready, onEdit: ((Money?) -> Unit)?) {
     BreakdownTotal(envelope.allocated.total, negativeIsOver = false)
     envelope.allocated.lines.filterIsInstance<BreakdownLine.AllocationLine>().forEach { line ->
         BreakdownRow(
@@ -234,6 +239,9 @@ private fun AllocatedTab(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
         "Распределения хранятся итогом за месяц: кто и когда добавлял, не видно.",
         modifier = Modifier.padding(top = Spacing.space3),
     )
+    if (state.canEdit && onEdit != null) {
+        Row(Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4)) { EditAmountButton(onEdit) }
+    }
 }
 
 @Composable

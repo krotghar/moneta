@@ -3,6 +3,7 @@ package app.moneytracker.feature.budget.state
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneytracker.core.budget.BudgetService
+import app.moneytracker.core.budget.BudgetSnapshot
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.common.DomainException
 import app.moneytracker.core.model.money.Money
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -53,7 +55,15 @@ class BudgetViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), BudgetUiState.Loading)
 
-    /** Rejected actions, e.g. a non-positive amount or a month before the budget start. */
+    /** Spending of the month before the shown one by envelope, in whole units: «как в <месяце>» of the edit sheet. */
+    val lastMonthSpent: StateFlow<Map<CategoryId, Money>> = month.flatMapLatest { selected ->
+        service.observeMonth(selected.minusMonth()).map { previous ->
+            val currency = (previous as? BudgetSnapshot.Ready)?.month?.mainCurrency
+            if (currency == null) emptyMap() else AllocateUiMapper.lastMonthSpending(previous, currency)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyMap())
+
+    /** Rejected actions, e.g. a month before the budget start. */
     val errors: Flow<DomainException> = errorChannel.receiveAsFlow()
 
     fun showMonth(target: YearMonth) {
@@ -72,15 +82,6 @@ class BudgetViewModel(
     fun startBudget(month: YearMonth) {
         viewModelScope.launch { settings.setBudgetStartMonth(month) }
     }
-
-    fun assign(categoryId: CategoryId, amount: Money, onDone: () -> Unit = {}) =
-        act(onDone) { service.assign(categoryId, it, amount) }
-
-    fun returnToFree(categoryId: CategoryId, amount: Money, onDone: () -> Unit = {}) =
-        act(onDone) { service.returnToFree(categoryId, it, amount) }
-
-    fun move(from: CategoryId, to: CategoryId, amount: Money, onDone: () -> Unit = {}) =
-        act(onDone) { service.move(from, to, it, amount) }
 
     fun setAllocated(categoryId: CategoryId, amount: Money, onDone: () -> Unit = {}) =
         act(onDone) { service.setAllocated(categoryId, it, amount) }

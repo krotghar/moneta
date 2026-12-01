@@ -89,7 +89,6 @@ internal fun AllocateScreen(
     initialFocus: CategoryId?,
     onSetAllocated: (CategoryId, Long) -> Unit,
     onPin: (CategoryId?) -> Unit,
-    onMove: (MoveRequest) -> Unit,
     onClose: () -> Unit,
 ) {
     val rows = state.rows
@@ -112,7 +111,7 @@ internal fun AllocateScreen(
     }
     // The row under the focus must not leave the list, or the next keys would go to a neighbour.
     LaunchedEffect(focused) { onPin(focused) }
-    // The budget holds another amount than the typed one (e.g. after «Деньги в конверт»): show it.
+    // The budget holds another amount than the typed one (changed elsewhere): show it.
     LaunchedEffect(focusedRow?.allocated, focusedRow?.pending) {
         focusedRow?.let { AllocateEditor.reseed(text, it, digits) }?.let {
             text = it
@@ -234,10 +233,7 @@ internal fun AllocateScreen(
             EnvelopeSheet(
                 state = budget,
                 categoryId = opened,
-                onMove = {
-                    breakdownKey = null
-                    onMove(it)
-                },
+                onEdit = null,
             )
         }
     }

@@ -62,8 +62,10 @@ import app.moneytracker.core.designsystem.theme.MtShapes
 import app.moneytracker.core.designsystem.theme.Spacing
 import app.moneytracker.core.designsystem.theme.withCurrencyGlyphs
 import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.money.CurrencyMinorUnits
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.money.sum
+import app.moneytracker.feature.budget.state.AllocateEditor
 import app.moneytracker.feature.budget.state.AllocateUiState
 import app.moneytracker.feature.budget.state.AllocateViewModel
 import app.moneytracker.feature.budget.state.BudgetUiState
@@ -72,22 +74,13 @@ import app.moneytracker.feature.budget.state.EnvelopeUi
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
-/** Where money is moved from or to. */
-internal sealed interface Endpoint {
-    data object Free : Endpoint
-    data class Envelope(val categoryId: CategoryId) : Endpoint
-}
-
-/** Opens «Деньги в конверт»; a null side is chosen on that screen. */
-internal data class MoveRequest(val from: Endpoint?, val to: Endpoint?, val amountMinor: Long? = null)
-
 /** Breakdown sheet opened over the month. */
 internal sealed interface BudgetSheet {
     data object Free : BudgetSheet
     data class Envelope(val categoryId: CategoryId) : BudgetSheet
 }
 
-/** Budget of a month with the breakdown sheets and «Деньги в конверт» on top. */
+/** Budget of a month with the amount edit and breakdown sheets on top. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BudgetScreen(
@@ -95,16 +88,16 @@ internal fun BudgetScreen(
     currentMonth: YearMonth,
     allocateViewModel: @Composable (YearMonth) -> AllocateViewModel,
     initialSheet: BudgetSheet? = null,
-    initialMove: MoveRequest? = null,
+    initialEdit: EnvelopeEdit? = null,
     initialAllocate: YearMonth? = null,
     initialAllocateFocus: CategoryId? = null,
     onBack: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var sheet by rememberSaveable(saver = BudgetSheetStateSaver) { mutableStateOf(initialSheet) }
-    var move by rememberSaveable(saver = MoveRequestStateSaver) { mutableStateOf(initialMove) }
+    var edit by rememberSaveable(saver = EnvelopeEditStateSaver) { mutableStateOf(initialEdit) }
     var allocate by rememberSaveable(saver = AllocateMonthStateSaver) { mutableStateOf(initialAllocate) }
-    // Set while an action is being saved, so a second ✓ cannot move the money twice.
+    // Set while the amount is being saved, so a second ✓ cannot write it twice.
     var saving by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
@@ -113,19 +106,29 @@ internal fun BudgetScreen(
             snackbar.showSnackbar("Не получилось: ${it.message.orEmpty()}")
         }
     }
-    fun closeMove() {
-        move = null
+    fun closeEdit() {
+        edit = null
         saving = false
     }
-    fun save(action: (onDone: () -> Unit) -> Unit) {
+    fun save(categoryId: CategoryId, amount: Money) {
         if (saving) return
         saving = true
-        action(::closeMove)
+        viewModel.setAllocated(categoryId, amount, ::closeEdit)
     }
 
     val listState = rememberLazyListState()
     val ready = state as? BudgetUiState.Ready
-    val request = move
+    // Opens the amount edit of the envelope; [amount] — what the field starts from, the allocated amount by default.
+    fun openEdit(categoryId: CategoryId, amount: Money? = null) {
+        val month = ready?.month ?: return
+        // No envelope (an archived parent of a group): its breakdown says so.
+        val envelope = ready.envelopes.firstOrNull { it.categoryId == categoryId } ?: run {
+            sheet = BudgetSheet.Envelope(categoryId)
+            return
+        }
+        val start = amount ?: envelope.allocated.total
+        edit = EnvelopeEdit(categoryId, month, AllocateEditor.seed(start, CurrencyMinorUnits.of(start.currency)))
+    }
     Box(Modifier.fillMaxSize().background(MoneyTrackerTheme.colors.surface)) {
         when (val current = state) {
             BudgetUiState.Loading -> Unit
@@ -137,14 +140,41 @@ internal fun BudgetScreen(
                 onPrevious = viewModel::showPreviousMonth,
                 onNext = viewModel::showNextMonth,
                 onOpenFree = { sheet = BudgetSheet.Free },
-                onOpenEnvelope = { sheet = BudgetSheet.Envelope(it) },
-                onMove = { move = it },
+                onOpenEnvelope = { if (current.canEdit && current.free != null) openEdit(it) else sheet = BudgetSheet.Envelope(it) },
                 onAllocate = { allocate = current.month },
             )
         }
 
+        val opened = edit
+        val editedEnvelope = opened?.let { e -> ready?.envelopes?.firstOrNull { it.categoryId == e.categoryId } }
+        val free = ready?.free?.total
+        if (ready != null && opened != null && opened.month == ready.month && editedEnvelope != null && free != null) {
+            val lastMonthSpent by viewModel.lastMonthSpent.collectAsStateWithLifecycle()
+            ModalBottomSheet(
+                onDismissRequest = ::closeEdit,
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = MoneyTrackerTheme.colors.surfaceContainerLow,
+                scrimColor = MoneyTrackerTheme.colors.scrim,
+                shape = MtShapes.sheet,
+                dragHandle = null,
+            ) {
+                DialogSystemBars()
+                EnvelopeEditSheet(
+                    envelope = editedEnvelope,
+                    month = ready.month,
+                    free = free,
+                    lastMonthSpent = lastMonthSpent[opened.categoryId],
+                    edit = opened,
+                    onEdit = { edit = it },
+                    onOpenBreakdown = { sheet = BudgetSheet.Envelope(opened.categoryId) },
+                    onSave = { save(opened.categoryId, it) },
+                )
+            }
+        }
+
+        // Declared after the edit sheet: a breakdown opened from it lies on top, and closing it returns to the typed amount.
         val openSheet = sheet
-        if (ready != null && openSheet != null && request == null) {
+        if (ready != null && openSheet != null) {
             ModalBottomSheet(
                 onDismissRequest = { sheet = null },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -159,9 +189,10 @@ internal fun BudgetScreen(
                     is BudgetSheet.Envelope -> EnvelopeSheet(
                         state = ready,
                         categoryId = openSheet.categoryId,
-                        onMove = {
+                        onEdit = { amount ->
                             sheet = null
-                            move = it
+                            // Back to an edit already open for this envelope keeps what was typed there.
+                            if (amount != null || edit?.categoryId != openSheet.categoryId) openEdit(openSheet.categoryId, amount)
                         },
                     )
                 }
@@ -172,46 +203,28 @@ internal fun BudgetScreen(
     }
 
     // A month restored from a previous screen of another month is not shown.
-    LaunchedEffect(ready?.month, allocate) {
+    LaunchedEffect(ready?.month, allocate, edit?.month) {
         if (ready != null && allocate != null && allocate != ready.month) allocate = null
+        if (ready != null && edit != null && edit?.month != ready.month) closeEdit()
     }
-    // Declared before «Деньги в конверт», so that one opens on top of «Распределить» and returns to it.
     if (ready != null && allocate == ready.month) {
         AllocateDialog(
             budget = ready,
             allocateViewModel = allocateViewModel,
             initialFocus = initialAllocateFocus,
             snackbar = snackbar,
-            onMove = { move = it },
             onClose = { allocate = null },
         )
     }
-
-    // A full-screen dialog: it takes system back (Esc on desktop) and keeps taps from reaching the month.
-    if (ready != null && request != null) {
-        MtFullScreenDialog(onDismissRequest = ::closeMove) {
-            MoveMoneyScreen(
-                state = ready,
-                request = request,
-                saving = saving,
-                onClose = ::closeMove,
-                onAssign = { categoryId, amount -> save { done -> viewModel.assign(categoryId, amount, done) } },
-                onMove = { from, to, amount -> save { done -> viewModel.move(from, to, amount, done) } },
-                onReturn = { categoryId, amount -> save { done -> viewModel.returnToFree(categoryId, amount, done) } },
-            )
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))
-        }
-    }
 }
 
-/** «Распределить» in a full-screen dialog: it takes system back (Esc on desktop) like «Деньги в конверт». */
+/** «Распределить» in a full-screen dialog: it takes system back (Esc on desktop) and keeps taps from the month. */
 @Composable
 private fun AllocateDialog(
     budget: BudgetUiState.Ready,
     allocateViewModel: @Composable (YearMonth) -> AllocateViewModel,
     initialFocus: CategoryId?,
     snackbar: SnackbarHostState,
-    onMove: (MoveRequest) -> Unit,
     onClose: () -> Unit,
 ) {
     val viewModel = allocateViewModel(budget.month)
@@ -231,7 +244,6 @@ private fun AllocateDialog(
                 initialFocus = initialFocus,
                 onSetAllocated = viewModel::setAllocated,
                 onPin = viewModel::pin,
-                onMove = onMove,
                 onClose = close,
             )
         }
@@ -248,7 +260,6 @@ private fun MonthContent(
     onNext: () -> Unit,
     onOpenFree: () -> Unit,
     onOpenEnvelope: (CategoryId) -> Unit,
-    onMove: (MoveRequest) -> Unit,
     onAllocate: () -> Unit,
 ) {
     val main = state.mainCurrency
@@ -264,7 +275,7 @@ private fun MonthContent(
                         caption = "на бюджетных счетах",
                         onAmountClick = onOpenFree,
                         onAssign = onAllocate,
-                        negativeHint = "Заберите ${formatAmount(-free.total, AmountSign.None)} из конвертов, чтобы не тратить чужие деньги",
+                        negativeHint = "Нажмите на конверт и уменьшите сумму — разница вернётся в Свободные.",
                     )
                 } else {
                     InfoPlate(
@@ -291,7 +302,7 @@ private fun MonthContent(
             items(group.envelopes, key = { "env-${it.categoryId.value}" }) { envelope ->
                 val available = envelope.available?.total ?: (envelope.allocated.total + envelope.activity.total)
                 BoxWithConstraints {
-                    val caption = fittingCaption(envelopeCaptionVariants(envelope), available, maxWidth)
+                    val caption = fittingCaption(envelopeCaptionVariants(envelope), available, maxWidth, chevron = !state.canEdit)
                 EnvelopeRow(
                     name = envelope.name,
                     icon = categoryIcon(envelope.icon),
@@ -299,12 +310,8 @@ private fun MonthContent(
                     caption = caption,
                     available = available,
                     onClick = { onOpenEnvelope(envelope.categoryId) },
-                    onAvailableClick = if (state.canEdit) {
-                        { onMove(MoveRequest(from = Endpoint.Free, to = Endpoint.Envelope(envelope.categoryId))) }
-                    } else {
-                        null
-                    },
                     note = envelopeNote(envelope),
+                    chevron = !state.canEdit,
                 )
                 }
             }
@@ -314,14 +321,15 @@ private fun MonthContent(
 
 /** First caption variant that fits the row's one line next to «Доступно»; the shortest one otherwise. Measured, never cut. */
 @Composable
-private fun fittingCaption(variants: List<String>, available: Money, rowWidth: Dp): String {
+private fun fittingCaption(variants: List<String>, available: Money, rowWidth: Dp, chevron: Boolean): String {
     val measurer = rememberTextMeasurer()
     val captionStyle = MoneyTrackerTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
     val availableStyle = MoneyTrackerTheme.amountTypography.medium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
     val density = LocalDensity.current
     val availableWidth = measurer.measure(withCurrencyGlyphs(formatAmount(available, AmountSign.Auto)), availableStyle, softWrap = false, maxLines = 1).size.width
-    // row paddings 16 + 16, avatar 32 and gap 10, gap 10 before «Доступно», its arrow 20 and gap 2.
-    val reserved = with(density) { (Spacing.space4 * 2 + 32.dp + 10.dp + 10.dp + 22.dp).toPx() } + availableWidth
+    // row paddings 16 + 16, avatar 32 and gap 10, gap 10 before «Доступно» and, with the arrow, 20 and gap 2.
+    val arrow = if (chevron) 22.dp else 0.dp
+    val reserved = with(density) { (Spacing.space4 * 2 + 32.dp + 10.dp + 10.dp + arrow).toPx() } + availableWidth
     val limit = with(density) { rowWidth.toPx() } - reserved
     return variants.firstOrNull { variant ->
         measurer.measure(withCurrencyGlyphs(variant), captionStyle, softWrap = false, maxLines = 1).size.width <= limit

@@ -25,7 +25,7 @@ internal object AllocateEditor {
 
     /**
      * The text to show when the budget holds another amount for the focused [row] than [text] says and nothing typed
-     * is still on its way (e.g. money moved from the breakdown sheet); null when the text stays. A value typed here
+     * is still on its way (e.g. changed on another device or screen); null when the text stays. A value typed here
      * before is never an outside change: after 1 → 12 → 1 a late snapshot may show 12 again.
      */
     fun reseed(text: String, row: AllocateRow, minorDigits: Int): String? =
@@ -91,8 +91,9 @@ internal object AllocateEditor {
         else -> "0-" + AmountExpression.of(-amountMinor, minorDigits).text
     }
 
-    /** Amount without the currency sign: whole units grouped by thousands, minor units only when not zero. */
-    private fun plain(money: Money): String {
+    /** Amount without the currency sign: whole units grouped by thousands, minor units only when not zero, «−» before a negative one. */
+    fun plain(money: Money): String {
+        if (money.amountMinor < 0) return "\u2212" + plain(-money)
         val digits = CurrencyMinorUnits.of(money.currency)
         var scale = 1L
         repeat(digits) { scale *= 10 }

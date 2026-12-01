@@ -45,12 +45,6 @@ class EnvelopeViewModel(
 
     val errors: Flow<DomainException> = errorChannel.receiveAsFlow()
 
-    fun assign(amount: Money) = act { service.assign(categoryId, month, amount) }
-
-    fun returnToFree(amount: Money) = act { service.returnToFree(categoryId, month, amount) }
-
-    fun moveTo(target: CategoryId, amount: Money) = act { service.move(categoryId, target, month, amount) }
-
     fun setAllocated(amount: Money) = act { service.setAllocated(categoryId, month, amount) }
 
     private fun act(action: suspend () -> Unit) {

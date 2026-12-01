@@ -31,8 +31,7 @@ import app.moneytracker.feature.budget.state.BudgetUiState
 import app.moneytracker.feature.budget.state.BudgetViewModel
 import app.moneytracker.feature.budget.ui.BudgetScreen
 import app.moneytracker.feature.budget.ui.BudgetSheet
-import app.moneytracker.feature.budget.ui.Endpoint
-import app.moneytracker.feature.budget.ui.MoveRequest
+import app.moneytracker.feature.budget.ui.EnvelopeEdit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -97,9 +96,7 @@ private fun snapshot(koin: Koin, cafe: CategoryId, dir: File) {
         "budget" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
         "envelope" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(cafe)) },
         "free" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Free) },
-        "move" to { vm ->
-            BudgetScreen(vm, PREVIEW_MONTH, allocate, initialMove = MoveRequest(from = null, to = Endpoint.Envelope(cafe), amountMinor = 630_000))
-        },
+        "edit" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialEdit = EnvelopeEdit(cafe, PREVIEW_MONTH, "36300", fresh = false)) },
         "allocate" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH) },
         "allocate-cafe" to { vm ->
             BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)

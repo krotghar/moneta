@@ -61,7 +61,7 @@ internal object AllocateUiMapper {
     }
 
     /** Spending only (refunds are not subtracted), rounded to whole units; envelopes without spending are absent. */
-    private fun lastMonthSpending(previous: BudgetSnapshot, currency: CurrencyCode): Map<CategoryId, Money> {
+    fun lastMonthSpending(previous: BudgetSnapshot, currency: CurrencyCode): Map<CategoryId, Money> {
         val month = (previous as? BudgetSnapshot.Ready)?.month ?: return emptyMap()
         val activities = when (month) {
             is BudgetMonth.Active -> month.envelopes.map { it.categoryId to it.activity }

@@ -136,8 +136,8 @@ data class EnvelopeNote(val kind: EnvelopeNoteKind, val text: String)
  * Envelope of a category in the month. On the right — «Доступно» as large coloured text without a plate:
  * above zero `budget-ok`, zero `on-surface-variant`, below zero `budget-over` with `−`. Under the name —
  * [caption] («расход 98 600 из 110 000»), one line. [note] — one more line, [goal] — the slot for a goal (В2).
- * «Доступно» is followed by a `chevron_right`. Tapping the row opens the envelope breakdown, tapping the figure
- * «Доступно» ([onAvailableClick]) moves money.
+ * «Доступно» is followed by a `chevron_right` unless [chevron] is off (the row tap edits the amount, not a
+ * breakdown).
  */
 @Composable
 fun EnvelopeRow(
@@ -148,9 +148,9 @@ fun EnvelopeRow(
     available: Money,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onAvailableClick: (() -> Unit)? = null,
     note: EnvelopeNote? = null,
     goal: (@Composable () -> Unit)? = null,
+    chevron: Boolean = true,
 ) {
     val colors = MoneyTrackerTheme.colors
     val extended = MoneyTrackerTheme.extendedColors
@@ -199,13 +199,8 @@ fun EnvelopeRow(
                         fontWeight = if (available.amountMinor == 0L) FontWeight.Medium else FontWeight.SemiBold,
                     ),
                     color = availableColor,
-                    modifier = if (onAvailableClick != null) {
-                        Modifier.clip(MtShapes.xs).clickable(role = Role.Button, onClick = onAvailableClick)
-                    } else {
-                        Modifier
-                    },
                 )
-                MtIcon("chevron_right", size = 20.dp, tint = colors.onSurfaceVariant)
+                if (chevron) MtIcon("chevron_right", size = 20.dp, tint = colors.onSurfaceVariant)
             }
         }
         val indent = Modifier.padding(start = 32.dp + gap)

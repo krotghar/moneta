@@ -24,8 +24,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 
@@ -50,9 +48,6 @@ class BudgetService(
     private val today: TodaySource,
     private val computeDispatcher: CoroutineDispatcher,
 ) {
-    /** Allocation changes read the current amount and write a new one; this keeps them from interleaving. */
-    private val writeLock = Mutex()
-
     fun observeMonth(month: YearMonth): Flow<BudgetSnapshot> =
         settings.observeBudgetSettings().distinctUntilChanged().flatMapLatest { budgetSettings ->
             val mainCurrency = budgetSettings.mainCurrency
@@ -107,39 +102,8 @@ class BudgetService(
         return combine(flows) { lists -> lists.flatMap { it } }
     }
 
-    /** Puts [amount] from the free money into the envelope. */
-    suspend fun assign(categoryId: CategoryId, month: YearMonth, amount: Money) = writeLock.withLock {
-        val config = requireConfigured(month)
-        requirePositive(amount, config)
-        val current = currentAllocation(categoryId, month, config)
-        budget.setAllocations(listOf(AllocationChange(categoryId, month, current + amount)))
-    }
-
-    /** Takes [amount] from the envelope back to the free money; the allocation may become negative (P6). */
-    suspend fun returnToFree(categoryId: CategoryId, month: YearMonth, amount: Money) = writeLock.withLock {
-        val config = requireConfigured(month)
-        requirePositive(amount, config)
-        val current = currentAllocation(categoryId, month, config)
-        budget.setAllocations(listOf(AllocationChange(categoryId, month, current - amount)))
-    }
-
-    /** Moves [amount] between envelopes of the same month in one transaction. */
-    suspend fun move(from: CategoryId, to: CategoryId, month: YearMonth, amount: Money) = writeLock.withLock {
-        if (from == to) throw DomainException.InvalidInput("Envelopes must differ")
-        val config = requireConfigured(month)
-        requirePositive(amount, config)
-        val fromCurrent = currentAllocation(from, month, config)
-        val toCurrent = currentAllocation(to, month, config)
-        budget.setAllocations(
-            listOf(
-                AllocationChange(from, month, fromCurrent - amount),
-                AllocationChange(to, month, toCurrent + amount),
-            ),
-        )
-    }
-
     /** Sets the allocated amount of the envelope as typed by the user. */
-    suspend fun setAllocated(categoryId: CategoryId, month: YearMonth, amount: Money) = writeLock.withLock {
+    suspend fun setAllocated(categoryId: CategoryId, month: YearMonth, amount: Money) {
         val config = requireConfigured(month)
         requireMainCurrency(amount, config)
         budget.setAllocations(listOf(AllocationChange(categoryId, month, amount)))
@@ -157,24 +121,10 @@ class BudgetService(
         return Configured(mainCurrency)
     }
 
-    private fun requirePositive(amount: Money, config: Configured) {
-        requireMainCurrency(amount, config)
-        if (amount.amountMinor <= 0) throw DomainException.InvalidInput("Amount must be positive")
-    }
-
     private fun requireMainCurrency(amount: Money, config: Configured) {
         if (amount.currency != config.mainCurrency) {
             throw DomainException.InvalidInput("Envelopes are in ${config.mainCurrency}, got ${amount.currency}")
         }
-    }
-
-    private suspend fun currentAllocation(categoryId: CategoryId, month: YearMonth, config: Configured): Money {
-        val existing = budget.observeAllocations(month, month).first().firstOrNull { it.categoryId == categoryId }
-            ?: return Money.zero(config.mainCurrency)
-        if (existing.amount.currency != config.mainCurrency) {
-            throw DomainException.Conflict("Allocation of $categoryId in $month is in ${existing.amount.currency}")
-        }
-        return existing.amount
     }
 
     private class Configured(val mainCurrency: CurrencyCode)

@@ -79,7 +79,7 @@ class EnvelopeViewModelTest {
     }
 
     @Test
-    fun `WHEN amount assigned on envelope screen EXPECT envelope shows it as available`() = runTest(dispatcher) {
+    fun `WHEN amount allocated on envelope screen EXPECT envelope shows it as available`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
@@ -89,7 +89,7 @@ class EnvelopeViewModelTest {
         val expected = Money(5_000, AMD)
 
         // Do
-        viewModel.assign(Money(5_000, AMD))
+        viewModel.setAllocated(Money(5_000, AMD))
         advanceUntilIdle()
         val actual = (viewModel.state.value as EnvelopeUiState.Ready).envelope.available?.total
 
@@ -98,7 +98,7 @@ class EnvelopeViewModelTest {
     }
 
     @Test
-    fun `WHEN amount moved to the same envelope EXPECT error is emitted`() = runTest(dispatcher) {
+    fun `WHEN amount in other than main currency set EXPECT error is emitted`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
@@ -106,7 +106,7 @@ class EnvelopeViewModelTest {
         val viewModel = EnvelopeViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), food, october)
 
         // Do
-        viewModel.moveTo(food, Money(5_000, AMD))
+        viewModel.setAllocated(Money(5_000, CurrencyCode("USD")))
         val actual = viewModel.errors.first()
 
         // Check

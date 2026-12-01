@@ -13,6 +13,7 @@ import app.moneytracker.core.model.operation.OperationKind
 import app.moneytracker.feature.budget.state.BudgetNames
 import app.moneytracker.feature.budget.state.OperationNote
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
@@ -149,14 +150,14 @@ class BreakdownTextTest {
     }
 
     @Test
-    fun `WHEN open move request saved and restored EXPECT the same request`() {
+    fun `WHEN open amount edit saved and restored EXPECT the same envelope, month, text and freshness`() {
         // Prepare
-        val expected = MoveRequest(from = Endpoint.Free, to = Endpoint.Envelope(cafe), amountMinor = 137_200)
+        val expected = EnvelopeEdit(CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000041")), YearMonth(2026, 11), "36300+0-500", fresh = false)
         val scope = SaverScope { true }
 
         // Do
-        val saved = with(MoveRequestStateSaver) { scope.save(mutableStateOf<MoveRequest?>(expected)) }
-        val actual = MoveRequestStateSaver.restore(saved!!)?.value
+        val saved = with(EnvelopeEditStateSaver) { scope.save(mutableStateOf<EnvelopeEdit?>(expected)) }
+        val actual = EnvelopeEditStateSaver.restore(saved!!)?.value
 
         // Check
         assertEquals(expected, actual)
