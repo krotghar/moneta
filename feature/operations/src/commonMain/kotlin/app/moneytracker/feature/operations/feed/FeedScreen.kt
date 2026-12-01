@@ -1,5 +1,13 @@
 package app.moneytracker.feature.operations.feed
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +37,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.moneytracker.core.designsystem.component.Amount
 import app.moneytracker.core.designsystem.component.AmountKind
-import app.moneytracker.core.designsystem.component.ChipRow
 import app.moneytracker.core.designsystem.component.ListHeader
 import app.moneytracker.core.designsystem.component.MtFilterChip
 import app.moneytracker.core.designsystem.component.OperationRow
@@ -48,6 +55,8 @@ import app.moneytracker.core.navigation.OperationEditorRoute
 import kotlinx.datetime.YearMonth
 import org.koin.compose.viewmodel.koinViewModel
 
+private const val LOAD_AHEAD_ITEMS = 20
+
 @Composable
 internal fun FeedRoute(navigator: Navigator) {
     val viewModel = koinViewModel<OperationsFeedViewModel>()
@@ -59,6 +68,7 @@ internal fun FeedRoute(navigator: Navigator) {
         onAccount = viewModel::setAccount,
         onCategory = viewModel::setCategory,
         onTag = viewModel::setTag,
+        onLoadMore = viewModel::loadMore,
     )
 }
 
@@ -66,10 +76,11 @@ internal fun FeedRoute(navigator: Navigator) {
 private fun FeedScreen(
     state: FeedUiState,
     onOpen: (FeedRow) -> Unit,
-    onMonth: (YearMonth) -> Unit,
+    onMonth: (YearMonth?) -> Unit,
     onAccount: (AccountId?) -> Unit,
     onCategory: (CategoryId?) -> Unit,
     onTag: (TagId?) -> Unit,
+    onLoadMore: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = Spacing.space4), contentAlignment = Alignment.CenterStart) {
@@ -79,7 +90,7 @@ private fun FeedScreen(
             FeedUiState.Loading -> Unit
             is FeedUiState.Content -> {
                 FilterChips(state, onMonth, onAccount, onCategory, onTag)
-                FeedList(state, onOpen)
+                FeedList(state, onOpen, onLoadMore)
             }
         }
     }
@@ -88,14 +99,17 @@ private fun FeedScreen(
 @Composable
 private fun FilterChips(
     state: FeedUiState.Content,
-    onMonth: (YearMonth) -> Unit,
+    onMonth: (YearMonth?) -> Unit,
     onAccount: (AccountId?) -> Unit,
     onCategory: (CategoryId?) -> Unit,
     onTag: (TagId?) -> Unit,
 ) {
     val filter = state.filter
-    ChipRow(Modifier.fillMaxWidth().padding(horizontal = Spacing.space4, vertical = Spacing.space1)) {
-        FilterChip(state.chips.month, selected = true, items = state.menus.months, resetLabel = null, onPick = { onMonth(it!!) })
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.space4, vertical = Spacing.space1),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space1),
+    ) {
+        FilterChip(state.chips.month, filter.month != null, state.menus.months, "Всё время", onMonth)
         FilterChip(state.chips.account, filter.accountId != null, state.menus.accounts, "Все счета", onAccount)
         FilterChip(state.chips.category, filter.categoryId != null, state.menus.categories, "Все категории", onCategory)
         FilterChip(state.chips.tag, filter.tagId != null, state.menus.tags, "Все метки", onTag)
@@ -128,13 +142,27 @@ private fun <T : Any> FilterChip(
 }
 
 @Composable
-private fun FeedList(state: FeedUiState.Content, onOpen: (FeedRow) -> Unit) {
+private fun FeedList(state: FeedUiState.Content, onOpen: (FeedRow) -> Unit, onLoadMore: () -> Unit) {
     val planned = state.planned
     if (state.isEmpty && planned == null) {
         EmptyFeed(state.emptyTitle)
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    // A new filter starts from the top, with its own first page.
+    val listState = remember(state.filter) { LazyListState() }
+    val hasMore by rememberUpdatedState(state.hasMore)
+    LaunchedEffect(listState) {
+        // Once per list length: the next page arrives, the list grows, and the end has to come near again.
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            if (last >= info.totalItemsCount - LOAD_AHEAD_ITEMS) info.totalItemsCount else -1
+        }
+            .distinctUntilChanged()
+            .filter { it >= 0 && hasMore }
+            .collect { onLoadMore() }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         if (planned != null) {
             item(key = "planned-header") {
                 ListHeader(title = planned.title, planned = true, trailing = planned.total)

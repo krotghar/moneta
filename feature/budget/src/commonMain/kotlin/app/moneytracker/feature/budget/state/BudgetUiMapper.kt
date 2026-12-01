@@ -143,7 +143,7 @@ internal object BudgetUiMapper {
         val groups = envelopes.groupBy { it.parentId ?: it.categoryId }.map { (topId, members) ->
             val shown = if (members.size > 1) members.filterNot { it.categoryId == topId && it.isEmpty() } else members
             val sorted = shown.sortedWith(compareBy<EnvelopeUi> { it.categoryId != topId }.thenBy { it.name.lowercase() })
-            EnvelopeGroupUi(topId, categories[topId]?.displayName().orEmpty(), sorted)
+            EnvelopeGroupUi(topId, categories[topId]?.displayName().orEmpty(), sorted, hasSubcategories = members.any { it.categoryId != topId })
         }
         return groups.sortedWith(
             compareBy<EnvelopeGroupUi> { it.categoryId == CategoryId.UNCATEGORIZED }.thenBy { it.name.lowercase() },

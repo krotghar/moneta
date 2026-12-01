@@ -24,7 +24,7 @@ import kotlin.uuid.Uuid
 
 fun NavGraphBuilder.budgetGraph(navigator: Navigator) {
     composable<BudgetRoute> { entry ->
-        BudgetDestination(month = entry.toRoute<BudgetRoute>().month, envelope = null, onBack = navigator::navigateBack)
+        BudgetDestination(month = entry.toRoute<BudgetRoute>().month, envelope = null, onBack = null)
     }
     composable<EnvelopeDetailsRoute> { entry ->
         val route = entry.toRoute<EnvelopeDetailsRoute>()
@@ -33,9 +33,12 @@ fun NavGraphBuilder.budgetGraph(navigator: Navigator) {
     }
 }
 
-/** [month] is `"YYYY-MM"`; without it the budget opens on the current month. */
+/**
+ * [month] is `"YYYY-MM"`; without it the budget opens on the current month. [onBack] is `null` for the «Бюджет»
+ * tab: it is a root, there is nothing to go back to.
+ */
 @Composable
-private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: () -> Unit) {
+private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: (() -> Unit)?) {
     val clock = koinInject<Clock>()
     val currentMonth = remember(clock) { clock.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.yearMonth }
     val initialMonth = remember(month) { month?.let { runCatching { YearMonth.parse(it) }.getOrNull() } } ?: currentMonth

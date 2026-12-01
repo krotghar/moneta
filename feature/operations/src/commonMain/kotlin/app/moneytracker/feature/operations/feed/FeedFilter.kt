@@ -14,9 +14,9 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
-/** Filters of the feed: the month is always set, the rest are optional. */
+/** Filters of the feed, all optional; without a month the feed is all time, newest first. */
 internal data class FeedFilter(
-    val month: YearMonth,
+    val month: YearMonth? = null,
     val accountId: AccountId? = null,
     val categoryId: CategoryId? = null,
     val tagId: TagId? = null,
@@ -28,8 +28,8 @@ internal data class FeedFilter(
     fun toOperationFilter(): OperationFilter = OperationFilter(
         accountId = accountId,
         tagId = tagId,
-        from = month.firstDay,
-        to = month.lastDay,
+        from = month?.firstDay,
+        to = month?.lastDay,
     )
 
     /** The chosen category and its subcategories; `null` when the category is not filtered. */
@@ -47,6 +47,16 @@ internal fun Operation.categoryId(): CategoryId? = when (val details = details) 
     is OperationDetails.Income -> details.categoryId
     is OperationDetails.Transfer -> details.categoryId
     is OperationDetails.Debt -> null
+}
+
+/**
+ * The first [limit] of [operations] (newest first) rounded up to whole days, so a day is never cut in two
+ * between pages.
+ */
+internal fun firstDays(operations: List<Operation>, limit: Int): List<Operation> {
+    if (operations.size <= limit) return operations
+    val lastDate = operations[limit - 1].date
+    return operations.takeWhile { it.date >= lastDate }
 }
 
 internal data class FilterItem<T : Any>(val value: T, val label: String, val indented: Boolean = false)

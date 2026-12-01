@@ -1,5 +1,6 @@
 package app.moneytracker.feature.operations.feed
 
+import app.moneytracker.core.model.account.AccountId
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneytracker.core.database.DatabasePlatform
@@ -31,7 +32,9 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlinx.datetime.YearMonth
 import org.koin.dsl.koinApplication
 import java.util.Properties
@@ -94,33 +97,133 @@ class OperationsFeedViewModelTest {
     )
 
     @Test
-    fun `WHEN feed is opened EXPECT current month is selected`() = runTest(dispatcher) {
+    fun `WHEN feed is opened EXPECT all time is selected`() = runTest(dispatcher) {
         // Prepare
         val viewModel = viewModel()
         backgroundScope.launch { viewModel.state.collect {} }
-        val expected = YearMonth(2026, 11)
+        val expected = "Всё время"
 
         // Do
         advanceUntilIdle()
-        val actual = (viewModel.state.value as FeedUiState.Content).filter.month
+        val actual = (viewModel.state.value as FeedUiState.Content).chips.month
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN operation of another month exists EXPECT it is not in the feed`() = runTest(dispatcher) {
+    fun `WHEN feed is opened with operations of different months EXPECT all of them newest first`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
         operations.create(OperationInput(october31, OperationDetails.Expense(card, 2_000, null, null), null, emptySet()))
         val viewModel = viewModel()
         backgroundScope.launch { viewModel.state.collect {} }
-        val expected = listOf(1_000L)
+        val expected = listOf(1_000L, 2_000L)
 
         // Do
         advanceUntilIdle()
         val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private suspend fun createExpensesOnDays(days: Int): AccountId {
+        val card = accounts.create(cardInput)
+        repeat(days) { day ->
+            operations.create(OperationInput(november30.minus(DatePeriod(days = day)), OperationDetails.Expense(card, 100, null, null), null, emptySet()))
+        }
+        return card
+    }
+
+    private fun FeedUiState.page(): Pair<Int, Boolean> = (this as FeedUiState.Content).let { content ->
+        content.days.sumOf { it.rows.size } to content.hasMore
+    }
+
+    @Test
+    fun `WHEN all time has more days than a page EXPECT first page with more to load`() = runTest(dispatcher) {
+        // Prepare
+        createExpensesOnDays(101)
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = 100 to true
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.state.value.page()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN more is loaded EXPECT the rest of the days and nothing more to load`() = runTest(dispatcher) {
+        // Prepare
+        createExpensesOnDays(101)
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = 101 to false
+
+        // Do
+        viewModel.loadMore()
+        advanceUntilIdle()
+        val actual = viewModel.state.value.page()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN filter changes after more was loaded EXPECT the first page again`() = runTest(dispatcher) {
+        // Prepare
+        val card = createExpensesOnDays(101)
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.loadMore()
+        advanceUntilIdle()
+        val expected = 100 to true
+
+        // Do
+        viewModel.setAccount(card)
+        advanceUntilIdle()
+        val actual = viewModel.state.value.page()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there are no operations at all EXPECT empty title without filters`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = "Операций пока нет"
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).emptyTitle
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account filter finds nothing in all time EXPECT empty title about filters`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = "Операций по этим фильтрам нет"
+
+        // Do
+        viewModel.setAccount(cash)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).emptyTitle
 
         // Check
         assertEquals(expected, actual)

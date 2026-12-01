@@ -1,6 +1,12 @@
 package app.moneytracker.feature.operations.entry
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.background
+import app.moneytracker.core.designsystem.theme.Radius
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +83,9 @@ import kotlin.uuid.Uuid
 private enum class EntryPage { Main, Categories, Payee, Tags }
 
 private val kindOptions = listOf("Расход", "Доход", "Перевод")
+
+private val LANDSCAPE_MAX_HEIGHT = 480.dp
+private val LANDSCAPE_KEYPAD_WIDTH = 340.dp
 
 @Composable
 internal fun EntryRoute(navigator: Navigator, operationId: String?) {
@@ -197,15 +206,64 @@ private fun ColumnScope.ReadyContent(
     onDelete: () -> Unit,
 ) {
     var datePicker by remember { mutableStateOf(false) }
-    EntryHeader(
-        title = state.title,
-        onClose = navigator::navigateBack,
-        onDelete = if (state.isEdit) onDelete else null,
-        dateChip = state.dateChip,
-        onDate = { datePicker = true },
-    )
+    val header = @Composable {
+        EntryHeader(
+            title = state.title,
+            onClose = navigator::navigateBack,
+            onDelete = if (state.isEdit) onDelete else null,
+            dateChip = state.dateChip,
+            onDate = { datePicker = true },
+        )
+    }
+    // A phone on its side has no height for the form above the keypad: the keypad moves to the right. Decided by the
+    // window, not by the space left here: the system keyboard of the comment field must not switch the layout.
+    val window = LocalWindowInfo.current.containerSize
+    val windowHeight = with(LocalDensity.current) { window.height.toDp() }
+    Box(Modifier.fillMaxWidth().weight(1f)) {
+        if (window.width > window.height && windowHeight < LANDSCAPE_MAX_HEIGHT) {
+            Row(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    header()
+                    EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f))
+                    SnackbarHost(snackbar)
+                }
+                Box(
+                    Modifier
+                        .width(LANDSCAPE_KEYPAD_WIDTH)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(topStart = Radius.xl, bottomStart = Radius.xl))
+                        .background(MoneyTrackerTheme.colors.surfaceContainerLow)
+                        .padding(Spacing.space3),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Keypad(onKey = viewModel::onKey, onDone = viewModel::save, onClear = viewModel::clearAmount)
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                header()
+                EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f))
+                SnackbarHost(snackbar)
+                Column(
+                    Modifier.fillMaxWidth().clip(MtShapes.sheet).background(MoneyTrackerTheme.colors.surfaceContainerLow).padding(Spacing.space3),
+                ) {
+                    Keypad(onKey = viewModel::onKey, onDone = viewModel::save, onClear = viewModel::clearAmount)
+                }
+            }
+        }
+    }
+    if (datePicker) RuDatePickerDialog(state.date, onPick = viewModel::setDate, onDismiss = { datePicker = false })
+}
+
+@Composable
+private fun EntryForm(
+    state: EntryUiState.Ready,
+    viewModel: EntryViewModel,
+    onOpenPage: (EntryPage) -> Unit,
+    modifier: Modifier,
+) {
     Column(
-        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.space4),
+        modifier.verticalScroll(rememberScrollState()).padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
         verticalArrangement = Arrangement.spacedBy(Spacing.space3),
     ) {
         MtSegmentedButton(kindOptions, state.kindIndex, onSelect = { viewModel.setKind(EntryKind.entries[it]) })
@@ -262,13 +320,6 @@ private fun ColumnScope.ReadyContent(
             TextInputField("notes", state.comment, viewModel::setComment, placeholder = "Комментарий")
         }
     }
-    SnackbarHost(snackbar)
-    Column(
-        Modifier.fillMaxWidth().clip(MtShapes.sheet).background(MoneyTrackerTheme.colors.surfaceContainerLow).padding(Spacing.space3),
-    ) {
-        Keypad(onKey = viewModel::onKey, onDone = viewModel::save, onClear = viewModel::clearAmount)
-    }
-    if (datePicker) RuDatePickerDialog(state.date, onPick = viewModel::setDate, onDismiss = { datePicker = false })
 }
 
 @Composable

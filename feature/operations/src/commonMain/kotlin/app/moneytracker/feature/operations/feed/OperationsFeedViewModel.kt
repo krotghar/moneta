@@ -1,5 +1,9 @@
 package app.moneytracker.feature.operations.feed
 
+import app.moneytracker.core.model.operation.OperationFilter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneytracker.core.designsystem.format.AmountSign
@@ -56,10 +60,12 @@ internal sealed interface FeedUiState {
         val days: List<FeedDay>,
         val isEmpty: Boolean,
         val emptyTitle: String,
+        /** All time shows the operations page by page; `true` while older days are left to load. */
+        val hasMore: Boolean = false,
     ) : FeedUiState
 }
 
-/** Operations feed of one month with account, category and tag filters. */
+/** Operations feed, all time or one month, with account, category and tag filters. */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class OperationsFeedViewModel(
     private val operations: OperationRepository,
@@ -73,7 +79,10 @@ internal class OperationsFeedViewModel(
     private val clock: Clock,
     planned: PlannedOperationsSource,
 ) : ViewModel() {
-    private val filter = MutableStateFlow(RatesCalendar.today(clock).let { FeedFilter(YearMonth(it.year, it.month)) })
+    /** The filter and the page limit change together: a new filter starts from the first page. */
+    private data class Query(val filter: FeedFilter, val limit: Int)
+
+    private val query = MutableStateFlow(Query(FeedFilter(), PAGE_SIZE))
 
     private val reference = combine(
         accounts.observeAccounts(includeArchived = true),
@@ -85,24 +94,37 @@ internal class OperationsFeedViewModel(
         Reference(accountList, categoryList, payeeList, tagList, budgetSettings.mainCurrency)
     }.flatMapLatest { ref -> withRates(ref) }
 
-    val state: StateFlow<FeedUiState> = filter.flatMapLatest { current ->
+    val state: StateFlow<FeedUiState> = query.map { it.filter }.distinctUntilChanged().flatMapLatest { current ->
         combine(
-            operations.observeOperations(current.toOperationFilter()),
-            operations.observeOperations(),
+            observeFilteredAndAll(current.toOperationFilter()),
             reference,
             planned.observe(),
-        ) { monthOperations, allOperations, ref, plannedList ->
-            content(current, monthOperations, allOperations, ref, plannedList)
-        }
+            query,
+        ) { (filtered, allOperations), ref, plannedList, latest ->
+            // Until flatMapLatest switches, the previous filter may still see the reset limit of the next one.
+            if (latest.filter != current) null else content(current, filtered, allOperations, ref, plannedList, latest.limit)
+        }.filterNotNull()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), FeedUiState.Loading)
 
-    fun setMonth(month: YearMonth) = filter.update { it.copy(month = month) }
+    /** `null` — all time. */
+    fun setMonth(month: YearMonth?) = setFilter { it.copy(month = month) }
 
-    fun setAccount(accountId: AccountId?) = filter.update { it.copy(accountId = accountId) }
+    fun setAccount(accountId: AccountId?) = setFilter { it.copy(accountId = accountId) }
 
-    fun setCategory(categoryId: CategoryId?) = filter.update { it.copy(categoryId = categoryId) }
+    fun setCategory(categoryId: CategoryId?) = setFilter { it.copy(categoryId = categoryId) }
 
-    fun setTag(tagId: TagId?) = filter.update { it.copy(tagId = tagId) }
+    fun setTag(tagId: TagId?) = setFilter { it.copy(tagId = tagId) }
+
+    /** Shows the next page of older days; the screen calls it when the end of the list comes into view. */
+    fun loadMore() = query.update { it.copy(limit = it.limit + PAGE_SIZE) }
+
+    private fun setFilter(change: (FeedFilter) -> FeedFilter) = query.update { Query(change(it.filter), PAGE_SIZE) }
+
+    /** Without account, tag and dates the filtered list is the whole table: one query serves both. */
+    private fun observeFilteredAndAll(filter: OperationFilter): Flow<Pair<List<Operation>, List<Operation>>> {
+        val all = operations.observeOperations()
+        return if (filter == OperationFilter()) all.map { it to it } else combine(operations.observeOperations(filter), all) { f, a -> f to a }
+    }
 
     private class Reference(
         val accounts: List<Account>,
@@ -131,14 +153,16 @@ internal class OperationsFeedViewModel(
 
     private suspend fun content(
         current: FeedFilter,
-        monthOperations: List<Operation>,
+        filtered: List<Operation>,
         allOperations: List<Operation>,
         ref: Reference,
         plannedList: List<PlannedOperation>,
+        shownLimit: Int,
     ): FeedUiState.Content {
         val today = RatesCalendar.today(clock)
         val categoryIds = current.categoryIds(ref.categories)
-        val shown = monthOperations.filter { current.accepts(it, categoryIds) }
+        val matching = filtered.filter { current.accepts(it, categoryIds) }
+        val shown = if (current.month == null) firstDays(matching, shownLimit) else matching
         val days = FeedMapper.map(
             operations = shown,
             accounts = ref.accounts,
@@ -157,11 +181,11 @@ internal class OperationsFeedViewModel(
             categories = ref.categories,
             tags = ref.tags,
         )
-        val monthLabel = RuDates.monthName(current.month, today.year)
+        val monthLabel = current.month?.let { RuDates.monthName(it, today.year) }
         return FeedUiState.Content(
             filter = current,
             chips = FeedChips(
-                month = monthLabel,
+                month = monthLabel ?: ALL_TIME,
                 account = menus.accounts.firstOrNull { it.value == current.accountId }?.label ?: ALL_ACCOUNTS,
                 category = menus.categories.firstOrNull { it.value == current.categoryId }?.label ?: CATEGORY,
                 tag = menus.tags.firstOrNull { it.value == current.tagId }?.label ?: TAGS,
@@ -170,7 +194,12 @@ internal class OperationsFeedViewModel(
             planned = plannedBlock(plannedList),
             days = days,
             isEmpty = days.isEmpty(),
-            emptyTitle = "Операций за ${monthLabel.replaceFirstChar { it.lowercase() }} нет",
+            emptyTitle = when {
+                monthLabel != null -> "Операций за ${monthLabel.replaceFirstChar { it.lowercase() }} нет"
+                current.accountId != null || current.categoryId != null || current.tagId != null -> "Операций по этим фильтрам нет"
+                else -> "Операций пока нет"
+            },
+            hasMore = shown.size < matching.size,
         )
     }
 
@@ -194,6 +223,8 @@ internal class OperationsFeedViewModel(
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
         val LATEST_RATE = LocalDate(2100, 1, 1)
+        const val PAGE_SIZE = 100
+        const val ALL_TIME = "Всё время"
         const val ALL_ACCOUNTS = "Все счета"
         const val CATEGORY = "Категория"
         const val TAGS = "Метки"

@@ -73,7 +73,10 @@ internal fun BackupCard(
                 )
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
+            verticalArrangement = Arrangement.spacedBy(Spacing.space2),
+        ) {
             MtButton("Сохранить копию", onExport, icon = "upload_file", enabled = !busy)
             MtButton("Восстановить", onRestore, variant = ButtonVariant.Outlined, icon = "restore", enabled = !busy)
         }

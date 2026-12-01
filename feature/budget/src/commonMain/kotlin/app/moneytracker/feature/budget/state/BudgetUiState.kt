@@ -50,6 +50,8 @@ data class EnvelopeGroupUi(
     val categoryId: CategoryId,
     val name: String,
     val envelopes: List<EnvelopeUi>,
+    /** Without subcategories the group is just its own envelope: the list shows it without a title. */
+    val hasSubcategories: Boolean,
 )
 
 sealed interface BudgetUiState {

@@ -220,7 +220,7 @@ private fun MonthContent(
         }
         item { Totals(envelopes, main, state.isBeforeStart) }
         state.groups.forEach { group ->
-            item(key = "group-${group.categoryId.value}") {
+            if (group.hasSubcategories) item(key = "group-${group.categoryId.value}") {
                 val available = group.envelopes.mapNotNull { it.available?.total }
                 // The group title opens the parent's own envelope, which is hidden from the list while empty.
                 EnvelopeGroupHeader(

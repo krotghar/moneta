@@ -3,12 +3,16 @@ package app.moneytracker.feature.operations.feed
 import app.moneytracker.core.model.operation.Operation
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.operation.OperationFilter
+import app.moneytracker.core.model.operation.OperationId
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
 
 private val november = YearMonth(2026, 11)
+private val fourthOperationId = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000004"))
+private val fifthOperationId = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000005"))
 private val foodExpense = Operation(
     id = firstOperationId,
     date = today,
@@ -41,6 +45,50 @@ class FeedFilterTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN filter without month is converted EXPECT repository filter without date bounds`() {
+        // Prepare
+        val expected = OperationFilter(accountId = cardId)
+
+        // Do
+        val actual = FeedFilter(accountId = cardId).toOperationFilter()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN page limit falls inside a day EXPECT the whole day is taken and older days are not`() {
+        // Prepare
+        val yesterday = LocalDate(2026, 11, 29)
+        val operations = listOf(
+            foodExpense,
+            cafeExpenseOfMonth,
+            taxiExpense.copy(date = yesterday),
+            foodExpense.copy(id = fourthOperationId, date = yesterday),
+            foodExpense.copy(id = fifthOperationId, date = LocalDate(2026, 11, 28)),
+        )
+        val expected = operations.take(4)
+
+        // Do
+        val actual = firstDays(operations, limit = 3)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations fit into the page limit EXPECT all of them`() {
+        // Prepare
+        val operations = listOf(foodExpense, cafeExpenseOfMonth)
+
+        // Do
+        val actual = firstDays(operations, limit = 2)
+
+        // Check
+        assertEquals(operations, actual)
     }
 
     @Test

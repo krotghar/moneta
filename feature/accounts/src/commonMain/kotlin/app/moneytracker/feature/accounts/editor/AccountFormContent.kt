@@ -1,6 +1,7 @@
 package app.moneytracker.feature.accounts.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.moneytracker.core.designsystem.component.ButtonVariant
 import app.moneytracker.core.designsystem.component.ChipRow
@@ -97,7 +99,14 @@ internal fun AccountFormContent(
                 }
             }
             Labeled("Начальный остаток") {
-                TextInputField("account_balance_wallet", form.startBalance, { form = form.copy(startBalance = it) }, placeholder = "0", visualTransformation = GroupedAmountTransformation)
+                TextInputField(
+                    "account_balance_wallet",
+                    form.startBalance,
+                    { form = form.copy(startBalance = it) },
+                    placeholder = "0",
+                    visualTransformation = GroupedAmountTransformation,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
             }
             Labeled("Дата начала") {
                 LinkField("calendar_today", fullDate(form.startDate), { datePickerOpen = true })

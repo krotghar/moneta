@@ -92,7 +92,7 @@ private val foodUi = EnvelopeUi(food, "Food", null, true, false, zero, zero, zer
 class BudgetUiMapperTest {
 
     @Test
-    fun `WHEN active month mapped EXPECT envelopes grouped by top category without empty parent and uncategorized last`() {
+    fun `WHEN active month mapped EXPECT envelopes grouped by top category without empty parent, uncategorized last and groups without subcategories marked`() {
         // Prepare
         val expected = BudgetUiState.Ready(
             month = october,
@@ -101,9 +101,9 @@ class BudgetUiMapperTest {
             isBeforeStart = false,
             free = free,
             groups = listOf(
-                EnvelopeGroupUi(food, "Food", listOf(foodUi)),
-                EnvelopeGroupUi(home, "Home", listOf(rentUi)),
-                EnvelopeGroupUi(uncategorized, "Без категории", listOf(uncategorizedUi)),
+                EnvelopeGroupUi(food, "Food", listOf(foodUi), hasSubcategories = false),
+                EnvelopeGroupUi(home, "Home", listOf(rentUi), hasSubcategories = true),
+                EnvelopeGroupUi(uncategorized, "Без категории", listOf(uncategorizedUi), hasSubcategories = false),
             ),
             envelopes = listOf(uncategorizedUi, homeUi, rentUi, foodUi),
             warnings = emptyList(),
@@ -137,6 +137,7 @@ class BudgetUiMapperTest {
                 EnvelopeGroupUi(
                     home, "Home",
                     listOf(rentBeforeStartUi),
+                    hasSubcategories = true,
                 ),
             ),
             envelopes = listOf(rentBeforeStartUi),
