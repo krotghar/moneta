@@ -28,6 +28,7 @@ kotlin {
             implementation(libs.koin.compose)
             implementation(libs.koin.compose.viewmodel)
             implementation(libs.androidx.navigation.compose)
+            implementation(libs.androidx.navigationevent.compose)
             implementation(libs.androidx.lifecycle.viewmodel.compose)
         }
         getByName("desktopTest").dependencies {
