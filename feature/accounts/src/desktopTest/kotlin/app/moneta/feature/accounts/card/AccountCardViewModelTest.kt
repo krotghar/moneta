@@ -22,6 +22,13 @@ import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.SettingsRepository
+import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.rates.Conversion
 import app.moneta.core.rates.RateConverter
@@ -85,6 +92,7 @@ class AccountCardViewModelTest {
     private val categories = application.koin.get<CategoryRepository>()
     private val settings = application.koin.get<SettingsRepository>()
     private val exchangeRates = application.koin.get<ExchangeRateRepository>()
+    private val recurringRules = application.koin.get<RecurringOperationRepository>()
 
     @BeforeTest
     fun setUp() {
@@ -98,7 +106,20 @@ class AccountCardViewModelTest {
     }
 
     private fun viewModel(id: AccountId, day: Flow<LocalDate> = flowOf(today)) =
-        AccountCardViewModel(id, accounts, operations, categories, settings, exchangeRates, application.koin.get<RateConverter>(), fixedClock, { day })
+        AccountCardViewModel(
+            id,
+            accounts,
+            operations,
+            categories,
+            settings,
+            exchangeRates,
+            application.koin.get<RateConverter>(),
+            fixedClock,
+            { day },
+            RecurringPlanner(recurringRules, { day }),
+            recurringRules,
+            application.koin.get<PayeeRepository>(),
+        )
 
     private fun expense(id: AccountId) = OperationInput(today, OperationDetails.Expense(id, 1_000, null, null), null, emptySet())
 
@@ -549,7 +570,7 @@ class AccountCardViewModelTest {
         advanceUntilIdle()
         val content = viewModel.state.value as AccountCardUiState.Content
         val actual = Triple(
-            content.planned?.rows?.map { it.row.id to it.badge },
+            content.planned?.rows?.filterIsInstance<AccountPlannedRow.Future>()?.map { it.row.id to it.badge },
             content.planned?.total,
             content.operations.map { day -> day.rows.map { it.amount.amountMinor } },
         )
@@ -619,7 +640,20 @@ class AccountCardViewModelTest {
                 return real.table(currencies, until)
             }
         }
-        val viewModel = AccountCardViewModel(id, accounts, operations, categories, settings, exchangeRates, counting, fixedClock, { flowOf(today) })
+        val viewModel = AccountCardViewModel(
+            id,
+            accounts,
+            operations,
+            categories,
+            settings,
+            exchangeRates,
+            counting,
+            fixedClock,
+            { flowOf(today) },
+            RecurringPlanner(recurringRules, { flowOf(today) }),
+            recurringRules,
+            application.koin.get<PayeeRepository>(),
+        )
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         val expected = calls
@@ -629,6 +663,77 @@ class AccountCardViewModelTest {
         viewModel.cancelEdit()
         advanceUntilIdle()
         val actual = calls
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rules of two accounts are awaited EXPECT the card lists only the occurrences touching its account`() = runTest(dispatcher) {
+        // Prepare
+        val own = accounts.create(depositInput)
+        val other = accounts.create(cardUsdInput)
+        val ownRule = recurringRules.create(
+            RecurringOperationInput(OperationDetails.Expense(own, 8_000, null, null), null, RecurrenceRule(tomorrow, null, PeriodUnit.MONTH, 1)),
+        )
+        recurringRules.create(
+            RecurringOperationInput(OperationDetails.Expense(other, 500, null, null), null, RecurrenceRule(tomorrow, null, PeriodUnit.MONTH, 1)),
+        )
+        val viewModel = viewModel(own)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf(OccurrenceKey(ownRule, tomorrow))
+
+        // Do
+        advanceUntilIdle()
+        val content = viewModel.state.value as AccountCardUiState.Content
+        val actual = content.planned?.rows?.filterIsInstance<AccountPlannedRow.Recurring>()?.map { it.row.key }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence is skipped from the card EXPECT its row gone and the skip reported`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val rule = recurringRules.create(
+            RecurringOperationInput(OperationDetails.Expense(id, 8_000, null, null), null, RecurrenceRule(today, today, PeriodUnit.MONTH, 1)),
+        )
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val skipped = mutableListOf<OccurrenceKey>()
+        backgroundScope.launch { viewModel.skipped.collect { skipped += it } }
+        advanceUntilIdle()
+        val key = OccurrenceKey(rule, today)
+        val expected = Pair(null, listOf(key))
+
+        // Do
+        viewModel.skip(key)
+        advanceUntilIdle()
+        val actual = Pair((viewModel.state.value as AccountCardUiState.Content).planned, skipped.toList())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posted occurrence is skipped from the card EXPECT already posted message and no skip reported`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val details = OperationDetails.Expense(id, 8_000, null, null)
+        val rule = recurringRules.create(RecurringOperationInput(details, null, RecurrenceRule(today, today, PeriodUnit.MONTH, 1)))
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val skipped = mutableListOf<OccurrenceKey>()
+        backgroundScope.launch { viewModel.skipped.collect { skipped += it } }
+        advanceUntilIdle()
+        recurringRules.post(rule, today, OperationInput(today, details, null, emptySet()))
+        val expected = "Уже проведена" to emptyList<OccurrenceKey>()
+
+        // Do
+        viewModel.skip(OccurrenceKey(rule, today))
+        advanceUntilIdle()
+        val actual = viewModel.messages.first() to skipped.toList()
 
         // Check
         assertEquals(expected, actual)

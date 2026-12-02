@@ -71,6 +71,8 @@ import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.recurring.RecurringOperationId
+import kotlinx.datetime.LocalDate
 import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.AllocateUiState
 import app.moneta.feature.budget.state.AllocateViewModel
@@ -102,6 +104,7 @@ internal fun BudgetScreen(
     initialAllocateFocus: CategoryId? = null,
     onBack: (() -> Unit)? = null,
     onOpenOperation: (OperationId) -> Unit = {},
+    onPostRecurring: (RecurringOperationId, LocalDate) -> Unit = { _, _ -> },
     onNewCategory: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -199,10 +202,11 @@ internal fun BudgetScreen(
                 DialogSystemBars()
                 when (openSheet) {
                     BudgetSheet.Free -> FreeSheet(ready)
-                    BudgetSheet.Expected -> ExpectedSheet(ready, onOpenOperation)
+                    BudgetSheet.Expected -> ExpectedSheet(ready, onOpenOperation, onPostRecurring)
                     is BudgetSheet.Envelope -> EnvelopeSheet(
                         state = ready,
                         categoryId = openSheet.categoryId,
+                        onPostRecurring = onPostRecurring,
                         onEdit = { amount ->
                             sheet = null
                             // Back to an edit already open for this envelope keeps what was typed there.

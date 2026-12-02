@@ -13,6 +13,15 @@ private val monthsGenitive = listOf(
     "июля", "августа", "сентября", "октября", "ноября", "декабря",
 )
 private val monthsShort = listOf("янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+private val weekdaysShort = mapOf(
+    DayOfWeek.MONDAY to "пн",
+    DayOfWeek.TUESDAY to "вт",
+    DayOfWeek.WEDNESDAY to "ср",
+    DayOfWeek.THURSDAY to "чт",
+    DayOfWeek.FRIDAY to "пт",
+    DayOfWeek.SATURDAY to "сб",
+    DayOfWeek.SUNDAY to "вс",
+)
 private val monthsNominative = listOf(
     "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
     "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
@@ -60,6 +69,19 @@ object RuDates {
         val name = monthsNominative[month.month.ordinal]
         return if (month.year == currentYear) name else "$name ${month.year}"
     }
+
+    /** `28 ноября` — without the weekday and the year. */
+    fun dayMonth(date: LocalDate): String = "${date.day} ${monthsGenitive[date.month.ordinal]}"
+
+    /** `ср`. */
+    fun weekdayShort(day: DayOfWeek): String = weekdaysShort.getValue(day)
+
+    /** `10 декабря, чт`. */
+    fun dayWithWeekday(date: LocalDate): String = "${dayMonth(date)}, ${weekdaysShort.getValue(date.dayOfWeek)}"
+
+    /** `5 дек`; with [today] given also `5 дек 2027` for another year. */
+    fun dayMonthShort(date: LocalDate, today: LocalDate? = null): String =
+        if (today == null) "${date.day} ${monthsShort[date.month.ordinal]}" else shortDay(date, today)
 
     private fun shortDay(date: LocalDate, today: LocalDate): String {
         val day = "${date.day} ${monthsShort[date.month.ordinal]}"

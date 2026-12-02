@@ -11,6 +11,7 @@ import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.operation.OperationFilter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,6 +39,7 @@ class BudgetViewModel(
     operations: OperationRepository,
     payees: PayeeRepository,
     private val settings: SettingsRepository,
+    recurring: RecurringOperationRepository,
     initialMonth: YearMonth,
 ) : ViewModel() {
     private val month = MutableStateFlow(initialMonth)
@@ -49,9 +51,9 @@ class BudgetViewModel(
             categories.observeCategories(includeArchived = true),
             accounts.observeAccounts(includeArchived = true),
             operations.observeOperations(OperationFilter(from = selected.firstDay, to = selected.lastDay)),
-            payees.observePayees(),
-        ) { snapshot, categoryList, accountList, operationList, payeeList ->
-            BudgetUiMapper.budget(snapshot, categoryList, accountList, operationList, payeeList)
+            combine(payees.observePayees(), recurring.observeRecurringOperations(), ::Pair),
+        ) { snapshot, categoryList, accountList, operationList, (payeeList, ruleList) ->
+            BudgetUiMapper.budget(snapshot, categoryList, accountList, operationList, payeeList, ruleList)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), BudgetUiState.Loading)
 

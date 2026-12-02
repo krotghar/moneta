@@ -155,14 +155,24 @@ internal data class EntryDraft(
         }
 
         /** Draft of an existing operation; `null` for a debt, which this screen cannot edit. */
-        fun fromOperation(operation: Operation, accounts: List<Account>): EntryDraft? {
+        fun fromOperation(operation: Operation, accounts: List<Account>): EntryDraft? =
+            fromDetails(operation.details, operation.date, operation.comment, operation.tagIds, accounts)
+
+        /** Draft of [details] on [date]; `null` for a debt. Also the start of «Провести» from a rule. */
+        fun fromDetails(
+            details: OperationDetails,
+            date: LocalDate,
+            comment: String?,
+            tagIds: Set<TagId>,
+            accounts: List<Account>,
+        ): EntryDraft? {
             fun digits(id: AccountId) = accounts.firstOrNull { it.id == id }?.let { CurrencyMinorUnits.of(it.currency) } ?: DEFAULT_MINOR_DIGITS
-            val base = empty(operation.date, null, null).copy(
+            val base = empty(date, null, null).copy(
                 categoryTouched = true,
-                tagIds = operation.tagIds,
-                comment = operation.comment.orEmpty(),
+                tagIds = tagIds,
+                comment = comment.orEmpty(),
             )
-            return when (val details = operation.details) {
+            return when (details) {
                 is OperationDetails.Expense -> base.copy(
                     kind = EntryKind.Expense,
                     accountId = details.accountId,

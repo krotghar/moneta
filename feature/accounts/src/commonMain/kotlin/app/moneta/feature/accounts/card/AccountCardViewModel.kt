@@ -14,11 +14,18 @@ import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
+import app.moneta.core.model.payee.Payee
+import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.model.recurring.PlannedView
+import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.rates.Conversion
 import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesCalendar
+import app.moneta.core.model.operation.OperationDetails
 import app.moneta.feature.accounts.logic.AccountErrors
 import app.moneta.feature.accounts.logic.AccountForm
 import app.moneta.feature.accounts.logic.AccountFormResult
@@ -72,7 +79,7 @@ sealed interface AccountCardUiState {
 
 private data class CardLocal(val limit: Int = HISTORY_PAGE_SIZE, val confirm: Boolean? = null, val editing: Boolean = false)
 
-private data class CardData(
+private data class CardBase(
     val day: LocalDate,
     val account: Account?,
     val accounts: List<Account>,
@@ -80,6 +87,8 @@ private data class CardData(
     val operations: List<Operation>,
     val categories: List<Category>,
 )
+
+private data class CardData(val base: CardBase, val view: PlannedView, val payees: List<Payee>)
 
 /** Account card: balance, the «Учитывать в бюджете» flag with the P7 confirmation, operations history, editing. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -93,22 +102,28 @@ class AccountCardViewModel(
     private val rateConverter: RateConverter,
     private val clock: Clock,
     today: TodaySource,
+    planner: RecurringPlanner,
+    private val recurring: RecurringOperationRepository,
+    payees: PayeeRepository,
 ) : ViewModel() {
     private val operationFilter = OperationFilter(accountId = accountId)
     private val local = MutableStateFlow(CardLocal())
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
+    private val skippedChannel = Channel<OccurrenceKey>(Channel.BUFFERED)
     private var busy = false
 
-    private val data: Flow<CardData> = combine(
+    private val base: Flow<CardBase> = combine(
         accounts.observeAccount(accountId),
         accounts.observeAccounts(includeArchived = true),
         today.observeToday().flatMapLatest { day -> accounts.observeBalances(asOf = day).map { day to it } },
         operations.observeOperations(operationFilter),
         categories.observeCategories(includeArchived = true),
     ) { account, accountList, (day, balanceList), operationList, categoryList ->
-        CardData(day, account, accountList, balanceList.associate { it.accountId to it.balance }, operationList, categoryList)
+        CardBase(day, account, accountList, balanceList.associate { it.accountId to it.balance }, operationList, categoryList)
     }
+
+    private val data: Flow<CardData> = combine(base, planner.observeFeed(), payees.observePayees(), ::CardData)
 
     private val budgetSettings = settings.observeBudgetSettings()
 
@@ -117,14 +132,14 @@ class AccountCardViewModel(
      * rates, so switching editing, dialogs or loading more history does not reload rates.
      */
     private val convertedBalance: Flow<Money?> = combine(
-        data.map { card -> card.account?.let { card.balances[it.id] ?: it.startBalance } },
+        data.map { (card) -> card.account?.let { card.balances[it.id] ?: it.startBalance } },
         budgetSettings.map { it.mainCurrency ?: RatesCalendar.AMD },
     ) { balance, main -> balance to main }
         .distinctUntilChanged()
         .combine(rateWrites()) { balanceAndMain, _ -> balanceAndMain }
         .mapLatest { (balance, main) -> balance?.let { convertedBalance(it, main) } }
 
-    val state: StateFlow<AccountCardUiState> = combine(data, budgetSettings, local, convertedBalance) { card, budget, ui, converted ->
+    val state: StateFlow<AccountCardUiState> = combine(data, budgetSettings, local, convertedBalance) { (card, view, payeeList), budget, ui, converted ->
         val account = card.account ?: return@combine AccountCardUiState.NotFound
         val main = budget.mainCurrency ?: RatesCalendar.AMD
         val today = card.day
@@ -146,7 +161,15 @@ class AccountCardViewModel(
                 categoriesById = categoriesById,
                 today = today,
             ),
-            planned = AccountOperationsMapper.planned(planned, account, accountsById, categoriesById, today),
+            planned = AccountOperationsMapper.planned(
+                operations = planned,
+                occurrences = view.expected.filter { accountId in it.rule.details.accountIds() },
+                account = account,
+                accountsById = accountsById,
+                categoriesById = categoriesById,
+                payeesById = payeeList.associateBy { it.id },
+                today = today,
+            ),
             hasMore = shown.size < past.size,
             t13Note = t13Note(account, main),
             confirmBudgetChange = ui.confirm,
@@ -166,6 +189,34 @@ class AccountCardViewModel(
 
     /** Texts for a snackbar: rejected actions. */
     val messages: Flow<String> = messageChannel.receiveAsFlow()
+
+    /** Occurrences skipped from the card: the screen shows «Пропущено» with «Вернуть». */
+    val skipped: Flow<OccurrenceKey> = skippedChannel.receiveAsFlow()
+
+    /** «Пропустить» on an awaited occurrence. */
+    fun skip(key: OccurrenceKey) {
+        viewModelScope.launch {
+            try {
+                recurring.skip(key.recurringOperationId, key.date)
+                skippedChannel.send(key)
+            } catch (_: DomainException.Conflict) {
+                messageChannel.send("Уже проведена")
+            } catch (_: DomainException) {
+                messageChannel.send("Не удалось пропустить")
+            }
+        }
+    }
+
+    /** «Вернуть» after a skip. */
+    fun unskip(key: OccurrenceKey) {
+        viewModelScope.launch {
+            try {
+                recurring.unskip(key.recurringOperationId, key.date)
+            } catch (_: DomainException) {
+                messageChannel.send("Не удалось вернуть")
+            }
+        }
+    }
 
     /** The account was deleted: the screen should close. */
     val closed: Flow<Unit> = closedChannel.receiveAsFlow()
@@ -272,4 +323,11 @@ class AccountCardViewModel(
         val EARLIEST = LocalDate(1900, 1, 1)
         const val STOP_TIMEOUT_MILLIS = 5_000L
     }
+}
+
+private fun OperationDetails.accountIds(): List<AccountId> = when (this) {
+    is OperationDetails.Expense -> listOf(accountId)
+    is OperationDetails.Income -> listOf(accountId)
+    is OperationDetails.Transfer -> listOf(fromAccountId, toAccountId)
+    is OperationDetails.Debt -> listOf(accountId)
 }

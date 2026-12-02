@@ -1,12 +1,20 @@
 package app.moneta.feature.budget.state
 
+import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.budget.BudgetSnapshot
 import app.moneta.core.budget.Envelope
 import app.moneta.core.budget.ExpectedIncome
 import app.moneta.core.budget.Figure
+import app.moneta.core.budget.InflowSource
 import app.moneta.core.budget.ReferenceEnvelope
 import app.moneta.core.model.account.Account
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.core.model.recurring.RecurringOperationId
+import kotlinx.datetime.LocalDate
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.Operation
@@ -19,7 +27,7 @@ import app.moneta.core.designsystem.mapping.categoryColorOf
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.designsystem.mapping.iconOrFallback
 import app.moneta.core.designsystem.mapping.CategoryVisual
-import app.moneta.feature.budget.ui.operationTitle
+import app.moneta.feature.budget.ui.titleOf
 
 internal object BudgetUiMapper {
 
@@ -29,6 +37,7 @@ internal object BudgetUiMapper {
         accounts: List<Account>,
         operations: List<Operation> = emptyList(),
         payees: List<Payee> = emptyList(),
+        rules: List<RecurringOperation> = emptyList(),
     ): BudgetUiState =
         when (snapshot) {
             is BudgetSnapshot.NotConfigured ->
@@ -37,8 +46,8 @@ internal object BudgetUiMapper {
                 val month = snapshot.month
                 val byId = categories.associateBy { it.id }
                 val envelopes = envelopesOf(month, byId)
-                val expectedOperations = snapshot.expectedIncome.items.map { it.operation }
-                val builtNames = names(categories, accounts, (operations + expectedOperations).distinctBy { it.id }, payees)
+                val expectedOperations = snapshot.expectedIncome.items.mapNotNull { it.operation }
+                val builtNames = names(categories, accounts, (operations + expectedOperations).distinctBy { it.id }, payees, rules)
                 val free = (month as? BudgetMonth.Active)?.free
                 BudgetUiState.Ready(
                     month = month.month,
@@ -50,7 +59,7 @@ internal object BudgetUiMapper {
                     envelopes = envelopes,
                     warnings = month.warnings,
                     names = builtNames,
-                    expected = expected(snapshot.expectedIncome, free, builtNames, byId),
+                    expected = expected(snapshot.expectedIncome, free, builtNames, byId, payees.associate { it.id to it.name }),
                 )
             }
         }
@@ -60,6 +69,7 @@ internal object BudgetUiMapper {
         free: Figure?,
         names: BudgetNames,
         categories: Map<CategoryId, Category>,
+        payeeNames: Map<PayeeId, String>,
     ): ExpectedIncomeUi? {
         val total = income.total
         if (free == null || total == null || income.items.isEmpty()) return null
@@ -70,30 +80,89 @@ internal object BudgetUiMapper {
             else -> ExpectedVerdict.Short(freeAfter)
         }
         val rows = income.items.map { item ->
-            val line = item.line
-            val title = operationTitle(line, names, incoming = true)
-            val note = names.operations[line.operationId]
-            val payee = note?.payee
-            val category = line.categoryId?.let(names.categories::get)
-            val account = names.accounts[line.accountId]
-            ExpectedRowUi(
-                operationId = line.operationId,
-                title = title,
-                subtitle = listOfNotNull(
-                    payee?.takeIf { line.kind == OperationKind.INCOME && it != title },
-                    account,
-                ).joinToString(" · "),
-                icon = line.categoryId?.let(categories::get)?.let { categoryVisualOf(it, categories).icon } ?: when (line.kind) {
-                    OperationKind.TRANSFER -> MtIcons.TRANSFER
-                    OperationKind.DEBT -> "handshake"
-                    else -> "payments"
-                },
-                date = line.date,
-                amount = line.original,
-                titleIsPhrase = line.kind != OperationKind.INCOME || category != null || (payee == null && note?.comment == null),
-            )
+            when (val source = item.source) {
+                is InflowSource.FromOperation -> {
+                    val line = item.line as BreakdownLine.OperationLine
+                    expectedRow(
+                        names, categories, line.kind, line.categoryId, line.accountId, line.date, line.original,
+                        names.operations[line.operationId],
+                        operationId = line.operationId, recurringId = null, overdue = false,
+                    )
+                }
+                is InflowSource.FromRecurring -> {
+                    val details = source.rule.details
+                    expectedRow(
+                        names, categories, details.kind, categoryOf(details), inflowAccountOf(details), source.date,
+                        (item.line as BreakdownLine.ExpectedRecurringLine).original,
+                        note(details, source.rule.comment, payeeNames),
+                        operationId = null, recurringId = source.rule.id, overdue = item.due,
+                        postable = details !is OperationDetails.Debt,
+                    )
+                }
+            }
         }
         return ExpectedIncomeUi(total, rows, freeAfter, verdict)
+    }
+
+    private fun expectedRow(
+        names: BudgetNames,
+        categories: Map<CategoryId, Category>,
+        kind: OperationKind,
+        categoryId: CategoryId?,
+        accountId: AccountId,
+        date: LocalDate,
+        original: Money,
+        note: OperationNote?,
+        operationId: OperationId?,
+        recurringId: RecurringOperationId?,
+        overdue: Boolean,
+        postable: Boolean = true,
+    ): ExpectedRowUi {
+        val title = titleOf(kind, categoryId, note, names, incoming = true)
+        val payee = note?.payee
+        val category = categoryId?.let(names.categories::get)
+        return ExpectedRowUi(
+            operationId = operationId,
+            title = title,
+            subtitle = listOfNotNull(
+                payee?.takeIf { kind == OperationKind.INCOME && it != title },
+                names.accounts[accountId],
+            ).joinToString(" · "),
+            icon = categoryId?.let(categories::get)?.let { categoryVisualOf(it, categories).icon } ?: when (kind) {
+                OperationKind.TRANSFER -> MtIcons.TRANSFER
+                OperationKind.DEBT -> "handshake"
+                else -> "payments"
+            },
+            date = date,
+            amount = original,
+            titleIsPhrase = kind != OperationKind.INCOME || category != null || (payee == null && note?.comment == null),
+            recurringId = recurringId,
+            overdue = overdue,
+            postable = postable,
+        )
+    }
+
+    private fun categoryOf(details: OperationDetails): CategoryId? = when (details) {
+        is OperationDetails.Expense -> details.categoryId
+        is OperationDetails.Income -> details.categoryId
+        is OperationDetails.Transfer -> details.categoryId
+        is OperationDetails.Debt -> null
+    }
+
+    /** The budget account an inflow lands on. */
+    private fun inflowAccountOf(details: OperationDetails): AccountId = when (details) {
+        is OperationDetails.Expense -> details.accountId
+        is OperationDetails.Income -> details.accountId
+        is OperationDetails.Debt -> details.accountId
+        is OperationDetails.Transfer -> details.toAccountId
+    }
+
+    /** The budget account an outflow leaves from. */
+    private fun outflowAccountOf(details: OperationDetails): AccountId = when (details) {
+        is OperationDetails.Expense -> details.accountId
+        is OperationDetails.Income -> details.accountId
+        is OperationDetails.Debt -> details.accountId
+        is OperationDetails.Transfer -> details.fromAccountId
     }
 
     fun envelope(
@@ -103,6 +172,7 @@ internal object BudgetUiMapper {
         accounts: List<Account>,
         operations: List<Operation> = emptyList(),
         payees: List<Payee> = emptyList(),
+        rules: List<RecurringOperation> = emptyList(),
     ): EnvelopeUiState = when (snapshot) {
         is BudgetSnapshot.NotConfigured ->
             EnvelopeUiState.NotConfigured(snapshot.missingMainCurrency, snapshot.missingStartMonth)
@@ -121,7 +191,7 @@ internal object BudgetUiMapper {
                     isBeforeStart = month is BudgetMonth.BeforeStart,
                     envelope = envelope,
                     warnings = month.warnings,
-                    names = names(categories, accounts, operations, payees),
+                    names = names(categories, accounts, operations, payees, rules),
                 )
             }
         }
@@ -208,17 +278,21 @@ internal object BudgetUiMapper {
         accounts: List<Account>,
         operations: List<Operation>,
         payees: List<Payee>,
+        rules: List<RecurringOperation> = emptyList(),
     ): BudgetNames {
         val payeeNames = payees.associate { it.id to it.name }
         return BudgetNames(
             categories = categories.associate { it.id to it.displayName() },
             accounts = accounts.associate { it.id to it.name },
-            operations = operations.associate { operation -> operation.id to note(operation, payeeNames) },
+            operations = operations.associate { operation -> operation.id to note(operation.details, operation.comment, payeeNames) },
+            recurring = rules.associate { rule ->
+                rule.id to note(rule.details, rule.comment, payeeNames).copy(accountId = outflowAccountOf(rule.details))
+            },
+            debtRules = rules.filter { it.details is OperationDetails.Debt }.mapTo(mutableSetOf()) { it.id },
         )
     }
 
-    private fun note(operation: Operation, payeeNames: Map<PayeeId, String>): OperationNote {
-        val details = operation.details
+    private fun note(details: OperationDetails, comment: String?, payeeNames: Map<PayeeId, String>): OperationNote {
         val payeeId = when (details) {
             is OperationDetails.Expense -> details.payeeId
             is OperationDetails.Income -> details.payeeId
@@ -227,7 +301,7 @@ internal object BudgetUiMapper {
         }
         return OperationNote(
             payee = payeeId?.let(payeeNames::get),
-            comment = operation.comment?.takeIf { it.isNotBlank() },
+            comment = comment?.takeIf { it.isNotBlank() },
             transferFrom = (details as? OperationDetails.Transfer)?.fromAccountId,
             transferTo = (details as? OperationDetails.Transfer)?.toAccountId,
             purchase = (details as? OperationDetails.Expense)?.original ?: (details as? OperationDetails.Income)?.original,

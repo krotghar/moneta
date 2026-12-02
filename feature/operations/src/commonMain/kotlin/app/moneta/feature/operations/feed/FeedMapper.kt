@@ -29,7 +29,20 @@ import app.moneta.core.rates.Conversion
 import app.moneta.feature.operations.entry.logic.TransferRate
 import kotlinx.datetime.LocalDate
 
-internal data class FeedDay(val header: String, val rows: List<FeedRow>)
+internal data class FeedDay(val date: LocalDate, val header: String, val rows: List<FeedRow>)
+
+/** An operation dated after today: a row of the planned part of the feed; it opens the operation. */
+internal data class PlannedOperation(
+    val id: String,
+    val date: LocalDate,
+    val title: String,
+    val subtitle: String,
+    val icon: String,
+    val badge: String,
+    val amount: Money,
+    val amountKind: AmountKind,
+    val operationId: OperationId,
+)
 
 internal data class FeedRow(
     val operationId: OperationId,
@@ -70,11 +83,11 @@ internal object FeedMapper {
         return operations
             .groupBy { it.date }
             .map { (date, dayOperations) ->
-                FeedDay(RuDates.dayHeader(date, today), dayOperations.map { row(it, context) })
+                FeedDay(date, RuDates.dayHeader(date, today), dayOperations.map { row(it, context) })
             }
     }
 
-    /** Operations dated after [today], nearest first, as rows of the «Запланировано» block. */
+    /** Operations dated after [today], nearest first, as planned rows of the feed. */
     fun planned(
         operations: List<Operation>,
         accounts: List<Account>,
@@ -88,6 +101,7 @@ internal object FeedMapper {
             val row = row(operation, context)
             PlannedOperation(
                 id = operation.id.value.toString(),
+                date = operation.date,
                 title = row.title,
                 subtitle = row.subtitle,
                 icon = row.avatar.iconName,

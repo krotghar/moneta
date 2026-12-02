@@ -1,6 +1,5 @@
 package app.moneta.feature.operations.feed
 
-import app.moneta.core.model.account.AccountId
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
@@ -8,6 +7,15 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.database.databaseModule
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.RecurringPlanner
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.CategoryInput
@@ -78,6 +86,7 @@ class OperationsFeedViewModelTest {
     private val accounts = koin.get<AccountRepository>()
     private val categories = koin.get<CategoryRepository>()
     private val operations = koin.get<OperationRepository>()
+    private val recurringRules = koin.get<RecurringOperationRepository>()
     private val deletion = RepositoryOperationDeletion(operations, CoroutineScope(SupervisorJob() + dispatcher))
     private val clock = object : Clock {
         override fun now(): Instant = Instant.parse("2026-11-30T08:00:00Z")
@@ -104,10 +113,19 @@ class OperationsFeedViewModelTest {
         exchangeRates = koin.get(),
         rateConverter = koin.get(),
         clock = clock,
-        planned = NoPlannedOperations,
-        today = { day },
+        planner = RecurringPlanner(koin.get(), TodaySource { day }),
         deletion = deletion,
+        recurring = recurringRules,
     )
+
+    private val FeedUiState.Content.operationRows: List<FeedRow>
+        get() = timeline.items.filterIsInstance<FeedItem.Operation>().map { it.row }
+
+    private val FeedUiState.Content.awaiting: List<FeedItem.Recurring>
+        get() = timeline.items.filterIsInstance<FeedItem.Recurring>()
+
+    private val FeedUiState.Content.futureRows: List<PlannedOperation>
+        get() = timeline.items.filterIsInstance<FeedItem.Future>().map { it.row }
 
     @Test
     fun `WHEN feed is opened EXPECT all time is selected`() = runTest(dispatcher) {
@@ -136,7 +154,7 @@ class OperationsFeedViewModelTest {
 
         // Do
         advanceUntilIdle()
-        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor }
 
         // Check
         assertEquals(expected, actual)
@@ -154,14 +172,14 @@ class OperationsFeedViewModelTest {
 
         // Do
         advanceUntilIdle()
-        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor }
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN operations are dated after today EXPECT planned block lists them nearest first with their total`() = runTest(dispatcher) {
+    fun `WHEN operations are dated after today EXPECT they are planned rows nearest first under the farthest days`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         val later = operations.create(
@@ -172,19 +190,18 @@ class OperationsFeedViewModelTest {
         )
         val viewModel = viewModel()
         backgroundScope.launch { viewModel.state.collect {} }
-        val expected = Triple("Запланировано · 2", listOf(salary, later), formatAmount(Money(250_000, dram), AmountSign.Auto))
+        val expected = listOf(later, salary)
 
         // Do
         advanceUntilIdle()
-        val planned = (viewModel.state.value as FeedUiState.Content).planned
-        val actual = Triple(planned?.title, planned?.rows?.map { it.operationId }, planned?.total)
+        val actual = (viewModel.state.value as FeedUiState.Content).futureRows.map { it.operationId }
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN the date of a planned operation comes EXPECT it moves from the planned block to the days`() = runTest(dispatcher) {
+    fun `WHEN the date of a planned operation comes EXPECT it moves from the planned rows to today`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         operations.create(OperationInput(december25, OperationDetails.Income(card, 300_000, null, null), null, emptySet()))
@@ -192,13 +209,142 @@ class OperationsFeedViewModelTest {
         val viewModel = viewModel(currentDay)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
-        val expected = null to listOf(300_000L)
+        val expected = emptyList<PlannedOperation>() to listOf(300_000L)
 
         // Do
         currentDay.value = december25
         advanceUntilIdle()
         val content = viewModel.state.value as FeedUiState.Content
-        val actual = content.planned to content.days.flatMap { it.rows }.map { it.amount.amountMinor }
+        val actual = content.futureRows to content.operationRows.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private suspend fun monthlyRule(card: AccountId, amountMinor: Long = 8_000, start: LocalDate = november30): RecurringOperationId =
+        recurringRules.create(
+            RecurringOperationInput(
+                OperationDetails.Expense(card, amountMinor, null, null),
+                null,
+                RecurrenceRule(start, start, PeriodUnit.MONTH, 1),
+            ),
+        )
+
+    @Test
+    fun `WHEN rule is due today EXPECT its occurrence under today with actions`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val rule = monthlyRule(card)
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf(OccurrenceKey(rule, november30) to true)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).awaiting.map { it.row.key to it.row.actionable }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence is skipped EXPECT its row gone and the skip reported`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val rule = monthlyRule(card)
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val events = mutableListOf<FeedEvent>()
+        backgroundScope.launch { viewModel.events.collect { events += it } }
+        advanceUntilIdle()
+        val key = OccurrenceKey(rule, november30)
+        val expected = Pair(emptyList<FeedItem.Recurring>(), listOf<FeedEvent>(FeedEvent.Skipped(key)))
+
+        // Do
+        viewModel.skip(key)
+        advanceUntilIdle()
+        val actual = Pair((viewModel.state.value as FeedUiState.Content).awaiting, events.toList())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN skip is taken back EXPECT the occurrence row is back`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val rule = monthlyRule(card)
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val key = OccurrenceKey(rule, november30)
+        viewModel.skip(key)
+        advanceUntilIdle()
+        val expected = listOf(key)
+
+        // Do
+        viewModel.unskip(key)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).awaiting.map { it.row.key }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence is posted EXPECT it leaves the planned rows and its operation is in today`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val rule = monthlyRule(card)
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = emptyList<FeedItem.Recurring>() to listOf(8_000L)
+
+        // Do
+        recurringRules.post(rule, november30, OperationInput(november30, OperationDetails.Expense(card, 8_000, null, null), null, emptySet()))
+        advanceUntilIdle()
+        val content = viewModel.state.value as FeedUiState.Content
+        val actual = content.awaiting to content.operationRows.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posted operation is deleted EXPECT the occurrence row is back`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val rule = monthlyRule(card)
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val posted = recurringRules.post(rule, november30, OperationInput(november30, OperationDetails.Expense(card, 8_000, null, null), null, emptySet()))
+        advanceUntilIdle()
+        val expected = listOf(OccurrenceKey(rule, november30))
+
+        // Do
+        operations.delete(posted)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).awaiting.map { it.row.key }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tag filter is set EXPECT recurring rows hidden`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        monthlyRule(card)
+        val tag = koin.get<app.moneta.core.model.repository.TagRepository>().create(app.moneta.core.model.tag.TagInput("метка", false))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = emptyList<FeedItem.Recurring>()
+
+        // Do
+        viewModel.setTag(tag)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).awaiting
 
         // Check
         assertEquals(expected, actual)
@@ -213,7 +359,7 @@ class OperationsFeedViewModelTest {
     }
 
     private fun FeedUiState.page(): Pair<Int, Boolean> = (this as FeedUiState.Content).let { content ->
-        content.days.sumOf { it.rows.size } to content.hasMore
+        content.operationRows.size to content.hasMore
     }
 
     @Test
@@ -318,7 +464,7 @@ class OperationsFeedViewModelTest {
         // Do
         viewModel.setMonth(YearMonth(2026, 10))
         advanceUntilIdle()
-        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor }
 
         // Check
         assertEquals(expected, actual)
@@ -339,7 +485,7 @@ class OperationsFeedViewModelTest {
         // Do
         viewModel.setAccount(cash)
         advanceUntilIdle()
-        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor }
 
         // Check
         assertEquals(expected, actual)
@@ -363,7 +509,7 @@ class OperationsFeedViewModelTest {
         // Do
         viewModel.setCategory(food)
         advanceUntilIdle()
-        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }.toSet()
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor }.toSet()
 
         // Check
         assertEquals(expected, actual)
@@ -381,7 +527,7 @@ class OperationsFeedViewModelTest {
         // Do
         operations.create(OperationInput(november30, OperationDetails.Expense(card, 3_000, null, null), null, emptySet()))
         advanceUntilIdle()
-        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor }
 
         // Check
         assertEquals(expected, actual)
@@ -403,7 +549,7 @@ class OperationsFeedViewModelTest {
             ExchangeRateInput(november30, CurrencyCode("USD"), dram, FixedDecimal.parse("387.5"), RateSource.MANUAL),
         )
         advanceUntilIdle()
-        val actual = (viewModel.state.value as FeedUiState.Content).days.single().rows.single().secondary
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.single().secondary
 
         // Check
         assertEquals(expected, actual)
@@ -424,7 +570,7 @@ class OperationsFeedViewModelTest {
 
         // Do
         advanceUntilIdle()
-        val actual = (viewModel.state.value as FeedUiState.Content).days.single().rows.single().secondary
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.single().secondary
 
         // Check
         assertEquals(expected, actual)
@@ -444,14 +590,14 @@ class OperationsFeedViewModelTest {
         // Do
         viewModel.delete(removed)
         advanceUntilIdle()
-        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor }
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN planned operation is deleted from the feed EXPECT planned block gone`() = runTest(dispatcher) {
+    fun `WHEN planned operation is deleted from the feed EXPECT planned rows gone`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         val future = operations.create(OperationInput(december25, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
@@ -462,10 +608,10 @@ class OperationsFeedViewModelTest {
         // Do
         viewModel.delete(future)
         advanceUntilIdle()
-        val actual = (viewModel.state.value as FeedUiState.Content).planned
+        val actual = (viewModel.state.value as FeedUiState.Content).futureRows
 
         // Check
-        assertNull(actual)
+        assertEquals(emptyList<PlannedOperation>(), actual)
     }
 
     @Test
@@ -483,7 +629,7 @@ class OperationsFeedViewModelTest {
         // Do
         deletion.undo(id)
         advanceUntilIdle()
-        val actual = (viewModel.state.value as FeedUiState.Content).days.flatMap { it.rows }.map { it.amount.amountMinor }
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor }
 
         // Check
         assertEquals(expected, actual)
@@ -502,5 +648,29 @@ class OperationsFeedViewModelTest {
 
         // Check
         assertEquals(id, deletion.pending.value)
+    }
+
+    @Test
+    fun `WHEN posted occurrence is skipped EXPECT already posted message and no skip reported`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val rule = monthlyRule(card)
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val events = mutableListOf<FeedEvent>()
+        backgroundScope.launch { viewModel.events.collect { events += it } }
+        advanceUntilIdle()
+        recurringRules.post(
+            rule, november30, OperationInput(november30, OperationDetails.Expense(card, 5_000, null, null), null, emptySet()),
+        )
+        val expected = listOf<FeedEvent>(FeedEvent.Message("Уже проведена"))
+
+        // Do
+        viewModel.skip(OccurrenceKey(rule, november30))
+        advanceUntilIdle()
+        val actual = events.toList()
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

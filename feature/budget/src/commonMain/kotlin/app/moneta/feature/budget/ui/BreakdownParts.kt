@@ -32,7 +32,9 @@ import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationKind
+import app.moneta.core.model.category.CategoryId
 import app.moneta.feature.budget.state.BudgetNames
+import app.moneta.feature.budget.state.OperationNote
 
 /** The big figure of a breakdown tab, coloured `budget-over` when negative. */
 @Composable
@@ -95,10 +97,19 @@ internal fun operationTitle(
     names: BudgetNames,
     incoming: Boolean,
     refund: Boolean = false,
+): String = titleOf(line.kind, line.categoryId, names.operations[line.operationId], names, incoming, refund)
+
+/** [operationTitle] of anything that has a [kind], a category and a [note]: an operation or a recurring rule. */
+internal fun titleOf(
+    kind: OperationKind,
+    categoryId: CategoryId?,
+    note: OperationNote?,
+    names: BudgetNames,
+    incoming: Boolean,
+    refund: Boolean = false,
 ): String {
-    val note = names.operations[line.operationId]
-    val category = line.categoryId?.let(names.categories::get)
-    return when (line.kind) {
+    val category = categoryId?.let(names.categories::get)
+    return when (kind) {
         OperationKind.TRANSFER -> {
             val other = if (incoming) note?.transferFrom else note?.transferTo
             val otherName = other?.let(names.accounts::get)

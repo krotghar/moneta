@@ -7,6 +7,7 @@ import app.moneta.core.budget.Envelope
 import app.moneta.core.budget.ExpectedIncome
 import app.moneta.core.budget.ExpectedInflow
 import app.moneta.core.budget.Figure
+import app.moneta.core.budget.InflowSource
 import app.moneta.core.budget.ReferenceEnvelope
 import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.designsystem.mapping.categoryColorOf
@@ -18,6 +19,7 @@ import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.AuthorId
+import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
@@ -29,6 +31,9 @@ import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.core.model.recurring.RecurringOperationId
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
@@ -116,6 +121,21 @@ private val cashbackInflow = ExpectedInflow(
         cashbackOperation.id, expectedDay, OperationKind.INCOME, card, salaryCategoryId,
         Money(3_200, AMD), null, Money(3_200, AMD),
     ),
+)
+private val salaryRule = RecurringOperation(
+    RecurringOperationId(Uuid.parse("00000000-0000-0000-0000-000000000701")),
+    OperationDetails.Income(card, 850_000, salaryCategoryId, employer), null,
+    RecurrenceRule(expectedDay, null, PeriodUnit.MONTH, 1), null, meta,
+)
+private val rentRule = RecurringOperation(
+    RecurringOperationId(Uuid.parse("00000000-0000-0000-0000-000000000702")),
+    OperationDetails.Expense(card, 200_000, rent, null), null,
+    RecurrenceRule(expectedDay, null, PeriodUnit.MONTH, 1), null, meta,
+)
+private val debtRule = RecurringOperation(
+    RecurringOperationId(Uuid.parse("00000000-0000-0000-0000-000000000703")),
+    OperationDetails.Debt(card, 5_000, DebtDirection.RECEIVED, employer), null,
+    RecurrenceRule(expectedDay, null, PeriodUnit.MONTH, 1), null, meta,
 )
 private val friend = PayeeId(Uuid.parse("00000000-0000-0000-0000-000000000044"))
 private val friendPayee = Payee(friend, "Аня", null, meta)
@@ -398,7 +418,7 @@ class BudgetUiMapperTest {
     fun `WHEN the expected income covers the overspending to the last dram EXPECT covers verdict`() {
         // Prepare
         val exactly = ExpectedIncome(
-            listOf(cashbackInflow.copy(line = cashbackInflow.line.copy(amount = Money(11_190, AMD)))),
+            listOf(ExpectedInflow(cashbackOperation, (cashbackInflow.line as BreakdownLine.OperationLine).copy(amount = Money(11_190, AMD)))),
             Money(11_190, AMD),
         )
         val expected = ExpectedVerdict.Covers
@@ -522,7 +542,7 @@ class BudgetUiMapperTest {
         val bonusId = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000036"))
         val bonus = Category(bonusId, salaryCategoryId, "Bonus", CategoryKind.INCOME, false, false, null, null, null, meta)
         val operation = salaryOperation.copy(details = OperationDetails.Income(card, 850_000, bonusId, employer))
-        val inflow = salaryInflow.copy(operation = operation, line = salaryInflow.line.copy(categoryId = bonusId))
+        val inflow = ExpectedInflow(operation, (salaryInflow.line as BreakdownLine.OperationLine).copy(categoryId = bonusId))
         val expected = "work"
 
         // Do
@@ -540,7 +560,7 @@ class BudgetUiMapperTest {
     fun `WHEN income without category is expected from a payee EXPECT the payee as the title kept as it is`() {
         // Prepare
         val operation = salaryOperation.copy(details = OperationDetails.Income(card, 850_000, null, employer))
-        val inflow = salaryInflow.copy(operation = operation, line = salaryInflow.line.copy(categoryId = null))
+        val inflow = ExpectedInflow(operation, (salaryInflow.line as BreakdownLine.OperationLine).copy(categoryId = null))
         val expected = ExpectedRowUi(operation.id, "Employer", "Card", "payments", expectedDay, Money(850_000, AMD), titleIsPhrase = false)
 
         // Do
@@ -549,6 +569,81 @@ class BudgetUiMapperTest {
             categoryList, accountList, emptyList(), listOf(employerPayee),
         ) as BudgetUiState.Ready
         val actual = state.expected?.rows?.single()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income is expected from a recurring rule EXPECT the row of the same income with the rule and without operation`() {
+        // Prepare
+        val operationRow = (BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(overspentOctober, salaryExpected), categoriesWithSalary, accountList, listOf(salaryOperation),
+            listOf(employerPayee),
+        ) as BudgetUiState.Ready).expected?.rows?.single()
+        val inflow = ExpectedInflow(
+            InflowSource.FromRecurring(salaryRule, expectedDay),
+            BreakdownLine.ExpectedRecurringLine(salaryRule.id, expectedDay, Money(850_000, AMD), null, Money(850_000, AMD)),
+            due = true,
+        )
+        val expected = operationRow?.copy(operationId = null, recurringId = salaryRule.id, overdue = true)
+
+        // Do
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(overspentOctober, ExpectedIncome(listOf(inflow), Money(850_000, AMD))),
+            categoriesWithSalary, accountList, emptyList(), listOf(employerPayee),
+        ) as BudgetUiState.Ready
+        val actual = state.expected?.rows?.single()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope is mapped with recurring rules EXPECT the account of the rule in the names`() {
+        // Prepare
+        val expected = card
+
+        // Do
+        val state = BudgetUiMapper.envelope(
+            BudgetSnapshot.Ready(activeOctober), rent, categoryList, accountList, emptyList(), emptyList(), listOf(rentRule),
+        ) as EnvelopeUiState.Ready
+        val actual = state.names.recurring[rentRule.id]?.accountId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN debt received by a rule is expected EXPECT its row cannot be posted by a tap`() {
+        // Prepare
+        val inflow = ExpectedInflow(
+            InflowSource.FromRecurring(debtRule, expectedDay),
+            BreakdownLine.ExpectedRecurringLine(debtRule.id, expectedDay, Money(5_000, AMD), null, Money(5_000, AMD)),
+        )
+        val expected = false to true
+
+        // Do
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(overspentOctober, ExpectedIncome(listOf(inflow), Money(5_000, AMD))),
+            categoryList, accountList, emptyList(), listOf(employerPayee),
+        ) as BudgetUiState.Ready
+        val actual = state.expected?.rows?.single()?.postable to (state.expected?.rows?.single()?.recurringId == debtRule.id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope is mapped with a debt rule EXPECT the rule among the debt rules`() {
+        // Prepare
+        val expected = setOf(debtRule.id)
+
+        // Do
+        val state = BudgetUiMapper.envelope(
+            BudgetSnapshot.Ready(activeOctober), rent, categoryList, accountList, emptyList(), emptyList(), listOf(rentRule, debtRule),
+        ) as EnvelopeUiState.Ready
+        val actual = state.names.debtRules
 
         // Check
         assertEquals(expected, actual)

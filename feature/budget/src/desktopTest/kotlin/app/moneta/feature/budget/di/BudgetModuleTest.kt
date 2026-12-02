@@ -2,6 +2,8 @@ package app.moneta.feature.budget.di
 
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.core.budget.ExpectedRecurringSource
+import app.moneta.core.budget.PlannerExpectedRecurring
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
@@ -44,6 +46,28 @@ class BudgetModuleTest {
             koin.get<EnvelopeViewModel> { parametersOf(CategoryId.UNCATEGORIZED, october) },
         )
         val actual = resolved.size
+        application.close()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget module loaded EXPECT expected recurring source is the planner one`() {
+        // Prepare
+        val platform = object : DatabasePlatform {
+            override val dispatcher: CoroutineDispatcher = StandardTestDispatcher()
+            override fun createDriver(): SqlDriver = JdbcSqliteDriver(
+                JdbcSqliteDriver.IN_MEMORY,
+                Properties().apply { put("foreign_keys", "true") },
+                MonetaDatabase.Schema,
+            )
+        }
+        val application = koinApplication { modules(databaseModule(platform), budgetModule) }
+        val expected = PlannerExpectedRecurring::class
+
+        // Do
+        val actual = application.koin.get<ExpectedRecurringSource>()::class
         application.close()
 
         // Check

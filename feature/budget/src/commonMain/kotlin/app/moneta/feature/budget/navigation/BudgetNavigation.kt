@@ -53,6 +53,9 @@ private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: (()
         initialSheet = envelope?.let { BudgetSheet.Envelope(it) },
         onBack = onBack,
         onOpenOperation = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
+        onPostRecurring = { id, date ->
+            navigator.navigateTo(OperationEditorRoute(recurringId = id.value.toString(), occurrenceDate = date.toString()))
+        },
         onNewCategory = { navigator.navigateTo(CategoryEditorRoute()) },
     )
 }

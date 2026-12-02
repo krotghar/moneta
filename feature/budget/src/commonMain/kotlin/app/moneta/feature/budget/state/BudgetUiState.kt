@@ -8,6 +8,7 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.recurring.RecurringOperationId
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 
@@ -16,6 +17,10 @@ data class BudgetNames(
     val categories: Map<CategoryId, String>,
     val accounts: Map<AccountId, String>,
     val operations: Map<OperationId, OperationNote> = emptyMap(),
+    /** Recurring rules by id: the names of their expected lines. */
+    val recurring: Map<RecurringOperationId, OperationNote> = emptyMap(),
+    /** Debt rules: they are posted by hand through the entry of an operation, never by a tap on an expected line. */
+    val debtRules: Set<RecurringOperationId> = emptySet(),
 )
 
 /** What a breakdown line of an operation is titled with: payee, comment, both accounts of a transfer; and its original amount. */
@@ -26,6 +31,8 @@ data class OperationNote(
     val transferTo: AccountId?,
     /** The amount in the currency of the purchase, when it differs from the account currency. */
     val purchase: Money? = null,
+    /** The budget account of a recurring rule (an operation's account is known from its line). */
+    val accountId: AccountId? = null,
 )
 
 /**
@@ -71,7 +78,8 @@ data class ExpectedIncomeUi(
 )
 
 data class ExpectedRowUi(
-    val operationId: OperationId,
+    /** The operation of the row; `null` for an occurrence of a recurring rule, see [recurringId]. */
+    val operationId: OperationId?,
     val title: String,
     val subtitle: String,
     val icon: String,
@@ -80,6 +88,12 @@ data class ExpectedRowUi(
     val amount: Money,
     /** `false` when [title] is a payee or a comment: it is shown as it is, not lowered in the middle of a sentence. */
     val titleIsPhrase: Boolean = true,
+    /** The rule of an awaited occurrence: the row opens «Провести» for [recurringId] and [date]. */
+    val recurringId: RecurringOperationId? = null,
+    /** An occurrence dated today or earlier that is not posted yet: «просрочена». */
+    val overdue: Boolean = false,
+    /** `false` for a debt rule: a tap on the row does not open «Провести». */
+    val postable: Boolean = true,
 )
 
 sealed interface ExpectedVerdict {

@@ -6,14 +6,31 @@ import androidx.navigation.toRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.OperationsRoute
+import app.moneta.core.navigation.RecurringFormRoute
+import app.moneta.core.navigation.RecurringRoute
 import app.moneta.feature.operations.entry.EntryRoute
+import app.moneta.feature.operations.entry.RecurringPostRoute
 import app.moneta.feature.operations.feed.FeedRoute
+import app.moneta.feature.operations.recurring.RecurringFormRoute
+import app.moneta.feature.operations.recurring.RecurringListRoute
 
 fun NavGraphBuilder.operationsGraph(navigator: Navigator) {
     composable<OperationsRoute> {
         FeedRoute(navigator)
     }
     composable<OperationEditorRoute> { entry ->
-        EntryRoute(navigator, entry.toRoute<OperationEditorRoute>().operationId)
+        val route = entry.toRoute<OperationEditorRoute>()
+        val recurringId = route.recurringId
+        if (recurringId != null) {
+            RecurringPostRoute(navigator, recurringId, route.occurrenceDate)
+        } else {
+            EntryRoute(navigator, route.operationId)
+        }
+    }
+    composable<RecurringRoute> {
+        RecurringListRoute(navigator)
+    }
+    composable<RecurringFormRoute> { entry ->
+        RecurringFormRoute(navigator, entry.toRoute<RecurringFormRoute>())
     }
 }

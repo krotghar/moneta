@@ -117,7 +117,9 @@ fun OperationRow(
 
 /**
  * Not yet posted operation: dashed `planned` frame, dashed avatar, badge «по плану · дата», amount in `planned`,
- * actions «Пропустить» and «Провести» when both are given. Until posted it does not touch balances or envelopes.
+ * actions «Пропустить» and «Провести», each when given. Without [onClick] the row is not clickable. Until posted it does not touch balances or envelopes.
+ * [secondaryAmount] — the grey `≈` line under the amount (in the main currency); [dense] — smaller vertical padding
+ * (the envelope sheet).
  */
 @Composable
 fun PlannedOperationRow(
@@ -126,23 +128,26 @@ fun PlannedOperationRow(
     icon: String,
     badge: String,
     amount: Money,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     onSkip: (() -> Unit)?,
     onPost: (() -> Unit)?,
     modifier: Modifier = Modifier,
     amountKind: AmountKind = AmountKind.Expense,
     skipLabel: String = "Пропустить",
     postLabel: String = "Провести",
+    secondaryAmount: Money? = null,
+    dense: Boolean = false,
 ) {
     val planned = MonetaTheme.extendedColors.planned
+    val verticalPadding = if (dense) Spacing.space1 / 2 else Spacing.space2
     Column(
         modifier
             .fillMaxWidth()
             .padding(horizontal = Spacing.space3, vertical = Spacing.space1)
             .clip(MtShapes.md)
             .dashedBorder(1.5.dp, planned, MtShapes.md)
-            .clickable(onClick = onClick)
-            .padding(start = Spacing.space1, end = Spacing.space3, top = Spacing.space2, bottom = Spacing.space2),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(start = Spacing.space1, end = Spacing.space3, top = verticalPadding, bottom = verticalPadding),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space3), verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -156,15 +161,18 @@ fun PlannedOperationRow(
                     SubtitleText(subtitle)
                 }
             }
-            Amount(amount, amountKind, color = planned)
+            Column(horizontalAlignment = Alignment.End) {
+                Amount(amount, amountKind, color = planned)
+                if (secondaryAmount != null) SecondaryAmount(secondaryAmount)
+            }
         }
-        if (onSkip != null && onPost != null) {
+        if (onSkip != null || onPost != null) {
             Row(
                 Modifier.fillMaxWidth().padding(top = Spacing.space1),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.space2, Alignment.End),
             ) {
-                MtButton(skipLabel, onSkip, variant = ButtonVariant.Text)
-                MtButton(postLabel, onPost, variant = ButtonVariant.Planned, icon = "check")
+                if (onSkip != null) MtButton(skipLabel, onSkip, variant = ButtonVariant.Text)
+                if (onPost != null) MtButton(postLabel, onPost, variant = ButtonVariant.Planned, icon = "check")
             }
         }
     }

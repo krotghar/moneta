@@ -6,17 +6,15 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.moneta.core.designsystem.component.AmountKind
-import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
-import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.mapping.PlannedLookup
+import app.moneta.core.designsystem.mapping.PlannedOccurrenceUi
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
-import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.CurrencyCode
-import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
@@ -25,7 +23,12 @@ import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.model.recurring.PlannedView
+import app.moneta.core.model.recurring.RecurringPlan
+import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.Tag
@@ -34,6 +37,9 @@ import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.operations.deletion.OperationDeletion
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -50,9 +56,6 @@ import kotlin.time.Clock
 
 internal data class FeedChips(val month: String, val account: String, val category: String, val tag: String)
 
-/** The «Запланировано» block: [total] is `null` when the planned amounts are in different currencies. */
-internal data class PlannedBlock(val title: String, val total: String?, val rows: List<PlannedOperation>)
-
 internal sealed interface FeedUiState {
     data object Loading : FeedUiState
 
@@ -60,13 +63,19 @@ internal sealed interface FeedUiState {
         val filter: FeedFilter,
         val chips: FeedChips,
         val menus: FeedMenus,
-        val planned: PlannedBlock?,
-        val days: List<FeedDay>,
+        /** The whole list in the order it is drawn, planned days above «Сегодня» included. */
+        val timeline: FeedTimeline,
         val isEmpty: Boolean,
         val emptyTitle: String,
         /** All time shows the operations page by page; `true` while older days are left to load. */
         val hasMore: Boolean = false,
     ) : FeedUiState
+}
+
+/** What the screen shows once: a skipped occurrence with «Вернуть», or a message. */
+internal sealed interface FeedEvent {
+    data class Skipped(val key: OccurrenceKey) : FeedEvent
+    data class Message(val text: String) : FeedEvent
 }
 
 /** Operations feed, all time or one month, with account, category and tag filters. */
@@ -81,9 +90,9 @@ internal class OperationsFeedViewModel(
     private val exchangeRates: ExchangeRateRepository,
     private val rateConverter: RateConverter,
     private val clock: Clock,
-    planned: PlannedOperationsSource,
-    today: TodaySource,
+    planner: RecurringPlanner,
     private val deletion: OperationDeletion,
+    private val recurring: RecurringOperationRepository,
 ) : ViewModel() {
     /** The filter and the page limit change together: a new filter starts from the first page. */
     private data class Query(val filter: FeedFilter, val limit: Int)
@@ -104,15 +113,45 @@ internal class OperationsFeedViewModel(
         combine(
             observeFilteredAndAll(current.toOperationFilter()),
             reference,
-            combine(planned.observe(), today.observeToday()) { plannedList, day -> plannedList to day },
+            planner.observeFeed(),
             query,
-        ) { (filtered, allOperations), ref, (plannedList, day), latest ->
+        ) { (filtered, allOperations), ref, view, latest ->
             // Until flatMapLatest switches, the previous filter may still see the reset limit of the next one.
-            if (latest.filter != current) null else content(current, filtered, allOperations, ref, plannedList, day, latest.limit)
+            if (latest.filter != current) null else content(current, filtered, allOperations, ref, view, latest.limit)
         }.filterNotNull()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), FeedUiState.Loading)
 
+    private val eventChannel = Channel<FeedEvent>(Channel.BUFFERED)
+
+    /** Skipped occurrences and failures, for the snackbar of the screen. */
+    val events: Flow<FeedEvent> = eventChannel.receiveAsFlow()
+
     fun delete(id: OperationId) = deletion.delete(id)
+
+    /** «Пропустить»: the occurrence leaves the feed; the screen offers «Вернуть». */
+    fun skip(key: OccurrenceKey) {
+        viewModelScope.launch {
+            try {
+                recurring.skip(key.recurringOperationId, key.date)
+                eventChannel.send(FeedEvent.Skipped(key))
+            } catch (_: DomainException.Conflict) {
+                eventChannel.send(FeedEvent.Message("Уже проведена"))
+            } catch (_: DomainException) {
+                eventChannel.send(FeedEvent.Message("Не удалось пропустить"))
+            }
+        }
+    }
+
+    /** «Вернуть» after a skip. */
+    fun unskip(key: OccurrenceKey) {
+        viewModelScope.launch {
+            try {
+                recurring.unskip(key.recurringOperationId, key.date)
+            } catch (_: DomainException) {
+                eventChannel.send(FeedEvent.Message("Не удалось вернуть"))
+            }
+        }
+    }
 
     /** `null` — all time. */
     fun setMonth(month: YearMonth?) = setFilter { it.copy(month = month) }
@@ -164,10 +203,10 @@ internal class OperationsFeedViewModel(
         filtered: List<Operation>,
         allOperations: List<Operation>,
         ref: Reference,
-        plannedList: List<PlannedOperation>,
-        today: LocalDate,
+        view: PlannedView,
         shownLimit: Int,
     ): FeedUiState.Content {
+        val today = view.today
         val categoryIds = current.categoryIds(ref.categories)
         val (future, matching) = filtered.filter { current.accepts(it, categoryIds) }.partition { it.date > today }
         val shown = if (current.month == null) firstDays(matching, shownLimit) else matching
@@ -181,11 +220,26 @@ internal class OperationsFeedViewModel(
             rates = ref.rates,
             today = today,
         )
+        val lookup = PlannedLookup.of(ref.accounts, ref.categories, ref.payees)
+        val recurringItems = view.expected
+            .filter { current.accepts(it, categoryIds, today) }
+            .mapNotNull { occurrence ->
+                val row = PlannedOccurrenceUi.row(occurrence, today, lookup) ?: return@mapNotNull null
+                val sheet = PlannedOccurrenceUi.sheet(occurrence, lookup) ?: return@mapNotNull null
+                FeedItem.Recurring(row, sheet)
+            }
+        val timeline = FeedTimelineBuilder.build(
+            days = days,
+            future = FeedMapper.planned(future, ref.accounts, ref.categories, ref.payees, ref.tags, today),
+            recurring = recurringItems,
+            today = today,
+            horizon = RecurringPlan.feedHorizon(today),
+        )
         val menus = FeedMenus.build(
             earliestOperation = allOperations.minOfOrNull { it.date },
             today = today,
             accounts = ref.accounts,
-            accountIdsWithOperations = allOperations.flatMap { it.accountIds() }.toSet(),
+            accountIdsWithOperations = allOperations.flatMap { it.details.accountIds() }.toSet(),
             categories = ref.categories,
             tags = ref.tags,
         )
@@ -199,12 +253,8 @@ internal class OperationsFeedViewModel(
                 tag = menus.tags.firstOrNull { it.value == current.tagId }?.label ?: TAGS,
             ),
             menus = menus,
-            planned = plannedBlock(
-                plannedList,
-                FeedMapper.planned(future, ref.accounts, ref.categories, ref.payees, ref.tags, today),
-            ),
-            days = days,
-            isEmpty = days.isEmpty(),
+            timeline = timeline,
+            isEmpty = timeline.items.isEmpty(),
             emptyTitle = when {
                 monthLabel != null -> "Операций за ${monthLabel.replaceFirstChar { it.lowercase() }} нет"
                 current.accountId != null || current.categoryId != null || current.tagId != null -> "Операций по этим фильтрам нет"
@@ -212,32 +262,6 @@ internal class OperationsFeedViewModel(
             },
             hasMore = shown.size < matching.size,
         )
-    }
-
-    /** Due recurring operations first, then the operations dated after today. Transfers do not change the total. */
-    private fun plannedBlock(due: List<PlannedOperation>, future: List<PlannedOperation>): PlannedBlock? {
-        val items = due + future
-        if (items.isEmpty()) return null
-        val currencies = items.filter { it.amountKind != AmountKind.Transfer }.map { it.amount.currency }.toSet()
-        val total = currencies.singleOrNull()?.let { currency ->
-            val sum = items.sumOf {
-                when (it.amountKind) {
-                    AmountKind.Income, AmountKind.PlannedIncome -> it.amount.amountMinor
-                    AmountKind.Transfer, AmountKind.Balance -> 0
-                    AmountKind.Expense, AmountKind.PlannedExpense -> -it.amount.amountMinor
-                }
-            }
-            formatAmount(Money(sum, currency), AmountSign.Auto)
-        }
-        val title = if (future.isEmpty()) "Запланировано на сегодня · ${items.size}" else "Запланировано · ${items.size}"
-        return PlannedBlock(title, total, items)
-    }
-
-    private fun Operation.accountIds(): List<AccountId> = when (val d = details) {
-        is OperationDetails.Expense -> listOf(d.accountId)
-        is OperationDetails.Income -> listOf(d.accountId)
-        is OperationDetails.Transfer -> listOf(d.fromAccountId, d.toAccountId)
-        is OperationDetails.Debt -> listOf(d.accountId)
     }
 
     private companion object {

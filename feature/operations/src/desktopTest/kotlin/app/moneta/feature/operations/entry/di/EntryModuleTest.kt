@@ -18,6 +18,8 @@ import app.moneta.core.rates.PrefillResult
 import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RateTable
 import app.moneta.feature.operations.deletion.di.deletionModule
+import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.feature.operations.entry.EntryTarget
 import app.moneta.feature.operations.entry.EntryViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -33,7 +35,7 @@ import kotlin.uuid.Uuid
 class EntryModuleTest {
 
     @Test
-    fun `WHEN entry module loaded EXPECT view model resolves for a new and for an existing operation`() {
+    fun `WHEN entry module loaded EXPECT view model resolves for a new operation, an existing one and a recurring rule`() {
         // Prepare
         val platform = object : DatabasePlatform {
             override val dispatcher: CoroutineDispatcher = StandardTestDispatcher()
@@ -69,12 +71,15 @@ class EntryModuleTest {
         }
         val application = koinApplication { modules(databaseModule(platform), rates, deletionModule, entryModule) }
         val koin = application.koin
-        val expected = 2
+        val expected = 3
 
         // Do
         val resolved = listOf(
-            koin.get<EntryViewModel> { parametersOf(null) },
-            koin.get<EntryViewModel> { parametersOf(OperationId(Uuid.parse("00000000-0000-0000-0000-000000000001"))) },
+            koin.get<EntryViewModel> { parametersOf(EntryTarget.New) },
+            koin.get<EntryViewModel> { parametersOf(EntryTarget.Edit(OperationId(Uuid.parse("00000000-0000-0000-0000-000000000001")))) },
+            koin.get<EntryViewModel> {
+                parametersOf(EntryTarget.Post(RecurringOperationId(Uuid.parse("00000000-0000-0000-0000-000000000002")), LocalDate(2026, 11, 28)))
+            },
         )
         val actual = resolved.size
         application.close()

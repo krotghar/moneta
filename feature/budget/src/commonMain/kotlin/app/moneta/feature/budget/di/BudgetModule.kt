@@ -2,7 +2,7 @@ package app.moneta.feature.budget.di
 
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.ExpectedRecurringSource
-import app.moneta.core.budget.NoExpectedRecurring
+import app.moneta.core.budget.PlannerExpectedRecurring
 import app.moneta.core.model.category.CategoryId
 import app.moneta.feature.budget.state.AllocateViewModel
 import app.moneta.feature.budget.state.BudgetViewModel
@@ -14,8 +14,7 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val budgetModule: Module = module {
-    // Replaced by recurring operations (3.1).
-    single<ExpectedRecurringSource> { NoExpectedRecurring }
+    single<ExpectedRecurringSource> { PlannerExpectedRecurring(get(), get()) }
     single {
         BudgetService(
             settings = get(),
@@ -25,11 +24,12 @@ val budgetModule: Module = module {
             budget = get(),
             rates = get(),
             expectedRecurring = get(),
+            recurringPlanner = get(),
             today = get(),
             computeDispatcher = Dispatchers.Default,
         )
     }
-    viewModel { (month: YearMonth) -> BudgetViewModel(get(), get(), get(), get(), get(), get(), month) }
+    viewModel { (month: YearMonth) -> BudgetViewModel(get(), get(), get(), get(), get(), get(), get(), month) }
     viewModel { (month: YearMonth) -> AllocateViewModel(get(), get(), month) }
-    viewModel { (categoryId: CategoryId, month: YearMonth) -> EnvelopeViewModel(get(), get(), get(), get(), get(), categoryId, month) }
+    viewModel { (categoryId: CategoryId, month: YearMonth) -> EnvelopeViewModel(get(), get(), get(), get(), get(), get(), categoryId, month) }
 }

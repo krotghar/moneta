@@ -13,6 +13,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.moneta.core.designsystem.component.DialogSystemBars
+import app.moneta.core.designsystem.component.PlannedSheetContent
+import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.navigation.RecurringFormRoute
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -64,6 +75,7 @@ import kotlin.uuid.Uuid
 
 private const val LOAD_AHEAD_ITEMS = 20
 
+@OptIn(ExperimentalMaterial3Api::class)
 /** Card of an account (`AccountEditorRoute(id)`): balance, budget flag, operations history, editing. */
 @Composable
 fun AccountCardScreen(navigator: Navigator, accountId: String) {
@@ -76,6 +88,16 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
     val state by viewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(viewModel) {
+        viewModel.skipped.collect { key ->
+            val result = snackbar.showSnackbar("Пропущено", actionLabel = "Вернуть", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) viewModel.unskip(key)
+        }
+    }
+    var openedKey by remember { mutableStateOf<String?>(null) }
+    fun post(key: OccurrenceKey) = navigator.navigateTo(
+        OperationEditorRoute(recurringId = key.recurringOperationId.value.toString(), occurrenceDate = key.date.toString()),
+    )
     LaunchedEffect(viewModel) { viewModel.closed.collect { navigator.navigateBack() } }
     Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
         when (val current = state) {
@@ -102,7 +124,32 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                     onFlag = viewModel::requestBudgetFlag,
                     onLoadMore = viewModel::loadMore,
                     onOpenOperation = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
+                    onOpenOccurrence = { openedKey = it },
+                    onPost = ::post,
+                    onSkip = viewModel::skip,
                 )
+                val opened = current.planned?.rows?.filterIsInstance<AccountPlannedRow.Recurring>()?.firstOrNull { it.key == openedKey }
+                if (opened != null) {
+                    ModalBottomSheet(
+                        onDismissRequest = { openedKey = null },
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                        containerColor = MonetaTheme.colors.surfaceContainerLow,
+                        scrimColor = MonetaTheme.colors.scrim,
+                        shape = MtShapes.sheet,
+                        dragHandle = null,
+                    ) {
+                        DialogSystemBars()
+                        PlannedSheetContent(
+                            ui = opened.sheet,
+                            onPost = { openedKey = null; post(opened.row.key) },
+                            onSkip = { openedKey = null; viewModel.skip(opened.row.key) },
+                            onRule = {
+                                openedKey = null
+                                navigator.navigateTo(RecurringFormRoute(recurringId = opened.row.key.recurringOperationId.value.toString()))
+                            },
+                        )
+                    }
+                }
                 MtExtendedFab("Изменить", viewModel::startEdit, Modifier.align(Alignment.BottomEnd).padding(16.dp), icon = "edit")
                 current.confirmBudgetChange?.let {
                     AlertDialog(
@@ -143,6 +190,9 @@ private fun CardContent(
     onFlag: (Boolean) -> Unit,
     onLoadMore: () -> Unit,
     onOpenOperation: (app.moneta.core.model.operation.OperationId) -> Unit,
+    onOpenOccurrence: (String) -> Unit,
+    onPost: (OccurrenceKey) -> Unit,
+    onSkip: (OccurrenceKey) -> Unit,
 ) {
     val colors = MonetaTheme.colors
     val account = state.account
@@ -217,18 +267,34 @@ private fun CardContent(
                         trailing = formatAmount(planned.total, AmountSign.Auto),
                     )
                 }
-                items(planned.rows, key = { "planned-${it.row.id.value}" }) { item ->
-                    PlannedOperationRow(
-                        title = item.row.title,
-                        subtitle = item.row.subtitle,
-                        icon = item.row.avatar.iconName,
-                        badge = item.badge,
-                        amount = item.row.amount,
-                        onClick = { onOpenOperation(item.row.id) },
-                        onSkip = null,
-                        onPost = null,
-                        amountKind = item.row.amountKind,
-                    )
+                items(planned.rows, key = { it.key }) { item ->
+                    when (item) {
+                        is AccountPlannedRow.Future -> PlannedOperationRow(
+                            title = item.row.title,
+                            subtitle = item.row.subtitle,
+                            icon = item.row.avatar.iconName,
+                            badge = item.badge,
+                            amount = item.row.amount,
+                            onClick = { onOpenOperation(item.row.id) },
+                            onSkip = null,
+                            onPost = null,
+                            amountKind = item.row.amountKind,
+                        )
+                        is AccountPlannedRow.Recurring -> {
+                            val row = item.row
+                            PlannedOperationRow(
+                                title = row.title,
+                                subtitle = row.subtitle,
+                                icon = row.icon,
+                                badge = row.badge,
+                                amount = row.amount,
+                                onClick = { onOpenOccurrence(item.key) },
+                                onSkip = if (row.actionable) ({ onSkip(row.key) }) else null,
+                                onPost = if (row.actionable && row.postable) ({ onPost(row.key) }) else null,
+                                amountKind = row.amountKind,
+                            )
+                        }
+                    }
                 }
             }
             if (state.operations.isEmpty() && planned == null) {

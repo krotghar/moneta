@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.NoExpectedRecurring
+import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
@@ -75,6 +76,7 @@ class AllocateViewModelTest {
         budget = application.koin.get(),
         rates = application.koin.get(),
         expectedRecurring = NoExpectedRecurring,
+        recurringPlanner = RecurringPlanner(application.koin.get(), { flowOf(LocalDate(2026, 12, 31)) }),
         today = { flowOf(LocalDate(2026, 12, 31)) },
         computeDispatcher = dispatcher,
     )

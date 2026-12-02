@@ -13,12 +13,18 @@ import app.moneta.core.designsystem.component.PlannedOperationRow
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.recurring.RecurringOperationId
+import kotlinx.datetime.LocalDate
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.ExpectedVerdict
 
 /** «Что и когда»: the incomes expected up to the end of the month, with what the free money becomes. */
 @Composable
-internal fun ExpectedSheet(state: BudgetUiState.Ready, onOpenOperation: (OperationId) -> Unit) {
+internal fun ExpectedSheet(
+    state: BudgetUiState.Ready,
+    onOpenOperation: (OperationId) -> Unit,
+    onPostRecurring: (RecurringOperationId, LocalDate) -> Unit = { _, _ -> },
+) {
     val expected = state.expected ?: return
     val free = state.free ?: return
     val colors = MonetaTheme.colors
@@ -38,11 +44,19 @@ internal fun ExpectedSheet(state: BudgetUiState.Ready, onOpenOperation: (Operati
         expected.rows.forEach { row ->
             PlannedOperationRow(
                 title = row.title,
-                subtitle = row.subtitle,
+                subtitle = expectedRowSubtitle(row),
                 icon = row.icon,
-                badge = RuDates.shortDate(row.date),
+                badge = if (row.overdue) OVERDUE_BADGE else RuDates.shortDate(row.date),
                 amount = row.amount,
-                onClick = { onOpenOperation(row.operationId) },
+                onClick = {
+                    val recurringId = row.recurringId
+                    val operationId = row.operationId
+                    if (recurringId != null) {
+                        if (row.postable) onPostRecurring(recurringId, row.date)
+                    } else if (operationId != null) {
+                        onOpenOperation(operationId)
+                    }
+                },
                 onSkip = null,
                 onPost = null,
                 amountKind = AmountKind.Income,

@@ -10,6 +10,7 @@ import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.operation.OperationFilter
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +29,7 @@ class EnvelopeViewModel(
     accounts: AccountRepository,
     operations: OperationRepository,
     payees: PayeeRepository,
+    recurring: RecurringOperationRepository,
     private val categoryId: CategoryId,
     private val month: YearMonth,
 ) : ViewModel() {
@@ -38,9 +40,9 @@ class EnvelopeViewModel(
         categories.observeCategories(includeArchived = true),
         accounts.observeAccounts(includeArchived = true),
         operations.observeOperations(OperationFilter(from = month.firstDay, to = month.lastDay)),
-        payees.observePayees(),
-    ) { snapshot, categoryList, accountList, operationList, payeeList ->
-        BudgetUiMapper.envelope(snapshot, categoryId, categoryList, accountList, operationList, payeeList)
+        combine(payees.observePayees(), recurring.observeRecurringOperations(), ::Pair),
+    ) { snapshot, categoryList, accountList, operationList, (payeeList, ruleList) ->
+        BudgetUiMapper.envelope(snapshot, categoryId, categoryList, accountList, operationList, payeeList, ruleList)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EnvelopeUiState.Loading)
 
     val errors: Flow<DomainException> = errorChannel.receiveAsFlow()

@@ -14,6 +14,11 @@ import app.moneta.core.designsystem.mapping.categoryColorOf
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.ConversionSource
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.rate.Bank
 import app.moneta.core.model.rate.BankRateType
 import app.moneta.core.rates.Prefill
@@ -63,6 +68,18 @@ private val foreignExpenseDraft = EntryDraft.empty(date, cardId, null).copy(
     conversionSource = ConversionSource.BANK_NONCASH,
 )
 private val nonCashPrefill = Prefill(Money(972_500, AMD), ConversionSource.BANK_NONCASH, Bank.ARDSHINBANK, BankRateType.NONCASH, date, false)
+private val postRule = RecurringOperation(
+    RecurringOperationId(Uuid.parse("00000000-0000-0000-0000-000000000099")),
+    OperationDetails.Expense(cardId, 1_200_000, foodId, null),
+    null,
+    RecurrenceRule(LocalDate(2026, 10, 28), null, PeriodUnit.MONTH, 1),
+    null,
+    meta,
+)
+private val planDate = LocalDate(2026, 11, 28)
+private val ruleDraft = EntryDraft.empty(date, cardId, foodId).copy(amount = AmountExpression.ofMinor(1_200_000, 2), categoryTouched = true)
+private val higherDraft = ruleDraft.copy(amount = AmountExpression.ofMinor(1_345_000, 2))
+private val lowerDraft = ruleDraft.copy(amount = AmountExpression.ofMinor(1_000_000, 2))
 private val incomeDraft = EntryDraft.empty(date, cardId, null).copy(kind = EntryKind.Income)
 
 class EntryUiMapperTest {
@@ -306,6 +323,81 @@ class EntryUiMapperTest {
 
         // Do
         val actual = EntryUiMapper.ready(draft, data, true, null, date, false).foreign?.source
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posting amount above rule EXPECT more than rule hint`() {
+        // Prepare
+        val expected = "Больше, чем по правилу, на 1\u2009\u2060450\u00A0֏"
+
+        // Do
+        val actual = EntryUiMapper.ready(higherDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false)).from.hint
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posting amount below rule EXPECT less than rule hint`() {
+        // Prepare
+        val expected = "Меньше, чем по правилу, на 2\u2009\u2060000\u00A0֏"
+
+        // Do
+        val actual = EntryUiMapper.ready(lowerDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false)).from.hint
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posting amount of rule EXPECT no hint and no switch`() {
+        // Prepare
+        val expected = null to false
+
+        // Do
+        val ready = EntryUiMapper.ready(ruleDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false))
+        val actual = ready.from.hint to requireNotNull(ready.post).switchVisible
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posting amount other than rule EXPECT switch visible with rule amount in caption`() {
+        // Prepare
+        val expected = true to "выкл. — правило остаётся с 12\u2009\u2060000\u00A0֏"
+
+        // Do
+        val post = EntryUiMapper.ready(higherDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false)).post
+        val actual = requireNotNull(post).switchVisible to post.switchSubtitle
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posting with switch on EXPECT caption with new amount`() {
+        // Prepare
+        val expected = "вкл. — следующие будут на 13\u2009\u2060450\u00A0֏"
+
+        // Do
+        val actual = EntryUiMapper.ready(higherDraft, data, false, null, date, true, post = PostContext(postRule, planDate, true)).post?.switchSubtitle
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posting EXPECT title amount meta and plan text of rule`() {
+        // Prepare
+        val expected = Triple("Провести", "по правилу 12\u2009\u2060000\u00A0֏", "по плану 28 ноября, не проведена")
+
+        // Do
+        val ready = EntryUiMapper.ready(ruleDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false))
+        val actual = Triple(ready.title, ready.from.labelEnd, requireNotNull(ready.post).planText)
 
         // Check
         assertEquals(expected, actual)

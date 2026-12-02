@@ -10,6 +10,7 @@ import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.FixedDecimal
 import app.moneta.core.model.money.Money
@@ -23,7 +24,10 @@ import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SettingsRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
@@ -35,6 +39,7 @@ private val USD = CurrencyCode("USD")
 
 internal val PREVIEW_START = YearMonth(2026, 10)
 internal val PREVIEW_MONTH = YearMonth(2026, 11)
+internal val PREVIEW_NEXT_MONTH = YearMonth(2026, 12)
 
 /** The preview's «today»: the last synthetic operation is dated this day, so November is the current month whatever the real date is. */
 internal val PREVIEW_TODAY = LocalDate(2026, 11, 29)
@@ -52,7 +57,13 @@ internal enum class PreviewScenario(val argument: String) {
 
     /** Free money is −11 190 ֏; nothing is expected. */
     None("none"),
+
+    /** The data of [Plain] without expected operations, but with recurring rules: the expected ones of December. */
+    Recurring("recurring"),
 }
+
+/** The categories the screens of the snapshot open. */
+internal class PreviewCategories(val cafe: CategoryId, val subscriptions: CategoryId)
 
 private const val OVER_DRAMS = 11_190L
 
@@ -66,7 +77,7 @@ private fun amd(drams: Long): Long = drams * 100
  * Synthetic budget for the preview: two months of a made-up household, an overspent «Кафе», a refund,
  * a USD card, a transfer from savings and allocations set aside for December. No real data.
  */
-internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = PreviewScenario.Plain): CategoryId {
+internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = PreviewScenario.Plain): PreviewCategories {
     val settings = koin.get<SettingsRepository>()
     val accounts = koin.get<AccountRepository>()
     val categories = koin.get<CategoryRepository>()
@@ -74,6 +85,7 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
     val operations = koin.get<OperationRepository>()
     val budget = koin.get<BudgetRepository>()
     val rates = koin.get<ExchangeRateRepository>()
+    val recurring = koin.get<RecurringOperationRepository>()
 
     settings.setMainCurrency(AMD)
     settings.setBudgetStartMonth(PREVIEW_START)
@@ -197,9 +209,25 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
         }
         PreviewScenario.Short -> income(payday, card, amd(3_200), cashback)
         PreviewScenario.None -> Unit
+        PreviewScenario.Recurring -> {
+            fun monthly(start: LocalDate) = RecurrenceRule(start, null, PeriodUnit.MONTH, 1)
+            // Музыка and Облако wait in December; «Зарплата» is overdue since 15 November and comes again on 15 December.
+            recurring.create(
+                RecurringOperationInput(OperationDetails.Expense(usdCard, 399, subscriptions, null), "Музыка", monthly(LocalDate(2026, 12, 5))),
+            )
+            recurring.create(
+                RecurringOperationInput(OperationDetails.Expense(card, amd(1_200), subscriptions, null), "Облако", monthly(LocalDate(2026, 12, 20))),
+            )
+            recurring.create(
+                RecurringOperationInput(OperationDetails.Expense(card, amd(200_000), rent, null), null, monthly(LocalDate(2026, 12, 10))),
+            )
+            recurring.create(
+                RecurringOperationInput(OperationDetails.Income(card, amd(650_000), salary, employer), null, monthly(LocalDate(2026, 11, 15))),
+            )
+        }
     }
 
-    if (scenario != PreviewScenario.Plain) {
+    if (scenario != PreviewScenario.Plain && scenario != PreviewScenario.Recurring) {
         // Allocate more to «Отпуск» until the free money of November is −11 190 ֏, as on the canvas.
         val snapshot = koin.get<BudgetService>().observeMonth(PREVIEW_MONTH).first() as BudgetSnapshot.Ready
         val free = (snapshot.month as BudgetMonth.Active).free.total.amountMinor
@@ -207,6 +235,6 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
             listOf(AllocationChange(vacation, PREVIEW_MONTH, Money(VACATION_ALLOCATED + free + amd(OVER_DRAMS), AMD))),
         )
     }
-    return cafe
+    return PreviewCategories(cafe, subscriptions)
 }
 

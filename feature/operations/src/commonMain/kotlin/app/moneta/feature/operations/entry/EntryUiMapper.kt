@@ -40,6 +40,14 @@ import app.moneta.feature.operations.entry.logic.SourceLine
 import app.moneta.feature.operations.entry.logic.TransferRate
 import app.moneta.feature.operations.entry.logic.currencySheet
 import app.moneta.feature.operations.entry.logic.recentCurrencies
+import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.feature.operations.entry.logic.EntryResult
+import app.moneta.feature.operations.entry.logic.PostChange
+import app.moneta.feature.operations.entry.logic.categoryOf
+import app.moneta.feature.operations.entry.logic.fromMinor
+import app.moneta.feature.operations.entry.logic.payingAccount
+import app.moneta.feature.operations.entry.logic.postChange
+import kotlin.math.abs
 import kotlinx.datetime.LocalDate
 
 /** Everything the entry screen reads from the repositories. */
@@ -68,6 +76,7 @@ internal object EntryUiMapper {
         keypadVisible: Boolean,
         prefill: PrefillState = PrefillState.Idle,
         accountsExpanded: Boolean = false,
+        post: PostContext? = null,
     ): EntryUiState.Ready {
         val from = data.accounts.firstOrNull { it.id == draft.accountId }
         val to = if (draft.kind == EntryKind.Transfer) data.accounts.firstOrNull { it.id == draft.toAccountId } else null
@@ -92,13 +101,19 @@ internal object EntryUiMapper {
 
         return EntryUiState.Ready(
             isEdit = isEdit,
-            title = if (isEdit) "Изменить операцию" else "Новая операция",
+            title = when {
+                post != null -> POST_TITLE
+                isEdit -> "Изменить операцию"
+                else -> "Новая операция"
+            },
             date = draft.date,
             dateChip = RuDates.dateChip(draft.date, today),
             kind = draft.kind,
             kindIndex = draft.kind.ordinal,
             isFx = isFx,
-            from = foreign?.original ?: fromField(draft, from, isFx, data.balances),
+            from = foreign?.original ?: fromField(draft, from, isFx, data.balances).let { field ->
+                if (post == null) field else withRule(field, draft, data, post.rule, showHint = !isFx)
+            },
             to = to?.takeIf { isFx }?.let { toField(draft.toAmount, it) },
             focused = if (isFx || foreign != null) draft.focusedField else AmountSlot.From,
             keypadVisible = keypadVisible,
@@ -129,6 +144,47 @@ internal object EntryUiMapper {
             } else {
                 emptyList()
             },
+            post = post?.let { postUi(it, draft, data, mode) },
+        )
+    }
+
+    private const val POST_TITLE = "Провести"
+
+    private fun ruleAmount(rule: RecurringOperation, data: EntryData): Money? {
+        val account = data.accounts.firstOrNull { it.id == payingAccount(rule.details) } ?: return null
+        return fromMinor(rule.details)?.let { Money(it, account.currency) }
+    }
+
+    /** «по правилу 12 000 ֏» in place of the balance, and «Больше, чем по правилу, на N» under the value. */
+    private fun withRule(field: AmountFieldUi, draft: EntryDraft, data: EntryData, rule: RecurringOperation, showHint: Boolean): AmountFieldUi {
+        val ruleMoney = ruleAmount(rule, data) ?: return field
+        val change = postChange(draft, data.accounts, rule) as? PostChange.Differs
+        val delta = change?.delta?.takeIf { showHint && it.amountMinor != 0L }
+        val hint = delta?.let {
+            val direction = if (it.amountMinor > 0) "Больше" else "Меньше"
+            "$direction, чем по правилу, на ${formatAmount(Money(abs(it.amountMinor), it.currency), AmountSign.None)}"
+        }
+        return field.copy(labelEnd = "по правилу ${formatAmount(ruleMoney, AmountSign.None)}", hint = hint)
+    }
+
+    private fun postUi(post: PostContext, draft: EntryDraft, data: EntryData, mode: CategoryMode): PostUi {
+        val rule = post.rule
+        val category = data.categories.firstOrNull { it.id == categoryOf(rule.details) }
+        val badge = category?.name ?: rule.comment?.takeIf { it.isNotBlank() } ?: if (mode == CategoryMode.Income) "Доход" else "Регулярная"
+        val change = postChange(draft, data.accounts, rule)
+        val ruleMoney = ruleAmount(rule, data)
+        val typed = (draft.toInput(data.accounts) as? EntryResult.Valid)?.input?.details?.let(::fromMinor)
+        val subtitle = when {
+            ruleMoney == null -> ""
+            post.rememberAmount && typed != null -> "вкл. — следующие будут на ${formatAmount(Money(typed, ruleMoney.currency), AmountSign.None)}"
+            else -> "выкл. — правило остаётся с ${formatAmount(ruleMoney, AmountSign.None)}"
+        }
+        return PostUi(
+            badge = badge,
+            planText = "по плану ${RuDates.dayMonth(post.occurrenceDate)}, не проведена",
+            switchVisible = change is PostChange.Differs,
+            switchOn = post.rememberAmount,
+            switchSubtitle = subtitle,
         )
     }
 

@@ -10,7 +10,17 @@ import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.recurring.PlannedOccurrence
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.feature.accounts.AMD
 import app.moneta.feature.accounts.cashAmd
+import app.moneta.feature.accounts.savingsAmdOffBudget
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.plus
 import app.moneta.feature.accounts.today
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,6 +38,20 @@ private val internetId = CategoryId(Uuid.parse("00000000-0000-0000-0000-00000000
 private val home = Category(homeId, null, "Жильё", CategoryKind.EXPENSE, false, false, 2, "home", null, categoryMeta)
 private val internet = Category(internetId, homeId, "Интернет", CategoryKind.EXPENSE, false, false, 5, null, null, categoryMeta)
 private val categoriesById = listOf(home, internet).associateBy { it.id }
+private val accountsById = listOf(cashAmd, savingsAmdOffBudget).associateBy { it.id }
+private val recurringMeta = categoryMeta
+private val expenseRule = RecurringOperation(
+    id = RecurringOperationId(Uuid.parse("00000000-0000-0000-0000-000000000201")),
+    details = OperationDetails.Expense(cashAmd.id, 50_000, null, null),
+    comment = null,
+    rule = RecurrenceRule(today, null, PeriodUnit.MONTH, 1),
+    externalRef = null,
+    meta = recurringMeta,
+)
+private val transferOccurrence = PlannedOccurrence(
+    expenseRule.copy(details = OperationDetails.Transfer(cashAmd.id, 50_000, savingsAmdOffBudget.id, 50_000, null)),
+    today.plus(DatePeriod(days = 1)),
+)
 private val internetExpense = Operation(
     OperationId(Uuid.parse("00000000-0000-0000-0000-000000000101")), today,
     OperationDetails.Expense(cashAmd.id, 1_000, internetId, null), null, emptySet(), null, null, null, categoryMeta,
@@ -43,6 +67,41 @@ class AccountOperationsMapperTest {
         // Do
         val actual = AccountOperationsMapper.map(listOf(internetExpense), cashAmd.id, mapOf(cashAmd.id to cashAmd), categoriesById, today)
             .single().rows.single().avatar
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a transfer rule is awaited EXPECT the card of the source shows minus and the card of the target plus`() {
+        // Prepare
+        val expected = Money(-50_000, AMD) to Money(50_000, AMD)
+
+        // Do
+        val fromSource = AccountOperationsMapper.planned(emptyList(), listOf(transferOccurrence), cashAmd, accountsById, categoriesById, emptyMap(), today)
+        val onTarget = AccountOperationsMapper.planned(emptyList(), listOf(transferOccurrence), savingsAmdOffBudget, accountsById, categoriesById, emptyMap(), today)
+        val actual = fromSource?.total to onTarget?.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an occurrence and a later operation are planned EXPECT rows by date with both effects in the total`() {
+        // Prepare
+        val expected = listOf("occurrence", "operation") to Money(-51_000, AMD)
+
+        // Do
+        val block = AccountOperationsMapper.planned(
+            operations = listOf(internetExpense.copy(date = today.plus(DatePeriod(days = 5)))),
+            occurrences = listOf(PlannedOccurrence(expenseRule, today.plus(DatePeriod(days = 1)))),
+            account = cashAmd,
+            accountsById = accountsById,
+            categoriesById = categoriesById,
+            payeesById = emptyMap(),
+            today = today,
+        )!!
+        val actual = block.rows.map { if (it is AccountPlannedRow.Recurring) "occurrence" else "operation" } to block.total
 
         // Check
         assertEquals(expected, actual)

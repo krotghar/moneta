@@ -58,6 +58,8 @@ import app.moneta.core.designsystem.component.CategoryPicker
 import app.moneta.core.designsystem.component.FieldGroup
 import app.moneta.core.designsystem.component.Keypad
 import app.moneta.core.designsystem.component.LinkField
+import app.moneta.core.designsystem.component.PlannedBadge
+import app.moneta.core.designsystem.component.SwitchRow
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtExtendedFab
 import app.moneta.core.designsystem.component.MtFilterChip
@@ -89,6 +91,8 @@ import kotlin.uuid.Uuid
 
 private enum class EntryPage { Main, Categories, Payee, Tags }
 
+private const val POST_TEXT = "Провести"
+
 private val kindOptions = listOf("Расход", "Доход", "Перевод")
 
 private val LANDSCAPE_MAX_HEIGHT = 480.dp
@@ -96,7 +100,14 @@ private val LANDSCAPE_KEYPAD_WIDTH = 340.dp
 
 @Composable
 internal fun EntryRoute(navigator: Navigator, operationId: String?) {
-    val viewModel = koinViewModel<EntryViewModel> { parametersOf(operationId?.let { OperationId(Uuid.parse(it)) }) }
+    val target = remember(operationId) { operationId?.let { EntryTarget.Edit(OperationId(Uuid.parse(it))) } ?: EntryTarget.New }
+    EntryScreen(navigator, target)
+}
+
+/** The entry screen: a new operation, an edit, or «Провести» of a recurring rule, by [target]. */
+@Composable
+internal fun EntryScreen(navigator: Navigator, target: EntryTarget) {
+    val viewModel = koinViewModel<EntryViewModel> { parametersOf(target) }
     val state by viewModel.state.collectAsState()
     var page by rememberSaveable { mutableStateOf(EntryPage.Main) }
     val snackbar = remember { SnackbarHostState() }
@@ -150,7 +161,7 @@ internal fun EntryRoute(navigator: Navigator, operationId: String?) {
             onChange = viewModel::setTags,
             onBack = { page = EntryPage.Main },
         )
-        else -> EntryMain(state, viewModel, snackbar, navigator, isEdit = operationId != null, onOpenPage = { page = it })
+        else -> EntryMain(state, viewModel, snackbar, navigator, target, onOpenPage = { page = it })
     }
 }
 
@@ -160,16 +171,25 @@ private fun EntryMain(
     viewModel: EntryViewModel,
     snackbar: SnackbarHostState,
     navigator: Navigator,
-    isEdit: Boolean,
+    target: EntryTarget,
     onOpenPage: (EntryPage) -> Unit,
 ) {
     val colors = MonetaTheme.colors
+    val isEdit = target is EntryTarget.Edit
+    val isPost = target is EntryTarget.Post
     Column(Modifier.fillMaxSize().background(colors.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
         when (state) {
-            EntryUiState.Loading -> EntryHeader(if (isEdit) "Изменить операцию" else "Новая операция", onClose = navigator::navigateBack)
+            EntryUiState.Loading -> EntryHeader(
+                when {
+                    isPost -> "Провести"
+                    isEdit -> "Изменить операцию"
+                    else -> "Новая операция"
+                },
+                onClose = navigator::navigateBack,
+            )
             EntryUiState.NotFound -> {
-                EntryHeader("Изменить операцию", onClose = navigator::navigateBack)
-                EntryMessage("Операция не найдена")
+                EntryHeader(if (isPost) "Провести" else "Изменить операцию", onClose = navigator::navigateBack)
+                EntryMessage(if (isPost) "Регулярная операция не найдена" else "Операция не найдена")
             }
             EntryUiState.Unsupported -> {
                 EntryHeader("Изменить операцию", onClose = navigator::navigateBack)
@@ -197,7 +217,7 @@ private fun DeleteOperationButton(onClick: () -> Unit, modifier: Modifier = Modi
 
 /** Without the keypad: «Удалить операцию» on the left, the FAB «Сохранить» on the right. */
 @Composable
-private fun EntryBottomRow(onDelete: (() -> Unit)?, onSave: (() -> Unit)?) {
+private fun EntryBottomRow(onDelete: (() -> Unit)?, onSave: (() -> Unit)?, saveText: String = "Сохранить") {
     Row(
         Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -210,7 +230,7 @@ private fun EntryBottomRow(onDelete: (() -> Unit)?, onSave: (() -> Unit)?) {
         } else {
             Spacer(Modifier.weight(1f))
         }
-        if (onSave != null) MtExtendedFab("Сохранить", onSave, icon = "check")
+        if (onSave != null) MtExtendedFab(saveText, onSave, icon = "check")
     }
 }
 
@@ -254,12 +274,21 @@ private fun ColumnScope.ReadyContent(
             EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f), showDelete = state.keypadVisible && state.isEdit)
             SnackbarHost(snackbar)
             if (!state.keypadVisible) {
-                EntryBottomRow(onDelete = if (state.isEdit) viewModel::delete else null, onSave = viewModel::save)
+                EntryBottomRow(
+                    onDelete = if (state.isEdit) viewModel::delete else null,
+                    onSave = viewModel::save,
+                    saveText = if (state.post != null) POST_TEXT else "Сохранить",
+                )
             } else if (!landscape) {
                 Column(
                     Modifier.fillMaxWidth().clip(MtShapes.sheet).background(MonetaTheme.colors.surfaceContainerLow).padding(Spacing.space3),
                 ) {
-                    Keypad(onKey = viewModel::onKey, onDone = viewModel::save, onClear = viewModel::clearAmount)
+                    Keypad(
+                        onKey = viewModel::onKey,
+                        onDone = viewModel::save,
+                        onClear = viewModel::clearAmount,
+                        doneContentDescription = if (state.post != null) POST_TEXT else "Сохранить",
+                    )
                 }
             }
         }
@@ -273,7 +302,12 @@ private fun ColumnScope.ReadyContent(
                     .padding(Spacing.space3),
                 contentAlignment = Alignment.Center,
             ) {
-                Keypad(onKey = viewModel::onKey, onDone = viewModel::save, onClear = viewModel::clearAmount)
+                Keypad(
+                        onKey = viewModel::onKey,
+                        onDone = viewModel::save,
+                        onClear = viewModel::clearAmount,
+                        doneContentDescription = if (state.post != null) POST_TEXT else "Сохранить",
+                    )
             }
         }
     }
@@ -294,7 +328,15 @@ private fun EntryForm(
         modifier.verticalScroll(rememberScrollState()).padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
         verticalArrangement = Arrangement.spacedBy(Spacing.space3),
     ) {
-        MtSegmentedButton(kindOptions, state.kindIndex, onSelect = { viewModel.setKind(EntryKind.entries[it]) })
+        val post = state.post
+        if (post == null) {
+            MtSegmentedButton(kindOptions, state.kindIndex, onSelect = { viewModel.setKind(EntryKind.entries[it]) })
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
+                PlannedBadge(post.badge)
+                Text(post.planText, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
+            }
+        }
         if (state.isFx) {
             EntryFxContent(state, viewModel)
         } else {
@@ -308,6 +350,7 @@ private fun EntryForm(
                     label = state.from.label,
                     labelEnd = state.from.labelEnd,
                     kind = state.from.kind,
+                    hint = state.from.hint,
                     showCaret = state.keypadVisible,
                     modifier = Modifier.clickable {
                         focusManager.clearFocus()
@@ -331,6 +374,15 @@ private fun EntryForm(
             } else {
                 AccountChips(state.fromAccounts, viewModel::selectAccount, state.showMoreAccounts, viewModel::expandAccounts)
             }
+        }
+        // Right under the amount: the form scrolls above the keypad, and the switch must not hide below the fold.
+        if (state.post?.switchVisible == true) {
+            SwitchRow(
+                title = "Новая сумма для следующих",
+                checked = state.post.switchOn,
+                onCheckedChange = viewModel::setRememberAmount,
+                subtitle = state.post.switchSubtitle,
+            )
         }
         if (state.categoryMode != CategoryMode.None) {
             if (state.categoryMode == CategoryMode.TransferOptional) {

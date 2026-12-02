@@ -8,6 +8,7 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.recurring.PlannedOccurrence
 import app.moneta.core.model.tag.Tag
 import app.moneta.core.model.tag.TagId
 import kotlinx.datetime.LocalDate
@@ -40,13 +41,35 @@ internal data class FeedFilter(
 
     fun accepts(operation: Operation, categoryIds: Set<CategoryId>?): Boolean =
         categoryIds == null || operation.categoryId() in categoryIds
+
+    /**
+     * An awaited occurrence of a recurring rule passes the same filters as an operation: the month by its date (a past month has no awaited rows),
+     * the account by any account of the rule, the category with its subcategories. Rules have no tags, so a tag
+     * filter hides them.
+     */
+    fun accepts(occurrence: PlannedOccurrence, categoryIds: Set<CategoryId>?, today: LocalDate): Boolean {
+        val details = occurrence.rule.details
+        return tagId == null &&
+            (month == null || (month >= YearMonth(today.year, today.month) && occurrence.date >= month.firstDay && occurrence.date <= month.lastDay)) &&
+            (accountId == null || accountId in details.accountIds()) &&
+            (categoryIds == null || details.categoryId() in categoryIds)
+    }
 }
 
-internal fun Operation.categoryId(): CategoryId? = when (val details = details) {
-    is OperationDetails.Expense -> details.categoryId
-    is OperationDetails.Income -> details.categoryId
-    is OperationDetails.Transfer -> details.categoryId
+internal fun Operation.categoryId(): CategoryId? = details.categoryId()
+
+internal fun OperationDetails.categoryId(): CategoryId? = when (this) {
+    is OperationDetails.Expense -> categoryId
+    is OperationDetails.Income -> categoryId
+    is OperationDetails.Transfer -> categoryId
     is OperationDetails.Debt -> null
+}
+
+internal fun OperationDetails.accountIds(): List<AccountId> = when (this) {
+    is OperationDetails.Expense -> listOf(accountId)
+    is OperationDetails.Income -> listOf(accountId)
+    is OperationDetails.Transfer -> listOf(fromAccountId, toAccountId)
+    is OperationDetails.Debt -> listOf(accountId)
 }
 
 /**

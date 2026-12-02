@@ -21,7 +21,8 @@ import androidx.compose.ui.window.rememberWindowState
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.budget.BudgetService
-import app.moneta.core.budget.NoExpectedRecurring
+import app.moneta.core.budget.ExpectedRecurringSource
+import app.moneta.core.budget.PlannerExpectedRecurring
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
@@ -101,10 +102,11 @@ private fun previewKoin(): Koin {
         single<Clock> { steppingClock }
         // The module of the feature is one object shared by every Koin of this process, and it keeps its singletons:
         // the service would keep reading the database of the first Koin.
+        single<ExpectedRecurringSource> { PlannerExpectedRecurring(get(), get()) }
         single {
             BudgetService(
                 settings = get(), accounts = get(), categories = get(), operations = get(), budget = get(),
-                rates = get(), expectedRecurring = NoExpectedRecurring, today = get(), computeDispatcher = Dispatchers.Default,
+                rates = get(), expectedRecurring = get(), recurringPlanner = get(), today = get(), computeDispatcher = Dispatchers.Default,
             )
         }
     }
@@ -122,9 +124,9 @@ private fun snapshot(dir: File) {
     listOf(false to "light", true to "dark").forEach { (dark, themeName) ->
         PreviewScenario.entries.forEach { scenario ->
             val koin = previewKoin()
-            val cafe = runBlocking { seedPreviewData(koin, scenario) }
-            screensOf(scenario, cafe, previewAllocateViewModel(koin)).forEach { (name, content) ->
-                val viewModel = koin.get<BudgetViewModel> { parametersOf(PREVIEW_MONTH) }
+            val categories = runBlocking { seedPreviewData(koin, scenario) }
+            screensOf(scenario, categories, previewAllocateViewModel(koin)).forEach { (name, month, content) ->
+                val viewModel = koin.get<BudgetViewModel> { parametersOf(month) }
                 val keepAlive = kotlinx.coroutines.MainScope()
                 keepAlive.launch { viewModel.state.collect {} }
                 runBlocking { withTimeout(10_000) { viewModel.state.first { it is BudgetUiState.Ready } } }
@@ -147,34 +149,52 @@ private fun snapshot(dir: File) {
     println("Snapshots: ${dir.absolutePath}")
 }
 
+/** A screen of the snapshot: the [month] its model shows and what is drawn on it. */
+private data class PreviewScreen(val name: String, val month: YearMonth, val content: @Composable (BudgetViewModel) -> Unit)
+
+private fun screen(name: String, month: YearMonth = PREVIEW_MONTH, content: @Composable (BudgetViewModel) -> Unit) =
+    PreviewScreen(name, month, content)
+
 /** The screens of the snapshot taken on the data of [scenario]; the first ones keep their names. */
 private fun screensOf(
     scenario: PreviewScenario,
-    cafe: CategoryId,
+    categories: PreviewCategories,
     allocate: @Composable (YearMonth) -> AllocateViewModel,
-): List<Pair<String, @Composable (BudgetViewModel) -> Unit>> = when (scenario) {
-    PreviewScenario.Plain -> listOf(
-        "budget" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-        "envelope" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(cafe)) },
-        "free" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Free) },
-        "edit" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialEdit = EnvelopeEdit(cafe, PREVIEW_MONTH, "36300", fresh = false)) },
-        "allocate" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH) },
-        "allocate-cafe" to { vm ->
-            BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)
-        },
-        "expected-plain" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
-    )
-    PreviewScenario.Covers -> listOf(
-        "budget-covers" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-        "expected-covers" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
-    )
-    PreviewScenario.Short -> listOf(
-        "budget-short" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-        "expected-short" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
-    )
-    PreviewScenario.None -> listOf(
-        "budget-none" to { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-    )
+): List<PreviewScreen> {
+    val cafe = categories.cafe
+    return when (scenario) {
+        PreviewScenario.Plain -> listOf(
+            screen("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+            screen("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(cafe)) },
+            screen("free") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Free) },
+            screen("edit") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialEdit = EnvelopeEdit(cafe, PREVIEW_MONTH, "36300", fresh = false)) },
+            screen("allocate") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH) },
+            screen("allocate-cafe") { vm ->
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)
+            },
+            screen("expected-plain") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
+        )
+        PreviewScenario.Covers -> listOf(
+            screen("budget-covers") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+            screen("expected-covers") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
+        )
+        PreviewScenario.Short -> listOf(
+            screen("budget-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+            screen("expected-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
+        )
+        PreviewScenario.None -> listOf(
+            screen("budget-none") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+        )
+        PreviewScenario.Recurring -> listOf(
+            screen("budget-recurring", PREVIEW_NEXT_MONTH) { vm -> BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate) },
+            screen("envelope-expected", PREVIEW_NEXT_MONTH) { vm ->
+                BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate, initialSheet = BudgetSheet.Envelope(categories.subscriptions))
+            },
+            screen("expected-recurring", PREVIEW_NEXT_MONTH) { vm ->
+                BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate, initialSheet = BudgetSheet.Expected)
+            },
+        )
+    }
 }
 
 private const val PREVIEW_CLOCK_START_MILLIS = 1_795_000_000_000L

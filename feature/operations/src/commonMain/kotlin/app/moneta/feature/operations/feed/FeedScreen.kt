@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,58 +23,121 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.SwipeToDismissBoxDefaults
 import androidx.compose.material3.SwipeToDismissBoxState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.component.DialogSystemBars
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.component.PlannedOperationRow
+import app.moneta.core.designsystem.component.PlannedSheetContent
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.OperationEditorRoute
+import app.moneta.core.navigation.RecurringFormRoute
+import app.moneta.core.navigation.RecurringRoute
+import kotlinx.coroutines.launch
 import kotlinx.datetime.YearMonth
 import org.koin.compose.viewmodel.koinViewModel
 
 private const val LOAD_AHEAD_ITEMS = 20
 
+/** Above the «+» of the shell; the snackbar of a deleted operation lies under it. */
+private val SNACKBAR_BOTTOM = 88.dp
+
+/** How the desktop preview opens the feed: scrolled to the very top, or with the sheet of a rule open. */
+internal data class FeedStart(val atTop: Boolean = false, val sheetOfRule: RecurringOperationId? = null)
+
 @Composable
-internal fun FeedRoute(navigator: Navigator) {
+internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
     val viewModel = koinViewModel<OperationsFeedViewModel>()
     val state by viewModel.state.collectAsState()
-    FeedScreen(
-        state = state,
-        onOpen = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
-        onMonth = viewModel::setMonth,
-        onAccount = viewModel::setAccount,
-        onCategory = viewModel::setCategory,
-        onTag = viewModel::setTag,
-        onLoadMore = viewModel::loadMore,
-        onDelete = viewModel::delete,
-    )
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is FeedEvent.Skipped -> {
+                    val result = snackbar.showSnackbar("Пропущено", actionLabel = "Вернуть", duration = SnackbarDuration.Short)
+                    if (result == SnackbarResult.ActionPerformed) viewModel.unskip(event.key)
+                }
+                is FeedEvent.Message -> snackbar.showSnackbar(event.text)
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        FeedScreen(
+            state = state,
+            start = start,
+            onOpen = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
+            onMonth = viewModel::setMonth,
+            onAccount = viewModel::setAccount,
+            onCategory = viewModel::setCategory,
+            onTag = viewModel::setTag,
+            onLoadMore = viewModel::loadMore,
+            onDelete = viewModel::delete,
+            onRecurringList = { navigator.navigateTo(RecurringRoute) },
+            onPost = {
+                navigator.navigateTo(
+                    OperationEditorRoute(recurringId = it.recurringOperationId.value.toString(), occurrenceDate = it.date.toString()),
+                )
+            },
+            onSkip = viewModel::skip,
+            onRule = { navigator.navigateTo(RecurringFormRoute(recurringId = it.recurringOperationId.value.toString())) },
+        )
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = SNACKBAR_BOTTOM)) {
+            val colors = MonetaTheme.colors
+            Snackbar(
+                it,
+                Modifier.padding(horizontal = 12.dp),
+                shape = MtShapes.xs,
+                containerColor = colors.inverseSurface,
+                contentColor = colors.inverseOnSurface,
+                actionColor = colors.inversePrimary,
+            )
+        }
+    }
 }
 
 @Composable
 private fun FeedScreen(
     state: FeedUiState,
+    start: FeedStart,
     onOpen: (OperationId) -> Unit,
     onMonth: (YearMonth?) -> Unit,
     onAccount: (AccountId?) -> Unit,
@@ -81,16 +145,31 @@ private fun FeedScreen(
     onTag: (TagId?) -> Unit,
     onLoadMore: () -> Unit,
     onDelete: (OperationId) -> Unit,
+    onRecurringList: () -> Unit,
+    onPost: (OccurrenceKey) -> Unit,
+    onSkip: (OccurrenceKey) -> Unit,
+    onRule: (OccurrenceKey) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = Spacing.space4), contentAlignment = Alignment.CenterStart) {
-            Text("Операции", style = MonetaTheme.typography.headlineSmall, color = MonetaTheme.colors.onSurface)
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).padding(start = Spacing.space4, end = Spacing.space1),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Операции",
+                style = MonetaTheme.typography.headlineSmall,
+                color = MonetaTheme.colors.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onRecurringList, modifier = Modifier.semantics { contentDescription = "Регулярные операции" }) {
+                MtIcon("event_repeat", tint = MonetaTheme.colors.onSurfaceVariant)
+            }
         }
         when (state) {
             FeedUiState.Loading -> Unit
             is FeedUiState.Content -> {
                 FilterChips(state, onMonth, onAccount, onCategory, onTag)
-                FeedList(state, onOpen, onLoadMore, onDelete)
+                FeedList(state, start, onOpen, onLoadMore, onDelete, onPost, onSkip, onRule)
             }
         }
     }
@@ -141,16 +220,33 @@ private fun <T : Any> FilterChip(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FeedList(state: FeedUiState.Content, onOpen: (OperationId) -> Unit, onLoadMore: () -> Unit, onDelete: (OperationId) -> Unit) {
-    val planned = state.planned
-    if (state.isEmpty && planned == null) {
+private fun FeedList(
+    state: FeedUiState.Content,
+    start: FeedStart,
+    onOpen: (OperationId) -> Unit,
+    onLoadMore: () -> Unit,
+    onDelete: (OperationId) -> Unit,
+    onPost: (OccurrenceKey) -> Unit,
+    onSkip: (OccurrenceKey) -> Unit,
+    onRule: (OccurrenceKey) -> Unit,
+) {
+    if (state.isEmpty) {
         EmptyFeed(state.emptyTitle)
         return
     }
-    // A new filter starts from the top, with its own first page.
-    val listState = remember(state.filter) { LazyListState() }
+    val items = state.timeline.items
+    // A new filter starts from the anchor, with its own first page.
+    val listState = remember(state.filter) { LazyListState(firstVisibleItemIndex = if (start.atTop) 0 else state.timeline.anchorIndex) }
     val hasMore by rememberUpdatedState(state.hasMore)
+    val anchorIndex by rememberUpdatedState(state.timeline.anchorIndex)
+    val scope = rememberCoroutineScope()
+    var openedKey by remember {
+        mutableStateOf(
+            start.sheetOfRule?.let { id -> items.filterIsInstance<FeedItem.Recurring>().firstOrNull { it.row.key.recurringOperationId == id }?.key },
+        )
+    }
     LaunchedEffect(listState) {
         // Once per list length: the next page arrives, the list grows, and the end has to come near again.
         snapshotFlow {
@@ -162,49 +258,126 @@ private fun FeedList(state: FeedUiState.Content, onOpen: (OperationId) -> Unit, 
             .filter { it >= 0 && hasMore }
             .collect { onLoadMore() }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = listState) {
-        if (planned != null) {
-            item(key = "planned-header") {
-                ListHeader(title = planned.title, planned = true, trailing = planned.total)
-            }
-            items(planned.rows, key = { "planned-${it.id}" }) { item ->
-                val operationId = item.operationId
-                // Recurring rows get their actions with recurring operations (3.1); until then they only show.
-                SwipeToDelete(enabled = operationId != null, onDelete = { if (operationId != null) onDelete(operationId) }) {
-                    PlannedOperationRow(
-                        title = item.title,
-                        subtitle = item.subtitle,
-                        icon = item.icon,
-                        badge = item.badge,
-                        amount = item.amount,
-                        onClick = { if (operationId != null) onOpen(operationId) },
-                        onSkip = null,
-                        onPost = null,
-                        amountKind = item.amountKind,
-                    )
+    val showToday by remember { derivedStateOf { anchorIndex > 0 && listState.firstVisibleItemIndex < anchorIndex } }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+            items(items, key = { it.key }) { item ->
+                when (item) {
+                    is FeedItem.Header -> ListHeader(title = item.title)
+                    is FeedItem.Anchor -> AnchorButton(item.title) { scope.launch { listState.animateScrollToItem(0) } }
+                    is FeedItem.Recurring -> {
+                        val row = item.row
+                        PlannedOperationRow(
+                            title = row.title,
+                            subtitle = row.subtitle,
+                            icon = row.icon,
+                            badge = row.badge,
+                            amount = row.amount,
+                            onClick = { openedKey = item.key },
+                            onSkip = if (row.actionable) ({ onSkip(row.key) }) else null,
+                            onPost = if (row.actionable && row.postable) ({ onPost(row.key) }) else null,
+                            amountKind = row.amountKind,
+                        )
+                    }
+                    is FeedItem.Future -> {
+                        val row = item.row
+                        SwipeToDelete(enabled = true, onDelete = { onDelete(row.operationId) }) {
+                            PlannedOperationRow(
+                                title = row.title,
+                                subtitle = row.subtitle,
+                                icon = row.icon,
+                                badge = row.badge,
+                                amount = row.amount,
+                                onClick = { onOpen(row.operationId) },
+                                onSkip = null,
+                                onPost = null,
+                                amountKind = row.amountKind,
+                            )
+                        }
+                    }
+                    is FeedItem.Operation -> {
+                        val row = item.row
+                        SwipeToDelete(enabled = true, onDelete = { onDelete(row.operationId) }) {
+                            OperationRow(
+                                title = row.title,
+                                subtitle = row.subtitle,
+                                avatar = row.avatar,
+                                amount = row.amount,
+                                amountKind = row.amountKind,
+                                onClick = { onOpen(row.operationId) },
+                                secondaryAmount = row.secondary,
+                                secondaryPrefix = row.secondaryPrefix,
+                                subtitleIcon = row.subtitleIcon,
+                                tags = row.tags,
+                            )
+                        }
+                    }
                 }
             }
+            item(key = "fab-space") { Spacer(Modifier.height(88.dp)) }
         }
-        state.days.forEach { day ->
-            item(key = "day-${day.header}") { ListHeader(title = day.header) }
-            items(day.rows, key = { it.operationId.value.toString() }) { row ->
-                SwipeToDelete(enabled = true, onDelete = { onDelete(row.operationId) }) {
-                    OperationRow(
-                        title = row.title,
-                        subtitle = row.subtitle,
-                        avatar = row.avatar,
-                        amount = row.amount,
-                        amountKind = row.amountKind,
-                        onClick = { onOpen(row.operationId) },
-                        secondaryAmount = row.secondary,
-                        secondaryPrefix = row.secondaryPrefix,
-                        subtitleIcon = row.subtitleIcon,
-                        tags = row.tags,
-                    )
-                }
+        if (showToday) {
+            TodayChip(Modifier.align(Alignment.BottomCenter).padding(bottom = Spacing.space4)) {
+                scope.launch { listState.animateScrollToItem(anchorIndex) }
             }
         }
-        item(key = "fab-space") { Spacer(Modifier.height(88.dp)) }
+    }
+    // The occurrence may be gone while its sheet is open (posted or skipped elsewhere): the sheet closes then.
+    val opened = items.filterIsInstance<FeedItem.Recurring>().firstOrNull { it.key == openedKey }
+    if (opened != null) {
+        ModalBottomSheet(
+            onDismissRequest = { openedKey = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MonetaTheme.colors.surfaceContainerLow,
+            scrimColor = MonetaTheme.colors.scrim,
+            shape = MtShapes.sheet,
+            dragHandle = null,
+        ) {
+            DialogSystemBars()
+            PlannedSheetContent(
+                ui = opened.sheet,
+                onPost = { openedKey = null; onPost(opened.row.key) },
+                onSkip = { openedKey = null; onSkip(opened.row.key) },
+                onRule = { openedKey = null; onRule(opened.row.key) },
+            )
+        }
+    }
+}
+
+/** «Выше — запланированное до 31 декабря · 9»: scrolls to the top of the planned days. */
+@Composable
+private fun AnchorButton(title: String, onClick: () -> Unit) {
+    val planned = MonetaTheme.extendedColors.planned
+    Row(
+        Modifier.fillMaxWidth().height(28.dp).clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space1, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MtIcon("expand_less", size = 18.dp, tint = planned)
+        Text(title, style = MonetaTheme.typography.bodySmall, color = planned)
+    }
+}
+
+/** The floating chip «К сегодня» while the list is scrolled into the planned days. */
+@Composable
+private fun TodayChip(modifier: Modifier, onClick: () -> Unit) {
+    val colors = MonetaTheme.colors
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(32.dp),
+        shape = MtShapes.sm,
+        color = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            Modifier.padding(horizontal = Spacing.space3),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MtIcon("arrow_downward", size = 18.dp, tint = colors.onSecondaryContainer)
+            Text("К сегодня", style = MonetaTheme.typography.labelLarge, color = colors.onSecondaryContainer)
+        }
     }
 }
 

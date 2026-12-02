@@ -4,6 +4,10 @@ import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.recurring.PlannedOccurrence
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperation
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
@@ -26,6 +30,18 @@ private val foodExpense = Operation(
 )
 private val cafeExpenseOfMonth = foodExpense.copy(id = secondOperationId, details = OperationDetails.Expense(cardId, 1_000, cafeId, null))
 private val taxiExpense = foodExpense.copy(id = thirdOperationId, details = OperationDetails.Expense(cardId, 1_000, taxiId, null))
+
+private val december3 = LocalDate(2026, 12, 3)
+private val rule = RecurringOperation(
+    id = recurringId,
+    details = OperationDetails.Expense(cardId, 8_000, cafeId, null),
+    comment = null,
+    rule = RecurrenceRule(LocalDate(2026, 11, 3), null, PeriodUnit.MONTH, 1),
+    externalRef = null,
+    meta = meta,
+)
+private val transferRule = rule.copy(details = OperationDetails.Transfer(usdCardId, 100, cardId, 40_000, null))
+private val occurrence = PlannedOccurrence(rule, december3)
 
 class FeedFilterTest {
 
@@ -180,5 +196,73 @@ class FeedFilterTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tag filter is set EXPECT occurrence is not accepted`() {
+        // Prepare
+        val filter = FeedFilter(tagId = homeTagId)
+
+        // Do
+        val actual = filter.accepts(occurrence, null, today)
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN account filter is set EXPECT only occurrences of rules that touch that account`() {
+        // Prepare
+        val filter = FeedFilter(accountId = cardId)
+        val expected = listOf(true, false)
+
+        // Do
+        val actual = listOf(
+            filter.accepts(PlannedOccurrence(transferRule, december3), null, today),
+            filter.accepts(PlannedOccurrence(rule.copy(details = OperationDetails.Expense(usdCardId, 8_000, cafeId, null)), december3), null, today),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parent category is chosen EXPECT occurrence of its subcategory is accepted`() {
+        // Prepare
+        val filter = FeedFilter(categoryId = foodId)
+
+        // Do
+        val actual = filter.accepts(occurrence, filter.categoryIds(listOf(food, cafe)), today)
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN month filter is the current month EXPECT only occurrences dated in it`() {
+        // Prepare
+        val filter = FeedFilter(month = november)
+        val expected = listOf(true, false)
+
+        // Do
+        val actual = listOf(
+            filter.accepts(PlannedOccurrence(rule, LocalDate(2026, 11, 28)), null, today),
+            filter.accepts(occurrence, null, today),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN month filter is a past month EXPECT no occurrences`() {
+        // Prepare
+        val filter = FeedFilter(month = YearMonth(2026, 10))
+
+        // Do
+        val actual = filter.accepts(PlannedOccurrence(rule, LocalDate(2026, 10, 28)), null, today)
+
+        // Check
+        assertEquals(false, actual)
     }
 }

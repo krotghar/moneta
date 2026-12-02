@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.NoExpectedRecurring
+import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
@@ -65,6 +66,7 @@ class BudgetViewModelTest {
         budget = application.koin.get(),
         rates = application.koin.get(),
         expectedRecurring = NoExpectedRecurring,
+        recurringPlanner = RecurringPlanner(application.koin.get(), { flowOf(LocalDate(2026, 12, 31)) }),
         today = { flowOf(LocalDate(2026, 12, 31)) },
         computeDispatcher = dispatcher,
     )
@@ -85,7 +87,7 @@ class BudgetViewModelTest {
         // Prepare
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
-        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, october)
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, application.koin.get(), october)
         backgroundScope.launch { viewModel.state.collect {} }
         val expected = november
 
@@ -104,7 +106,7 @@ class BudgetViewModelTest {
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
         val food = categories.create(foodInput)
-        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, september)
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, application.koin.get(), september)
 
         // Do
         viewModel.setAllocated(food, Money(5_000, AMD))
@@ -120,7 +122,7 @@ class BudgetViewModelTest {
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
         val food = categories.create(foodInput)
-        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, november)
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, application.koin.get(), november)
         val expected = true
         var actual = false
 
@@ -138,7 +140,7 @@ class BudgetViewModelTest {
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
         val food = categories.create(foodInput)
-        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, september)
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, application.koin.get(), september)
         backgroundScope.launch { viewModel.errors.collect {} }
         val expected = false
         var actual = false
@@ -155,7 +157,7 @@ class BudgetViewModelTest {
     fun `WHEN budget started EXPECT start month saved`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)
-        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, november)
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, application.koin.get(), november)
         val expected = november
 
         // Do

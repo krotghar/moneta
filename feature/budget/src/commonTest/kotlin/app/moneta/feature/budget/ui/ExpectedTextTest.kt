@@ -25,6 +25,7 @@ private val cashbackRow = ExpectedRowUi(
 private val transferRow = ExpectedRowUi(
     OperationId(Uuid.parse("00000000-0000-0000-0000-000000000103")), "Перевод", "Карта", "currency_exchange", payday, Money(1_000, AMD),
 )
+private val overdueRow = salaryRow.copy(overdue = true, date = LocalDate(2026, 11, 28))
 private val coveredUi = ExpectedIncomeUi(Money(850_000, AMD), listOf(salaryRow), Money(838_810, AMD), ExpectedVerdict.Covers)
 private val shortUi = ExpectedIncomeUi(Money(3_200, AMD), listOf(cashbackRow), Money(-7_990, AMD), ExpectedVerdict.Short(Money(-7_990, AMD)))
 private val plainUi = ExpectedIncomeUi(Money(3_200, AMD), listOf(cashbackRow), Money(73_200, AMD), null)
@@ -111,6 +112,42 @@ class ExpectedTextTest {
 
         // Do
         val actual = expectedSheetTitle(YearMonth(2026, 11))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the occurrence is overdue EXPECT its date in the subline because the badge says overdue`() {
+        // Prepare
+        val expected = "28 ноя · Карта"
+
+        // Do
+        val actual = expectedRowSubtitle(overdueRow)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the income is not overdue EXPECT the subline as it is`() {
+        // Prepare
+        val expected = "Карта"
+
+        // Do
+        val actual = expectedRowSubtitle(salaryRow)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expected block total has minor units EXPECT it is rounded to whole units like the rows`() {
+        // Prepare
+        val expected = "≈ " + formatAmount(Money(275_000, AMD), AmountSign.None, wholeUnits = true)
+
+        // Do
+        val actual = expectedBlockTotal(Money(275_049, AMD))
 
         // Check
         assertEquals(expected, actual)

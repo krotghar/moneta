@@ -1,5 +1,6 @@
 package app.moneta.feature.budget.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,13 +37,17 @@ import app.moneta.core.designsystem.component.BreakdownSheet
 import app.moneta.core.designsystem.component.BreakdownSum
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.CategoryAvatar
+import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtSegmentedButton
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.OperationRow
+import app.moneta.core.designsystem.component.PlannedOperationRow
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.icon.MtIcons
+import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -49,12 +55,14 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
 import app.moneta.core.model.operation.OperationKind
+import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.SpendingWindow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minusMonth
 import kotlinx.datetime.plusMonth
 import app.moneta.core.designsystem.component.BreakdownLine as BreakdownRow
@@ -63,10 +71,15 @@ private const val LOAD_AHEAD_ITEMS = 20
 
 /**
  * Breakdown of one envelope: «Доступно», «Распределено» and «Расход» tabs. [onEdit] opens the amount edit, with the
- * amount to start from (null — as allocated); without it the sheet has no actions (in «Распределить» the row edits).
+ * amount to start from (null — as allocated); without it the sheet has no actions (in «Распределить» the row edits); without [onPostRecurring] the expected lines are not clickable.
  */
 @Composable
-internal fun EnvelopeSheet(state: BudgetUiState.Ready, categoryId: CategoryId, onEdit: ((Money?) -> Unit)?) {
+internal fun EnvelopeSheet(
+    state: BudgetUiState.Ready,
+    categoryId: CategoryId,
+    onEdit: ((Money?) -> Unit)?,
+    onPostRecurring: ((RecurringOperationId, LocalDate) -> Unit)? = null,
+) {
     val envelope = state.envelopes.firstOrNull { it.categoryId == categoryId }
     var tab by remember { mutableIntStateOf(0) }
     val scroll = rememberScrollState()
@@ -89,7 +102,7 @@ internal fun EnvelopeSheet(state: BudgetUiState.Ready, categoryId: CategoryId, o
             modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
         )
         when (tab) {
-            0 -> AvailableTab(envelope, state, onShowAllocated = { tab = 1 }, onShowSpent = { tab = 2 }, onEdit = onEdit)
+            0 -> AvailableTab(envelope, state, onShowAllocated = { tab = 1 }, onShowSpent = { tab = 2 }, onEdit = onEdit, onPostRecurring = onPostRecurring)
             1 -> AllocatedTab(envelope, state, onEdit)
             else -> SpentTab(envelope, state)
         }
@@ -136,6 +149,7 @@ private fun AvailableTab(
     onShowAllocated: () -> Unit,
     onShowSpent: () -> Unit,
     onEdit: ((Money?) -> Unit)?,
+    onPostRecurring: ((RecurringOperationId, LocalDate) -> Unit)?,
 ) {
     val main = state.mainCurrency
     val spending = envelope.activity.lines.filter { it.amount.amountMinor < 0 }
@@ -188,17 +202,9 @@ private fun AvailableTab(
     )
 
     val expected = envelope.expected
-    if (expected != null && expected.total.amountMinor > 0) {
-        Spacer(Modifier.height(Spacing.space2))
-        expected.lines.filterIsInstance<BreakdownLine.ExpectedRecurringLine>().forEach { line ->
-            BreakdownRow(
-                icon = MtIcons.PLANNED,
-                title = "Ожидается по регулярной",
-                amount = -line.amount,
-                caption = "${RuDates.shortDate(line.date)} · не входит в «Доступно»",
-                planned = true,
-            )
-        }
+    val expectedLines = expected?.lines?.filterIsInstance<BreakdownLine.ExpectedRecurringLine>().orEmpty()
+    if (expected != null && expectedLines.isNotEmpty()) {
+        ExpectedRecurringBlock(envelope, expected.total, expectedLines, state, onPostRecurring)
     }
 
     if (!state.canEdit) return
@@ -224,6 +230,57 @@ private fun AvailableTab(
             )
         }
         EditAmountButton(onEdit)
+    }
+}
+
+/** «Ожидается в декабре · 2 ≈ 2 750 ֏»: awaited occurrences of recurring rules, for reference only. */
+@Composable
+private fun ExpectedRecurringBlock(
+    envelope: EnvelopeUi,
+    total: Money,
+    lines: List<BreakdownLine.ExpectedRecurringLine>,
+    state: BudgetUiState.Ready,
+    onPost: ((RecurringOperationId, LocalDate) -> Unit)?,
+) {
+    ListHeader(
+        title = "Ожидается в ${RuDates.prepositional(state.month)} · ${lines.size}",
+        trailing = expectedBlockTotal(total),
+        planned = true,
+        modifier = Modifier.padding(top = Spacing.space2),
+    )
+    lines.forEach { line ->
+        val accountId = state.names.recurring[line.recurringOperationId]?.accountId
+        PlannedOperationRow(
+            title = envelope.name,
+            subtitle = accountId?.let(state.names.accounts::get).orEmpty(),
+            icon = envelope.visual.icon,
+            badge = RuDates.shortDate(line.date),
+            amount = line.original,
+            onClick = onPost?.takeIf { line.recurringOperationId !in state.names.debtRules }?.let { post ->
+                { post(line.recurringOperationId, line.date) }
+            },
+            onSkip = null,
+            onPost = null,
+            secondaryAmount = line.amount.takeIf { line.original.currency != it.currency },
+            dense = true,
+        )
+    }
+    val colors = MonetaTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3)
+            .clip(MtShapes.md)
+            .background(MonetaTheme.extendedColors.plannedContainer)
+            .padding(Spacing.space3),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
+    ) {
+        MtIcon("info", size = 18.dp, tint = colors.onSurface)
+        Text(
+            "Справочно: ожидаемые не вычитаются из «Доступно», пока вы их не проведёте. Хватает ли — решаете сами.",
+            style = MonetaTheme.typography.bodySmall,
+            color = colors.onSurface,
+        )
     }
 }
 

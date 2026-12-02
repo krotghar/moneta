@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.NoExpectedRecurring
+import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
@@ -63,6 +64,7 @@ class EnvelopeViewModelTest {
         budget = application.koin.get(),
         rates = application.koin.get(),
         expectedRecurring = NoExpectedRecurring,
+        recurringPlanner = RecurringPlanner(application.koin.get(), { flowOf(LocalDate(2026, 12, 31)) }),
         today = { flowOf(LocalDate(2026, 12, 31)) },
         computeDispatcher = dispatcher,
     )
@@ -84,7 +86,7 @@ class EnvelopeViewModelTest {
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
         val food = categories.create(foodInput)
-        val viewModel = EnvelopeViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), food, october)
+        val viewModel = EnvelopeViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), application.koin.get(), food, october)
         backgroundScope.launch { viewModel.state.collect {} }
         val expected = Money(5_000, AMD)
 
@@ -103,7 +105,7 @@ class EnvelopeViewModelTest {
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)
         val food = categories.create(foodInput)
-        val viewModel = EnvelopeViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), food, october)
+        val viewModel = EnvelopeViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), application.koin.get(), food, october)
 
         // Do
         viewModel.setAllocated(Money(5_000, CurrencyCode("USD")))

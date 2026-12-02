@@ -11,6 +11,7 @@ import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CurrencySheetRow
 import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.SourceLine
+import app.moneta.core.model.recurring.RecurringOperation
 import kotlinx.datetime.LocalDate
 
 internal data class AccountChipUi(val id: AccountId, val name: String, val icon: String, val selected: Boolean)
@@ -21,6 +22,20 @@ internal data class AmountFieldUi(
     val value: String,
     val currency: String,
     val kind: AmountFieldKind,
+    /** «Больше, чем по правилу, на N» on «Провести»; `null` elsewhere. */
+    val hint: String? = null,
+)
+
+/** What «Провести» adds to the entry screen. */
+internal data class PostUi(
+    /** Category (or the comment of the rule) on the badge «↻ …». */
+    val badge: String,
+    /** «по плану 28 ноября, не проведена». */
+    val planText: String,
+    /** The switch «Новая сумма для следующих» is shown only while the typed amount differs from the rule's. */
+    val switchVisible: Boolean,
+    val switchOn: Boolean,
+    val switchSubtitle: String,
 )
 
 /** The currency of the purchase chosen on the amount field of a card: [label] is «$ USD». */
@@ -33,6 +48,9 @@ internal data class ForeignAmountUi(
     /** `null` while there is nothing to explain: no original amount typed yet. */
     val source: SourceLine?,
 )
+
+/** The rule being posted, its planned date and the state of the switch «Новая сумма для следующих». */
+internal data class PostContext(val rule: RecurringOperation, val occurrenceDate: LocalDate, val rememberAmount: Boolean)
 
 internal sealed interface EntryUiState {
     data object Loading : EntryUiState
@@ -81,5 +99,7 @@ internal sealed interface EntryUiState {
         val currencyChip: CurrencyChipUi? = null,
         val foreign: ForeignAmountUi? = null,
         val currencySheet: List<CurrencySheetRow> = emptyList(),
+        /** «Провести» mode; `null` for a new operation and for an edit. */
+        val post: PostUi? = null,
     ) : EntryUiState
 }

@@ -1,0 +1,179 @@
+package app.moneta.feature.operations.recurring
+
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.core.database.DatabasePlatform
+import app.moneta.core.database.MonetaDatabase
+import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.component.KeypadKey
+import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.navigation.RecurringFormRoute
+import java.util.Properties
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+
+private val AMD = CurrencyCode("AMD")
+private val today = LocalDate(2026, 12, 1)
+private val cardInput = AccountInput("Card", AccountType.CARD, AMD, true, false, 0, today, null)
+private val monthly = RecurrenceRule(LocalDate(2026, 12, 10), null, PeriodUnit.MONTH, 1, monthDay = 10)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RecurringViewModelsTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val platform = object : DatabasePlatform {
+        override val dispatcher: CoroutineDispatcher = this@RecurringViewModelsTest.dispatcher
+        override fun createDriver(): SqlDriver = JdbcSqliteDriver(
+            JdbcSqliteDriver.IN_MEMORY,
+            Properties().apply { put("foreign_keys", "true") },
+            MonetaDatabase.Schema,
+        )
+    }
+    private val fixedToday = module { single<TodaySource> { TodaySource { flowOf(today) } } }
+    private val application = koinApplication { modules(databaseModule(platform), fixedToday) }
+    private val accounts = application.koin.get<AccountRepository>()
+    private val categories = application.koin.get<CategoryRepository>()
+    private val payees = application.koin.get<PayeeRepository>()
+    private val operations = application.koin.get<OperationRepository>()
+    private val rules = application.koin.get<RecurringOperationRepository>()
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+        application.close()
+    }
+
+    private fun formViewModel(route: RecurringFormRoute) =
+        RecurringFormViewModel(route, rules, accounts, categories, payees, operations, application.koin.get())
+
+    @Test
+    fun `WHEN new rule typed and saved EXPECT monthly expense created on the default account`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val viewModel = formViewModel(RecurringFormRoute())
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = RecurringOperationInput(
+            OperationDetails.Expense(card, 1_200_000, null, null),
+            null,
+            RecurrenceRule(today, null, PeriodUnit.MONTH, 1, monthDay = 1),
+            null,
+        )
+
+        // Do
+        listOf(1, 2, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.save()
+        advanceUntilIdle()
+        val saved = rules.observeRecurringOperations().first().single()
+        val actual = RecurringOperationInput(saved.details, saved.comment, saved.rule, saved.trackFrom)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN existing rule step raised and saved EXPECT rule updated`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = rules.create(RecurringOperationInput(OperationDetails.Expense(card, 1_200_000, null, null), null, monthly))
+        val viewModel = formViewModel(RecurringFormRoute(recurringId = id.value.toString()))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = monthly.copy(step = 2)
+
+        // Do
+        viewModel.changeStep(1)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = rules.observeRecurringOperations().first().single().rule
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN existing rule deleted EXPECT no rules left`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = rules.create(RecurringOperationInput(OperationDetails.Expense(card, 1_200_000, null, null), null, monthly))
+        val viewModel = formViewModel(RecurringFormRoute(recurringId = id.value.toString()))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = 0
+
+        // Do
+        viewModel.delete()
+        advanceUntilIdle()
+        val actual = rules.observeRecurringOperations().first().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule id is unknown EXPECT not found state`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = formViewModel(RecurringFormRoute(recurringId = Uuid.random().toString()))
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = RecurringFormUiState.NotFound
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.state.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule exists EXPECT it in the active list`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id: RecurringOperationId = rules.create(RecurringOperationInput(OperationDetails.Expense(card, 1_200_000, null, null), null, monthly))
+        val viewModel = RecurringListViewModel(rules, accounts, categories, payees, application.koin.get())
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf(id)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as RecurringListState.Ready).list.active.map { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

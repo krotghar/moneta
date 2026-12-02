@@ -3,6 +3,10 @@ package app.moneta.feature.accounts.card
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.mapping.PlannedLookup
+import app.moneta.core.designsystem.mapping.PlannedOccurrenceUi
+import app.moneta.core.designsystem.mapping.PlannedRowUi
+import app.moneta.core.designsystem.mapping.PlannedSheetUi
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.designsystem.mapping.categoryPath
 import app.moneta.core.designsystem.theme.CategoryColor
@@ -15,6 +19,9 @@ import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.payee.Payee
+import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.PlannedOccurrence
 import app.moneta.feature.accounts.logic.NO_CATEGORY
 import app.moneta.feature.accounts.logic.budgetMeaning
 import kotlinx.datetime.LocalDate
@@ -31,8 +38,22 @@ data class AccountOperationRow(
 /** One day of the account history: its header as in the feed and the operations of that day. */
 data class AccountHistoryDay(val header: String, val rows: List<AccountOperationRow>)
 
-/** An operation dated after today: [badge] is its date. */
-data class AccountPlannedRow(val row: AccountOperationRow, val badge: String)
+/** A row of the «Запланировано» block: an operation dated after today or an awaited occurrence of a recurring rule. */
+sealed interface AccountPlannedRow {
+    val date: LocalDate
+    val key: String
+
+    /** An operation dated after today: [badge] is its date. */
+    data class Future(val row: AccountOperationRow, val badge: String, override val date: LocalDate) : AccountPlannedRow {
+        override val key: String get() = "operation-${row.id.value}"
+    }
+
+    /** An awaited occurrence; its actions are on the row when `row.actionable`, the sheet opens on a tap. */
+    data class Recurring(val row: PlannedRowUi, val sheet: PlannedSheetUi) : AccountPlannedRow {
+        override val date: LocalDate get() = row.date
+        override val key: String get() = "occurrence-${row.key.recurringOperationId.value}-${row.key.date}"
+    }
+}
 
 /** The «Запланировано» block of the card: [total] is the effect of the planned operations on this account. */
 data class AccountPlannedBlock(val total: Money, val rows: List<AccountPlannedRow>)
@@ -53,26 +74,36 @@ internal object AccountOperationsMapper {
         }
         .filter { it.rows.isNotEmpty() }
 
-    /** [operations] are dated after [today]; `null` when there are none. */
+    /**
+     * [operations] are dated after [today], [occurrences] are the awaited ones of the rules that touch the account;
+     * `null` when there are none. The total is what they do to this account once posted.
+     */
     fun planned(
         operations: List<Operation>,
+        occurrences: List<PlannedOccurrence>,
         account: Account,
         accountsById: Map<AccountId, Account>,
         categoriesById: Map<CategoryId, Category>,
+        payeesById: Map<PayeeId, Payee>,
         today: LocalDate,
     ): AccountPlannedBlock? {
-        if (operations.isEmpty()) return null
-        val sorted = operations.sortedBy { it.date }
-        val rows = sorted.mapNotNull { operation ->
-            rows(listOf(operation), account.id, accountsById, categoriesById).singleOrNull()
-                ?.let { AccountPlannedRow(it, RuDates.shortDate(operation.date, today)) }
+        val lookup = PlannedLookup(accountsById, categoriesById, payeesById)
+        val recurring = occurrences.mapNotNull { occurrence ->
+            val row = PlannedOccurrenceUi.row(occurrence, today, lookup, forAccount = account.id) ?: return@mapNotNull null
+            val sheet = PlannedOccurrenceUi.sheet(occurrence, lookup) ?: return@mapNotNull null
+            AccountPlannedRow.Recurring(row, sheet) to effectOn(occurrence.rule.details, account.id)
         }
-        val total = sorted.sumOf { effectOn(it, account.id) }
-        return AccountPlannedBlock(Money(total, account.currency), rows)
+        val future = operations.mapNotNull { operation ->
+            rows(listOf(operation), account.id, accountsById, categoriesById).singleOrNull()
+                ?.let { AccountPlannedRow.Future(it, RuDates.shortDate(operation.date, today), operation.date) to effectOn(operation.details, account.id) }
+        }
+        val all = recurring + future
+        if (all.isEmpty()) return null
+        return AccountPlannedBlock(Money(all.sumOf { it.second }, account.currency), all.map { it.first }.sortedBy { it.date })
     }
 
     /** How the operation changes the balance of [accountId], in its currency. */
-    private fun effectOn(operation: Operation, accountId: AccountId): Long = when (val details = operation.details) {
+    private fun effectOn(details: OperationDetails, accountId: AccountId): Long = when (details) {
         is OperationDetails.Expense -> -details.amountMinor
         is OperationDetails.Income -> details.amountMinor
         is OperationDetails.Transfer -> when (accountId) {

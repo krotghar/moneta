@@ -19,7 +19,11 @@ import app.moneta.core.model.rate.Bank
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.toInput
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.rates.AmountPrefill
@@ -38,8 +42,12 @@ import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.EntryResult
+import app.moneta.feature.operations.entry.logic.PostChange
 import app.moneta.feature.operations.entry.logic.PrefillKey
 import app.moneta.feature.operations.entry.logic.PrefillState
+import app.moneta.feature.operations.entry.logic.postChange
+import app.moneta.feature.operations.entry.logic.postDraft
+import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.picker.PayeePick
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -70,12 +78,15 @@ private const val STOP_TIMEOUT_MILLIS = 5_000L
 /** The original amount is typed digit by digit: the rate service is asked once the typing pauses. */
 private const val PREFILL_DEBOUNCE_MILLIS = 400L
 
+private const val ALREADY_POSTED_MESSAGE = "Уже проведена"
+
 private const val RATE_PENDING_MESSAGE = "Ищем курс — подождите или введите сумму в валюте счёта"
 
-/** Quick entry, editing and deleting of one operation; [operationId] is `null` for a new one. */
+/** Quick entry, editing and deleting of one operation, and «Провести» of a recurring rule, by [target]. */
 internal class EntryViewModel(
-    private val operationId: OperationId?,
+    private val target: EntryTarget,
     private val operations: OperationRepository,
+    private val recurring: RecurringOperationRepository,
     accounts: AccountRepository,
     categories: CategoryRepository,
     payees: PayeeRepository,
@@ -106,11 +117,18 @@ internal class EntryViewModel(
 
     private data class PrefillRequest(val key: PrefillKey, val tick: Int)
 
+    private val editId: OperationId? = (target as? EntryTarget.Edit)?.id
+    private val post: EntryTarget.Post? = target as? EntryTarget.Post
+
+    /** The rule being posted, once loaded. */
+    private var rule: RecurringOperation? = null
+    private val rememberAmount = MutableStateFlow(false)
+
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
     private val load = MutableStateFlow<Load>(Load.Loading)
     private val draft = MutableStateFlow<EntryDraft?>(null)
-    private val keypad = MutableStateFlow(operationId == null)
+    private val keypad = MutableStateFlow(editId == null)
     private val prefillState = MutableStateFlow<PrefillState>(PrefillState.Idle)
     private val refreshTick = MutableStateFlow(0)
     private val accountsExpanded = MutableStateFlow(false)
@@ -154,7 +172,8 @@ internal class EntryViewModel(
         },
         prefillState,
         accountsExpanded,
-    ) { (loadState, current, loaded, converted, keypadVisible), prefill, expanded ->
+        rememberAmount,
+    ) { (loadState, current, loaded, converted, keypadVisible), prefill, expanded, remember ->
         when (loadState) {
             Load.Loading -> EntryUiState.Loading
             Load.NotFound -> EntryUiState.NotFound
@@ -163,7 +182,10 @@ internal class EntryViewModel(
                 if (current == null || loaded == null) {
                     EntryUiState.Loading
                 } else {
-                    EntryUiMapper.ready(current, loaded, operationId != null, converted, today(), keypadVisible, prefill, expanded)
+                    EntryUiMapper.ready(
+                        current, loaded, editId != null, converted, today(), keypadVisible, prefill, expanded,
+                        post = rule?.let { PostContext(it, requireNotNull(post).occurrenceDate, remember) },
+                    )
                 }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EntryUiState.Loading)
@@ -180,14 +202,26 @@ internal class EntryViewModel(
 
     private suspend fun initialize() {
         val loaded = data.filterNotNull().first()
-        if (operationId == null) {
+        if (post != null) {
+            val posted = recurring.observeRecurringOperation(post.recurringId).first()
+            val fromRule = posted?.let { postDraft(it, today(), loaded.accounts) }
+            if (posted == null || fromRule == null) {
+                load.value = Load.NotFound
+            } else {
+                rule = posted
+                draft.value = fromRule
+                load.value = Load.Ready
+            }
+            return
+        }
+        if (editId == null) {
             val account = EntryDefaults.defaultAccount(loaded.accounts, loaded.operations)
             val category = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, CategoryMode.Expense)
             draft.value = EntryDraft.empty(today(), account?.id, category)
             load.value = Load.Ready
             return
         }
-        val operation = operations.observeOperation(operationId).first()
+        val operation = operations.observeOperation(editId).first()
         if (operation == null) {
             load.value = Load.NotFound
             return
@@ -203,7 +237,7 @@ internal class EntryViewModel(
     }
 
     fun setKind(kind: EntryKind) = change { old, loaded ->
-        if (old.kind == kind) return@change old
+        if (old.kind == kind || post != null) return@change old
         var next = old.copy(kind = kind, focusedField = AmountSlot.From)
         if (kind == EntryKind.Income) next = next.copy(payeeId = loadedIncomePayee)
         if (old.currency != null) {
@@ -327,6 +361,11 @@ internal class EntryViewModel(
 
     fun setComment(comment: String) = change { old, _ -> old.copy(comment = comment) }
 
+    /** The switch «Новая сумма для следующих». */
+    fun setRememberAmount(on: Boolean) {
+        rememberAmount.value = on
+    }
+
     fun setDate(date: LocalDate) = change { old, _ -> if (old.date == date) old else old.copy(date = date, pristine = false) }
 
     fun save() {
@@ -337,16 +376,33 @@ internal class EntryViewModel(
             viewModelScope.launch { messageChannel.send(RATE_PENDING_MESSAGE) }
             return
         }
-        when (val result = current.toInput(loaded.accounts, isEdit = operationId != null)) {
+        when (val result = current.toInput(loaded.accounts, isEdit = editId != null)) {
             is EntryResult.Invalid -> viewModelScope.launch { messageChannel.send(result.error.text) }
             is EntryResult.Valid -> run(failure = ::saveErrorText) {
-                if (operationId == null) operations.create(result.input) else operations.update(operationId, result.input)
+                when (target) {
+                    EntryTarget.New -> operations.create(result.input)
+                    is EntryTarget.Edit -> operations.update(target.id, result.input)
+                    is EntryTarget.Post -> recurring.post(
+                        target.recurringId,
+                        target.occurrenceDate,
+                        result.input,
+                        ruleUpdate(current, loaded),
+                    )
+                }
             }
         }
     }
 
+    /** The rule with the typed amounts, only while the switch is on and the amounts really differ from the rule's. */
+    private fun ruleUpdate(current: EntryDraft, loaded: EntryData): RecurringOperationInput? {
+        val posted = rule ?: return null
+        if (!rememberAmount.value || postChange(current, loaded.accounts, posted) !is PostChange.Differs) return null
+        val typed = (current.toInput(loaded.accounts) as? EntryResult.Valid)?.input?.details ?: return null
+        return posted.toInput().let { it.copy(details = it.details.withAmountsOf(typed)) }
+    }
+
     fun delete() {
-        val id = operationId ?: return
+        val id = editId ?: return
         if (busy) return
         busy = true
         deletion.delete(id)
@@ -360,6 +416,12 @@ internal class EntryViewModel(
                 action()
                 closedChannel.send(Unit)
             } catch (error: DomainException) {
+                if (error is DomainException.Conflict && post != null) {
+                    // The occurrence was posted meanwhile (another screen, another device): there is nothing to enter here.
+                    messageChannel.send(ALREADY_POSTED_MESSAGE)
+                    closedChannel.send(Unit)
+                    return@launch
+                }
                 busy = false
                 messageChannel.send(failure(error))
             }
@@ -367,7 +429,8 @@ internal class EntryViewModel(
     }
 
     private fun saveErrorText(error: DomainException): String = when (error) {
-        is DomainException.NotFound -> "Счёт, категория или метка были удалены — выберите заново"
+        is DomainException.NotFound ->
+            if (post != null) "Правило, счёт или категория были удалены — откройте заново" else "Счёт, категория или метка были удалены — выберите заново"
         is DomainException.InvalidInput -> "Проверьте суммы перевода"
         is DomainException.Conflict -> "Не удалось сохранить операцию"
     }
