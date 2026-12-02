@@ -18,6 +18,7 @@ kotlin {
             implementation(projects.feature.categories)
             implementation(projects.feature.currency)
             implementation(projects.feature.budget)
+            implementation(projects.feature.analytics)
             implementation(projects.feature.import)
             implementation(projects.feature.backup)
 

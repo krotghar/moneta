@@ -9,6 +9,7 @@ import app.moneytracker.core.navigation.HomeRoute
 import app.moneytracker.core.navigation.Navigator
 import app.moneytracker.core.navigation.Route
 import app.moneytracker.feature.accounts.navigation.accountsGraph
+import app.moneytracker.feature.analytics.navigation.analyticsGraph
 import app.moneytracker.feature.backup.navigation.backupGraph
 import app.moneytracker.feature.budget.navigation.budgetGraph
 import app.moneytracker.feature.categories.navigation.categoriesGraph
@@ -25,6 +26,7 @@ internal fun AppNavHost(navController: NavHostController, navigator: Navigator, 
         categoriesGraph(navigator)
         currencyGraph(navigator)
         budgetGraph(navigator)
+        analyticsGraph(navigator)
         importGraph(navigator)
         backupGraph(navigator)
     }

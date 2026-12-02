@@ -43,6 +43,7 @@ import app.moneytracker.core.designsystem.component.NavItem
 import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.designsystem.theme.MtShapes
 import app.moneytracker.core.navigation.AccountsRoute
+import app.moneytracker.core.navigation.AnalyticsRoute
 import app.moneytracker.core.navigation.BudgetRoute
 import app.moneytracker.core.navigation.OperationEditorRoute
 import app.moneytracker.core.navigation.OperationsRoute
@@ -67,13 +68,14 @@ private val tabs = listOf(
     Tab(NavItem("Операции", "receipt_long"), OperationsRoute),
     Tab(NavItem("Счета", "account_balance_wallet"), AccountsRoute),
     Tab(NavItem("Бюджет", "donut_large"), BudgetRoute()),
+    Tab(NavItem("Аналитика", "bar_chart"), AnalyticsRoute),
     Tab(NavItem("Ещё", "menu"), SettingsRoute),
 )
 
 private val fabRoutes = listOf(OperationsRoute::class)
 
 /**
- * Bottom navigation of the four sections, each with its own back stack, the «new operation» FAB on the
+ * Bottom navigation of the five sections, each with its own back stack, the «new operation» FAB on the
  * «Операции» root and the «Операция удалена» snackbar with «Вернуть» above the content.
  */
 @Composable

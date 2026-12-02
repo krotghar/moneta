@@ -48,6 +48,7 @@ include(":feature:accounts")
 include(":feature:categories")
 include(":feature:currency")
 include(":feature:budget")
+include(":feature:analytics")
 include(":feature:import")
 include(":feature:backup")
 

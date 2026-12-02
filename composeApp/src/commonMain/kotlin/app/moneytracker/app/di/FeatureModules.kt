@@ -1,6 +1,7 @@
 package app.moneytracker.app.di
 
 import app.moneytracker.feature.accounts.di.accountsModule
+import app.moneytracker.feature.analytics.di.analyticsFeatureModule
 import app.moneytracker.feature.backup.di.backupModule
 import app.moneytracker.feature.budget.di.budgetModule
 import app.moneytracker.feature.categories.di.categoriesModule
@@ -15,6 +16,7 @@ internal val featureModules: List<Module> = listOf(
     categoriesModule,
     currencyModule,
     budgetModule,
+    analyticsFeatureModule,
     importModule,
     backupModule,
 )

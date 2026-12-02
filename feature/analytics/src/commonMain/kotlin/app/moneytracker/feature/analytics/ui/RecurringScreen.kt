@@ -1,0 +1,320 @@
+package app.moneytracker.feature.analytics.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.moneytracker.core.analytics.report.RecurringPattern
+import app.moneytracker.core.analytics.report.RecurringReport
+import app.moneytracker.core.analytics.report.recurring
+import app.moneytracker.core.designsystem.component.ButtonVariant
+import app.moneytracker.core.designsystem.component.CategoryAvatar
+import app.moneytracker.core.designsystem.component.DialogSystemBars
+import app.moneytracker.core.designsystem.component.MtButton
+import app.moneytracker.core.designsystem.format.AmountSign
+import app.moneytracker.core.designsystem.format.formatAmount
+import app.moneytracker.core.designsystem.icon.MtIcon
+import app.moneytracker.core.designsystem.icon.MtIcons
+import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
+import app.moneytracker.core.designsystem.theme.MtShapes
+import app.moneytracker.core.designsystem.theme.Spacing
+import app.moneytracker.core.designsystem.theme.withCurrencyGlyphs
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.recurring.RecurringPatternKey
+import app.moneytracker.core.navigation.OperationEditorRoute
+import app.moneytracker.feature.analytics.navigation.ReportNav
+import app.moneytracker.feature.analytics.navigation.reportViewModel
+import app.moneytracker.feature.analytics.state.AnalyticsRefs
+import app.moneytracker.feature.analytics.state.ReportData
+import app.moneytracker.feature.analytics.state.ReportState
+
+private const val SHOWN_PAYMENTS = 4
+
+@Composable
+internal fun RecurringScreen(nav: ReportNav) {
+    val viewModel = reportViewModel("recurring", Unit) { book, _, _ -> book.recurring() }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var openKey by remember { mutableStateOf<RecurringPatternKey?>(null) }
+    ReportScaffold(
+        title = "Повторяющиеся платежи",
+        state = state,
+        onBack = nav.back,
+        onPeriodChange = null,
+    ) { data ->
+        val report = data.report
+        if (data.book.isEmpty) {
+            item { NoOperationsNote(nav) }
+            return@ReportScaffold
+        }
+        if (report.patterns.isEmpty()) {
+            item {
+                CenteredNote(
+                    icon = "event_repeat",
+                    title = "Пока не видно повторов",
+                    text = noRecurringText(data.book.fullMonthsOfHistory),
+                )
+            }
+        } else {
+            item(key = "head") { RecurringHead(data) }
+            groupRecurring(report.patterns).forEach { (group, patterns) ->
+                item(key = "group-${group.name}") {
+                    MoneySectionHeader(
+                        "${group.title} · ${patterns.size}",
+                        icon = group.icon,
+                        iconTint = MoneyTrackerTheme.colors.onSurfaceVariant,
+                    )
+                }
+                patterns.forEach { pattern ->
+                    item(key = pattern.key.value + pattern.firstDate) { PatternRow(pattern, data) { openKey = pattern.key } }
+                }
+            }
+        }
+        if (report.hidden.isNotEmpty()) {
+            item(key = "hidden") {
+                MoneySectionHeader("Скрытые · ${report.hidden.size}", icon = "visibility_off", iconTint = MoneyTrackerTheme.colors.onSurfaceVariant)
+            }
+            report.hidden.forEach { pattern ->
+                item(key = "hidden-" + pattern.key.value + pattern.firstDate) {
+                    HiddenRow(pattern, data.refs) { viewModel.unhidePattern(pattern.key) }
+                }
+            }
+        }
+    }
+    val ready = state as? ReportState.Ready<RecurringReport>
+    val pattern = ready?.data?.report?.patterns?.firstOrNull { it.key == openKey }
+    if (ready != null && pattern != null) {
+        PatternSheet(
+            pattern = pattern,
+            data = ready.data,
+            onDismiss = { openKey = null },
+            onOpenOperation = { id ->
+                openKey = null
+                nav.open(OperationEditorRoute(id))
+            },
+            onHide = {
+                openKey = null
+                viewModel.hidePattern(pattern.key)
+            },
+        )
+    }
+}
+
+/** «Подписки / Музыка» (a subcategory path) or, with a comment, «Подписки / Spotify». */
+internal fun patternTitle(pattern: RecurringPattern, refs: AnalyticsRefs): String {
+    val name = refs.categoryName(pattern.categoryId)
+    val comment = pattern.comment?.takeIf { !it.equals(name, ignoreCase = true) } ?: return refs.categoryPathName(pattern.categoryId)
+    return "$name / $comment"
+}
+
+@Composable
+private fun RecurringHead(data: ReportData<RecurringReport>) {
+    val patterns = data.report.patterns
+    val notRegular = patterns.filter { !it.isRegular }
+    val main = data.book.mainCurrency
+    fun annual(list: List<RecurringPattern>) = Money(list.sumOf { it.annualCost?.amountMinor ?: 0L }, main)
+    val since = data.report.historyStart?.let { " · по истории с ${monthSinceText(it, data.today)}" }.orEmpty()
+    val total = "Всего повторяющихся ${patterns.size} · ${annual(patterns).text()} в год$since"
+    if (notRegular.isEmpty()) {
+        MoneyHero("Все заведены регулярными · ${patterns.size}", annual(patterns).text(), since.removePrefix(" · ").ifEmpty { null }, suffix = "в год")
+    } else {
+        MoneyHero("Не заведены регулярными · ${notRegular.size}", annual(notRegular).text(), total, suffix = "в год")
+    }
+}
+
+@Composable
+private fun PatternRow(pattern: RecurringPattern, data: ReportData<RecurringReport>, onClick: () -> Unit) {
+    val colors = MoneyTrackerTheme.colors
+    val typography = MoneyTrackerTheme.typography
+    val avatar = data.refs.avatar(pattern.categoryId)
+    val note = recurringNoteText(pattern, data.book.mainCurrency, data.today)
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CategoryAvatar(avatar.icon, avatar.color, size = 36.dp, iconSize = 20.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space3), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    patternTitle(pattern, data.refs),
+                    style = typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    withCurrencyGlyphs(pattern.annualCost?.text() ?: "—"),
+                    style = MoneyTrackerTheme.amountTypography.medium.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space3), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        withCurrencyGlyphs(recurrenceAmountText(pattern)),
+                        style = typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (pattern.isRegular) {
+                        MtIcon(MtIcons.PLANNED, size = 14.dp, tint = MoneyTrackerTheme.extendedColors.planned, contentDescription = "уже регулярная")
+                    }
+                }
+                if (note != null) {
+                    val strong = pattern.priceChange != null
+                    Text(
+                        withCurrencyGlyphs(note),
+                        style = typography.bodySmall.copy(
+                            fontFeatureSettings = "tnum",
+                            fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (strong) colors.onSurface else colors.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HiddenRow(pattern: RecurringPattern, refs: AnalyticsRefs, onRestore: () -> Unit) {
+    val colors = MoneyTrackerTheme.colors
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(patternTitle(pattern, refs), style = MoneyTrackerTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(withCurrencyGlyphs(recurrenceAmountText(pattern)), style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        MtButton("Вернуть", onClick = onRestore, variant = ButtonVariant.Text)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PatternSheet(
+    pattern: RecurringPattern,
+    data: ReportData<RecurringReport>,
+    onDismiss: () -> Unit,
+    onOpenOperation: (String) -> Unit,
+    onHide: () -> Unit,
+) {
+    val colors = MoneyTrackerTheme.colors
+    val typography = MoneyTrackerTheme.typography
+    val refs = data.refs
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = MtShapes.sheet,
+        containerColor = colors.surfaceContainerLow,
+        scrimColor = colors.scrim,
+    ) {
+        DialogSystemBars()
+        Column(
+            Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space3), verticalAlignment = Alignment.CenterVertically) {
+                val avatar = refs.avatar(pattern.categoryId)
+                CategoryAvatar(avatar.icon, avatar.color, size = 40.dp, iconSize = 24.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(refs.categoryPathName(pattern.categoryId), style = typography.titleMedium, color = colors.onSurface)
+                    val subtitle = listOfNotNull(
+                        recurrenceDetailText(pattern),
+                        refs.accountName(pattern.accountId),
+                        pattern.comment?.let { "«$it»" },
+                    ).joinToString(" · ")
+                    Text(subtitle, style = typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+                Tile("платёж", formatAmount(pattern.lastAmount, AmountSign.None), Modifier.weight(1f))
+                Tile("в год", pattern.annualCost?.let { "≈ ${it.text()}" } ?: "нет курса", Modifier.weight(1f))
+                pattern.priceChange?.let { Tile("подорожала", signedPercentText(it.ratio), Modifier.weight(1f)) }
+            }
+            Payments(pattern, data, onOpenOperation)
+            Text(recurringHowText(pattern.period, pattern.comment != null), style = typography.bodySmall, color = colors.onSurfaceVariant)
+            MtButton("Не повторяется", onClick = onHide, variant = ButtonVariant.Text)
+        }
+    }
+}
+
+@Composable
+private fun Tile(label: String, value: String, modifier: Modifier) {
+    val colors = MoneyTrackerTheme.colors
+    Column(
+        modifier.background(colors.surfaceContainerHigh, MtShapes.md).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(label, style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        Text(withCurrencyGlyphs(value), style = MoneyTrackerTheme.typography.titleSmall, color = colors.onSurface, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun Payments(pattern: RecurringPattern, data: ReportData<RecurringReport>, onOpen: (String) -> Unit) {
+    val colors = MoneyTrackerTheme.colors
+    val typography = MoneyTrackerTheme.typography
+    val newestFirst = pattern.occurrences.sortedByDescending { it.date }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Платежи", style = typography.labelMedium, color = colors.onSurfaceVariant)
+        newestFirst.take(SHOWN_PAYMENTS).forEachIndexed { index, payment ->
+            val older = newestFirst.getOrNull(index + 1)
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(payment.operationId.value.toString()) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(dayText(payment.date, data.today), style = typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
+                if (older != null && older.amount != payment.amount) {
+                    Text(
+                        "было ${amountWithoutCurrency(older.amount)} ",
+                        style = typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                Text(
+                    withCurrencyGlyphs(formatAmount(payment.amount, AmountSign.Minus)),
+                    style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        val more = newestFirst.size - SHOWN_PAYMENTS
+        if (more > 0) {
+            Text(
+                "и ещё $more с ${monthSinceText(pattern.firstDate, data.today)}",
+                style = typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+}
