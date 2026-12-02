@@ -3,9 +3,8 @@ package app.moneytracker.feature.accounts.card
 import app.moneytracker.core.designsystem.component.AmountKind
 import app.moneytracker.core.designsystem.component.OperationAvatar
 import app.moneytracker.core.designsystem.format.RuDates
-import app.moneytracker.core.designsystem.mapping.categoryColorOf
+import app.moneytracker.core.designsystem.mapping.categoryVisualOf
 import app.moneytracker.core.designsystem.mapping.categoryPath
-import app.moneytracker.core.designsystem.mapping.iconOrFallback
 import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.model.account.Account
 import app.moneytracker.core.model.account.AccountId
@@ -149,7 +148,7 @@ internal object AccountOperationsMapper {
             avatar = if (category == null) {
                 OperationAvatar.Category("help", CategoryColor.Graphite)
             } else {
-                OperationAvatar.Category(iconOrFallback(category.icon), categoryColorOf(category.color, category.id))
+                categoryVisualOf(category, categoriesById).let { OperationAvatar.Category(it.icon, it.color) }
             },
             amount = amount,
             amountKind = kind,

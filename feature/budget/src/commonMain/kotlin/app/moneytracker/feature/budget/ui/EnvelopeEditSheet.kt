@@ -90,7 +90,7 @@ internal fun EnvelopeEditSheet(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CategoryAvatar(categoryIcon(envelope.icon), categoryColor(envelope.color, envelope.categoryId), size = 32.dp, iconSize = 18.dp)
+            CategoryAvatar(envelope.visual.icon, envelope.visual.color, size = 32.dp, iconSize = 18.dp)
             Text(
                 "${envelope.name} · ${RuDates.nominative(month)}",
                 style = MoneyTrackerTheme.typography.titleMedium,

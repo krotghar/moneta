@@ -99,6 +99,92 @@ class CategoryViewModelsTest {
     }
 
     @Test
+    fun `WHEN new subcategory is saved without a chosen icon EXPECT it is created without icon and colour`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, food, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setName("Cafe")
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val created = categories.observeCategories().first().single { it.name == "Cafe" }
+        val actual = CategoryInput(created.parentId, created.name, created.kind, created.archived, created.color, created.icon)
+
+        // Check
+        assertEquals(CategoryInput(food, "Cafe", CategoryKind.EXPENSE, false, null, null), actual)
+    }
+
+    @Test
+    fun `WHEN subcategory without an icon is opened EXPECT the form has no icon`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val cafe = categories.create(CategoryInput(food, "Cafe", CategoryKind.EXPENSE, false, null, null))
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, cafe, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).form.icon
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory with the placeholder icon is opened EXPECT the form has no icon`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val cafe = categories.create(CategoryInput(food, "Cafe", CategoryKind.EXPENSE, false, null, "category"))
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, cafe, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).form.icon
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN the chosen icon of a subcategory is tapped again EXPECT the choice is cleared`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, food, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setIcon("restaurant")
+
+        // Do
+        viewModel.setIcon("restaurant")
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).form.icon
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN the chosen icon of a top level category is tapped again EXPECT it stays chosen`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setIcon("restaurant")
+
+        // Do
+        viewModel.setIcon("restaurant")
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).form.icon
+
+        // Check
+        assertEquals("restaurant", actual)
+    }
+
+    @Test
     fun `WHEN category with children gets a parent EXPECT top level only message`() = runTest(dispatcher) {
         // Prepare
         val food = categories.create(foodInput)

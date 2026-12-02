@@ -378,8 +378,8 @@ private fun AllocateRowItem(
         ) {
             val uncategorized = row.categoryId == CategoryId.UNCATEGORIZED
             CategoryAvatar(
-                icon = if (uncategorized) "block" else categoryIcon(row.icon),
-                color = if (uncategorized) CategoryColor.Graphite else categoryColor(row.color, row.categoryId),
+                icon = if (uncategorized) "block" else row.visual.icon,
+                color = if (uncategorized) CategoryColor.Graphite else row.visual.color,
                 size = 32.dp,
                 iconSize = 18.dp,
             )

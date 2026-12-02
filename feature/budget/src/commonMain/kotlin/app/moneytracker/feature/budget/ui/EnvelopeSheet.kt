@@ -103,7 +103,7 @@ private fun SheetTitle(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CategoryAvatar(categoryIcon(envelope.icon), categoryColor(envelope.color, envelope.categoryId), size = 32.dp, iconSize = 18.dp)
+        CategoryAvatar(envelope.visual.icon, envelope.visual.color, size = 32.dp, iconSize = 18.dp)
         Text(
             "${envelope.name} · ${RuDates.nominative(state.month)}",
             style = MoneyTrackerTheme.typography.titleMedium,
@@ -282,7 +282,7 @@ private fun ColumnScope.SpentTab(envelope: EnvelopeUi, state: BudgetUiState.Read
                 avatar = if (line.kind == OperationKind.TRANSFER) {
                     OperationAvatar.Transfer
                 } else {
-                    OperationAvatar.Category(categoryIcon(envelope.icon), categoryColor(envelope.color, envelope.categoryId))
+                    OperationAvatar.Category(envelope.visual.icon, envelope.visual.color)
                 },
                 amount = -line.amount,
                 amountKind = AmountKind.Expense,

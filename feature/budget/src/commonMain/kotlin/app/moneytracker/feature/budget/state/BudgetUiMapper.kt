@@ -15,7 +15,10 @@ import app.moneytracker.core.model.operation.OperationKind
 import app.moneytracker.core.model.payee.Payee
 import app.moneytracker.core.model.payee.PayeeId
 import app.moneytracker.core.designsystem.icon.MtIcons
-import app.moneytracker.feature.budget.ui.categoryIcon
+import app.moneytracker.core.designsystem.mapping.categoryColorOf
+import app.moneytracker.core.designsystem.mapping.categoryVisualOf
+import app.moneytracker.core.designsystem.mapping.iconOrFallback
+import app.moneytracker.core.designsystem.mapping.CategoryVisual
 import app.moneytracker.feature.budget.ui.operationTitle
 
 internal object BudgetUiMapper {
@@ -80,7 +83,7 @@ internal object BudgetUiMapper {
                     payee?.takeIf { line.kind == OperationKind.INCOME && it != title },
                     account,
                 ).joinToString(" · "),
-                icon = line.categoryId?.let(categories::get)?.let { categoryIcon(it.icon) } ?: when (line.kind) {
+                icon = line.categoryId?.let(categories::get)?.let { categoryVisualOf(it, categories).icon } ?: when (line.kind) {
                     OperationKind.TRANSFER -> MtIcons.TRANSFER
                     OperationKind.DEBT -> "handshake"
                     else -> "payments"
@@ -111,7 +114,7 @@ internal object BudgetUiMapper {
                 EnvelopeUiState.CategoryNotFound
             } else {
                 val envelope = envelopesOf(month, byId).firstOrNull { it.categoryId == categoryId }
-                    ?: emptyEnvelope(category, month)
+                    ?: emptyEnvelope(category, month, byId)
                 EnvelopeUiState.Ready(
                     month = month.month,
                     mainCurrency = month.mainCurrency,
@@ -126,11 +129,11 @@ internal object BudgetUiMapper {
 
     private fun envelopesOf(month: BudgetMonth, categories: Map<CategoryId, Category>): List<EnvelopeUi> =
         when (month) {
-            is BudgetMonth.Active -> month.envelopes.map { active(it, categories[it.categoryId]) }
-            is BudgetMonth.BeforeStart -> month.envelopes.map { reference(it, categories[it.categoryId]) }
+            is BudgetMonth.Active -> month.envelopes.map { active(it, categories[it.categoryId], categories) }
+            is BudgetMonth.BeforeStart -> month.envelopes.map { reference(it, categories[it.categoryId], categories) }
         }
 
-    private fun active(envelope: Envelope, category: Category?) = EnvelopeUi(
+    private fun active(envelope: Envelope, category: Category?, byId: Map<CategoryId, Category>) = EnvelopeUi(
         categoryId = envelope.categoryId,
         name = category?.displayName().orEmpty(),
         parentId = category?.parentId,
@@ -143,11 +146,10 @@ internal object BudgetUiMapper {
         expected = envelope.expected,
         isOverspent = envelope.isOverspent,
         expectedExceedsAvailable = envelope.expectedExceedsAvailable,
-        icon = category?.icon,
-        color = category?.color,
+        visual = visualOf(envelope.categoryId, category, byId),
     )
 
-    private fun reference(envelope: ReferenceEnvelope, category: Category?) = EnvelopeUi(
+    private fun reference(envelope: ReferenceEnvelope, category: Category?, byId: Map<CategoryId, Category>) = EnvelopeUi(
         categoryId = envelope.categoryId,
         name = category?.displayName().orEmpty(),
         parentId = category?.parentId,
@@ -160,11 +162,13 @@ internal object BudgetUiMapper {
         expected = null,
         isOverspent = false,
         expectedExceedsAvailable = false,
-        icon = category?.icon,
-        color = category?.color,
+        visual = visualOf(envelope.categoryId, category, byId),
     )
 
-    private fun emptyEnvelope(category: Category, month: BudgetMonth): EnvelopeUi {
+    private fun visualOf(id: CategoryId, category: Category?, byId: Map<CategoryId, Category>) =
+        category?.let { categoryVisualOf(it, byId) } ?: CategoryVisual(iconOrFallback(null), categoryColorOf(null, id))
+
+    private fun emptyEnvelope(category: Category, month: BudgetMonth, byId: Map<CategoryId, Category>): EnvelopeUi {
         val zero = Figure.of(month.mainCurrency, emptyList())
         val active = month is BudgetMonth.Active
         return EnvelopeUi(
@@ -180,8 +184,7 @@ internal object BudgetUiMapper {
             expected = zero.takeIf { active },
             isOverspent = false,
             expectedExceedsAvailable = false,
-            icon = category.icon,
-            color = category.color,
+            visual = categoryVisualOf(category, byId),
         )
     }
 

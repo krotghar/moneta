@@ -1,5 +1,7 @@
 package app.moneytracker.feature.budget.state
 
+import app.moneytracker.core.designsystem.mapping.CategoryVisual
+import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
@@ -18,9 +20,10 @@ private val first = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000031"
 private val second = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000032"))
 private val third = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000033"))
 
-private val firstRow = AllocateRow(first, "First", null, null, Money(0, AMD), Money(0, AMD), null)
-private val secondRow = AllocateRow(second, "Second", null, null, Money(0, AMD), Money(0, AMD), null)
-private val thirdRow = AllocateRow(third, "Third", null, null, Money(0, AMD), Money(0, AMD), null)
+private val greenVisual = CategoryVisual("category", CategoryColor.Green)
+private val firstRow = AllocateRow(first, "First", greenVisual, Money(0, AMD), Money(0, AMD), null)
+private val secondRow = AllocateRow(second, "Second", greenVisual, Money(0, AMD), Money(0, AMD), null)
+private val thirdRow = AllocateRow(third, "Third", greenVisual, Money(0, AMD), Money(0, AMD), null)
 private val rows = listOf(firstRow, secondRow, thirdRow)
 
 private val spentRow = firstRow.copy(lastMonthSpent = Money(1_420_000, AMD))

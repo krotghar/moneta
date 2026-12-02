@@ -5,17 +5,19 @@ import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.category.CategoryInput
 import app.moneytracker.core.model.category.CategoryKind
 
+/** The generic icon: for a subcategory it means "not chosen" (the parent's icon is drawn). */
+const val PLACEHOLDER_ICON = "category"
+
 /** Icons offered in the category form (Material Symbols names). */
 val CategoryIcons: List<String> = listOf(
     "shopping_cart", "restaurant", "local_cafe", "local_taxi", "directions_car", "local_gas_station",
     "home", "bolt", "wifi", "medication", "subscriptions", "sports_esports", "checkroom", "pets",
     "school", "flight", "beach_access", "redeem", "payments", "work", "savings", "percent",
     "fitness_center", "child_care", "celebration", "build", "phone_iphone", "local_hospital",
-    "theaters", "menu_book", "volunteer_activism", "category",
+    "theaters", "menu_book", "volunteer_activism", PLACEHOLDER_ICON,
 )
 
 const val CATEGORY_COLOR_SLOTS = 8
-const val DEFAULT_CATEGORY_ICON = "category"
 
 enum class CategoryFormError(val text: String) {
     NoName("Введите название"),
@@ -34,7 +36,8 @@ data class CategoryForm(
     val parentId: CategoryId? = null,
     /** Index of the `cat-1…8` slot. */
     val colorIndex: Int = 0,
-    val icon: String = DEFAULT_CATEGORY_ICON,
+    /** The chosen icon; null while none is chosen (a subcategory then draws its parent's). */
+    val icon: String? = null,
     val archived: Boolean = false,
 ) {
     /**
@@ -62,7 +65,7 @@ data class CategoryForm(
                 name = name.trim(),
                 kind = kind,
                 archived = archived,
-                color = colorIndex.coerceIn(0, CATEGORY_COLOR_SLOTS - 1),
+                color = if (parentId == null) colorIndex.coerceIn(0, CATEGORY_COLOR_SLOTS - 1) else null,
                 icon = icon,
             ),
         )

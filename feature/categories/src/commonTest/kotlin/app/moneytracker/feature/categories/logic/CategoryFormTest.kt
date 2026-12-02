@@ -10,10 +10,23 @@ private val categories = listOf(food, cafe, salary, gift)
 class CategoryFormTest {
 
     @Test
-    fun `WHEN form is filled EXPECT category input with trimmed name and slot colour`() {
+    fun `WHEN top level form is filled EXPECT category input with trimmed name and the chosen slot colour`() {
         // Prepare
-        val form = CategoryForm(" Snacks ", CategoryKind.EXPENSE, foodId, 3, "restaurant", archived = true)
-        val expected = CategoryFormResult.Valid(CategoryInput(foodId, "Snacks", CategoryKind.EXPENSE, true, 3, "restaurant"))
+        val form = CategoryForm(" Snacks ", CategoryKind.EXPENSE, null, 3, "restaurant", archived = true)
+        val expected = CategoryFormResult.Valid(CategoryInput(null, "Snacks", CategoryKind.EXPENSE, true, 3, "restaurant"))
+
+        // Do
+        val actual = form.validate(categories)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory form is filled EXPECT category input without colour`() {
+        // Prepare
+        val form = CategoryForm("Snacks", CategoryKind.EXPENSE, foodId, 3, "restaurant")
+        val expected = CategoryFormResult.Valid(CategoryInput(foodId, "Snacks", CategoryKind.EXPENSE, false, null, "restaurant"))
 
         // Do
         val actual = form.validate(categories)
@@ -73,7 +86,7 @@ class CategoryFormTest {
     @Test
     fun `WHEN parent covers both kinds EXPECT it is allowed`() {
         // Prepare
-        val expected = CategoryFormResult.Valid(CategoryInput(giftId, "Toy", CategoryKind.EXPENSE, false, 0, DEFAULT_CATEGORY_ICON))
+        val expected = CategoryFormResult.Valid(CategoryInput(giftId, "Toy", CategoryKind.EXPENSE, false, null, null))
 
         // Do
         val actual = CategoryForm(name = "Toy", kind = CategoryKind.EXPENSE, parentId = giftId).validate(categories)
@@ -98,7 +111,7 @@ class CategoryFormTest {
     fun `WHEN category keeps its existing archived parent EXPECT the form is valid`() {
         // Prepare
         val form = CategoryForm(name = "Cafe", kind = CategoryKind.EXPENSE, parentId = oldId)
-        val expected = CategoryFormResult.Valid(CategoryInput(oldId, "Cafe", CategoryKind.EXPENSE, false, 0, DEFAULT_CATEGORY_ICON))
+        val expected = CategoryFormResult.Valid(CategoryInput(oldId, "Cafe", CategoryKind.EXPENSE, false, null, null))
 
         // Do
         val actual = form.validate(categories + oldCategory, originalParentId = oldId)

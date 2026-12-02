@@ -1,5 +1,7 @@
 package app.moneytracker.feature.budget.state
 
+import app.moneytracker.core.designsystem.mapping.CategoryVisual
+import app.moneytracker.core.designsystem.mapping.categoryColorOf
 import app.moneytracker.core.budget.BreakdownLine
 import app.moneytracker.core.budget.BudgetMonth
 import app.moneytracker.core.budget.BudgetSnapshot
@@ -98,9 +100,12 @@ private val beforeStartSeptember = BudgetMonth.BeforeStart(
 private val current = BudgetSnapshot.Ready(activeNovember)
 private val previous = BudgetSnapshot.Ready(activeOctober)
 
-private val foodRow = AllocateRow(food, "Food", null, null, Money(1_000_000, AMD), Money(-630_000, AMD), Money(1_420_000, AMD))
-private val rentRow = AllocateRow(rent, "Rent", null, null, Money(3_000_000, AMD), Money(3_000_000, AMD), null)
-private val uncategorizedRow = AllocateRow(uncategorized, "Без категории", null, null, Money(0, AMD), Money(0, AMD), null)
+private val foodVisual = CategoryVisual("category", categoryColorOf(null, food))
+private val homeVisual = CategoryVisual("category", categoryColorOf(null, home))
+private val uncategorizedVisual = CategoryVisual("category", categoryColorOf(null, uncategorized))
+private val foodRow = AllocateRow(food, "Food", foodVisual, Money(1_000_000, AMD), Money(-630_000, AMD), Money(1_420_000, AMD))
+private val rentRow = AllocateRow(rent, "Rent", homeVisual, Money(3_000_000, AMD), Money(3_000_000, AMD), null)
+private val uncategorizedRow = AllocateRow(uncategorized, "Без категории", uncategorizedVisual, Money(0, AMD), Money(0, AMD), null)
 private val readyNovember = AllocateUiState.Ready(
     month = november,
     previousMonth = october,
@@ -183,7 +188,7 @@ class AllocateUiMapperTest {
     @Test
     fun `WHEN empty parent envelope is pinned EXPECT it stays in the list`() {
         // Prepare
-        val homeRow = AllocateRow(home, "Home", null, null, Money(0, AMD), Money(0, AMD), null)
+        val homeRow = AllocateRow(home, "Home", homeVisual, Money(0, AMD), Money(0, AMD), null)
         val expected = readyNovember.copy(
             items = listOf(foodRow, AllocateGroupHeader(home, "Home"), homeRow, rentRow, uncategorizedRow),
         )

@@ -8,6 +8,9 @@ import app.moneytracker.core.budget.ExpectedIncome
 import app.moneytracker.core.budget.ExpectedInflow
 import app.moneytracker.core.budget.Figure
 import app.moneytracker.core.budget.ReferenceEnvelope
+import app.moneytracker.core.designsystem.mapping.CategoryVisual
+import app.moneytracker.core.designsystem.mapping.categoryColorOf
+import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.model.account.Account
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountType
@@ -144,11 +147,23 @@ private val overspentOctober = activeOctober.copy(free = Figure(Money(-11_190, A
 private val emptyFreeOctober = activeOctober.copy(free = Figure(Money(0, AMD), emptyList()))
 private val categoriesWithSalary = categoryList + salaryCategory
 
-private val uncategorizedUi = EnvelopeUi(uncategorized, "Без категории", null, false, true, zero, zero, zero, zero, zero, false, false)
-private val homeUi = EnvelopeUi(home, "Home", null, false, false, zero, zero, zero, zero, zero, false, false)
-private val rentUi = EnvelopeUi(rent, "Rent", home, false, false, zero, rentAllocation, zero, rentAllocation, zero, false, false)
-private val rentBeforeStartUi = EnvelopeUi(rent, "Rent", home, false, false, null, rentAllocation, zero, null, null, false, false)
-private val foodUi = EnvelopeUi(food, "Food", null, true, false, zero, zero, zero, zero, zero, false, false)
+private val styledCategories = categoryList.map {
+    when (it.id) {
+        home -> it.copy(icon = "home", color = 2)
+        rent -> it.copy(icon = null, color = 5)
+        else -> it
+    }
+}
+
+private val uncategorizedVisual = CategoryVisual("category", categoryColorOf(null, uncategorized))
+private val homeVisual = CategoryVisual("category", categoryColorOf(null, home))
+private val foodVisual = CategoryVisual("category", categoryColorOf(null, food))
+
+private val uncategorizedUi = EnvelopeUi(uncategorized, "Без категории", null, false, true, zero, zero, zero, zero, zero, false, false, uncategorizedVisual)
+private val homeUi = EnvelopeUi(home, "Home", null, false, false, zero, zero, zero, zero, zero, false, false, homeVisual)
+private val rentUi = EnvelopeUi(rent, "Rent", home, false, false, zero, rentAllocation, zero, rentAllocation, zero, false, false, homeVisual)
+private val rentBeforeStartUi = EnvelopeUi(rent, "Rent", home, false, false, null, rentAllocation, zero, null, null, false, false, homeVisual)
+private val foodUi = EnvelopeUi(food, "Food", null, true, false, zero, zero, zero, zero, zero, false, false, foodVisual)
 
 class BudgetUiMapperTest {
 
@@ -232,6 +247,18 @@ class BudgetUiMapperTest {
 
         // Do
         val actual = BudgetUiMapper.envelope(BudgetSnapshot.Ready(activeOctober), rent, categoryList, accountList)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a subcategory has no icon and its own colour EXPECT the envelope draws the parent's icon and colour`() {
+        // Prepare
+        val expected = rentUi.copy(visual = CategoryVisual("home", CategoryColor.Ochre))
+
+        // Do
+        val actual = (BudgetUiMapper.envelope(BudgetSnapshot.Ready(activeOctober), rent, styledCategories, accountList) as EnvelopeUiState.Ready).envelope
 
         // Check
         assertEquals(expected, actual)
@@ -461,6 +488,26 @@ class BudgetUiMapperTest {
             emptyList(), listOf(friendPayee),
         ) as BudgetUiState.Ready
         val actual = state.expected?.rows
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income is expected to a subcategory without icon EXPECT the row icon is the parent's`() {
+        // Prepare
+        val bonusId = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000036"))
+        val bonus = Category(bonusId, salaryCategoryId, "Bonus", CategoryKind.INCOME, false, false, null, null, null, meta)
+        val operation = salaryOperation.copy(details = OperationDetails.Income(card, 850_000, bonusId, employer))
+        val inflow = salaryInflow.copy(operation = operation, line = salaryInflow.line.copy(categoryId = bonusId))
+        val expected = "work"
+
+        // Do
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(overspentOctober, ExpectedIncome(listOf(inflow), Money(850_000, AMD))), categoriesWithSalary + bonus,
+            accountList, emptyList(), listOf(employerPayee),
+        ) as BudgetUiState.Ready
+        val actual = state.expected?.rows?.single()?.icon
 
         // Check
         assertEquals(expected, actual)

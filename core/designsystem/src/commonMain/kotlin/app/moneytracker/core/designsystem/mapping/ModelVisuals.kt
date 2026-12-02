@@ -69,3 +69,20 @@ fun categoryPath(category: Category, byId: Map<CategoryId, Category>): String {
     val parent = category.parentId?.let(byId::get) ?: return category.name
     return "${parent.name} / ${category.name}"
 }
+
+/** What a category avatar draws: a Material Symbols name and a palette slot. */
+data class CategoryVisual(val icon: String, val color: CategoryColor)
+
+/**
+ * A subcategory draws its own icon, or its parent's when it has none (the placeholder `"category"` counts as
+ * none), always in the parent's colour; a top-level category or one whose parent is not in [byId] draws its own.
+ */
+fun categoryVisualOf(category: Category, byId: Map<CategoryId, Category>): CategoryVisual {
+    val parent = category.parentId?.let(byId::get) ?: return CategoryVisual(
+        iconOrFallback(category.icon),
+        categoryColorOf(category.color, category.id),
+    )
+    val icon = category.icon?.takeIf { it != FALLBACK_ICON && iconNamePattern.matches(it) }
+        ?: iconOrFallback(parent.icon)
+    return CategoryVisual(icon, categoryColorOf(parent.color, parent.id))
+}

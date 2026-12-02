@@ -85,13 +85,13 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
     val usdCard = accounts.create(AccountInput("Карта USD", AccountType.CARD, USD, true, false, 30_000, yearStart, null))
     val savings = accounts.create(AccountInput("Накопительный", AccountType.DEPOSIT, AMD, false, false, amd(1_000_000), yearStart, null))
 
-    suspend fun category(name: String, parent: CategoryId?, icon: String, color: Int, kind: CategoryKind = CategoryKind.EXPENSE) =
+    suspend fun category(name: String, parent: CategoryId?, icon: String?, color: Int?, kind: CategoryKind = CategoryKind.EXPENSE) =
         categories.create(CategoryInput(parent, name, kind, false, color, icon))
 
     val home = category("Жильё", null, "home", 7)
     val rent = category("Аренда", home, "key", 7)
     val utilities = category("Коммунальные", home, "bolt", 7)
-    val internet = category("Интернет", home, "wifi", 7)
+    val internet = category("Интернет", home, null, 2)
     val daily = category("Повседневное", null, "shopping_bag", 0)
     val groceries = category("Продукты", daily, "shopping_cart", 0)
     val cafe = category("Кафе", daily, "restaurant", 2)

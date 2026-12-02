@@ -40,8 +40,7 @@ internal object AllocateUiMapper {
                 AllocateRow(
                     categoryId = envelope.categoryId,
                     name = envelope.name,
-                    icon = envelope.icon,
-                    color = envelope.color,
+                    visual = envelope.visual,
                     allocated = draft ?: service,
                     available = envelope.available?.total ?: Money.zero(currency),
                     lastMonthSpent = spent[envelope.categoryId],

@@ -29,6 +29,10 @@ private val child = Category(otherCategoryId, categoryId, "Интернет", Ca
 private val orphan = Category(otherCategoryId, CategoryId(Uuid.parse("00000000-0000-0000-0000-0000000000ff")), "Интернет", CategoryKind.EXPENSE, false, false, null, null, null, meta)
 private val byId = listOf(parent, child).associateBy { it.id }
 
+private val styledParent = parent.copy(icon = "home", color = 2)
+private val styledById = mapOf(styledParent.id to styledParent)
+private val bareById = mapOf(parent.id to parent)
+
 class ModelVisualsTest {
 
     @Test
@@ -206,6 +210,121 @@ class ModelVisualsTest {
 
         // Do
         val actual = categoryPath(orphan, byId)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category is top level EXPECT its own icon and colour`() {
+        // Prepare
+        val category = styledParent
+        val expected = CategoryVisual("home", CategoryColor.Ochre)
+
+        // Do
+        val actual = categoryVisualOf(category, styledById)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory has its own icon EXPECT its icon and the parent's colour`() {
+        // Prepare
+        val sub = child.copy(icon = "wifi", color = 5)
+        val expected = CategoryVisual("wifi", CategoryColor.Ochre)
+
+        // Do
+        val actual = categoryVisualOf(sub, styledById)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory has no icon EXPECT the parent's icon`() {
+        // Prepare
+        val expected = CategoryVisual("home", CategoryColor.Ochre)
+
+        // Do
+        val actual = categoryVisualOf(child, styledById)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory icon is not a ligature name EXPECT the parent's icon`() {
+        // Prepare
+        val sub = child.copy(icon = "Wi-Fi!")
+        val expected = CategoryVisual("home", CategoryColor.Ochre)
+
+        // Do
+        val actual = categoryVisualOf(sub, styledById)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory icon is the placeholder EXPECT the parent's icon`() {
+        // Prepare
+        val sub = child.copy(icon = "category")
+        val expected = CategoryVisual("home", CategoryColor.Ochre)
+
+        // Do
+        val actual = categoryVisualOf(sub, styledById)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN neither subcategory nor parent has an icon EXPECT the fallback icon`() {
+        // Prepare
+        val expected = CategoryVisual("category", CategoryColor.Blue)
+
+        // Do
+        val actual = categoryVisualOf(child, bareById)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory has an ARGB colour and the parent another EXPECT the parent's colour`() {
+        // Prepare
+        val sub = child.copy(color = 0xFF4CAF50.toInt())
+        val expected = CategoryVisual("home", CategoryColor.Ochre)
+
+        // Do
+        val actual = categoryVisualOf(sub, styledById)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parent has no colour EXPECT the slot picked from the parent id`() {
+        // Prepare
+        val sub = child.copy(color = 5)
+        val expected = CategoryVisual("category", CategoryColor.Blue)
+
+        // Do
+        val actual = categoryVisualOf(sub, bareById)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parent is not in the map EXPECT the subcategory's own icon and colour`() {
+        // Prepare
+        val lost = orphan.copy(icon = "wifi", color = 5)
+        val expected = CategoryVisual("wifi", CategoryColor.Teal)
+
+        // Do
+        val actual = categoryVisualOf(lost, styledById)
 
         // Check
         assertEquals(expected, actual)

@@ -2,6 +2,7 @@ package app.moneytracker.feature.budget.state
 
 import app.moneytracker.core.budget.BudgetWarning
 import app.moneytracker.core.budget.Figure
+import app.moneytracker.core.designsystem.mapping.CategoryVisual
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.money.CurrencyCode
@@ -42,9 +43,8 @@ data class EnvelopeUi(
     val expected: Figure?,
     val isOverspent: Boolean,
     val expectedExceedsAvailable: Boolean,
-    /** Material Symbols name and the raw colour of the category, as stored. */
-    val icon: String? = null,
-    val color: Int? = null,
+    /** What the category avatar draws: a subcategory follows its parent. */
+    val visual: CategoryVisual,
 )
 
 /** A top-level category with its own envelope (if shown) and its subcategories' envelopes. */

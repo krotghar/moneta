@@ -1,5 +1,6 @@
 package app.moneytracker.feature.budget.state
 
+import app.moneytracker.core.designsystem.mapping.CategoryVisual
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
@@ -32,8 +33,7 @@ data class AllocateGroupHeader(val categoryId: CategoryId, val name: String) : A
 data class AllocateRow(
     val categoryId: CategoryId,
     val name: String,
-    val icon: String?,
-    val color: Int?,
+    val visual: CategoryVisual,
     /** The draft if one is pending, else the service value. */
     val allocated: Money,
     /** Service value. */

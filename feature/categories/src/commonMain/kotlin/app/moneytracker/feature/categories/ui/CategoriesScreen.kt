@@ -7,17 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -54,8 +53,6 @@ import app.moneytracker.core.designsystem.component.MtFabMenu
 import app.moneytracker.core.designsystem.component.MtSegmentedButton
 import app.moneytracker.core.designsystem.component.MtTagChip
 import app.moneytracker.core.designsystem.icon.MtIcon
-import app.moneytracker.core.designsystem.mapping.categoryColorOf
-import app.moneytracker.core.designsystem.mapping.iconOrFallback
 import app.moneytracker.core.designsystem.mapping.tagColorOf
 import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.designsystem.theme.MtShapes
@@ -181,14 +178,14 @@ private fun CategoryList(
         val open = group.parent.id in state.expanded
         GroupRow(group, open, onToggle = { onToggle(group.parent.id) }, onOpen = { onOpen(group.parent.id) })
         if (open) {
-            group.children.forEach { child -> ChildRow(child) { onOpen(child.category.id) } }
+            group.children.forEach { child -> ChildRow(child, indent = 68.dp) { onOpen(child.category.id) } }
             Row(
-                Modifier.padding(start = 36.dp).heightIn(min = 40.dp).clickable(role = Role.Button) { onAddChild(group.parent) }
-                    .padding(horizontal = Spacing.space4),
+                Modifier.fillMaxWidth().height(48.dp).clickable(role = Role.Button) { onAddChild(group.parent) }
+                    .padding(start = 68.dp, end = Spacing.space4),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
             ) {
-                MtIcon("add", size = 18.dp, tint = colors.primary)
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { MtIcon("add", tint = colors.primary) }
                 Text("Подкатегория", style = MoneyTrackerTheme.typography.labelLarge, color = colors.primary)
             }
         }
@@ -201,7 +198,7 @@ private fun CategoryList(
             Text("Архив · ${state.archived.size}", style = MoneyTrackerTheme.typography.titleSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
             MtIcon(if (state.archiveOpen) "expand_less" else "expand_more", tint = colors.onSurfaceVariant)
         }
-        if (state.archiveOpen) state.archived.forEach { ChildRow(it) { onOpen(it.category.id) } }
+        if (state.archiveOpen) state.archived.forEach { ChildRow(it, indent = 16.dp) { onOpen(it.category.id) } }
     }
 }
 
@@ -215,7 +212,7 @@ private fun GroupRow(group: CategoryGroup, open: Boolean, onToggle: () -> Unit, 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
         ) {
-            CategoryAvatar(iconOrFallback(parent.icon), categoryColorOf(parent.color, parent.id))
+            CategoryAvatar(group.visual.icon, group.visual.color)
             Column {
                 Text(parent.name, style = MoneyTrackerTheme.typography.titleMedium, color = colors.onSurface, maxLines = 1)
                 Text(group.subtitle, style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
@@ -228,17 +225,24 @@ private fun GroupRow(group: CategoryGroup, open: Boolean, onToggle: () -> Unit, 
 }
 
 @Composable
-private fun ChildRow(child: CategoryChild, onClick: () -> Unit) {
+private fun ChildRow(child: CategoryChild, indent: Dp, onClick: () -> Unit) {
     val colors = MoneyTrackerTheme.colors
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 36.dp)) {
-        Box(Modifier.width(1.dp).fillMaxHeight().background(colors.outlineVariant))
-        Row(
-            Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Spacing.space4),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(child.category.name, style = MoneyTrackerTheme.typography.bodyLarge, color = colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1)
-            Text(CategoriesTree.operationsText(child.operationCount), style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
+            .padding(start = indent, end = Spacing.space4),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+    ) {
+        CategoryAvatar(child.visual.icon, child.visual.color, size = 32.dp, iconSize = 18.dp)
+        Text(
+            child.category.name,
+            style = MoneyTrackerTheme.typography.bodyLarge,
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(CategoriesTree.operationsText(child.operationCount), style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
 }
 

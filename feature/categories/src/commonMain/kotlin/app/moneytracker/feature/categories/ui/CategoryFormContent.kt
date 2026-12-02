@@ -34,12 +34,14 @@ import app.moneytracker.core.designsystem.component.CategoryAvatar
 import app.moneytracker.core.designsystem.component.MtButton
 import app.moneytracker.core.designsystem.component.MtSegmentedButton
 import app.moneytracker.core.designsystem.icon.MtIcon
+import app.moneytracker.core.designsystem.mapping.categoryVisualOf
 import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.designsystem.theme.MtShapes
 import app.moneytracker.core.designsystem.theme.Spacing
 import app.moneytracker.core.model.category.CategoryKind
 import app.moneytracker.feature.categories.logic.CategoryIcons
+import app.moneytracker.feature.categories.logic.PLACEHOLDER_ICON
 import app.moneytracker.feature.categories.state.CategoryEditorState
 import app.moneytracker.feature.categories.state.CategoryEditorViewModel
 
@@ -58,6 +60,7 @@ internal fun CategoryFormContent(
 ) {
     val colors = MoneyTrackerTheme.colors
     val form = state.form
+    val parent = form.parentId?.let { id -> state.parents.firstOrNull { it.id == id } }
     Column(modifier.fillMaxWidth().padding(horizontal = Spacing.space4), verticalArrangement = Arrangement.spacedBy(Spacing.space4)) {
         OutlinedTextField(
             value = form.name,
@@ -68,9 +71,9 @@ internal fun CategoryFormContent(
         )
         MtSegmentedButton(kindOptions, kinds.indexOf(form.kind), { viewModel.setKind(kinds[it]) }, Modifier.fillMaxWidth())
         ParentField(state, viewModel)
-        Section("Иконка") {
+        Section("Иконка", hint = parent?.let { "Можно не выбирать — тогда иконка родителя «${it.name}»" }) {
             Column(verticalArrangement = Arrangement.spacedBy(ICON_ROW_GAP)) {
-                CategoryIcons.chunked(ICONS_PER_ROW).forEach { rowIcons ->
+                CategoryIcons.filter { parent == null || it != PLACEHOLDER_ICON }.chunked(ICONS_PER_ROW).forEach { rowIcons ->
                     Row(Modifier.fillMaxWidth()) {
                         rowIcons.forEach { icon ->
                             val chosen = icon == form.icon
@@ -90,7 +93,21 @@ internal fun CategoryFormContent(
                 }
             }
         }
-        Section("Цвет") {
+        if (parent != null) {
+            Row(
+                Modifier.fillMaxWidth().clip(MtShapes.md).background(colors.surfaceContainerHigh)
+                    .padding(horizontal = Spacing.space3, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
+            ) {
+                MtIcon("palette", size = 18.dp, tint = colors.onSurfaceVariant)
+                Text(
+                    "Цвет — как у родителя «${parent.name}»: подкатегории одной группы одного цвета.",
+                    style = MoneyTrackerTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        } else Section("Цвет") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 CategoryColor.entries.forEachIndexed { index, color ->
                     val chosen = index == form.colorIndex
@@ -137,6 +154,10 @@ private fun ParentField(state: CategoryEditorState.Ready, viewModel: CategoryEdi
             horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
         ) {
             Text("Родитель", style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            if (current != null) {
+                val visual = categoryVisualOf(current, emptyMap())
+                CategoryAvatar(visual.icon, visual.color, size = 24.dp, iconSize = 16.dp)
+            }
             Text(
                 current?.name ?: "Без родителя",
                 style = MoneyTrackerTheme.typography.bodyLarge,
@@ -155,9 +176,12 @@ private fun ParentField(state: CategoryEditorState.Ready, viewModel: CategoryEdi
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+private fun Section(title: String, hint: String? = null, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-        Text(title, style = MoneyTrackerTheme.typography.labelLarge, color = MoneyTrackerTheme.colors.onSurfaceVariant)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MoneyTrackerTheme.typography.labelLarge, color = MoneyTrackerTheme.colors.onSurfaceVariant)
+            if (hint != null) Text(hint, style = MoneyTrackerTheme.typography.bodySmall, color = MoneyTrackerTheme.colors.onSurfaceVariant)
+        }
         content()
     }
 }

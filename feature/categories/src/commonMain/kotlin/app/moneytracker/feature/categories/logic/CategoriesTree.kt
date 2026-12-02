@@ -1,6 +1,8 @@
 package app.moneytracker.feature.categories.logic
 
 import app.moneytracker.core.designsystem.format.ruPlural
+import app.moneytracker.core.designsystem.mapping.CategoryVisual
+import app.moneytracker.core.designsystem.mapping.categoryVisualOf
 import app.moneytracker.core.model.category.Category
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.category.CategoryKind
@@ -8,7 +10,7 @@ import app.moneytracker.core.model.operation.Operation
 
 enum class CategorySegment { Expenses, Incomes, Tags }
 
-data class CategoryChild(val category: Category, val operationCount: Int)
+data class CategoryChild(val category: Category, val operationCount: Int, val visual: CategoryVisual)
 
 data class CategoryGroup(
     val parent: Category,
@@ -16,6 +18,7 @@ data class CategoryGroup(
     /** Own operations of the parent plus the operations of its subcategories. */
     val operationCount: Int,
     val subtitle: String,
+    val visual: CategoryVisual,
 )
 
 data class CategoriesTreeResult(
@@ -32,6 +35,7 @@ object CategoriesTree {
         } else {
             setOf(CategoryKind.INCOME, CategoryKind.BOTH)
         }
+        val byId = categories.associateBy { it.id }
         val counts = operations.mapNotNull { it.details.categoryId() }.groupingBy { it }.eachCount()
         val inSegment = categories.filter { !it.isSystem && it.kind in kinds }
         val active = inSegment.filter { !it.archived }
@@ -43,14 +47,14 @@ object CategoriesTree {
             .map { parent ->
                 val children = childrenByParent[parent.id].orEmpty()
                     .sortedBy { it.name.lowercase() }
-                    .map { CategoryChild(it, counts[it.id] ?: 0) }
+                    .map { CategoryChild(it, counts[it.id] ?: 0, categoryVisualOf(it, byId)) }
                 val total = (counts[parent.id] ?: 0) + children.sumOf { it.operationCount }
-                CategoryGroup(parent, children, total, subtitle(children.size, total))
+                CategoryGroup(parent, children, total, subtitle(children.size, total), categoryVisualOf(parent, byId))
             }
         val archived = inSegment
             .filter { it.archived }
             .sortedBy { it.name.lowercase() }
-            .map { CategoryChild(it, counts[it.id] ?: 0) }
+            .map { CategoryChild(it, counts[it.id] ?: 0, categoryVisualOf(it, byId)) }
         return CategoriesTreeResult(groups, archived)
     }
 

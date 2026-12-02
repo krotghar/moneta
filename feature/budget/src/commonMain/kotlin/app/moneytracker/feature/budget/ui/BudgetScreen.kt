@@ -333,8 +333,8 @@ private fun MonthContent(
                     val caption = fittingCaption(envelopeCaptionVariants(envelope), available, maxWidth, chevron = !state.canEdit)
                 EnvelopeRow(
                     name = envelope.name,
-                    icon = categoryIcon(envelope.icon),
-                    color = categoryColor(envelope.color, envelope.categoryId),
+                    icon = envelope.visual.icon,
+                    color = envelope.visual.color,
                     caption = caption,
                     available = available,
                     onClick = { onOpenEnvelope(envelope.categoryId) },

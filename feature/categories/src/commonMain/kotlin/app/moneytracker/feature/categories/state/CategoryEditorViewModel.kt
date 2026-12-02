@@ -15,7 +15,7 @@ import app.moneytracker.core.model.repository.RecurringOperationRepository
 import app.moneytracker.feature.categories.logic.CategoryForm
 import app.moneytracker.feature.categories.logic.CategoryFormResult
 import app.moneytracker.feature.categories.logic.CategoryMessages
-import app.moneytracker.feature.categories.logic.DEFAULT_CATEGORY_ICON
+import app.moneytracker.feature.categories.logic.PLACEHOLDER_ICON
 import app.moneytracker.feature.categories.logic.categoryId
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -105,7 +105,7 @@ class CategoryEditorViewModel(
                         kind = category.kind,
                         parentId = category.parentId,
                         colorIndex = categoryColorOf(category.color, category.id).ordinal,
-                        icon = category.icon ?: DEFAULT_CATEGORY_ICON,
+                        icon = category.icon?.takeUnless { category.parentId != null && it == PLACEHOLDER_ICON },
                         archived = category.archived,
                     )
                 }
@@ -155,7 +155,7 @@ class CategoryEditorViewModel(
     }
     fun setParent(value: CategoryId?) = change { it.copy(parentId = value) }
     fun setColor(index: Int) = change { it.copy(colorIndex = index) }
-    fun setIcon(name: String) = change { it.copy(icon = name) }
+    fun setIcon(name: String) = change { it.copy(icon = if (it.parentId != null && it.icon == name) null else name) }
     fun setArchived(value: Boolean) = change { it.copy(archived = value) }
 
     fun save() {

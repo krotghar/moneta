@@ -1,5 +1,7 @@
 package app.moneytracker.feature.budget.ui
 
+import app.moneytracker.core.designsystem.mapping.CategoryVisual
+import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.budget.BreakdownLine
 import app.moneytracker.core.budget.Figure
 import app.moneytracker.core.designsystem.component.EnvelopeNote
@@ -39,8 +41,10 @@ private val refundLine = BreakdownLine.OperationLine(
 private val activity = Figure(Money(-1_130_000, AMD), listOf(spendingLine, refundLine))
 private val expected800 = Figure(Money(80_000, AMD), emptyList())
 
-private val untouched = EnvelopeUi(cafe, "Кафе", null, false, false, carry, allocated, zero, Figure(Money(1_300_000, AMD), emptyList()), zero, false, false)
-private val overspent = EnvelopeUi(cafe, "Кафе", null, false, false, zero, allocated, activity, Figure(Money(-130_000, AMD), emptyList()), zero, true, false)
+private val greenVisual = CategoryVisual("category", CategoryColor.Green)
+
+private val untouched = EnvelopeUi(cafe, "Кафе", null, false, false, carry, allocated, zero, Figure(Money(1_300_000, AMD), emptyList()), zero, false, false, greenVisual)
+private val overspent = EnvelopeUi(cafe, "Кафе", null, false, false, zero, allocated, activity, Figure(Money(-130_000, AMD), emptyList()), zero, true, false, greenVisual)
 
 class EnvelopeTextTest {
 
