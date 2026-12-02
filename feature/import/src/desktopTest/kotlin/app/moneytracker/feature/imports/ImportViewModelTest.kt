@@ -112,6 +112,7 @@ private class FakeAccountRepository : AccountRepository {
     override suspend fun update(id: AccountId, input: AccountInput): Unit = error("not used")
     override suspend fun updateRateSettings(id: AccountId, rateBank: Bank?, paymentSystem: PaymentSystem?): Unit =
         error("not used")
+    override suspend fun updateCountInSavings(id: AccountId, countInSavings: Boolean): Unit = error("not used")
     override suspend fun delete(id: AccountId): Unit = error("not used")
     override suspend fun findByExternalRef(ref: ExternalRef): Account? = error("not used")
 }
