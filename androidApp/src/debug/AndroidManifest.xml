@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Debug only: plain HTTP to a sync server on the developer's machine (emulator host alias). Release keeps TLS only (S8). -->
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+
+</manifest>

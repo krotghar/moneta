@@ -570,4 +570,27 @@ class BackupViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+    @Test
+    fun `WHEN device is in a family EXPECT restore source ignored and restore blocked`() = runTest {
+        // Prepare
+        val operations = object : BackupOperations {
+            override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = null
+            override suspend fun export(target: ExportTarget): ExportResult = error("unexpected")
+            override suspend fun prepareRestore(source: RestoreSource) = error("unexpected")
+            override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
+            override fun discard(prepared: PreparedRestore) = error("unexpected")
+        }
+        val viewModel = BackupViewModel(operations) { kotlinx.coroutines.flow.flowOf(true) }
+        val expected = true to BackupUiState.Idle
+
+        // Do
+        advanceUntilIdle()
+        viewModel.selectRestoreSource(restoreSource)
+        advanceUntilIdle()
+        val actual = viewModel.restoreBlocked.value to viewModel.state.value
+
+        // Check
+        assertEquals<Pair<Boolean, BackupUiState>>(expected, actual)
+    }
 }

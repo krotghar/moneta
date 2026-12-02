@@ -19,6 +19,7 @@ import kotlin.time.Clock
 internal fun BackupSection(backup: BackupViewModel, modifier: Modifier = Modifier) {
     val state by backup.state.collectAsState()
     val lastExport by backup.lastExport.collectAsState()
+    val restoreBlocked by backup.restoreBlocked.collectAsState()
     val picker = rememberBackupFilePicker(
         onExportTarget = backup::export,
         onRestoreSource = backup::selectRestoreSource,
@@ -36,6 +37,7 @@ internal fun BackupSection(backup: BackupViewModel, modifier: Modifier = Modifie
         onConfirmRestore = backup::confirmRestore,
         onCancelRestore = backup::cancelRestore,
         modifier = modifier,
+        restoreBlocked = restoreBlocked,
     )
 }
 
@@ -51,6 +53,7 @@ internal fun BackupSectionContent(
     onConfirmRestore: () -> Unit,
     onCancelRestore: () -> Unit,
     modifier: Modifier = Modifier,
+    restoreBlocked: Boolean = false,
 ) {
     BackupCard(
         lastExport = lastExport,
@@ -61,6 +64,7 @@ internal fun BackupSectionContent(
         onRestore = onRestore,
         onDismissStatus = onDismissStatus,
         modifier = modifier,
+        restoreBlocked = restoreBlocked,
     )
     if (state is BackupUiState.ConfirmRestore) {
         RestoreConfirmDialog(

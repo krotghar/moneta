@@ -78,6 +78,7 @@ private fun SettingsSample(
         onOpenCategories = {},
         onOpenImport = {},
         onOpenCurrencies = {},
+        onOpenSync = {},
         onSelectMainCurrency = {},
         onSelectThemeMode = {},
         backupSection = { BackupSectionSample(state, lastExport) },

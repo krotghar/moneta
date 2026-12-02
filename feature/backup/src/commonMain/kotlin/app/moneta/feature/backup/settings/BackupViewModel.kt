@@ -2,6 +2,7 @@ package app.moneta.feature.backup.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.model.common.FamilyMembership
 import app.moneta.feature.backup.BackupOperations
 import app.moneta.feature.backup.model.BackupException
 import app.moneta.feature.backup.model.ExportTarget
@@ -18,7 +19,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.time.Instant
 
-class BackupViewModel(private val operations: BackupOperations) : ViewModel() {
+class BackupViewModel(
+    private val operations: BackupOperations,
+    membership: FamilyMembership = FamilyMembership.None,
+) : ViewModel() {
     private val _state = MutableStateFlow<BackupUiState>(BackupUiState.Idle)
     val state: StateFlow<BackupUiState> = _state.asStateFlow()
 
@@ -31,6 +35,10 @@ class BackupViewModel(private val operations: BackupOperations) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LastExport.Loading)
 
     private var prepared: PreparedRestore? = null
+
+    /** In a family a restore would push the file's old data to everyone: «Сначала выйдите из семьи». */
+    val restoreBlocked: StateFlow<Boolean> = membership.observeInFamily()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun suggestedFileName(): String = operations.suggestedFileName()
 
@@ -49,7 +57,7 @@ class BackupViewModel(private val operations: BackupOperations) : ViewModel() {
     }
 
     fun selectRestoreSource(source: RestoreSource) {
-        if (_state.value.isBusy) return
+        if (_state.value.isBusy || restoreBlocked.value) return
         _state.value = BackupUiState.PreparingRestore
         viewModelScope.launch {
             _state.value = try {
@@ -64,7 +72,7 @@ class BackupViewModel(private val operations: BackupOperations) : ViewModel() {
 
     fun confirmRestore() {
         val current = prepared
-        if (_state.value !is BackupUiState.ConfirmRestore || current == null) return
+        if (_state.value !is BackupUiState.ConfirmRestore || current == null || restoreBlocked.value) return
         _state.value = BackupUiState.Restoring
         prepared = null
         viewModelScope.launch {
@@ -79,7 +87,7 @@ class BackupViewModel(private val operations: BackupOperations) : ViewModel() {
 
     fun cancelRestore() {
         val current = prepared
-        if (_state.value !is BackupUiState.ConfirmRestore || current == null) return
+        if (_state.value !is BackupUiState.ConfirmRestore || current == null || restoreBlocked.value) return
         prepared = null
         _state.value = BackupUiState.Idle
         operations.discard(current)

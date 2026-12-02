@@ -145,3 +145,6 @@ data object BackupRoute : Route
 
 @Serializable
 data object SettingsRoute : Route
+
+@Serializable
+data object SyncRoute : Route

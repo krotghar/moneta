@@ -101,5 +101,7 @@ internal sealed interface EntryUiState {
         val currencySheet: List<CurrencySheetRow> = emptyList(),
         /** «Провести» mode; `null` for a new operation and for an edit. */
         val post: PostUi? = null,
+        /** Family member who created the operation; only with sync. */
+        val author: String? = null,
     ) : EntryUiState
 }

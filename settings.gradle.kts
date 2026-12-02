@@ -51,9 +51,11 @@ include(":feature:budget")
 include(":feature:analytics")
 include(":feature:import")
 include(":feature:backup")
+include(":feature:sync")
 
 include(":import:zenmoney")
 
 include(":sync:protocol")
+include(":sync:client")
 
 include(":server")

@@ -1,0 +1,466 @@
+package app.moneta.sync.client.engine
+
+import app.cash.sqldelight.db.SqlDriver
+import app.moneta.core.database.MonetaDatabase
+import app.moneta.sync.client.SyncTokenStore
+import app.moneta.sync.client.api.SyncApi
+import app.moneta.sync.client.api.SyncApiException
+import app.moneta.sync.client.store.SyncLocal
+import app.moneta.sync.client.store.SyncStore
+import app.moneta.sync.protocol.Hlc
+import app.moneta.sync.protocol.api.CreateFamilyRequest
+import app.moneta.sync.protocol.api.CreateInviteResponse
+import app.moneta.sync.protocol.api.FamilyResponse
+import app.moneta.sync.protocol.api.JoinRequest
+import app.moneta.sync.protocol.api.PushRequest
+import app.moneta.sync.protocol.api.RatesResponse
+import app.moneta.sync.protocol.api.Role
+import app.moneta.sync.protocol.api.SessionResponse
+import app.moneta.sync.protocol.api.SyncJson
+import app.moneta.sync.protocol.api.SyncLimits
+import app.moneta.sync.protocol.merge.SyncRecord
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
+import kotlin.uuid.Uuid
+
+/** What the device knows about its sync. */
+sealed interface SyncStatus {
+    data object NotConnected : SyncStatus
+
+    data class Connected(
+        val familyName: String?,
+        val role: Role?,
+        val deviceId: String,
+        val lastSyncAt: Long?,
+        val pending: Long,
+        val running: Boolean,
+        val problem: SyncProblem?,
+        val rejected: Long,
+    ) : SyncStatus
+
+    /** The owner revoked this device (or it left): data stays for reading, edits are not sent anymore. */
+    data object Revoked : SyncStatus
+
+    /** The server speaks another protocol version: the app needs an update. */
+    data object Outdated : SyncStatus
+}
+
+sealed interface SyncProblem {
+    /** No answer from the server: retried on the next cycle. */
+    data class Network(val message: String?) : SyncProblem
+
+    /** The server answered with an error. */
+    data class Server(val status: Int, val error: String?) : SyncProblem
+
+    /** Pulled records that could not be written locally. */
+    data class Skipped(val count: Int, val sample: String) : SyncProblem
+
+    /** An unexpected local error (broken row, database): the cycle stopped, the next one retries. */
+    data class Failure(val message: String?) : SyncProblem
+}
+
+/** Receiver of server rates (S7); implemented over `core:rates`. */
+fun interface ServerRatesSink {
+    suspend fun accept(response: RatesResponse)
+}
+
+/**
+ * Sync client of `protocol.md` §6: family lifecycle (create, join, invite, revoke, leave) and the sync cycle
+ * capture → pull → apply → push → pull. All operations are serialized by one lock.
+ */
+class SyncEngine(
+    private val database: MonetaDatabase,
+    private val driver: SqlDriver,
+    private val api: SyncApi,
+    private val tokens: SyncTokenStore,
+    private val clock: Clock,
+    private val dispatcher: CoroutineDispatcher,
+    private val newId: () -> String = { Uuid.random().toString() },
+) {
+    private val lock = processLock
+    private val q = database.syncQueries
+    private val store = SyncStore(q)
+    private val local = SyncLocal(q)
+    private var stamps: Stamps? = null
+
+    private val _status = MutableStateFlow<SyncStatus>(SyncStatus.NotConnected)
+    val status: StateFlow<SyncStatus> = _status.asStateFlow()
+
+    private val _family = MutableStateFlow<FamilyResponse?>(null)
+
+    /** Members and devices as of the last successful `GET /v1/family`. */
+    val family: StateFlow<FamilyResponse?> = _family.asStateFlow()
+
+    private var problem: SyncProblem? = null
+
+    /** In memory only: an updated app must try again instead of staying stopped. */
+    private var outdated = false
+    private var running = false
+
+    /** Reads the stored state; call once at start. */
+    suspend fun load() = lock.withLock {
+        db { _family.value = local.familyJson?.let { runCatching { SyncJson.decodeFromString(FamilyResponse.serializer(), it) }.getOrNull() } }
+        publish()
+    }
+
+    suspend fun serverUrl(): String? = db { local.serverUrl }
+
+    suspend fun isActive(): Boolean = db { local.familyId != null && local.state == null } && tokens.read() != null
+
+    /** Owner path (S2, S6): creates the family on the server and stages the whole local database for upload. */
+    suspend fun createFamily(server: String, bootstrapSecret: String, familyName: String, memberName: String, deviceName: String) {
+        lock.withLock {
+            val url = normalize(server)
+            val author = db { local.authorId }
+            val session = api.createFamily(url, bootstrapSecret, CreateFamilyRequest(familyName, memberName, deviceName, author))
+            tokens.save(session.token)
+            db {
+                adopt(url, session)
+                if (author != null && author != session.memberId) reassignAuthor(author, session.memberId)
+                val s = stamps()
+                Replica(q, driver, store, s, newId).stageEverything(session.deviceId)
+                saveHlc(s)
+            }
+            problem = null
+            publish()
+        }
+        sync()
+    }
+
+    /**
+     * Member path (decision 5a): joins by invite code and replaces the local data with the family's.
+     * The caller has warned the user that the local database is wiped.
+     */
+    suspend fun join(server: String, code: String, memberName: String, deviceName: String) {
+        lock.withLock {
+            val url = normalize(server)
+            val session = api.join(url, JoinRequest(code, memberName, deviceName))
+            tokens.save(session.token)
+            db {
+                wipe()
+                adopt(url, session)
+            }
+            problem = null
+            publish()
+        }
+        sync()
+    }
+
+    suspend fun createInvite(): CreateInviteResponse = authorized { url, token -> api.createInvite(url, token) }
+
+    /** Owner revokes any device of the family. */
+    suspend fun revokeDevice(deviceId: String) {
+        authorized { url, token -> api.revokeDevice(url, token, deviceId) }
+        refreshFamily()
+    }
+
+    /** Leaves the family: the server forgets this device, local data stays and is not synced anymore. */
+    suspend fun leave() {
+        val own = db { local.deviceId } ?: return
+        authorized { url, token -> api.revokeDevice(url, token, own) }
+        disconnect()
+    }
+
+    /** Forgets the family locally (after leaving or after a revocation the user acknowledged). */
+    suspend fun disconnect() = lock.withLock {
+        tokens.clear()
+        db {
+            store.clearAll()
+            local.clearFamily()
+        }
+        _family.value = null
+        problem = null
+        publish()
+    }
+
+    suspend fun refreshFamily() {
+        val family = authorized { url, token -> api.family(url, token) }
+        db { local.familyJson = SyncJson.encodeToString(FamilyResponse.serializer(), family) }
+        _family.value = family
+        publish()
+    }
+
+    /** Captures local edits into the outbox; cheap, called after local changes. */
+    suspend fun capture() = lock.withLock {
+        if (!db { local.familyId != null && local.state == null }) return@withLock
+        db {
+            val s = stamps()
+            Replica(q, driver, store, s, newId).capture()
+            saveHlc(s)
+        }
+        publish()
+    }
+
+    /** One sync cycle; returns `false` when it stopped on a problem. Never throws for server or network errors. */
+    suspend fun sync(): Boolean = lock.withLock {
+        val url = db { local.serverUrl }
+        val token = tokens.read()
+        if (url == null || token == null || !db { local.familyId != null && local.state == null }) {
+            publish()
+            return@withLock false
+        }
+        running = true
+        publish()
+        try {
+            // Edits not captured yet get stamps near their time, before this cycle's server time enters the clock.
+            db {
+                val s = stamps()
+                Replica(q, driver, store, s, newId).capture()
+                saveHlc(s)
+            }
+            pullAndApply(url, token)
+            push(url, token)
+            pullAndApply(url, token)
+            runCatching { refreshFamilyLocked(url, token) }
+            db { local.lastSyncAt = clock.now().toEpochMilliseconds() }
+            if (problem !is SyncProblem.Skipped) problem = null
+            outdated = false
+            true
+        } catch (e: SyncApiException) {
+            handle(e)
+            false
+        } catch (e: app.moneta.sync.client.api.SyncNetworkException) {
+            problem = SyncProblem.Network(e.message)
+            false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            problem = SyncProblem.Failure(e.message ?: e::class.simpleName)
+            false
+        } finally {
+            running = false
+            publish()
+        }
+    }
+
+    /** Server rates (S7) into [sink]; `false` — not in a family or the server is unreachable. */
+    suspend fun syncRates(sink: ServerRatesSink): Boolean = lock.withLock {
+        val url = db { local.serverUrl }
+        val token = tokens.read()
+        if (url == null || token == null || !db { local.familyId != null && local.state == null }) return@withLock false
+        try {
+            var after = db { local.ratesCursor }
+            val official = mutableListOf<app.moneta.sync.protocol.api.OfficialRateDto>()
+            val bank = mutableListOf<app.moneta.sync.protocol.api.BankRateDto>()
+            do {
+                val page = api.rates(url, token, after, SyncLimits.PULL_DEFAULT_LIMIT)
+                official += page.official
+                bank += page.bank
+                after = page.after
+            } while (page.hasMore)
+            sink.accept(RatesResponse(official, bank, after, false))
+            db { local.ratesCursor = after }
+            true
+        } catch (e: SyncApiException) {
+            handle(e)
+            false
+        } catch (_: app.moneta.sync.client.api.SyncNetworkException) {
+            false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private suspend fun pullAndApply(url: String, token: String) {
+        var after = db {
+            // Protocol §6.9: records of types this version skipped earlier are only seen again from the start.
+            if (local.pullScope != PULL_SCOPE) {
+                local.cursor = 0
+                local.pullScope = PULL_SCOPE
+            }
+            local.cursor
+        }
+        do {
+            val page = api.pull(url, token, after, SyncLimits.PULL_DEFAULT_LIMIT)
+            db {
+                store.addInbox(page.records)
+                local.cursor = page.after
+            }
+            after = page.after
+            db { stamps().receive(Hlc(page.serverTime.coerceAtLeast(0), 0, "server")) }
+        } while (page.hasMore)
+        val skipped = db {
+            val s = stamps()
+            val result = Replica(q, driver, store, s, newId).applyInbox(local.memberId.orEmpty(), clock.now().toEpochMilliseconds())
+            saveHlc(s)
+            result
+        }
+        if (skipped.isNotEmpty()) {
+            problem = SyncProblem.Skipped(skipped.size, skipped.first().let { "${it.type} ${it.id}: ${it.reason}" })
+        }
+    }
+
+    private suspend fun push(url: String, token: String) {
+        val records = db {
+            val s = stamps()
+            Replica(q, driver, store, s, newId).capture()
+            saveHlc(s)
+            Replica(q, driver, store, s, newId).pushBatch()
+        }
+        var size = SyncLimits.PUSH_MAX_RECORDS
+        var offset = 0
+        while (offset < records.size) {
+            val batch = records.subList(offset, minOf(records.size, offset + size))
+            val response = try {
+                api.push(url, token, PushRequest(batch))
+            } catch (e: SyncApiException) {
+                if (e.status == 413 && size > 1) {
+                    size /= 2
+                    continue
+                }
+                throw e
+            }
+            db {
+                stamps().receive(Hlc(response.serverTime.coerceAtLeast(0), 0, "server"))
+                Replica(q, driver, store, stamps(), newId).acknowledge(batch, response.rejected.map { it.type to it.id }.toSet())
+            }
+            offset += batch.size
+        }
+    }
+
+    private suspend fun refreshFamilyLocked(url: String, token: String) {
+        val family = api.family(url, token)
+        db { local.familyJson = SyncJson.encodeToString(FamilyResponse.serializer(), family) }
+        _family.value = family
+    }
+
+    private suspend fun <T> authorized(block: suspend (String, String) -> T): T {
+        val url = db { local.serverUrl } ?: error("No sync server")
+        val token = tokens.read() ?: error("Not in a family")
+        return try {
+            block(url, token)
+        } catch (e: SyncApiException) {
+            if (e.status == 401 || e.status == 426) lock.withLock { handle(e) }
+            throw e
+        }
+    }
+
+    private suspend fun handle(e: SyncApiException) {
+        when {
+            e.status == 401 -> {
+                tokens.clear()
+                db { local.state = REVOKED }
+            }
+            e.status == 426 -> outdated = true
+            else -> problem = SyncProblem.Server(e.status, e.error)
+        }
+        publish()
+    }
+
+    /** Inside a transaction: the session becomes this device's sync identity. */
+    private fun adopt(url: String, session: SessionResponse) {
+        store.clearAll()
+        local.clearFamily()
+        local.serverUrl = url
+        local.familyId = session.familyId
+        local.deviceId = session.deviceId
+        local.memberId = session.memberId
+        local.role = session.role.name
+        local.authorId = session.memberId
+        local.lastHlc = null
+        stamps = null
+        _family.value = null
+    }
+
+    /** Clean slate before joining: user data goes, the system category and the rate caches stay. */
+    private fun wipe() {
+        q.wipeOperationTags()
+        q.wipeRecurringOccurrences()
+        q.wipeOperations()
+        q.wipeRecurringOperations()
+        q.wipeBudgetAllocations()
+        q.wipeCategoryGoals()
+        q.wipeManualExchangeRates()
+        q.wipeSettings()
+        q.wipeHiddenPatterns()
+        q.wipeTags()
+        q.wipePayees()
+        q.wipeAccounts()
+        q.wipeCategories()
+        q.wipeChangeLog()
+        store.clearAll()
+    }
+
+    /** Inside a transaction. Takes the stored last stamp every time: another engine of the process (the worker) may have moved it. */
+    private fun stamps(): Stamps {
+        val s = stamps ?: Stamps(local.deviceId ?: "local") { clock.now().toEpochMilliseconds() }.also { stamps = it }
+        storedHlc()?.let(s::receive)
+        return s
+    }
+
+    private fun storedHlc(): Hlc? = local.lastHlc?.let { runCatching { Hlc.parse(it) }.getOrNull() }
+
+    /** Inside a transaction; never moves the stored stamp back. */
+    private fun saveHlc(s: Stamps) {
+        val last = s.last ?: return
+        val stored = storedHlc()
+        if (stored == null || last > stored) local.lastHlc = last.toString()
+    }
+
+    private fun reassignAuthor(old: String, new: String) {
+        q.reassignAuthorAccount(new, old)
+        q.reassignAuthorCategory(new, old)
+        q.reassignAuthorPayee(new, old)
+        q.reassignAuthorTag(new, old)
+        q.reassignAuthorOperation(new, old)
+        q.reassignAuthorRecurringOperation(new, old)
+        q.reassignAuthorRecurringOccurrence(new, old)
+        q.reassignAuthorBudgetAllocation(new, old)
+        q.reassignAuthorCategoryGoal(new, old)
+        q.reassignAuthorExchangeRate(new, old)
+        q.reassignAuthorSetting(new, old)
+        q.reassignAuthorHiddenRecurringPattern(new, old)
+    }
+
+    private suspend fun publish() {
+        val snapshot = db {
+            Snapshot(local.familyId, local.state, local.role, local.deviceId, local.lastSyncAt,
+                q.countOutboxPending().executeAsOne() + if (local.familyId != null) q.countUnsyncedChanges().executeAsOne() else 0,
+                q.countOutboxRejected().executeAsOne())
+        }
+        val hasToken = tokens.read() != null
+        _status.update {
+            when {
+                outdated -> SyncStatus.Outdated
+                snapshot.state == REVOKED -> SyncStatus.Revoked
+                snapshot.familyId == null || !hasToken -> SyncStatus.NotConnected
+                else -> SyncStatus.Connected(
+                    familyName = _family.value?.name,
+                    role = snapshot.role?.let { r -> Role.entries.firstOrNull { it.name == r } },
+                    deviceId = snapshot.deviceId.orEmpty(),
+                    lastSyncAt = snapshot.lastSyncAt,
+                    pending = snapshot.pending,
+                    running = running,
+                    problem = problem,
+                    rejected = snapshot.rejected,
+                )
+            }
+        }
+    }
+
+    private class Snapshot(
+        val familyId: String?, val state: String?, val role: String?, val deviceId: String?, val lastSyncAt: Long?,
+        val pending: Long, val rejected: Long,
+    )
+
+    private suspend fun <T> db(block: () -> T): T = withContext(dispatcher) { database.transactionWithResult { block() } }
+
+    private fun normalize(server: String): String = server.trim().trimEnd('/')
+
+    private companion object {
+        /** One sync at a time per process: the UI engine and a WorkManager worker may both exist. */
+        val processLock = Mutex()
+        const val REVOKED = "REVOKED"
+        val PULL_SCOPE = "${SyncLimits.PROTOCOL_VERSION}:" + app.moneta.sync.protocol.merge.EntityType.entries.joinToString(",") { it.name }
+    }
+}

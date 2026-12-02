@@ -420,6 +420,12 @@ private fun EntryForm(
                 keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
             )
         }
+        if (state.author != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
+                MtIcon("person", size = 16.dp, tint = MonetaTheme.colors.onSurfaceVariant)
+                Text("Добавил(а): ${state.author}", style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
+            }
+        }
         if (showDelete) DeleteOperationButton(viewModel::delete, Modifier.offset(x = (-12).dp))
     }
     if (currencySheet) CurrencySheet(state.currencySheet, onPick = viewModel::selectCurrency, onDismiss = { currencySheet = false })

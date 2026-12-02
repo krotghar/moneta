@@ -5,7 +5,8 @@ import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 
 internal object DatabaseContentCopier {
-    val EXCLUDED_TABLES = setOf("local_state", "backup_manifest", "android_metadata")
+    // Sync metadata belongs to this device and its family: a restored backup must not carry it.
+    val EXCLUDED_TABLES = setOf("local_state", "backup_manifest", "android_metadata", "sync_shadow", "sync_outbox", "sync_inbox")
 
     private enum class Kind { LONG, STRING, DOUBLE, BYTES }
 

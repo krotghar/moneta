@@ -21,8 +21,10 @@ kotlin {
             implementation(projects.feature.analytics)
             implementation(projects.feature.import)
             implementation(projects.feature.backup)
+            implementation(projects.feature.sync)
 
             implementation(projects.import.zenmoney)
+            implementation(projects.sync.client)
 
             implementation(project.dependencies.platform(libs.koin.bom))
             implementation(libs.koin.core)

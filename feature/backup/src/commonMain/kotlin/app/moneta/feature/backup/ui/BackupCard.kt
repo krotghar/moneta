@@ -43,6 +43,7 @@ internal fun BackupCard(
     onRestore: () -> Unit,
     onDismissStatus: () -> Unit,
     modifier: Modifier = Modifier,
+    restoreBlocked: Boolean = false,
 ) {
     val colors = MonetaTheme.colors
     val typography = MonetaTheme.typography
@@ -78,14 +79,17 @@ internal fun BackupCard(
             verticalArrangement = Arrangement.spacedBy(Spacing.space2),
         ) {
             MtButton("Сохранить копию", onExport, icon = "upload_file", enabled = !busy)
-            MtButton("Восстановить", onRestore, variant = ButtonVariant.Outlined, icon = "restore", enabled = !busy)
+            MtButton("Восстановить", onRestore, variant = ButtonVariant.Outlined, icon = "restore", enabled = !busy && !restoreBlocked)
         }
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             if (status != null) BackupStatusView(status, onDismissStatus)
         }
         Text(
-            text = "Восстановление заменит все данные на устройстве данными из файла. " +
-                "Перед заменой спросим подтверждение.",
+            text = if (restoreBlocked) {
+                "Восстановление недоступно, пока устройство в семье: общие данные хранит сервер. Сначала выйдите из семьи."
+            } else {
+                "Восстановление заменит все данные на устройстве данными из файла. Перед заменой спросим подтверждение."
+            },
             style = typography.bodySmall,
             color = colors.onSurfaceVariant,
         )

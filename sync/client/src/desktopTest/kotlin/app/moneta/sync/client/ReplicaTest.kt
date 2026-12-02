@@ -1,0 +1,255 @@
+package app.moneta.sync.client
+
+import app.cash.sqldelight.db.SqlDriver
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.FixedDecimal
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.rate.ExchangeRateInput
+import app.moneta.core.model.rate.RateSource
+import app.moneta.core.model.repository.ExchangeRateRepository
+import app.moneta.core.model.repository.SettingsRepository
+import app.moneta.sync.client.engine.Replica
+import app.moneta.sync.client.engine.Stamps
+import app.moneta.sync.client.store.SyncStore
+import app.moneta.sync.protocol.Hlc
+import app.moneta.sync.protocol.merge.EntityType
+import app.moneta.sync.protocol.merge.FieldValue
+import app.moneta.sync.protocol.merge.SyncRecord
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Instant
+
+private const val NODE = "device-a"
+private const val AUTHOR = "00000000-0000-0000-0000-00000000a001"
+private const val T0 = 1_900_000_000_000L
+private val day = LocalDate(2026, 12, 1)
+private val AMD = CurrencyCode("AMD")
+
+/** Capture, queue and merge with unsent local edits on one device, without a server. */
+class ReplicaTest {
+    private val client = TestClient("replica", T0)
+    private val q = client.database.syncQueries
+    private val store = SyncStore(q)
+    private val stamps = Stamps(NODE) { client.clock.millis }
+    private val replica = Replica(q, client.get<SqlDriver>(), store, stamps) { "00000000-0000-0000-0000-00000000ffff" }
+
+    @AfterTest
+    fun tearDown() = client.close()
+
+    private fun <T> tx(block: () -> T): T = client.database.transactionWithResult { block() }
+
+    private suspend fun syncedOperation(comment: String): Pair<AccountId, OperationId> {
+        val account = client.accounts.create(AccountInput("Card", AccountType.CARD, AMD, true, false, 0, day, null))
+        val operation = client.operations.create(OperationInput(day, OperationDetails.Expense(account, 1_000, null, null), comment, emptySet()))
+        tx {
+            replica.stageEverything(NODE)
+            replica.acknowledge(replica.pushBatch(), emptySet())
+        }
+        return account to operation
+    }
+
+    private fun outboxFields(type: EntityType, id: String) = tx { store.outbox(type, id)?.fields }
+
+    @Test
+    fun `WHEN one field edited after sync EXPECT only that field queued with the edit time`() = runBlocking {
+        // Prepare
+        val (_, operation) = syncedOperation("lunch")
+        client.advance(10)
+        val current = client.operations.observeOperation(operation).first()!!
+
+        // Do
+        client.operations.update(operation, OperationInput(current.date, current.details, "dinner", current.tagIds))
+        tx { replica.capture() }
+
+        // Check
+        val expected = mapOf("comment" to FieldValue(JsonPrimitive("dinner"), Hlc(client.clock.millis, 0, NODE)))
+        assertEquals(expected, outboxFields(EntityType.OPERATION, operation.value.toString()))
+    }
+
+    @Test
+    fun `WHEN amount edited EXPECT push carries the whole shape group with known stamps`() = runBlocking {
+        // Prepare
+        val (account, operation) = syncedOperation("lunch")
+        client.advance(10)
+
+        // Do
+        client.operations.update(operation, OperationInput(day, OperationDetails.Expense(account, 2_000, null, null), "lunch", emptySet()))
+        val record = tx {
+            replica.capture()
+            replica.pushBatch().single()
+        }
+
+        // Check
+        val shape = setOf(
+            "kind", "outcomeAccountId", "outcomeAmount", "incomeAccountId", "incomeAmount", "categoryId", "payeeId",
+            "originalAmount", "originalCurrency", "conversionSource",
+        )
+        val edit = Hlc(client.clock.millis, 0, NODE)
+        val expected = shape to setOf("outcomeAmount")
+        val actual = record.fields.keys to record.fields.filterValues { it.t == edit }.keys
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN server brings older value of a pending field EXPECT local edit kept and still queued`() = runBlocking {
+        // Prepare
+        val (_, operation) = syncedOperation("lunch")
+        client.advance(10)
+        val current = client.operations.observeOperation(operation).first()!!
+        client.operations.update(operation, OperationInput(current.date, current.details, "mine", current.tagIds))
+        tx { replica.capture() }
+        val id = operation.value.toString()
+        val server = tx { store.shadow(EntityType.OPERATION, id)!! } +
+            ("comment" to FieldValue(JsonPrimitive("theirs"), Hlc(T0 + 60_000, 0, "device-b")))
+
+        // Do
+        tx {
+            store.addInbox(listOf(SyncRecord(EntityType.OPERATION, id, server, T0, AUTHOR, revision = 1)))
+            replica.applyInbox(AUTHOR, T0)
+        }
+
+        // Check
+        val expected = "mine" to setOf("comment")
+        val actual = client.operations.observeOperation(operation).first()!!.comment to outboxFields(EntityType.OPERATION, id)!!.keys
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN server brings newer value of a pending field EXPECT server value written and queue emptied`() = runBlocking {
+        // Prepare
+        val (_, operation) = syncedOperation("lunch")
+        client.advance(10)
+        val current = client.operations.observeOperation(operation).first()!!
+        client.operations.update(operation, OperationInput(current.date, current.details, "mine", current.tagIds))
+        tx { replica.capture() }
+        val id = operation.value.toString()
+        val server = tx { store.shadow(EntityType.OPERATION, id)!! } +
+            ("comment" to FieldValue(JsonPrimitive("theirs"), Hlc(client.clock.millis + 60_000, 0, "device-b")))
+
+        // Do
+        tx {
+            store.addInbox(listOf(SyncRecord(EntityType.OPERATION, id, server, T0, AUTHOR, revision = 1)))
+            replica.applyInbox(AUTHOR, T0)
+        }
+
+        // Check
+        val expected = "theirs" to null
+        val actual = client.operations.observeOperation(operation).first()!!.comment to outboxFields(EntityType.OPERATION, id)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN record applied from server EXPECT no local change captured afterwards`() = runBlocking {
+        // Prepare
+        val (_, operation) = syncedOperation("lunch")
+        val id = operation.value.toString()
+        val server = tx { store.shadow(EntityType.OPERATION, id)!! } +
+            ("comment" to FieldValue(JsonPrimitive("theirs"), Hlc(T0 + 60_000, 0, "device-b")))
+        tx {
+            store.addInbox(listOf(SyncRecord(EntityType.OPERATION, id, server, T0, AUTHOR, revision = 1)))
+            replica.applyInbox(AUTHOR, T0)
+        }
+
+        // Do
+        val pushed = tx {
+            replica.capture()
+            replica.pushBatch()
+        }
+
+        // Check
+        assertEquals(emptyList(), pushed)
+    }
+
+    @Test
+    fun `WHEN server rejected a record EXPECT it is not pushed again until edited`() = runBlocking {
+        // Prepare
+        val (_, operation) = syncedOperation("lunch")
+        client.advance(1)
+        val current = client.operations.observeOperation(operation).first()!!
+        client.operations.update(operation, OperationInput(current.date, current.details, "bad", current.tagIds))
+        val id = operation.value.toString()
+        tx {
+            replica.capture()
+            replica.acknowledge(replica.pushBatch(), setOf(EntityType.OPERATION to id))
+        }
+
+        // Do
+        val again = tx {
+            replica.capture()
+            replica.pushBatch()
+        }
+        client.advance(1)
+        client.operations.update(operation, OperationInput(current.date, current.details, "fixed", current.tagIds))
+        val afterEdit = tx {
+            replica.capture()
+            replica.pushBatch()
+        }
+
+        // Check
+        val expected = emptyList<String?>() to listOf<String?>("\"fixed\"")
+        val actual = again.map { it.fields["comment"]?.v?.toString() } to afterEdit.map { it.fields["comment"]?.v?.toString() }
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN everything staged EXPECT official rates and the import cursor left out`() = runBlocking {
+        // Prepare
+        client.get<ExchangeRateRepository>().upsert(ExchangeRateInput(day, CurrencyCode("USD"), AMD, FixedDecimal.parse("390"), RateSource.CBA))
+        client.get<SettingsRepository>().setLastImportAt(Instant.fromEpochMilliseconds(1))
+        client.get<SettingsRepository>().setMainCurrency(AMD)
+
+        // Do
+        val staged = tx {
+            replica.stageEverything(NODE)
+            replica.pushBatch()
+        }
+
+        // Check
+        val expected = listOf(EntityType.CATEGORY to "00000000-0000-0000-0000-000000000001", EntityType.SETTING to "main_currency")
+        val actual = staged.map { it.type to it.id }.sortedBy { it.first }
+        assertEquals(expected, actual)
+    }
+    @Test
+    fun `WHEN local amount beats server amount and currency EXPECT whole local group kept and pushed`() = runBlocking {
+        // Prepare
+        val food = client.categories.create(
+            app.moneta.core.model.category.CategoryInput(null, "Food", app.moneta.core.model.category.CategoryKind.EXPENSE, false, null, null),
+        )
+        val month = kotlinx.datetime.YearMonth(2026, 12)
+        val budget = client.get<app.moneta.core.model.repository.BudgetRepository>()
+        budget.setAllocations(listOf(app.moneta.core.model.budget.AllocationChange(food, month, app.moneta.core.model.money.Money(100, CurrencyCode("USD")))))
+        tx {
+            replica.stageEverything(NODE)
+            replica.acknowledge(replica.pushBatch(), emptySet())
+        }
+        val id = "${food.value}|2026-12"
+        val theirs = Hlc(T0 + 60_000, 0, "device-b")
+        val server = tx { store.shadow(EntityType.BUDGET_ALLOCATION, id)!! } +
+            mapOf("amount" to FieldValue(JsonPrimitive(50_000), theirs), "currency" to FieldValue(JsonPrimitive("AMD"), theirs))
+        client.advance(10)
+        budget.setAllocations(listOf(app.moneta.core.model.budget.AllocationChange(food, month, app.moneta.core.model.money.Money(200, CurrencyCode("USD")))))
+
+        // Do
+        val pushed = tx {
+            replica.capture()
+            store.addInbox(listOf(SyncRecord(EntityType.BUDGET_ALLOCATION, id, server, T0, AUTHOR, revision = 1)))
+            replica.applyInbox(AUTHOR, T0)
+            replica.pushBatch().single()
+        }
+
+        // Check
+        val expected = "200" to "\"USD\""
+        val actual = pushed.fields.getValue("amount").v.toString() to pushed.fields.getValue("currency").v.toString()
+        assertEquals(expected, actual)
+    }
+}

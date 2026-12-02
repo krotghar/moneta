@@ -1,5 +1,7 @@
 package app.moneta.feature.operations.entry
 
+import app.moneta.core.model.common.AuthorDirectory
+import app.moneta.core.model.common.AuthorId
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.designsystem.component.KeypadKey
@@ -96,6 +98,7 @@ internal class EntryViewModel(
     private val deletion: OperationDeletion,
     private val amountPrefill: AmountPrefill,
     private val bankRatesRefresher: BankRatesRefresher,
+    authors: AuthorDirectory = AuthorDirectory.None,
 ) : ViewModel() {
 
     private sealed interface Load {
@@ -166,6 +169,8 @@ internal class EntryViewModel(
         }
     }
 
+    private val authorId = MutableStateFlow<AuthorId?>(null)
+
     val state: StateFlow<EntryUiState> = combine(
         combine(load, draft, data, dayConverted, keypad) { loadState, current, loaded, converted, keypadVisible ->
             Snapshot(loadState, current, loaded, converted, keypadVisible)
@@ -188,6 +193,8 @@ internal class EntryViewModel(
                     )
                 }
         }
+    }.combine(combine(authorId, authors.observeNames()) { id, names -> id?.let(names::get) }) { state, author ->
+        if (state is EntryUiState.Ready && author != null) state.copy(author = author) else state
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EntryUiState.Loading)
 
     val messages: Flow<String> = messageChannel.receiveAsFlow()
@@ -226,6 +233,7 @@ internal class EntryViewModel(
             load.value = Load.NotFound
             return
         }
+        authorId.value = operation.meta.authorId
         val existing = EntryDraft.fromOperation(operation, loaded.accounts)
         if (existing == null) {
             load.value = Load.Unsupported

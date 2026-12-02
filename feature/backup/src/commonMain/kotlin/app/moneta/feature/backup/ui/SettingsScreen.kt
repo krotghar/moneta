@@ -24,6 +24,7 @@ import app.moneta.core.navigation.CategoriesRoute
 import app.moneta.core.navigation.CurrenciesRoute
 import app.moneta.core.navigation.ImportRoute
 import app.moneta.core.navigation.Navigator
+import app.moneta.core.navigation.SyncRoute
 import app.moneta.feature.backup.settings.BackupViewModel
 import app.moneta.feature.backup.settings.SettingsUiState
 import app.moneta.feature.backup.settings.SettingsViewModel
@@ -54,6 +55,7 @@ internal fun SettingsScreen(navigator: Navigator) {
         onOpenCategories = { navigator.navigateTo(CategoriesRoute) },
         onOpenImport = { navigator.navigateTo(ImportRoute) },
         onOpenCurrencies = { navigator.navigateTo(CurrenciesRoute) },
+        onOpenSync = { navigator.navigateTo(SyncRoute) },
         onSelectMainCurrency = settingsViewModel::setMainCurrency,
         onSelectThemeMode = settingsViewModel::setThemeMode,
         backupSection = { BackupSection(backup) },
@@ -69,6 +71,7 @@ internal fun SettingsContent(
     onOpenCategories: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenCurrencies: () -> Unit,
+    onOpenSync: () -> Unit,
     onSelectMainCurrency: (CurrencyCode) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     backupSection: @Composable () -> Unit,
@@ -125,6 +128,13 @@ internal fun SettingsContent(
                 title = "Курсы валют",
                 subtitle = loaded?.let { ratesSubtitle(it.ratesUpdatedAt, timeZone, today) },
                 onClick = onOpenCurrencies,
+            )
+            SectionCaption("Семья")
+            SettingsRow(
+                icon = "group",
+                title = "Синхронизация",
+                subtitle = "Общий бюджет с семьёй",
+                onClick = onOpenSync,
             )
             SectionCaption("Резервная копия")
             backupSection()

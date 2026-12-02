@@ -1,0 +1,96 @@
+package app.moneta.feature.sync
+
+import app.moneta.sync.client.engine.SyncStatus
+import app.moneta.sync.protocol.api.FamilyResponse
+import app.moneta.sync.protocol.api.Role
+
+internal enum class SyncForm { Create, Join }
+
+internal data class SyncUiState(
+    val screen: SyncScreenState = SyncScreenState.NotConnected,
+    val serverUrl: String = "",
+    val form: SyncForm? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val invite: InviteUi? = null,
+)
+
+internal sealed interface SyncScreenState {
+    data object NotConnected : SyncScreenState
+
+    data class Connected(
+        val familyName: String?,
+        val isOwner: Boolean,
+        val running: Boolean,
+        val lastSyncAt: Long?,
+        val pending: Long,
+        val problem: String?,
+        val members: List<MemberUi>,
+    ) : SyncScreenState
+
+    data object Revoked : SyncScreenState
+
+    data object Outdated : SyncScreenState
+}
+
+internal data class MemberUi(val id: String, val name: String, val isOwner: Boolean, val devices: List<DeviceUi>)
+
+internal data class DeviceUi(
+    val id: String,
+    val name: String,
+    val isCurrent: Boolean,
+    val revoked: Boolean,
+    val lastSeenAt: Long?,
+    val canRevoke: Boolean,
+)
+
+internal data class InviteUi(val code: String, val expiresAt: Long, val link: String)
+
+internal fun screenState(status: SyncStatus, family: FamilyResponse?): SyncScreenState = when (status) {
+    SyncStatus.NotConnected -> SyncScreenState.NotConnected
+    SyncStatus.Revoked -> SyncScreenState.Revoked
+    SyncStatus.Outdated -> SyncScreenState.Outdated
+    is SyncStatus.Connected -> {
+        val isOwner = status.role == Role.OWNER
+        val problems = listOfNotNull(
+            status.problem?.let(::problemText),
+            status.rejected.takeIf { it > 0 }?.let(::rejectedText),
+        )
+        SyncScreenState.Connected(
+            familyName = status.familyName ?: family?.name,
+            isOwner = isOwner,
+            running = status.running,
+            lastSyncAt = status.lastSyncAt,
+            pending = status.pending,
+            problem = problems.joinToString("\n").ifEmpty { null },
+            members = family?.let { members(it, currentDeviceId = status.deviceId, viewerIsOwner = isOwner) }.orEmpty(),
+        )
+    }
+}
+
+/** Owners first, then by joining time; inside a member — active devices before the revoked ones. */
+internal fun members(family: FamilyResponse, currentDeviceId: String, viewerIsOwner: Boolean): List<MemberUi> =
+    family.members
+        .sortedWith(compareBy({ it.role != Role.OWNER }, { it.createdAt }))
+        .map { member ->
+            MemberUi(
+                id = member.id,
+                name = member.name,
+                isOwner = member.role == Role.OWNER,
+                devices = family.devices
+                    .filter { it.memberId == member.id }
+                    .sortedWith(compareBy({ it.revokedAt != null }, { it.createdAt }))
+                    .map { device ->
+                        val isCurrent = device.id == currentDeviceId
+                        val revoked = device.revokedAt != null
+                        DeviceUi(
+                            id = device.id,
+                            name = device.name,
+                            isCurrent = isCurrent,
+                            revoked = revoked,
+                            lastSeenAt = device.lastSeenAt,
+                            canRevoke = viewerIsOwner && !isCurrent && !revoked,
+                        )
+                    },
+            )
+        }
