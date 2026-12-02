@@ -33,6 +33,8 @@ internal object RecurringDetector {
     private const val SIMILARITY_PERCENT = 15L
     private const val MIN_PAYMENTS = 3
     private const val PRICE_STEP_PERCENT = 1L
+    /** A price rise stays visible for a year after the first payment at the new price (two years for a yearly one). */
+    private const val PRICE_CHANGE_DAYS = 365L
 
     private class Spec(val period: RecurrencePeriod, val minGap: Long, val maxGap: Long, val activeDays: Long, val perYear: Long)
 
@@ -91,6 +93,7 @@ internal object RecurringDetector {
                         cursor = previous[cursor]
                     }
                     chain.reverse()
+                    if (spec.period == RecurrencePeriod.WEEK && groupKey.second == null && isBuriedInGroup(days, chain)) continue
                     val isActive = today - days[tail] <= spec.activeDays
                     result += buildPattern(
                         input, groupKey.second, chain.map { items[it] }, spec, isActive, converter, accountAmounts, currencyOfAccount,
@@ -112,6 +115,17 @@ internal object RecurringDetector {
             k--
         }
         return true
+    }
+
+    /**
+     * Frequent purchases of one category without a comment (groceries, coffee) contain chains of similar amounts every
+     * 4-10 days; a weekly payment without a comment counts only when the group has fewer other payments in its span.
+     */
+    private fun isBuriedInGroup(days: LongArray, chain: List<Int>): Boolean {
+        val from = days[chain.first()]
+        val to = days[chain.last()]
+        val inSpan = days.count { it in from..to }
+        return inSpan - chain.size >= chain.size
     }
 
     private fun isSimilar(previous: Long, next: Long): Boolean =
@@ -144,15 +158,15 @@ internal object RecurringDetector {
 
         var priceChange: PriceChange? = null
         val n = amounts.size
-        if (n >= MIN_PAYMENTS) {
-            val before = amounts[n - 2]
-            var run = 1
-            while (n - 2 - run >= 0 && amounts[n - 2 - run] == before) run++
-            if (amounts[n - 1] > before && run >= 2 && (amounts[n - 1] - before) * 100 >= PRICE_STEP_PERCENT * before) {
-                priceChange = PriceChange(
-                    Money(before, currency), Money(amounts[n - 1], currency),
-                    (amounts[n - 1] - before).toDouble() / before, last.date,
-                )
+        val current = amounts[n - 1]
+        var stepAt = n - 1
+        while (stepAt > 0 && amounts[stepAt - 1] == current) stepAt--
+        if (stepAt >= 2 && amounts[stepAt - 2] == amounts[stepAt - 1]) {
+            val before = amounts[stepAt - 1]
+            val since = payments[stepAt].date
+            val recent = input.today.toEpochDays() - since.toEpochDays() <= maxOf(PRICE_CHANGE_DAYS, spec.activeDays)
+            if (current > before && (current - before) * 100 >= PRICE_STEP_PERCENT * before && recent) {
+                priceChange = PriceChange(Money(before, currency), Money(current, currency), (current - before).toDouble() / before, since)
             }
         }
 

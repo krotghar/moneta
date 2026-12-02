@@ -27,7 +27,9 @@ import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
@@ -82,6 +84,18 @@ private val usdRateJuly = ExchangeRate(
     ExchangeRateId(Uuid.fromLongs(0, 304)), LocalDate(2026, 7, 1), USD, AMD, FixedDecimal.parse("380"), RateSource.CBA, meta,
 )
 private val dollarRates = RateTable(listOf(usdRateJuly, usdRateNovember10), AMD)
+private val usdRateYearAgo = ExchangeRate(
+    ExchangeRateId(Uuid.fromLongs(0, 305)), LocalDate(2025, 1, 1), USD, AMD, FixedDecimal.parse("390"), RateSource.CBA, meta,
+)
+private val longDollarRates = RateTable(listOf(usdRateYearAgo, usdRateJuly, usdRateNovember10), AMD)
+private val riseTwoMonthsAgo = listOf(
+    at(111, LocalDate(2026, 7, 10), 349, accountId = usdCard), at(112, LocalDate(2026, 8, 10), 349, accountId = usdCard),
+    at(113, LocalDate(2026, 9, 10), 399, accountId = usdCard), at(114, LocalDate(2026, 10, 10), 399, accountId = usdCard),
+    at(115, LocalDate(2026, 11, 10), 399, accountId = usdCard),
+)
+private val riseOverYearAgo = (0 until 17).map { index ->
+    at(120L + index, LocalDate(2025, 7, 10).plus(index, DateTimeUnit.MONTH), if (index < 3) 349 else 399, accountId = usdCard)
+}
 
 private fun reportOf(operations: List<Operation>, rules: List<RecurringOperation> = emptyList(), rates: RateTable = baseInput.rates) =
     AnalyticsBook.build(baseInput.copy(operations = operations, recurringOperations = rules, rates = rates)).recurring()
@@ -190,6 +204,30 @@ class RecurringDetectorTest {
 
         // Do
         val actual = reportOf(dollarSubscription, rates = dollarRates).patterns.single().priceChange
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN price rose two months ago and later payments kept new price EXPECT price change since the first new payment`() {
+        // Prepare
+        val expected = PriceChange(Money(349, USD), Money(399, USD), 50.0 / 349, LocalDate(2026, 9, 10))
+
+        // Do
+        val actual = reportOf(riseTwoMonthsAgo, rates = dollarRates).patterns.single().priceChange
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN price rose more than a year ago EXPECT no price change`() {
+        // Prepare
+        val expected: PriceChange? = null
+
+        // Do
+        val actual = reportOf(riseOverYearAgo, rates = longDollarRates).patterns.single().priceChange
 
         // Check
         assertEquals(expected, actual)

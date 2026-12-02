@@ -42,6 +42,15 @@ private val everyThirdDay = (0 until 30).map { index ->
         details = OperationDetails.Expense(card, 1_000_000L + (index % 3) * 50_000, cafe, null),
     )
 }
+private fun groceries(comment: String?) = (0 until 9).flatMap { week ->
+    val start = LocalDate(2026, 9, 20).plus(week * 6, DateTimeUnit.DAY)
+    listOf(0 to 1_000_000L, 2 to 3_000_000L, 4 to 3_000_000L).map { (shift, amount) ->
+        operationTemplate.copy(
+            id = OperationId(Uuid.fromLongs(0, 9600L + week * 3 + shift / 2)), date = start.plus(shift, DateTimeUnit.DAY),
+            details = OperationDetails.Expense(card, amount, cafe, null), comment = comment,
+        )
+    }
+}
 private val netflixInDollars = listOf(LocalDate(2026, 8, 10), LocalDate(2026, 9, 10), LocalDate(2026, 10, 10)).mapIndexed { index, date ->
     operationTemplate.copy(
         id = OperationId(Uuid.fromLongs(0, 9300L + index)), date = date,
@@ -94,6 +103,30 @@ class RecurringDetectorDensityTest {
 
         // Do
         val actual = periodsOf(everyThirdDay)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN small purchases without comment every six days among bigger ones EXPECT no weekly pattern`() {
+        // Prepare
+        val expected = emptyList<RecurrencePeriod>()
+
+        // Do
+        val actual = periodsOf(groceries(comment = null))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN same purchases have one comment EXPECT weekly pattern kept`() {
+        // Prepare
+        val expected = listOf(RecurrencePeriod.WEEK)
+
+        // Do
+        val actual = periodsOf(groceries(comment = "Кофе"))
 
         // Check
         assertEquals(expected, actual)
