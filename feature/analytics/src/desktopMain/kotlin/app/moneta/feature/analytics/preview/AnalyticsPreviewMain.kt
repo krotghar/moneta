@@ -1,0 +1,231 @@
+package app.moneta.feature.analytics.preview
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.use
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.core.analytics.AnalyticsState
+import app.moneta.core.database.DatabasePlatform
+import app.moneta.core.database.MonetaDatabase
+import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.model.common.TodaySource
+import app.moneta.core.navigation.AnalyticsCalendarRoute
+import app.moneta.core.navigation.AnalyticsCapitalRoute
+import app.moneta.core.navigation.AnalyticsCategoriesRoute
+import app.moneta.core.navigation.AnalyticsCategoryRoute
+import app.moneta.core.navigation.AnalyticsCompareRoute
+import app.moneta.core.navigation.AnalyticsIncomeExpenseRoute
+import app.moneta.core.navigation.AnalyticsOpsRoute
+import app.moneta.core.navigation.AnalyticsPaceRoute
+import app.moneta.core.navigation.AnalyticsPlanFactRoute
+import app.moneta.core.navigation.AnalyticsRecurringRoute
+import app.moneta.core.navigation.AnalyticsReserveRoute
+import app.moneta.core.navigation.AnalyticsRoute
+import app.moneta.core.navigation.AnalyticsTopRoute
+import app.moneta.core.navigation.AnalyticsTrendsRoute
+import app.moneta.core.navigation.AnalyticsWhyRoute
+import app.moneta.core.navigation.Route
+import app.moneta.feature.analytics.di.analyticsFeatureModule
+import app.moneta.feature.analytics.navigation.AnalyticsScreen
+import app.moneta.feature.analytics.navigation.ReportNav
+import app.moneta.feature.analytics.state.AnalyticsSession
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.jetbrains.skia.EncodedImageFormat
+import org.koin.compose.KoinIsolatedContext
+import org.koin.core.Koin
+import org.koin.core.KoinApplication
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+import java.io.File
+import java.util.Properties
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+/**
+ * The «Аналитика» tab on synthetic data in an in-memory database (the real `~/.money-tracker` is never touched):
+ * `./gradlew :feature:analytics:run [--args="full|short|empty"]` — a window with a small back stack of the report
+ * screens and a theme switch; `--args="snapshot <dir> [screen…]"` writes PNGs of every screen (or the named ones) in
+ * both themes and the three histories; `--args="seed <file>"` writes the full synthetic history into a new database
+ * file (to put into an emulator and try the gestures on real screens).
+ */
+fun main(args: Array<String>) {
+    when (args.firstOrNull()) {
+        "snapshot" -> return snapshot(File(args.getOrElse(1) { "build/analytics-preview" }), args.drop(2).toSet())
+        "seed" -> return seedFile(File(args[1]))
+    }
+    val history = PreviewHistory.entries.firstOrNull { it.argument == args.firstOrNull() } ?: PreviewHistory.Full
+    val app = previewKoin()
+    runBlocking { seedPreviewData(app.koin, history) }
+    application {
+        val state = rememberWindowState(size = DpSize(400.dp, 860.dp))
+        Window(onCloseRequest = ::exitApplication, title = "Money Tracker — аналитика (синтетика)", state = state) {
+            var dark by remember { mutableStateOf(false) }
+            val stack = remember { mutableStateListOf<Route>(AnalyticsRoute) }
+            val nav = remember {
+                ReportNav(
+                    back = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                    open = { route -> if (isAnalytics(route)) stack.add(route) else println("Preview: no screen for $route") },
+                )
+            }
+            PreviewFrame(app, dark) {
+                Box(Modifier.fillMaxSize()) {
+                    AnalyticsScreen(stack.last(), nav)
+                    Switch(checked = dark, onCheckedChange = { dark = it }, modifier = Modifier.align(Alignment.BottomEnd))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewFrame(app: KoinApplication, dark: Boolean, content: @Composable () -> Unit) {
+    val owner = remember {
+        object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore()
+        }
+    }
+    KoinIsolatedContext(context = app) {
+        CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+            MonetaTheme(darkTheme = dark) {
+                Surface(color = MonetaTheme.colors.surface) { content() }
+            }
+        }
+    }
+}
+
+private fun isAnalytics(route: Route): Boolean = route::class.simpleName.orEmpty().startsWith("Analytics")
+
+private fun seedFile(file: File) {
+    require(!file.exists()) { "$file already exists" }
+    val app = previewKoin(url = "jdbc:sqlite:${file.absolutePath}")
+    runBlocking { seedPreviewData(app.koin, PreviewHistory.Full) }
+    app.close()
+    println("Seeded: ${file.absolutePath}")
+}
+
+private fun previewKoin(url: String = JdbcSqliteDriver.IN_MEMORY): KoinApplication {
+    val platform = object : DatabasePlatform {
+        override val dispatcher: CoroutineDispatcher = Dispatchers.IO
+        override fun createDriver(): SqlDriver = JdbcSqliteDriver(
+            url,
+            Properties().apply { put("foreign_keys", "true") },
+            MonetaDatabase.Schema,
+        )
+    }
+    // «Today» is fixed so the preview does not depend on the real date; the clock steps by a millisecond on every
+    // reading, so rows created one after another have different creation times.
+    val steppingClock = object : Clock {
+        private val millis = AtomicLong(PREVIEW_CLOCK_START_MILLIS)
+        override fun now(): Instant = Instant.fromEpochMilliseconds(millis.getAndIncrement())
+    }
+    val fixed = module {
+        single<TodaySource> { TodaySource { flowOf(PREVIEW_TODAY) } }
+        single<Clock> { steppingClock }
+    }
+    return koinApplication { modules(databaseModule(platform), analyticsFeatureModule, fixed) }
+}
+
+/** What the snapshot renders: name → route and window height (the summary is one long feed). */
+private class Shot(val name: String, val route: Route, val height: Int = 844)
+
+private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
+    val cafe = ids.cafe.value.toString()
+    return when (history) {
+        PreviewHistory.Full -> listOf(
+            Shot("summary", AnalyticsRoute, 2200),
+            Shot("pace", AnalyticsPaceRoute()),
+            Shot("pace-envelope", AnalyticsPaceRoute(cafe)),
+            Shot("trends", AnalyticsTrendsRoute),
+            Shot("categories", AnalyticsCategoriesRoute),
+            Shot("category", AnalyticsCategoryRoute(cafe)),
+            Shot("why", AnalyticsWhyRoute(cafe)),
+            Shot("ops-category", AnalyticsOpsRoute(categoryId = cafe)),
+            Shot("ops-subcategory", AnalyticsOpsRoute(categoryId = ids.restaurants.value.toString(), includeSubcategories = false)),
+            Shot("ops-day", AnalyticsOpsRoute(date = "2026-11-18")),
+            Shot("compare", AnalyticsCompareRoute),
+            Shot("months", AnalyticsIncomeExpenseRoute),
+            Shot("capital", AnalyticsCapitalRoute),
+            Shot("budget", AnalyticsPlanFactRoute),
+            Shot("reserve", AnalyticsReserveRoute),
+            Shot("top", AnalyticsTopRoute),
+            Shot("calendar", AnalyticsCalendarRoute),
+            Shot("subs", AnalyticsRecurringRoute),
+        )
+        PreviewHistory.Short -> listOf(
+            Shot("summary-short", AnalyticsRoute, 2200),
+            Shot("trends-short", AnalyticsTrendsRoute),
+            Shot("compare-short", AnalyticsCompareRoute),
+            Shot("reserve-short", AnalyticsReserveRoute),
+            Shot("subs-short", AnalyticsRecurringRoute),
+        )
+        PreviewHistory.Empty -> listOf(Shot("summary-empty", AnalyticsRoute))
+    }
+}
+
+private fun snapshot(dir: File, only: Set<String>) {
+    dir.mkdirs()
+    val scale = 2f
+    val nav = ReportNav(back = {}, open = {})
+    PreviewHistory.entries.forEach { history ->
+        val app = previewKoin()
+        val ids = runBlocking { seedPreviewData(app.koin, history) }
+        warmUp(app.koin)
+        listOf(false to "light", true to "dark").forEach { (dark, themeName) ->
+            shotsOf(history, ids).filter { only.isEmpty() || it.name in only }.forEach { shot ->
+                ImageComposeScene(width = (390 * scale).toInt(), height = (shot.height * scale).toInt(), density = Density(scale)) {
+                    PreviewFrame(app, dark) { AnalyticsScreen(shot.route, nav) }
+                }.use { scene ->
+                    var time = 0L
+                    repeat(SETTLE_FRAMES) {
+                        scene.render(time)
+                        time += FRAME_NANOS
+                        Thread.sleep(FRAME_SLEEP_MILLIS)
+                    }
+                    val bytes = scene.render(time).encodeToData(EncodedImageFormat.PNG)?.bytes ?: error("PNG encoding failed")
+                    File(dir, "${shot.name}-$themeName.png").writeBytes(bytes)
+                }
+            }
+        }
+        app.close()
+    }
+    println("Snapshots: ${dir.absolutePath}")
+}
+
+/** Builds the book once before the first frame, so screens are not snapshotted while still loading. */
+private fun warmUp(koin: Koin) = runBlocking {
+    withTimeout(30_000) { koin.get<AnalyticsSession>().book.first { it is AnalyticsState.Ready } }
+}
+
+private const val PREVIEW_CLOCK_START_MILLIS = 1_795_000_000_000L
+private const val SETTLE_FRAMES = 40
+private const val FRAME_NANOS = 50_000_000L
+private const val FRAME_SLEEP_MILLIS = 25L

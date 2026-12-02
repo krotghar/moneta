@@ -1,5 +1,5 @@
 plugins {
-    alias(libs.plugins.moneytracker.kmp.library)
+    alias(libs.plugins.moneta.kmp.library)
     alias(libs.plugins.sqldelight)
 }
 
@@ -25,8 +25,8 @@ kotlin {
 
 sqldelight {
     databases {
-        create("MoneyTrackerDatabase") {
-            packageName.set("app.moneytracker.core.database")
+        create("MonetaDatabase") {
+            packageName.set("app.moneta.core.database")
             schemaOutputDirectory.set(file("src/commonMain/sqldelight/databases"))
             verifyMigrations.set(true)
         }

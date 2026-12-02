@@ -5,7 +5,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 
 class KmpFeatureConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) = with(target) {
-        pluginManager.apply(libs.pluginId("moneytracker-kmp-compose"))
+        pluginManager.apply(libs.pluginId("moneta-kmp-compose"))
         pluginManager.apply(libs.pluginId("kotlin-serialization"))
 
         extensions.configure<KotlinMultiplatformExtension> {

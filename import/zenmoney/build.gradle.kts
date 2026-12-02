@@ -1,5 +1,5 @@
 plugins {
-    alias(libs.plugins.moneytracker.kmp.library)
+    alias(libs.plugins.moneta.kmp.library)
     alias(libs.plugins.kotlin.serialization)
 }
 

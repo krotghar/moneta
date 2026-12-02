@@ -27,7 +27,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "money-tracker"
+rootProject.name = "moneta"
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 

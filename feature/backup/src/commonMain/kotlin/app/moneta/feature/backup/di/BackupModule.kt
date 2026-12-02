@@ -1,0 +1,23 @@
+package app.moneta.feature.backup.di
+
+import app.moneta.core.database.MonetaDatabase
+import app.moneta.feature.backup.BackupOperations
+import app.moneta.feature.backup.BackupService
+import app.moneta.feature.backup.settings.BackupViewModel
+import app.moneta.feature.backup.settings.FileThemePreference
+import app.moneta.feature.backup.settings.SettingsViewModel
+import app.moneta.feature.backup.settings.ThemePreference
+import kotlinx.datetime.TimeZone
+import org.koin.core.module.Module
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+
+val backupModule: Module = module {
+    includes(platformBackupModule())
+    single<BackupOperations> {
+        BackupService(get(), get(), MonetaDatabase.Schema, get(), { TimeZone.currentSystemDefault() })
+    }
+    single<ThemePreference> { FileThemePreference(get()) }
+    viewModel { BackupViewModel(get()) }
+    viewModel { SettingsViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+}

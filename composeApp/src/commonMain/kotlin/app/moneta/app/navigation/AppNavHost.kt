@@ -1,0 +1,33 @@
+package app.moneta.app.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import app.moneta.app.home.HomeScreen
+import app.moneta.core.navigation.HomeRoute
+import app.moneta.core.navigation.Navigator
+import app.moneta.core.navigation.Route
+import app.moneta.feature.accounts.navigation.accountsGraph
+import app.moneta.feature.analytics.navigation.analyticsGraph
+import app.moneta.feature.backup.navigation.backupGraph
+import app.moneta.feature.budget.navigation.budgetGraph
+import app.moneta.feature.categories.navigation.categoriesGraph
+import app.moneta.feature.currency.navigation.currencyGraph
+import app.moneta.feature.imports.navigation.importGraph
+import app.moneta.feature.operations.navigation.operationsGraph
+
+@Composable
+internal fun AppNavHost(navController: NavHostController, navigator: Navigator, startDestination: Route) {
+    NavHost(navController = navController, startDestination = startDestination) {
+        composable<HomeRoute> { HomeScreen(navigator) }
+        operationsGraph(navigator)
+        accountsGraph(navigator)
+        categoriesGraph(navigator)
+        currencyGraph(navigator)
+        budgetGraph(navigator)
+        analyticsGraph(navigator)
+        importGraph(navigator)
+        backupGraph(navigator)
+    }
+}

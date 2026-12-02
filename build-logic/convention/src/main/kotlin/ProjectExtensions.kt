@@ -19,9 +19,9 @@ internal fun VersionCatalog.pluginId(alias: String): String =
 
 private val javaKeywords = setOf("import", "package", "class", "interface", "object")
 
-/** `:import:zenmoney` -> `app.moneytracker.imports.zenmoney` (Java keywords are invalid in Android namespaces). */
+/** `:import:zenmoney` -> `app.moneta.imports.zenmoney` (Java keywords are invalid in Android namespaces). */
 internal fun Project.moduleNamespace(): String =
-    "app.moneytracker." + path.removePrefix(":")
+    "app.moneta." + path.removePrefix(":")
         .split(':')
         .joinToString(".") { segment ->
             val name = segment.replace('-', '_')

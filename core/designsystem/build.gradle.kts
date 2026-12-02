@@ -1,5 +1,5 @@
 plugins {
-    alias(libs.plugins.moneytracker.kmp.compose)
+    alias(libs.plugins.moneta.kmp.compose)
 }
 
 kotlin {
@@ -21,11 +21,11 @@ kotlin {
 }
 
 compose.resources {
-    packageOfResClass = "app.moneytracker.core.designsystem.resources"
+    packageOfResClass = "app.moneta.core.designsystem.resources"
 }
 
 compose.desktop {
     application {
-        mainClass = "app.moneytracker.core.designsystem.showcase.ShowcaseMainKt"
+        mainClass = "app.moneta.core.designsystem.showcase.ShowcaseMainKt"
     }
 }

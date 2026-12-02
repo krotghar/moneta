@@ -1,0 +1,51 @@
+package app.moneta.app.navigation
+
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.Stable
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import app.moneta.core.navigation.CurrencyCalculatorRoute
+import app.moneta.core.navigation.ImportRoute
+import app.moneta.core.navigation.OperationEditorRoute
+
+internal const val FIRST_TAB = 0
+
+private val barlessRoutes = listOf(OperationEditorRoute::class, ImportRoute::class, CurrencyCalculatorRoute::class)
+
+/**
+ * The bottom bar tabs, each with its own back stack in its own [NavHostController]: switching tabs keeps every
+ * stack as it was left.
+ */
+@Stable
+internal class TabStacks(
+    private val controllers: List<NavHostController>,
+    private val selectedState: MutableIntState,
+) {
+    val selected: Int get() = selectedState.intValue
+    val current: NavHostController get() = controllers[selected]
+
+    fun onTabTap(index: Int) {
+        if (index != selected) {
+            selectedState.intValue = index
+            return
+        }
+        val controller = controllers[index]
+        controller.popBackStack(controller.graph.findStartDestination().id, inclusive = false)
+    }
+
+    fun backLeavesTab(screens: List<NavBackStackEntry>): Boolean = selected != FIRST_TAB && screens.size <= 1
+
+    fun onBackAtTabRoot() {
+        selectedState.intValue = FIRST_TAB
+    }
+}
+
+internal val List<NavBackStackEntry>.screens: List<NavBackStackEntry>
+    get() = filterNot { it.destination is NavGraph }
+
+/** A screen opened from a full-screen flow (categories from operation entry) belongs to the flow: no bar there either. */
+internal fun List<NavBackStackEntry>.showsNavigationBar(): Boolean =
+    none { entry -> barlessRoutes.any { entry.destination.hasRoute(it) } }

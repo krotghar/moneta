@@ -1,5 +1,5 @@
 plugins {
-    alias(libs.plugins.moneytracker.kmp.feature)
+    alias(libs.plugins.moneta.kmp.feature)
 }
 
 kotlin {
@@ -26,6 +26,6 @@ kotlin {
 
 compose.desktop {
     application {
-        mainClass = "app.moneytracker.feature.budget.preview.BudgetPreviewMainKt"
+        mainClass = "app.moneta.feature.budget.preview.BudgetPreviewMainKt"
     }
 }

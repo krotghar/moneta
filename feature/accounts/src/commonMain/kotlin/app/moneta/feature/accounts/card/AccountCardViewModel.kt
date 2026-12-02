@@ -1,0 +1,275 @@
+package app.moneta.feature.accounts.card
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.moneta.core.model.account.Account
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.category.Category
+import app.moneta.core.model.common.DomainException
+import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.ExchangeRateRepository
+import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.SettingsRepository
+import app.moneta.core.rates.Conversion
+import app.moneta.core.rates.RateConverter
+import app.moneta.core.rates.RatesCalendar
+import app.moneta.feature.accounts.logic.AccountErrors
+import app.moneta.feature.accounts.logic.AccountForm
+import app.moneta.feature.accounts.logic.AccountFormResult
+import app.moneta.feature.accounts.logic.cardSubtitle
+import app.moneta.feature.accounts.logic.t13Note
+import app.moneta.feature.accounts.logic.toInput
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+import kotlin.time.Clock
+
+sealed interface AccountCardUiState {
+    data object Loading : AccountCardUiState
+    data object NotFound : AccountCardUiState
+
+    /**
+     * [confirmBudgetChange] is the flag value waiting for the user's confirmation (P7), `null` when there is no
+     * dialog. [form] is the account as a form, shown when [editing]. [convertedBalance] is the balance in the main
+     * currency at today's rate, `null` when the account is in the main currency or there is no rate. [operations] are
+     * dated up to today, [planned] are later ones.
+     */
+    data class Content(
+        val account: Account,
+        val balance: Money,
+        val convertedBalance: Money?,
+        val subtitle: String,
+        val hasOperations: Boolean,
+        val operations: List<AccountHistoryDay>,
+        val planned: AccountPlannedBlock?,
+        val hasMore: Boolean,
+        val t13Note: String?,
+        val confirmBudgetChange: Boolean?,
+        val editing: Boolean,
+        val form: AccountForm,
+    ) : AccountCardUiState
+}
+
+private data class CardLocal(val limit: Int = HISTORY_PAGE_SIZE, val confirm: Boolean? = null, val editing: Boolean = false)
+
+private data class CardData(
+    val day: LocalDate,
+    val account: Account?,
+    val accounts: List<Account>,
+    val balances: Map<AccountId, Money>,
+    val operations: List<Operation>,
+    val categories: List<Category>,
+)
+
+/** Account card: balance, the «Учитывать в бюджете» flag with the P7 confirmation, operations history, editing. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AccountCardViewModel(
+    private val accountId: AccountId,
+    private val accounts: AccountRepository,
+    private val operations: OperationRepository,
+    categories: CategoryRepository,
+    settings: SettingsRepository,
+    private val exchangeRates: ExchangeRateRepository,
+    private val rateConverter: RateConverter,
+    private val clock: Clock,
+    today: TodaySource,
+) : ViewModel() {
+    private val operationFilter = OperationFilter(accountId = accountId)
+    private val local = MutableStateFlow(CardLocal())
+    private val messageChannel = Channel<String>(Channel.BUFFERED)
+    private val closedChannel = Channel<Unit>(Channel.BUFFERED)
+    private var busy = false
+
+    private val data: Flow<CardData> = combine(
+        accounts.observeAccount(accountId),
+        accounts.observeAccounts(includeArchived = true),
+        today.observeToday().flatMapLatest { day -> accounts.observeBalances(asOf = day).map { day to it } },
+        operations.observeOperations(operationFilter),
+        categories.observeCategories(includeArchived = true),
+    ) { account, accountList, (day, balanceList), operationList, categoryList ->
+        CardData(day, account, accountList, balanceList.associate { it.accountId to it.balance }, operationList, categoryList)
+    }
+
+    private val budgetSettings = settings.observeBudgetSettings()
+
+    /**
+     * The balance in the main currency at today's rate. It depends only on the balance, the main currency and the
+     * rates, so switching editing, dialogs or loading more history does not reload rates.
+     */
+    private val convertedBalance: Flow<Money?> = combine(
+        data.map { card -> card.account?.let { card.balances[it.id] ?: it.startBalance } },
+        budgetSettings.map { it.mainCurrency ?: RatesCalendar.AMD },
+    ) { balance, main -> balance to main }
+        .distinctUntilChanged()
+        .combine(rateWrites()) { balanceAndMain, _ -> balanceAndMain }
+        .mapLatest { (balance, main) -> balance?.let { convertedBalance(it, main) } }
+
+    val state: StateFlow<AccountCardUiState> = combine(data, budgetSettings, local, convertedBalance) { card, budget, ui, converted ->
+        val account = card.account ?: return@combine AccountCardUiState.NotFound
+        val main = budget.mainCurrency ?: RatesCalendar.AMD
+        val today = card.day
+        val balance = card.balances[account.id] ?: account.startBalance
+        val (planned, past) = card.operations.partition { it.date > today }
+        val shown = firstDays(past, ui.limit)
+        val accountsById = card.accounts.associateBy { it.id }
+        val categoriesById = card.categories.associateBy { it.id }
+        AccountCardUiState.Content(
+            account = account,
+            balance = balance,
+            convertedBalance = converted,
+            subtitle = cardSubtitle(account),
+            hasOperations = card.operations.isNotEmpty(),
+            operations = AccountOperationsMapper.map(
+                operations = shown,
+                accountId = accountId,
+                accountsById = accountsById,
+                categoriesById = categoriesById,
+                today = today,
+            ),
+            planned = AccountOperationsMapper.planned(planned, account, accountsById, categoriesById, today),
+            hasMore = shown.size < past.size,
+            t13Note = t13Note(account, main),
+            confirmBudgetChange = ui.confirm,
+            editing = ui.editing,
+            form = AccountForm.of(account),
+        ) as AccountCardUiState
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), AccountCardUiState.Loading)
+
+    private suspend fun convertedBalance(balance: Money, main: CurrencyCode): Money? {
+        if (balance.currency == main) return null
+        return (rateConverter.convert(balance, main, RatesCalendar.today(clock)) as? Conversion.Converted)?.result
+    }
+
+    /** Fires on every write to the rates table, so the converted balance is recounted when a rate arrives. */
+    private fun rateWrites(): Flow<Unit> =
+        exchangeRates.observeRateOnOrBefore(WATCHED_CURRENCY, RatesCalendar.AMD, EARLIEST).map { }
+
+    /** Texts for a snackbar: rejected actions. */
+    val messages: Flow<String> = messageChannel.receiveAsFlow()
+
+    /** The account was deleted: the screen should close. */
+    val closed: Flow<Unit> = closedChannel.receiveAsFlow()
+
+    /** Shows the next page of the history. */
+    fun loadMore() = local.update { it.copy(limit = it.limit + HISTORY_PAGE_SIZE) }
+
+    /** The switch: an account with operations asks for confirmation first, because past months are recounted. */
+    fun requestBudgetFlag(on: Boolean) {
+        viewModelScope.launch {
+            val account = accounts.observeAccount(accountId).first() ?: return@launch
+            if (account.inBudget == on) return@launch
+            val hasOperations = operations.observeOperations(operationFilter).first().isNotEmpty()
+            if (hasOperations) {
+                local.update { it.copy(confirm = on) }
+            } else {
+                write { accounts.update(accountId, account.toInput(inBudget = on)) }
+            }
+        }
+    }
+
+    fun confirmBudgetChange() {
+        val on = local.value.confirm ?: return
+        local.update { it.copy(confirm = null) }
+        viewModelScope.launch {
+            val account = accounts.observeAccount(accountId).first() ?: return@launch
+            write { accounts.update(accountId, account.toInput(inBudget = on)) }
+        }
+    }
+
+    fun dismissBudgetChange() = local.update { it.copy(confirm = null) }
+
+    fun startEdit() = local.update { it.copy(editing = true) }
+
+    fun cancelEdit() = local.update { it.copy(editing = false) }
+
+    /** Saves the edited fields; the budget flag and archive state are not taken from the form (P7 goes through the switch). */
+    fun save(form: AccountForm) {
+        if (busy) return
+        when (val result = form.validate()) {
+            is AccountFormResult.Invalid -> messageChannel.trySend(result.errors.first().text)
+            is AccountFormResult.Valid -> exclusively {
+                val account = accounts.observeAccount(accountId).first() ?: return@exclusively
+                val input = result.input.copy(inBudget = account.inBudget, archived = account.archived)
+                val (bank, paymentSystem) = form.rateSettings()
+                val failure = write {
+                    accounts.update(accountId, input)
+                    accounts.updateRateSettings(accountId, bank, paymentSystem)
+                    val savings = form.savingsOn()
+                    if (savings != account.countInSavings) accounts.updateCountInSavings(accountId, savings)
+                }
+                if (failure == null) local.update { it.copy(editing = false) }
+            }
+        }
+    }
+
+    fun archive() = setArchived(true)
+
+    fun unarchive() = setArchived(false)
+
+    fun delete() {
+        viewModelScope.launch {
+            try {
+                accounts.delete(accountId)
+                closedChannel.send(Unit)
+            } catch (error: DomainException) {
+                messageChannel.send(AccountErrors.forDelete(error))
+            }
+        }
+    }
+
+    private fun setArchived(archived: Boolean) {
+        exclusively {
+            val account = accounts.observeAccount(accountId).first() ?: return@exclusively
+            write { accounts.update(accountId, account.toInput(archived = archived)) }
+        }
+    }
+
+    /** Runs [action] unless another save or archive is in progress; a second call meanwhile is ignored. */
+    private fun exclusively(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            try {
+                action()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    /** Runs a repository write; a rejection becomes a message and is returned. */
+    private suspend fun write(action: suspend () -> Unit): DomainException? =
+        try {
+            action()
+            null
+        } catch (error: DomainException) {
+            messageChannel.send(AccountErrors.forSave(error))
+            error
+        }
+
+    private companion object {
+        val WATCHED_CURRENCY = CurrencyCode("USD")
+        val EARLIEST = LocalDate(1900, 1, 1)
+        const val STOP_TIMEOUT_MILLIS = 5_000L
+    }
+}

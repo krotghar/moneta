@@ -1,0 +1,60 @@
+package app.moneta.app
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import app.moneta.app.di.featureModules
+import app.moneta.core.database.DatabasePlatform
+import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.app.navigation.AppShell
+import app.moneta.core.rates.RatesRefresher
+import app.moneta.core.rates.di.ratesModule
+import app.moneta.feature.backup.settings.ThemeMode
+import app.moneta.feature.backup.settings.ThemePreference
+import app.moneta.imports.zenmoney.di.zenmoneyModule
+import org.koin.compose.KoinApplication
+import org.koin.compose.koinInject
+import org.koin.core.module.Module
+import org.koin.dsl.koinConfiguration
+
+@Composable
+fun App(
+    databasePlatform: DatabasePlatform,
+    platformModules: List<Module> = emptyList(),
+    darkTheme: Boolean? = null,
+    onDarkThemeResolved: (Boolean) -> Unit = {},
+) {
+    KoinApplication(
+        configuration = koinConfiguration {
+            modules(listOf(appModule, databaseModule(databasePlatform), ratesModule, zenmoneyModule) + featureModules + platformModules)
+        },
+    ) {
+        val ratesRefresher = koinInject<RatesRefresher>()
+        LaunchedEffect(ratesRefresher) { ratesRefresher.refreshIfStale() }
+        val themePreference = koinInject<ThemePreference>()
+        val themeMode by remember(themePreference) { themePreference.observe() }
+            .collectAsState(themePreference.cached())
+        val systemDark = isSystemInDarkTheme()
+        // An explicit `darkTheme` (the desktop `--theme` option) overrides the stored choice.
+        val dark = darkTheme ?: when (themeMode) {
+            null, ThemeMode.System -> systemDark
+            ThemeMode.Light -> false
+            ThemeMode.Dark -> true
+        }
+        SideEffect { onDarkThemeResolved(dark) }
+        MonetaTheme(darkTheme = dark) {
+            Surface(modifier = Modifier.fillMaxSize(), color = MonetaTheme.colors.surface) {
+                // Until the stored mode is read, show only the background: no flash of the wrong theme.
+                if (darkTheme != null || themeMode != null) AppShell()
+            }
+        }
+    }
+}

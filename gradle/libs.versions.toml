@@ -73,6 +73,6 @@ compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-m
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 sqldelight = { id = "app.cash.sqldelight", version.ref = "sqldelight" }
 
-moneytracker-kmp-library = { id = "moneytracker.kmp.library" }
-moneytracker-kmp-compose = { id = "moneytracker.kmp.compose" }
-moneytracker-kmp-feature = { id = "moneytracker.kmp.feature" }
+moneta-kmp-library = { id = "moneta.kmp.library" }
+moneta-kmp-compose = { id = "moneta.kmp.compose" }
+moneta-kmp-feature = { id = "moneta.kmp.feature" }

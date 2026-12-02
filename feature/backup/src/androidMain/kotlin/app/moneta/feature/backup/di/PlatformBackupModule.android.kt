@@ -1,0 +1,11 @@
+package app.moneta.feature.backup.di
+
+import android.content.Context
+import app.moneta.feature.backup.platform.AndroidBackupPlatform
+import app.moneta.feature.backup.platform.BackupPlatform
+import org.koin.core.module.Module
+import org.koin.dsl.module
+
+internal actual fun platformBackupModule(): Module = module {
+    single<BackupPlatform> { AndroidBackupPlatform(get<Context>().applicationContext) }
+}

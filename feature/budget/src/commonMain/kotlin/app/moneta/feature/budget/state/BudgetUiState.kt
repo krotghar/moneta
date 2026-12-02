@@ -1,0 +1,133 @@
+package app.moneta.feature.budget.state
+
+import app.moneta.core.budget.BudgetWarning
+import app.moneta.core.budget.Figure
+import app.moneta.core.designsystem.mapping.CategoryVisual
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.OperationId
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
+
+/** Names the breakdown lines refer to by id; [operations] covers the operations of the shown month and the expected incomes. */
+data class BudgetNames(
+    val categories: Map<CategoryId, String>,
+    val accounts: Map<AccountId, String>,
+    val operations: Map<OperationId, OperationNote> = emptyMap(),
+)
+
+/** What a breakdown line of an operation is titled with: payee, comment, both accounts of a transfer; and its original amount. */
+data class OperationNote(
+    val payee: String?,
+    val comment: String?,
+    val transferFrom: AccountId?,
+    val transferTo: AccountId?,
+    /** The amount in the currency of the purchase, when it differs from the account currency. */
+    val purchase: Money? = null,
+)
+
+/**
+ * One envelope row. Before the budget start month (P6) only [allocated] and [activity] are known,
+ * so [carryover], [available] and [expected] are null.
+ */
+data class EnvelopeUi(
+    val categoryId: CategoryId,
+    val name: String,
+    val parentId: CategoryId?,
+    val archived: Boolean,
+    val isUncategorized: Boolean,
+    val carryover: Figure?,
+    val allocated: Figure,
+    val activity: Figure,
+    val available: Figure?,
+    val expected: Figure?,
+    val isOverspent: Boolean,
+    val expectedExceedsAvailable: Boolean,
+    /** What the category avatar draws: a subcategory follows its parent. */
+    val visual: CategoryVisual,
+)
+
+/** A top-level category with its own envelope (if shown) and its subcategories' envelopes. */
+data class EnvelopeGroupUi(
+    val categoryId: CategoryId,
+    val name: String,
+    val envelopes: List<EnvelopeUi>,
+    /** Without subcategories the group is just its own envelope: the list shows it without a title. */
+    val hasSubcategories: Boolean,
+)
+
+/** Reference line under «Свободные»: incomes expected up to the end of the month; never part of the budget (P14). */
+data class ExpectedIncomeUi(
+    /** Main currency. */
+    val total: Money,
+    /** By date. */
+    val rows: List<ExpectedRowUi>,
+    /** Free money plus [total]. */
+    val freeAfter: Money,
+    /** `null` while the free money is not negative. */
+    val verdict: ExpectedVerdict?,
+)
+
+data class ExpectedRowUi(
+    val operationId: OperationId,
+    val title: String,
+    val subtitle: String,
+    val icon: String,
+    val date: LocalDate,
+    /** As received, in the account currency. */
+    val amount: Money,
+    /** `false` when [title] is a payee or a comment: it is shown as it is, not lowered in the middle of a sentence. */
+    val titleIsPhrase: Boolean = true,
+)
+
+sealed interface ExpectedVerdict {
+    data object Covers : ExpectedVerdict
+
+    /** [left] is the free money after the expected incomes, below zero. */
+    data class Short(val left: Money) : ExpectedVerdict
+}
+
+sealed interface BudgetUiState {
+    data object Loading : BudgetUiState
+
+    data class NotConfigured(val missingMainCurrency: Boolean, val missingStartMonth: Boolean) : BudgetUiState
+
+    data class Ready(
+        val month: YearMonth,
+        val startMonth: YearMonth,
+        val mainCurrency: CurrencyCode,
+        /** Months before the start are reference only: no free money and no actions. */
+        val isBeforeStart: Boolean,
+        val free: Figure?,
+        /** For the list; the top category's empty envelope is left out here, see [envelopes]. */
+        val groups: List<EnvelopeGroupUi>,
+        /** Every envelope of the month, including those [groups] hides; for choosing and for breakdowns. */
+        val envelopes: List<EnvelopeUi>,
+        val warnings: List<BudgetWarning>,
+        val names: BudgetNames,
+        val expected: ExpectedIncomeUi? = null,
+    ) : BudgetUiState {
+        val canEdit: Boolean get() = !isBeforeStart
+    }
+}
+
+sealed interface EnvelopeUiState {
+    data object Loading : EnvelopeUiState
+
+    data class NotConfigured(val missingMainCurrency: Boolean, val missingStartMonth: Boolean) : EnvelopeUiState
+
+    data object CategoryNotFound : EnvelopeUiState
+
+    data class Ready(
+        val month: YearMonth,
+        val mainCurrency: CurrencyCode,
+        val isBeforeStart: Boolean,
+        val envelope: EnvelopeUi,
+        val warnings: List<BudgetWarning>,
+        val names: BudgetNames,
+    ) : EnvelopeUiState {
+        val canEdit: Boolean get() = !isBeforeStart
+    }
+}

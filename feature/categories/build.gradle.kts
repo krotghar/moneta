@@ -1,5 +1,5 @@
 plugins {
-    alias(libs.plugins.moneytracker.kmp.feature)
+    alias(libs.plugins.moneta.kmp.feature)
 }
 
 kotlin {

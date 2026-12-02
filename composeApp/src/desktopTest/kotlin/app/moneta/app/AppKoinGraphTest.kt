@@ -1,0 +1,109 @@
+package app.moneta.app
+
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.app.di.featureModules
+import app.moneta.core.database.DatabasePlatform
+import app.moneta.core.database.MonetaDatabase
+import app.moneta.core.database.databaseModule
+import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.BankRateRepository
+import app.moneta.core.model.repository.BudgetRepository
+import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.ExchangeRateRepository
+import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.model.repository.SettingsRepository
+import app.moneta.core.model.repository.TagRepository
+import app.moneta.core.rates.AmountPrefill
+import app.moneta.core.rates.BankRatesRefresher
+import app.moneta.core.rates.ManualRates
+import app.moneta.core.rates.RateConverter
+import app.moneta.core.rates.RatesHistoryLoader
+import app.moneta.core.rates.RatesRefresher
+import app.moneta.core.rates.di.ratesModule
+import app.moneta.feature.backup.settings.BackupViewModel
+import app.moneta.imports.zenmoney.ZenmoneyImporter
+import app.moneta.imports.zenmoney.ZenmoneyTokenStore
+import app.moneta.imports.zenmoney.di.zenmoneyModule
+import app.moneta.imports.zenmoney.rates.HistoricalRatesLoader
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.test.StandardTestDispatcher
+import org.koin.dsl.koinApplication
+import java.util.Properties
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class AppKoinGraphTest {
+
+    @Test
+    fun `WHEN app modules loaded with in-memory database EXPECT all repositories and rates services resolve`() {
+        // Prepare
+        val platform = object : DatabasePlatform {
+            override val dispatcher: CoroutineDispatcher = StandardTestDispatcher()
+            override fun createDriver(): SqlDriver = JdbcSqliteDriver(
+                JdbcSqliteDriver.IN_MEMORY,
+                Properties().apply { put("foreign_keys", "true") },
+                MonetaDatabase.Schema,
+            )
+        }
+        val application = koinApplication {
+            modules(listOf(appModule, databaseModule(platform), ratesModule, zenmoneyModule) + featureModules)
+        }
+        val koin = application.koin
+        val expected = 19
+
+        // Do
+        val resolved = listOf(
+            koin.get<AccountRepository>(),
+            koin.get<CategoryRepository>(),
+            koin.get<PayeeRepository>(),
+            koin.get<TagRepository>(),
+            koin.get<OperationRepository>(),
+            koin.get<RecurringOperationRepository>(),
+            koin.get<BudgetRepository>(),
+            koin.get<ExchangeRateRepository>(),
+            koin.get<SettingsRepository>(),
+            koin.get<RatesRefresher>(),
+            koin.get<RatesHistoryLoader>(),
+            koin.get<ManualRates>(),
+            koin.get<RateConverter>(),
+            koin.get<BankRateRepository>(),
+            koin.get<BankRatesRefresher>(),
+            koin.get<AmountPrefill>(),
+            koin.get<HistoricalRatesLoader>(),
+            koin.get<ZenmoneyImporter>(),
+            koin.get<ZenmoneyTokenStore>(),
+        )
+        val actual = resolved.size
+        application.close()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN app modules loaded without platform modules EXPECT backup view model resolves`() {
+        // Prepare
+        val platform = object : DatabasePlatform {
+            override val dispatcher: CoroutineDispatcher = StandardTestDispatcher()
+            override fun createDriver(): SqlDriver = JdbcSqliteDriver(
+                JdbcSqliteDriver.IN_MEMORY,
+                Properties().apply { put("foreign_keys", "true") },
+                MonetaDatabase.Schema,
+            )
+        }
+        val application = koinApplication {
+            modules(listOf(appModule, databaseModule(platform), ratesModule) + featureModules)
+        }
+        val expected = BackupViewModel::class
+
+        // Do
+        val actual = application.koin.get<BackupViewModel>()::class
+        application.close()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

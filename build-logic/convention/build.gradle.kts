@@ -4,7 +4,7 @@ plugins {
     `kotlin-dsl`
 }
 
-group = "app.moneytracker.buildlogic"
+group = "app.moneta.buildlogic"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -27,15 +27,15 @@ dependencies {
 gradlePlugin {
     plugins {
         register("kmpLibrary") {
-            id = libs.plugins.moneytracker.kmp.library.get().pluginId
+            id = libs.plugins.moneta.kmp.library.get().pluginId
             implementationClass = "KmpLibraryConventionPlugin"
         }
         register("kmpCompose") {
-            id = libs.plugins.moneytracker.kmp.compose.get().pluginId
+            id = libs.plugins.moneta.kmp.compose.get().pluginId
             implementationClass = "KmpComposeConventionPlugin"
         }
         register("kmpFeature") {
-            id = libs.plugins.moneytracker.kmp.feature.get().pluginId
+            id = libs.plugins.moneta.kmp.feature.get().pluginId
             implementationClass = "KmpFeatureConventionPlugin"
         }
     }

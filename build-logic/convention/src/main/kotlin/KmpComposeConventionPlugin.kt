@@ -5,7 +5,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 
 class KmpComposeConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) = with(target) {
-        pluginManager.apply(libs.pluginId("moneytracker-kmp-library"))
+        pluginManager.apply(libs.pluginId("moneta-kmp-library"))
         pluginManager.apply(libs.pluginId("compose-multiplatform"))
         pluginManager.apply(libs.pluginId("compose-compiler"))
 

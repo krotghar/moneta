@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "app.moneytracker.android"
+    namespace = "app.moneta.android"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "app.moneytracker"
+        applicationId = "app.moneta"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 8
