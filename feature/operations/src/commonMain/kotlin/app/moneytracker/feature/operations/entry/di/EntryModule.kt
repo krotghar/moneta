@@ -7,5 +7,5 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 internal val entryModule: Module = module {
-    viewModel { (operationId: OperationId?) -> EntryViewModel(operationId, get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { (operationId: OperationId?) -> EntryViewModel(operationId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 }

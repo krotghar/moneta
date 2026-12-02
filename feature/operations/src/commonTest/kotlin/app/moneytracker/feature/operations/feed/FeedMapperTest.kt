@@ -7,6 +7,7 @@ import app.moneytracker.core.designsystem.mapping.categoryColorOf
 import app.moneytracker.core.designsystem.mapping.tagColorOf
 import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.operation.ConversionSource
 import app.moneytracker.core.model.operation.Operation
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.rates.Conversion
@@ -87,6 +88,7 @@ class FeedMapperTest {
             subtitleIcon = null,
             avatar = OperationAvatar.Category("local_cafe", CategoryColor.Blue),
             amount = Money(450_000, AMD),
+            accountAmount = Money(450_000, AMD),
             amountKind = AmountKind.Expense,
             secondary = null,
             secondaryPrefix = "≈",
@@ -110,6 +112,7 @@ class FeedMapperTest {
             subtitleIcon = null,
             avatar = OperationAvatar.Category("help", CategoryColor.Graphite),
             amount = Money(1_000, AMD),
+            accountAmount = Money(1_000, AMD),
             amountKind = AmountKind.Expense,
             secondary = null,
             secondaryPrefix = "≈",
@@ -133,6 +136,7 @@ class FeedMapperTest {
             subtitleIcon = "undo",
             avatar = OperationAvatar.Category("local_cafe", CategoryColor.Blue),
             amount = Money(120_000, AMD),
+            accountAmount = Money(120_000, AMD),
             amountKind = AmountKind.Income,
             secondary = null,
             secondaryPrefix = "≈",
@@ -156,6 +160,7 @@ class FeedMapperTest {
             subtitleIcon = null,
             avatar = OperationAvatar.Category("payments", CategoryColor.Ochre),
             amount = Money(900_000, AMD),
+            accountAmount = Money(900_000, AMD),
             amountKind = AmountKind.Income,
             secondary = null,
             secondaryPrefix = "≈",
@@ -179,6 +184,7 @@ class FeedMapperTest {
             subtitleIcon = null,
             avatar = OperationAvatar.Transfer,
             amount = Money(50_000, USD),
+            accountAmount = Money(50_000, USD),
             amountKind = AmountKind.Transfer,
             secondary = Money(19_375_000, AMD),
             secondaryPrefix = "→",
@@ -202,6 +208,7 @@ class FeedMapperTest {
             subtitleIcon = null,
             avatar = OperationAvatar.Transfer,
             amount = Money(5_000, AMD),
+            accountAmount = Money(5_000, AMD),
             amountKind = AmountKind.Transfer,
             secondary = null,
             secondaryPrefix = "→",
@@ -264,6 +271,7 @@ class FeedMapperTest {
             subtitleIcon = "event_repeat",
             avatar = OperationAvatar.Category("category", categoryColorOf(null, taxiId)),
             amount = Money(800_000, AMD),
+            accountAmount = Money(800_000, AMD),
             amountKind = AmountKind.Expense,
             secondary = null,
             secondaryPrefix = "≈",
@@ -287,6 +295,39 @@ class FeedMapperTest {
 
         // Do
         val actual = FeedMapper.map(listOf(taggedExpense), accounts, categories, payees, tags, AMD, noRates, today).single().rows.single().tags
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense has an original amount EXPECT original as the amount and account amount after an arrow`() {
+        // Prepare
+        val operation = cafeExpense.copy(
+            details = OperationDetails.Expense(cardId, 972_500, cafeId, null, Money(2_500, USD), ConversionSource.BANK_NONCASH),
+            comment = null,
+        )
+        val expected = Triple(Money(2_500, USD), Money(972_500, AMD), "→")
+
+        // Do
+        val row = FeedMapper.map(listOf(operation), accounts, categories, payees, tags, AMD, convertedToDrams, today).single().rows.single()
+        val actual = Triple(row.amount, row.secondary, row.secondaryPrefix)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN planned expense has an original amount EXPECT planned amount in the account currency`() {
+        // Prepare
+        val operation = cafeExpense.copy(
+            details = OperationDetails.Expense(cardId, 972_500, cafeId, null, Money(2_500, USD), ConversionSource.BANK_NONCASH),
+            comment = null,
+        )
+        val expected = Money(972_500, AMD)
+
+        // Do
+        val actual = FeedMapper.planned(listOf(operation), accounts, categories, payees, tags, today).single().amount
 
         // Check
         assertEquals(expected, actual)

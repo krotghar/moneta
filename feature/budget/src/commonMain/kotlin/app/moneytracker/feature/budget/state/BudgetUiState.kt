@@ -18,12 +18,14 @@ data class BudgetNames(
     val operations: Map<OperationId, OperationNote> = emptyMap(),
 )
 
-/** What a breakdown line of an operation is titled with: payee, comment, both accounts of a transfer. */
+/** What a breakdown line of an operation is titled with: payee, comment, both accounts of a transfer; and its original amount. */
 data class OperationNote(
     val payee: String?,
     val comment: String?,
     val transferFrom: AccountId?,
     val transferTo: AccountId?,
+    /** The amount in the currency of the purchase, when it differs from the account currency. */
+    val purchase: Money? = null,
 )
 
 /**

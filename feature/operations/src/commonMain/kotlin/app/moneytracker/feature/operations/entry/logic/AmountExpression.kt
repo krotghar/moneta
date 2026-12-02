@@ -113,10 +113,12 @@ internal data class AmountExpression(
     companion object {
         private const val MAX_INT_DIGITS = 12
 
-        fun ofMinor(amountMinor: Long, minorDigits: Int): AmountExpression {
+        /** [padFraction]: a non-zero fraction keeps all [minorDigits] digits (`9 687,50`), a zero one is dropped. */
+        fun ofMinor(amountMinor: Long, minorDigits: Int, padFraction: Boolean = false): AmountExpression {
             val padded = amountMinor.toString().padStart(minorDigits + 1, '0')
             val whole = padded.dropLast(minorDigits)
-            val fraction = padded.takeLast(minorDigits).trimEnd('0')
+            val rawFraction = padded.takeLast(minorDigits)
+            val fraction = if (padFraction) rawFraction.takeIf { it.any { digit -> digit != '0' } }.orEmpty() else rawFraction.trimEnd('0')
             return AmountExpression(listOf(if (fraction.isEmpty()) whole else "$whole,$fraction"))
         }
 

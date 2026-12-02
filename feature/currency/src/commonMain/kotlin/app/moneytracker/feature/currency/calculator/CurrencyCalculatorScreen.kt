@@ -16,9 +16,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,7 +43,8 @@ import app.moneytracker.core.designsystem.component.AmountField
 import app.moneytracker.core.designsystem.component.AmountFieldKind
 import app.moneytracker.core.designsystem.component.CalcKey
 import app.moneytracker.core.designsystem.component.CalcKeypad
-import app.moneytracker.core.designsystem.component.ListHeader
+import app.moneytracker.core.designsystem.component.MtFilterChip
+import app.moneytracker.core.designsystem.icon.MtIcon
 import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
 import app.moneytracker.core.designsystem.theme.MtShapes
 import app.moneytracker.core.designsystem.theme.Radius
@@ -40,7 +53,6 @@ import app.moneytracker.core.designsystem.theme.withCurrencyGlyphs
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.feature.currency.rates.CurrencyAvatar
 import app.moneytracker.feature.currency.ui.CurrencyTopBar
-import app.moneytracker.feature.currency.ui.formatDate
 import org.koin.compose.viewmodel.koinViewModel
 
 private val LANDSCAPE_MAX_HEIGHT = 480.dp
@@ -52,7 +64,7 @@ internal fun CurrencyCalculatorScreen(
     viewModel: CurrencyCalculatorViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    CurrencyCalculatorContent(state, onBack, viewModel::onKey, viewModel::selectSource)
+    CurrencyCalculatorContent(state, onBack, viewModel::onKey, viewModel::selectSource, onSelectRateSource = viewModel::selectRateSource)
 }
 
 /** Amount with arithmetic, every currency of the rates list below it and the calculator keypad. Nothing is saved. */
@@ -63,6 +75,7 @@ internal fun CurrencyCalculatorContent(
     onKey: (CalcKey) -> Unit,
     onSelect: (CurrencyCode) -> Unit,
     modifier: Modifier = Modifier,
+    onSelectRateSource: (CalcRateSource) -> Unit = {},
 ) {
     val colors = MoneyTrackerTheme.colors
     // Decided by the window, like on the operation entry: a phone on its side has no height for the keypad below.
@@ -82,11 +95,7 @@ internal fun CurrencyCalculatorContent(
                 showCaret = true,
                 modifier = Modifier.padding(horizontal = Spacing.space4),
             )
-            ListHeader(
-                if (state.rateDate == null) "По курсу ЦБ Армении" else "По курсу ЦБ Армении на ${formatDate(state.rateDate, state.today)}",
-                icon = "sync",
-                iconTint = colors.onSurfaceVariant,
-            )
+            RateSourceRow(state, onSelectRateSource)
             if (state.loading) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = colors.primary)
@@ -156,5 +165,68 @@ private fun CalcRowItem(row: CalcRow, onClick: () -> Unit) {
             maxLines = 1,
             softWrap = false,
         )
+    }
+}
+
+private const val RATE_AM_URL = "https://rate.am"
+
+/** The chip of the source with its menu and, beside it, which rate of which day is used. */
+@Composable
+private fun RateSourceRow(state: CalculatorState, onSelect: (CalcRateSource) -> Unit) {
+    val colors = MoneyTrackerTheme.colors
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.space4, vertical = Spacing.space2),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            MtFilterChip(
+                state.sourceName,
+                selected = false,
+                onClick = { expanded = true },
+                dropdown = true,
+                leadingIcon = if (state.rateSource is CalcRateSource.Bank) "account_balance" else "sync",
+            )
+            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                Text(
+                    "Источник курса",
+                    style = MoneyTrackerTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space1),
+                )
+                state.sourceOptions.forEach { option ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(option.name, style = MoneyTrackerTheme.typography.bodyLarge, color = colors.onSurface)
+                                Text(option.sub, style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                        },
+                        trailingIcon = if (option.checked) ({ MtIcon("check", tint = colors.primary) }) else null,
+                        onClick = {
+                            expanded = false
+                            onSelect(option.source)
+                        },
+                    )
+                }
+            }
+        }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+            Text(
+                withCurrencyGlyphs(state.sourceCaption),
+                style = MoneyTrackerTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.End,
+            )
+            if (state.rateAm) {
+                val link = TextLinkStyles(SpanStyle(color = colors.primary, textDecoration = TextDecoration.Underline))
+                Text(
+                    buildAnnotatedString { withLink(LinkAnnotation.Url(RATE_AM_URL, link)) { append("по данным rate.am") } },
+                    style = MoneyTrackerTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
     }
 }

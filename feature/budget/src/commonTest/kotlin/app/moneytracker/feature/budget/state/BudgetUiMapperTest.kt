@@ -21,6 +21,7 @@ import app.moneytracker.core.model.common.AuthorId
 import app.moneytracker.core.model.common.RecordMeta
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.operation.ConversionSource
 import app.moneytracker.core.model.operation.Operation
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.operation.OperationId
@@ -328,6 +329,28 @@ class BudgetUiMapperTest {
 
         // Do
         val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(activeOctober), categoryList, accountList, operations, payees) as BudgetUiState.Ready
+        val actual = state.names.operations
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation has an original amount EXPECT note with the purchase amount`() {
+        // Prepare
+        val expenseId = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000111"))
+        val usd = CurrencyCode("USD")
+        val operations = listOf(
+            Operation(
+                expenseId, LocalDate(2026, 10, 5),
+                OperationDetails.Expense(card, 972_500, food, null, Money(2_500, usd), ConversionSource.BANK_NONCASH),
+                null, emptySet(), null, null, null, meta,
+            ),
+        )
+        val expected = mapOf(expenseId to OperationNote(null, null, null, null, Money(2_500, usd)))
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(activeOctober), categoryList, accountList, operations, emptyList()) as BudgetUiState.Ready
         val actual = state.names.operations
 
         // Check

@@ -3,7 +3,10 @@ package app.moneytracker.feature.operations.entry.logic
 import app.moneytracker.core.model.account.Account
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.CurrencyMinorUnits
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.operation.ConversionSource
 import app.moneytracker.core.model.operation.Operation
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.operation.OperationInput
@@ -21,6 +24,7 @@ internal enum class EntryError(val text: String) {
     NoAccount("Выберите счёт"),
     SameAccount("Выберите разные счета"),
     NoToAmount("Введите сумму зачисления"),
+    NoAccountAmount("Введите сумму в валюте счёта"),
 }
 
 internal sealed interface EntryResult {
@@ -43,6 +47,17 @@ internal data class EntryDraft(
     val payeeId: PayeeId?,
     val tagIds: Set<TagId>,
     val comment: String,
+    /**
+     * Currency of the purchase of an expense or income when it is not the account's one; `null` — the account
+     * currency, one amount. Then [amount] is the original amount and [toAmount] the amount in the account currency.
+     */
+    val currency: CurrencyCode? = null,
+    /** The amount in the account currency was typed by the user, so a rate no longer replaces it. */
+    val accountAmountManual: Boolean = false,
+    /** Where the amount in the account currency came from. */
+    val conversionSource: ConversionSource? = null,
+    /** A loaded operation whose original amount, currency, date, kind and account are not touched yet. */
+    val pristine: Boolean = false,
 ) {
 
     /**
@@ -58,15 +73,30 @@ internal data class EntryDraft(
         }
         if (to != null && to.id == from.id) return EntryResult.Invalid(EntryError.SameAccount)
 
-        val fromMinor = when (val result = amount.evaluate(CurrencyMinorUnits.of(from.currency))) {
+        val foreign = currency?.takeIf { kind != EntryKind.Transfer && it != from.currency }
+        val typedMinor = when (val result = amount.evaluate(CurrencyMinorUnits.of(foreign ?: from.currency))) {
             AmountResult.Empty -> return EntryResult.Invalid(EntryError.NoAmount)
             AmountResult.NotPositive -> return EntryResult.Invalid(EntryError.NotPositive)
             AmountResult.TooLarge -> return EntryResult.Invalid(EntryError.TooLarge)
             is AmountResult.Value -> result.minor
         }
+        var original: Money? = null
+        var source: ConversionSource? = null
+        val fromMinor = if (foreign == null) {
+            typedMinor
+        } else {
+            original = Money(typedMinor, foreign)
+            source = conversionSource ?: ConversionSource.MANUAL
+            when (val result = toAmount.evaluate(CurrencyMinorUnits.of(from.currency))) {
+                AmountResult.Empty -> return EntryResult.Invalid(EntryError.NoAccountAmount)
+                AmountResult.NotPositive -> return EntryResult.Invalid(EntryError.NotPositive)
+                AmountResult.TooLarge -> return EntryResult.Invalid(EntryError.TooLarge)
+                is AmountResult.Value -> result.minor
+            }
+        }
         val details = when (kind) {
-            EntryKind.Expense -> OperationDetails.Expense(from.id, fromMinor, categoryId, payeeId)
-            EntryKind.Income -> OperationDetails.Income(from.id, fromMinor, categoryId, payeeId)
+            EntryKind.Expense -> OperationDetails.Expense(from.id, fromMinor, categoryId, payeeId, original, source)
+            EntryKind.Income -> OperationDetails.Income(from.id, fromMinor, categoryId, payeeId, original, source)
             EntryKind.Transfer -> {
                 requireNotNull(to)
                 val toMinor = if (to.currency == from.currency) {
@@ -106,6 +136,24 @@ internal data class EntryDraft(
             comment = "",
         )
 
+        private fun EntryDraft.withAmounts(
+            accountId: AccountId,
+            amountMinor: Long,
+            original: Money?,
+            source: ConversionSource?,
+            digits: (AccountId) -> Int,
+        ): EntryDraft {
+            if (original == null) return copy(amount = AmountExpression.ofMinor(amountMinor, digits(accountId)))
+            return copy(
+                amount = AmountExpression.ofMinor(original.amountMinor, CurrencyMinorUnits.of(original.currency)),
+                toAmount = AmountExpression.ofMinor(amountMinor, digits(accountId), padFraction = true),
+                currency = original.currency,
+                conversionSource = source,
+                accountAmountManual = source == ConversionSource.MANUAL || source == ConversionSource.IMPORT,
+                pristine = true,
+            )
+        }
+
         /** Draft of an existing operation; `null` for a debt, which this screen cannot edit. */
         fun fromOperation(operation: Operation, accounts: List<Account>): EntryDraft? {
             fun digits(id: AccountId) = accounts.firstOrNull { it.id == id }?.let { CurrencyMinorUnits.of(it.currency) } ?: DEFAULT_MINOR_DIGITS
@@ -118,17 +166,15 @@ internal data class EntryDraft(
                 is OperationDetails.Expense -> base.copy(
                     kind = EntryKind.Expense,
                     accountId = details.accountId,
-                    amount = AmountExpression.ofMinor(details.amountMinor, digits(details.accountId)),
                     categoryId = details.categoryId,
                     payeeId = details.payeeId,
-                )
+                ).withAmounts(details.accountId, details.amountMinor, details.original, details.conversionSource, ::digits)
                 is OperationDetails.Income -> base.copy(
                     kind = EntryKind.Income,
                     accountId = details.accountId,
-                    amount = AmountExpression.ofMinor(details.amountMinor, digits(details.accountId)),
                     categoryId = details.categoryId,
                     payeeId = details.payeeId,
-                )
+                ).withAmounts(details.accountId, details.amountMinor, details.original, details.conversionSource, ::digits)
                 is OperationDetails.Transfer -> base.copy(
                     kind = EntryKind.Transfer,
                     accountId = details.fromAccountId,

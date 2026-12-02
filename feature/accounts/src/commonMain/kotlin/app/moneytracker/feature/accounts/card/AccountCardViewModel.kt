@@ -210,7 +210,12 @@ class AccountCardViewModel(
             is AccountFormResult.Valid -> exclusively {
                 val account = accounts.observeAccount(accountId).first() ?: return@exclusively
                 val input = result.input.copy(inBudget = account.inBudget, archived = account.archived)
-                if (write { accounts.update(accountId, input) } == null) local.update { it.copy(editing = false) }
+                val (bank, paymentSystem) = form.rateSettings()
+                val failure = write {
+                    accounts.update(accountId, input)
+                    accounts.updateRateSettings(accountId, bank, paymentSystem)
+                }
+                if (failure == null) local.update { it.copy(editing = false) }
             }
         }
     }

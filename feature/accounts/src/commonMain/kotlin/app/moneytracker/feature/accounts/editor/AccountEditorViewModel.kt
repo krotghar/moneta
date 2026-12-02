@@ -55,7 +55,9 @@ class AccountEditorViewModel(
                 saving = true
                 viewModelScope.launch {
                     try {
-                        accounts.create(result.input)
+                        val id = accounts.create(result.input)
+                        val (bank, paymentSystem) = form.rateSettings()
+                        if (bank != null || paymentSystem != null) accounts.updateRateSettings(id, bank, paymentSystem)
                         closedChannel.send(Unit)
                     } catch (error: DomainException) {
                         saving = false

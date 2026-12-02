@@ -1,16 +1,38 @@
 package app.moneytracker.feature.currency.calculator
 
 import app.moneytracker.core.designsystem.component.CalcKey
+import app.moneytracker.core.model.account.Account
+import app.moneytracker.core.model.account.AccountBalance
+import app.moneytracker.core.model.account.AccountId
+import app.moneytracker.core.model.account.AccountInput
+import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.model.account.PaymentSystem
 import app.moneytracker.core.model.common.AuthorId
+import app.moneytracker.core.model.common.ExternalRef
 import app.moneytracker.core.model.common.RecordMeta
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.FixedDecimal
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.rate.Bank
+import app.moneytracker.core.model.rate.BankRate
+import app.moneytracker.core.model.rate.BankRateType
 import app.moneytracker.core.model.rate.ExchangeRate
 import app.moneytracker.core.model.rate.ExchangeRateId
 import app.moneytracker.core.model.rate.ExchangeRateInput
 import app.moneytracker.core.model.rate.RateSource
+import app.moneytracker.core.model.repository.AccountRepository
+import app.moneytracker.core.model.repository.BankRateRepository
 import app.moneytracker.core.model.repository.ExchangeRateRepository
+import app.moneytracker.core.rates.BankRatesRefresher
+import app.moneytracker.core.rates.BankRefreshResult
 import app.moneytracker.core.rates.TrackedCurrencies
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -25,13 +47,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.time.Clock
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
 private val USD = CurrencyCode("USD")
@@ -78,6 +93,46 @@ private class PendingRepository : ExchangeRateRepository {
     override suspend fun delete(id: ExchangeRateId) = error("not used")
 }
 
+private class FakeAccounts(private val accounts: List<Account> = emptyList()) : AccountRepository {
+    override fun observeAccounts(includeArchived: Boolean): Flow<List<Account>> = flowOf(accounts)
+    override fun observeAccount(id: AccountId): Flow<Account?> = error("not used")
+    override fun observeBalances(asOf: LocalDate?): Flow<List<AccountBalance>> = error("not used")
+    override suspend fun create(input: AccountInput, externalRef: ExternalRef?): AccountId = error("not used")
+    override suspend fun update(id: AccountId, input: AccountInput) = error("not used")
+    override suspend fun updateRateSettings(id: AccountId, rateBank: Bank?, paymentSystem: PaymentSystem?) = error("not used")
+    override suspend fun updateCountInSavings(id: AccountId, countInSavings: Boolean) = error("not used")
+    override suspend fun delete(id: AccountId) = error("not used")
+    override suspend fun findByExternalRef(ref: ExternalRef): Account? = error("not used")
+}
+
+/** Snapshots of banks by bank; a bank without rows has no snapshot. */
+private class FakeBankRates(val rows: MutableMap<Bank, List<BankRate>> = mutableMapOf()) : BankRateRepository {
+    override suspend fun saveSnapshot(date: LocalDate, rates: List<BankRate>) = error("not used")
+    override suspend fun snapshot(bank: Bank, date: LocalDate): List<BankRate> = rows[bank].orEmpty()
+    override suspend fun latestSnapshotDate(bank: Bank, from: LocalDate, to: LocalDate): LocalDate? =
+        if (rows[bank].isNullOrEmpty()) null else mon
+}
+
+private open class FakeBankRefresher : BankRatesRefresher {
+    var calls = 0
+    override suspend fun refresh(): BankRefreshResult = BankRefreshResult.NothingToTrack
+    override suspend fun refreshIfStale(): BankRefreshResult {
+        calls++
+        onRefresh()
+        return BankRefreshResult.NothingToTrack
+    }
+    open fun onRefresh() = Unit
+}
+
+private val ardshinCard = Account(
+    AccountId(Uuid.fromLongs(0, 101)), "Ардшин", AccountType.CARD, AMD, true, false, Money(0, AMD), mon, null, null, meta, Bank.ARDSHINBANK,
+)
+private val idbankCard = ardshinCard.copy(id = AccountId(Uuid.fromLongs(0, 102)), name = "IDBank", rateBank = Bank.IDBANK)
+
+private val fetchedAt = Instant.fromEpochMilliseconds(0)
+private val ardshinUsdSell = listOf(BankRate(mon, Bank.ARDSHINBANK, BankRateType.NONCASH, USD, null, FixedDecimal.parse("391"), fetchedAt))
+private val idbankUsdSell = listOf(BankRate(mon, Bank.IDBANK, BankRateType.NONCASH, USD, null, FixedDecimal.parse("392"), fetchedAt))
+
 private class StubTracked(currencies: Set<CurrencyCode>) : TrackedCurrencies {
     val flow = MutableStateFlow(currencies)
     override fun observe(): Flow<Set<CurrencyCode>> = flow.map { it }
@@ -97,7 +152,7 @@ class CurrencyCalculatorViewModelTest {
     }
 
     private fun TestScope.viewModel(tracked: Set<CurrencyCode>, rates: List<ExchangeRate> = allRates): CurrencyCalculatorViewModel {
-        val viewModel = CurrencyCalculatorViewModel(StubTracked(tracked), ListRepository(rates), monNoon)
+        val viewModel = CurrencyCalculatorViewModel(StubTracked(tracked), ListRepository(rates), monNoon, FakeAccounts(), FakeBankRates(), FakeBankRefresher())
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
         return viewModel
     }
@@ -234,7 +289,7 @@ class CurrencyCalculatorViewModelTest {
     @Test
     fun `WHEN rates have not arrived EXPECT loading state`() = runTest {
         // Prepare
-        val viewModel = CurrencyCalculatorViewModel(StubTracked(setOf(USD)), PendingRepository(), monNoon)
+        val viewModel = CurrencyCalculatorViewModel(StubTracked(setOf(USD)), PendingRepository(), monNoon, FakeAccounts(), FakeBankRates(), FakeBankRefresher())
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
         val expected = true
 
@@ -249,7 +304,7 @@ class CurrencyCalculatorViewModelTest {
     fun `WHEN a currency with an earlier code is tracked later EXPECT the pinned source stays`() = runTest {
         // Prepare
         val tracked = StubTracked(setOf(USD))
-        val viewModel = CurrencyCalculatorViewModel(tracked, ListRepository(allRates), monNoon)
+        val viewModel = CurrencyCalculatorViewModel(tracked, ListRepository(allRates), monNoon, FakeAccounts(), FakeBankRates(), FakeBankRefresher())
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
         val expected = USD
 
@@ -269,6 +324,67 @@ class CurrencyCalculatorViewModelTest {
 
         // Do
         val actual = viewModel.state.value.let { it.loading to it.source }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a bank of the accounts is chosen EXPECT its snapshot used for the rows and the caption`() = runTest {
+        // Prepare
+        val bankRates = FakeBankRates(mutableMapOf(Bank.ARDSHINBANK to ardshinUsdSell))
+        val viewModel = CurrencyCalculatorViewModel(
+            StubTracked(setOf(USD)), ListRepository(allRates), monNoon, FakeAccounts(listOf(ardshinCard)), bankRates, FakeBankRefresher(),
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+        val expected = Triple(CalcRateSource.Bank(Bank.ARDSHINBANK), "безналичный, продажа · 20\u00A0мая", "1\u00A0\$ = 391,00\u00A0֏")
+
+        // Do
+        viewModel.selectRateSource(CalcRateSource.Bank(Bank.ARDSHINBANK))
+        val state = viewModel.state.value
+        val actual = Triple(state.rateSource, state.sourceCaption, state.rows.single { it.currency == AMD }.sub)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the snapshot is missing EXPECT one refresh and a second read`() = runTest {
+        // Prepare
+        val bankRates = FakeBankRates()
+        val refresher = object : FakeBankRefresher() {
+            override fun onRefresh() {
+                bankRates.rows[Bank.IDBANK] = idbankUsdSell
+            }
+        }
+        val viewModel = CurrencyCalculatorViewModel(
+            StubTracked(setOf(USD)), ListRepository(allRates), monNoon, FakeAccounts(listOf(idbankCard)), bankRates, refresher,
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+        val expected = Pair(1, "безналичный, продажа · 20\u00A0мая")
+
+        // Do
+        viewModel.selectRateSource(CalcRateSource.Bank(Bank.IDBANK))
+        val actual = Pair(refresher.calls, viewModel.state.value.sourceCaption)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another bank without a snapshot is chosen EXPECT official rows and not the rows of the previous bank`() = runTest {
+        // Prepare
+        val bankRates = FakeBankRates(mutableMapOf(Bank.ARDSHINBANK to ardshinUsdSell))
+        val viewModel = CurrencyCalculatorViewModel(
+            StubTracked(setOf(USD)), ListRepository(allRates), monNoon, FakeAccounts(listOf(ardshinCard, idbankCard)), bankRates, FakeBankRefresher(),
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+        val expected = "1\u00A0\$ = 387,50\u00A0֏"
+
+        // Do
+        viewModel.selectRateSource(CalcRateSource.Bank(Bank.ARDSHINBANK))
+        viewModel.selectRateSource(CalcRateSource.Bank(Bank.IDBANK))
+        val actual = viewModel.state.value.rows.single { it.currency == AMD }.sub
 
         // Check
         assertEquals(expected, actual)

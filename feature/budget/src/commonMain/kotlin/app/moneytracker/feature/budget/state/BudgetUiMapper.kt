@@ -230,6 +230,7 @@ internal object BudgetUiMapper {
             comment = operation.comment?.takeIf { it.isNotBlank() },
             transferFrom = (details as? OperationDetails.Transfer)?.fromAccountId,
             transferTo = (details as? OperationDetails.Transfer)?.toAccountId,
+            purchase = (details as? OperationDetails.Expense)?.original ?: (details as? OperationDetails.Income)?.original,
         )
     }
 

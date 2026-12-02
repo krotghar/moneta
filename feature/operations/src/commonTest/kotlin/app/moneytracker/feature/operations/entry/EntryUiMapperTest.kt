@@ -8,8 +8,17 @@ import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.category.CategoryKind
 import app.moneytracker.core.model.common.AuthorId
 import app.moneytracker.core.model.common.RecordMeta
+import app.moneytracker.core.designsystem.component.AmountFieldKind
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.operation.ConversionSource
+import app.moneytracker.core.model.rate.Bank
+import app.moneytracker.core.model.rate.BankRateType
+import app.moneytracker.core.rates.Prefill
+import app.moneytracker.feature.operations.entry.logic.AmountExpression
+import app.moneytracker.feature.operations.entry.logic.PrefillKey
+import app.moneytracker.feature.operations.entry.logic.PrefillState
+import app.moneytracker.feature.operations.entry.logic.SourceLine
 import app.moneytracker.feature.operations.entry.logic.EntryDraft
 import app.moneytracker.feature.operations.entry.logic.EntryKind
 import kotlinx.datetime.LocalDate
@@ -34,6 +43,17 @@ private val card = Account(cardId, "Card", AccountType.CARD, AMD, true, false, M
 private val food = Category(foodId, null, "Food", CategoryKind.EXPENSE, false, false, null, null, null, meta)
 private val salary = Category(salaryId, null, "Salary", CategoryKind.INCOME, false, false, null, null, null, meta)
 private val data = EntryData(listOf(card), emptyList(), listOf(food, salary), emptyList(), emptyList(), emptyMap())
+private val USD = CurrencyCode("USD")
+private val cashId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000012"))
+private val cash = Account(cashId, "Cash", AccountType.CASH, AMD, true, false, Money(0, AMD), date, null, null, meta)
+private val cashData = data.copy(accounts = listOf(card, cash))
+private val foreignExpenseDraft = EntryDraft.empty(date, cardId, null).copy(
+    amount = AmountExpression.ofMinor(2_500, 2),
+    currency = USD,
+    toAmount = AmountExpression.ofMinor(972_500, 2, padFraction = true),
+    conversionSource = ConversionSource.BANK_NONCASH,
+)
+private val nonCashPrefill = Prefill(Money(972_500, AMD), ConversionSource.BANK_NONCASH, Bank.ARDSHINBANK, BankRateType.NONCASH, date, false)
 private val incomeDraft = EntryDraft.empty(date, cardId, null).copy(kind = EntryKind.Income)
 
 class EntryUiMapperTest {
@@ -60,5 +80,88 @@ class EntryUiMapperTest {
 
         // Check
         assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN card expense is in dollars EXPECT receipt and account fields with expense captions`() {
+        // Prepare
+        val expected = listOf(
+            AmountFieldUi("Сумма в чеке", "на чеке, в валюте покупки", "25", "$ USD", AmountFieldKind.Expense),
+            AmountFieldUi("Спишется со счёта", "сверьте с SMS банка", "9\u2009\u2060725", "֏ AMD", AmountFieldKind.Neutral),
+        )
+
+        // Do
+        val foreign = requireNotNull(EntryUiMapper.ready(foreignExpenseDraft, data, false, null, date, true).foreign)
+        val actual = listOf(foreign.original, foreign.account)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN card income is in dollars EXPECT income captions`() {
+        // Prepare
+        val draft = foreignExpenseDraft.copy(kind = EntryKind.Income)
+        val expected = listOf("Сумма дохода", null, "Придёт на счёт", "сверьте с выпиской")
+
+        // Do
+        val foreign = requireNotNull(EntryUiMapper.ready(draft, data, false, null, date, true).foreign)
+        val actual = listOf(foreign.original.label, foreign.original.labelEnd, foreign.account.label, foreign.account.labelEnd)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account is cash EXPECT no currency chip and no foreign fields`() {
+        // Prepare
+        val draft = EntryDraft.empty(date, cashId, null)
+        val expected = Pair(null, null)
+
+        // Do
+        val ready = EntryUiMapper.ready(draft, cashData, false, null, date, true)
+        val actual = Pair(ready.currencyChip, ready.foreign)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN card without foreign currency EXPECT chip with the account currency`() {
+        // Prepare
+        val expected = CurrencyChipUi("֏ AMD")
+
+        // Do
+        val actual = EntryUiMapper.ready(EntryDraft.empty(date, cardId, null), data, false, null, date, true).currencyChip
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account amount is manual and rate is known EXPECT manual line with reset text`() {
+        // Prepare
+        val draft = foreignExpenseDraft.copy(accountAmountManual = true, conversionSource = ConversionSource.MANUAL)
+        val prefill = PrefillState.Ready(requireNotNull(PrefillKey.of(draft, card)), nonCashPrefill)
+        val expected = SourceLine("edit", "Правлено вручную", resetText = "вернуть 9\u2009\u2060725\u00A0֏")
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, data, false, null, date, true, prefill).foreign?.source
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN saved operation was imported and is untouched EXPECT statement line`() {
+        // Prepare
+        val draft = foreignExpenseDraft.copy(conversionSource = ConversionSource.IMPORT, pristine = true)
+        val expected = SourceLine("download", "1\u00A0\$ = 389,00\u00A0֏ · суммы из выписки, без пересчёта")
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, data, true, null, date, false).foreign?.source
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

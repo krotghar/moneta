@@ -14,23 +14,33 @@ import app.moneytracker.core.designsystem.mapping.tagColorOf
 import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.model.account.Account
 import app.moneytracker.core.model.account.AccountId
+import app.moneytracker.core.model.account.AccountType
 import app.moneytracker.core.model.category.Category
-import app.moneytracker.core.model.category.CategoryKind
 import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.category.CategoryKind
+import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.CurrencyMinorUnits
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.operation.ConversionSource
 import app.moneytracker.core.model.operation.Operation
 import app.moneytracker.core.model.payee.Payee
 import app.moneytracker.core.model.tag.Tag
+import app.moneytracker.core.rates.PrefillDirection
 import app.moneytracker.feature.operations.entry.logic.AmountExpression
 import app.moneytracker.feature.operations.entry.logic.AmountResult
 import app.moneytracker.feature.operations.entry.logic.AmountSlot
 import app.moneytracker.feature.operations.entry.logic.CategoryMode
 import app.moneytracker.feature.operations.entry.logic.CategoryRule
+import app.moneytracker.feature.operations.entry.logic.ConversionText
 import app.moneytracker.feature.operations.entry.logic.EntryDefaults
 import app.moneytracker.feature.operations.entry.logic.EntryDraft
 import app.moneytracker.feature.operations.entry.logic.EntryKind
+import app.moneytracker.feature.operations.entry.logic.PrefillKey
+import app.moneytracker.feature.operations.entry.logic.PrefillState
+import app.moneytracker.feature.operations.entry.logic.SourceLine
 import app.moneytracker.feature.operations.entry.logic.TransferRate
+import app.moneytracker.feature.operations.entry.logic.currencySheet
+import app.moneytracker.feature.operations.entry.logic.recentCurrencies
 import kotlinx.datetime.LocalDate
 
 /** Everything the entry screen reads from the repositories. */
@@ -50,7 +60,15 @@ internal object EntryUiMapper {
     private const val NO_CATEGORY_ICON = "block"
     private const val PICKER_SLOTS = 7
 
-    fun ready(draft: EntryDraft, data: EntryData, isEdit: Boolean, dayConverted: Money?, today: LocalDate, keypadVisible: Boolean): EntryUiState.Ready {
+    fun ready(
+        draft: EntryDraft,
+        data: EntryData,
+        isEdit: Boolean,
+        dayConverted: Money?,
+        today: LocalDate,
+        keypadVisible: Boolean,
+        prefill: PrefillState = PrefillState.Idle,
+    ): EntryUiState.Ready {
         val from = data.accounts.firstOrNull { it.id == draft.accountId }
         val to = if (draft.kind == EntryKind.Transfer) data.accounts.firstOrNull { it.id == draft.toAccountId } else null
         val isFx = from != null && to != null && from.currency != to.currency
@@ -61,6 +79,9 @@ internal object EntryUiMapper {
         val toMinorDigits = to?.let { CurrencyMinorUnits.of(it.currency) } ?: 0
         val toMoney = to?.let { (draft.toAmount.evaluate(toMinorDigits) as? AmountResult.Value)?.let { v -> Money(v.minor, to.currency) } }
         val fromMoney = from?.let { (draft.amount.evaluate(fromMinorDigits) as? AmountResult.Value)?.let { v -> Money(v.minor, from.currency) } }
+        val foreignCurrency = PrefillKey.foreignCurrency(draft, from)
+        val foreign = if (from != null && foreignCurrency != null) foreignAmount(draft, from, foreignCurrency, prefill, today) else null
+        val hasChip = from != null && from.type == AccountType.CARD && draft.kind != EntryKind.Transfer
 
         return EntryUiState.Ready(
             isEdit = isEdit,
@@ -70,9 +91,9 @@ internal object EntryUiMapper {
             kind = draft.kind,
             kindIndex = draft.kind.ordinal,
             isFx = isFx,
-            from = fromField(draft, from, isFx, data.balances),
+            from = foreign?.original ?: fromField(draft, from, isFx, data.balances),
             to = to?.takeIf { isFx }?.let { toField(draft.toAmount, it) },
-            focused = if (isFx) draft.focusedField else AmountSlot.From,
+            focused = if (isFx || foreign != null) draft.focusedField else AmountSlot.From,
             keypadVisible = keypadVisible,
             fromAccounts = ordered.map { chip(it, it.id == draft.accountId) },
             toAccounts = ordered.map { chip(it, it.id == draft.toAccountId) },
@@ -92,12 +113,73 @@ internal object EntryUiMapper {
             tagIds = draft.tagIds,
             tagLabels = data.tags.filter { it.id in draft.tagIds }.map { TagLabel(it.name, tagColorOf(it.id)) },
             comment = draft.comment,
+            currencyChip = if (hasChip) CurrencyChipUi(currencyLabel(draft.currency ?: requireNotNull(from).currency)) else null,
+            foreign = foreign,
+            currencySheet = if (hasChip) {
+                requireNotNull(from)
+                currencySheet(from.currency, recentCurrencies(data.operations, from.currency), draft.currency ?: from.currency)
+            } else {
+                emptyList()
+            },
         )
     }
 
-    fun currencyLabel(account: Account): String {
-        val symbol = currencySymbol(account.currency)
-        return if (symbol == account.currency.value) symbol else "$symbol ${account.currency.value}"
+    private fun foreignAmount(draft: EntryDraft, account: Account, currency: CurrencyCode, prefill: PrefillState, today: LocalDate): ForeignAmountUi {
+        val income = draft.kind == EntryKind.Income
+        val originalDisplay = draft.amount.display
+        val original = if (income) {
+            AmountFieldUi(
+                "Сумма дохода",
+                null,
+                if (draft.amount == AmountExpression()) originalDisplay else "+$originalDisplay",
+                currencyLabel(currency),
+                AmountFieldKind.Income,
+            )
+        } else {
+            AmountFieldUi("Сумма в чеке", "на чеке, в валюте покупки", originalDisplay, currencyLabel(currency), AmountFieldKind.Expense)
+        }
+        val accountField = AmountFieldUi(
+            if (income) "Придёт на счёт" else "Спишется со счёта",
+            if (income) "сверьте с выпиской" else "сверьте с SMS банка",
+            draft.toAmount.display,
+            currencyLabel(account.currency),
+            AmountFieldKind.Neutral,
+        )
+        return ForeignAmountUi(original, accountField, sourceLine(draft, account, currency, prefill, today))
+    }
+
+    private fun sourceLine(draft: EntryDraft, account: Account, currency: CurrencyCode, prefill: PrefillState, today: LocalDate): SourceLine? {
+        val originalMoney = (draft.amount.evaluate(CurrencyMinorUnits.of(currency)) as? AmountResult.Value)?.let { Money(it.minor, currency) }
+        val accountMoney = (draft.toAmount.evaluate(CurrencyMinorUnits.of(account.currency)) as? AmountResult.Value)?.let { Money(it.minor, account.currency) }
+        val key = PrefillKey.of(draft, account)
+        val current = (prefill as? PrefillState.Keyed)?.takeIf { it.key == key }
+        val ready = current as? PrefillState.Ready
+        return when {
+            draft.pristine -> {
+                val source = draft.conversionSource ?: ConversionSource.MANUAL
+                if (originalMoney != null && accountMoney != null) {
+                    ConversionText.storedLine(originalMoney, accountMoney, source, draft.date, account.rateBank)
+                } else {
+                    null
+                }
+            }
+            draft.accountAmountManual -> ConversionText.manualLine(ready?.prefill?.amount)
+            key == null -> null
+            ready != null -> {
+                val direction = if (draft.kind == EntryKind.Income) PrefillDirection.INCOME else PrefillDirection.EXPENSE
+                ConversionText.sourceLine(ready.prefill, key.original, account, draft.date, today, direction)
+            }
+            current is PrefillState.Missing -> ConversionText.missingRateLine(current.currency, current.date)
+            current is PrefillState.Failed -> ConversionText.failedLine()
+            else -> ConversionText.loadingLine()
+        }
+    }
+
+    fun currencyLabel(account: Account): String = currencyLabel(account.currency)
+
+    fun currencyLabel(currency: CurrencyCode): String {
+        val symbol = currencySymbol(currency)
+        return if (symbol == currency.value) symbol else "$symbol ${currency.value}"
     }
 
     private fun chip(account: Account, selected: Boolean) =

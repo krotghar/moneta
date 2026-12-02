@@ -66,7 +66,8 @@ enum class AmountFieldKind { Expense, Income, Neutral }
  * the currency is not switched here, another currency means another account. [compact] — the two 32/40 fields
  * of a transfer between currencies. [focused] — the field the keypad types into when there are two of them.
  * Outline: none when idle, 2 `primary` when [focused], 2 `error` on [error].
- * [labelContent] replaces the [label] text, e.g. with an account chooser chip.
+ * [labelContent] replaces the [label] text, e.g. with an account chooser chip. [currencyContent] replaces the currency
+ * text at the right of the value, e.g. with a currency chooser chip.
  */
 @Composable
 fun AmountField(
@@ -82,6 +83,7 @@ fun AmountField(
     error: Boolean = false,
     hint: String? = null,
     labelContent: (@Composable RowScope.() -> Unit)? = null,
+    currencyContent: (@Composable () -> Unit)? = null,
 ) {
     val colors = MoneyTrackerTheme.colors
     val extended = MoneyTrackerTheme.extendedColors
@@ -122,20 +124,24 @@ fun AmountField(
             }
             if (labelEnd != null) Text(withCurrencyGlyphs(labelEnd), style = labelStyle, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-            AmountText(toInputAmountText(value), valueStyle, valueColor, Modifier.alignByBaseline())
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = if (currencyContent != null) Alignment.CenterVertically else Alignment.Top) {
+            AmountText(toInputAmountText(value), valueStyle, valueColor, if (currencyContent != null) Modifier else Modifier.alignByBaseline())
             if (showCaret) {
                 val caretHeight = with(LocalDensity.current) { (valueStyle.fontSize * 0.9f).toDp() }
                 Box(Modifier.align(Alignment.CenterVertically).width(2.dp).height(caretHeight).background(colors.primary))
             }
             Spacer(Modifier.weight(1f))
-            Text(
-                withCurrencyGlyphs(currency),
-                style = MoneyTrackerTheme.typography.labelLarge,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                modifier = Modifier.alignByBaseline().padding(horizontal = Spacing.space1),
-            )
+            if (currencyContent != null) {
+                currencyContent()
+            } else {
+                Text(
+                    withCurrencyGlyphs(currency),
+                    style = MoneyTrackerTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.alignByBaseline().padding(horizontal = Spacing.space1),
+                )
+            }
         }
         if (hint != null) {
             Text(
@@ -479,6 +485,7 @@ fun LinkField(
     modifier: Modifier = Modifier,
     placeholder: String = "",
     hint: String? = null,
+    trailingIcon: String = "chevron_right",
 ) {
     val colors = MoneyTrackerTheme.colors
     FieldRow(icon, modifier.clickable(role = Role.Button, onClick = onClick), focused = false) {
@@ -491,7 +498,7 @@ fun LinkField(
             modifier = Modifier.weight(1f),
         )
         if (hint != null) Text(hint, style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
-        MtIcon("chevron_right", size = 18.dp, tint = colors.onSurfaceVariant)
+        MtIcon(trailingIcon, size = 18.dp, tint = colors.onSurfaceVariant)
     }
 }
 

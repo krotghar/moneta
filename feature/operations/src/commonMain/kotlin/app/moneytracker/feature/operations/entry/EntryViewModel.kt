@@ -5,23 +5,30 @@ import androidx.lifecycle.viewModelScope
 import app.moneytracker.core.designsystem.component.KeypadKey
 import app.moneytracker.core.model.account.Account
 import app.moneytracker.core.model.account.AccountId
+import app.moneytracker.core.model.account.AccountType
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.common.DomainException
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.CurrencyMinorUnits
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.operation.ConversionSource
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.operation.OperationId
+import app.moneytracker.core.model.rate.Bank
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.CategoryRepository
 import app.moneytracker.core.model.repository.OperationRepository
 import app.moneytracker.core.model.repository.PayeeRepository
 import app.moneytracker.core.model.repository.TagRepository
 import app.moneytracker.core.model.tag.TagId
+import app.moneytracker.core.rates.AmountPrefill
+import app.moneytracker.core.rates.BankRatesRefresher
 import app.moneytracker.core.rates.Conversion
+import app.moneytracker.core.rates.PrefillResult
 import app.moneytracker.core.rates.RateConverter
 import app.moneytracker.core.rates.RatesCalendar
 import app.moneytracker.feature.operations.deletion.OperationDeletion
+import app.moneytracker.feature.operations.entry.logic.AmountExpression
 import app.moneytracker.feature.operations.entry.logic.AmountResult
 import app.moneytracker.feature.operations.entry.logic.AmountSlot
 import app.moneytracker.feature.operations.entry.logic.CategoryMode
@@ -30,26 +37,39 @@ import app.moneytracker.feature.operations.entry.logic.EntryDefaults
 import app.moneytracker.feature.operations.entry.logic.EntryDraft
 import app.moneytracker.feature.operations.entry.logic.EntryKind
 import app.moneytracker.feature.operations.entry.logic.EntryResult
+import app.moneytracker.feature.operations.entry.logic.PrefillKey
+import app.moneytracker.feature.operations.entry.logic.PrefillState
 import app.moneytracker.feature.operations.picker.PayeePick
+import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
-import kotlin.time.Clock
+import kotlinx.datetime.minus
 
 private const val STOP_TIMEOUT_MILLIS = 5_000L
+
+/** The original amount is typed digit by digit: the rate service is asked once the typing pauses. */
+private const val PREFILL_DEBOUNCE_MILLIS = 400L
+
+private const val RATE_PENDING_MESSAGE = "Ищем курс — подождите или введите сумму в валюте счёта"
 
 /** Quick entry, editing and deleting of one operation; [operationId] is `null` for a new one. */
 internal class EntryViewModel(
@@ -62,6 +82,8 @@ internal class EntryViewModel(
     private val rateConverter: RateConverter,
     private val clock: Clock,
     private val deletion: OperationDeletion,
+    private val amountPrefill: AmountPrefill,
+    private val bankRatesRefresher: BankRatesRefresher,
 ) : ViewModel() {
 
     private sealed interface Load {
@@ -73,11 +95,24 @@ internal class EntryViewModel(
 
     private data class ConversionKey(val amount: Money, val target: CurrencyCode, val date: LocalDate)
 
+    private data class Snapshot(
+        val load: Load,
+        val draft: EntryDraft?,
+        val data: EntryData?,
+        val converted: Money?,
+        val keypadVisible: Boolean,
+    )
+
+    private data class PrefillRequest(val key: PrefillKey, val tick: Int)
+
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
     private val load = MutableStateFlow<Load>(Load.Loading)
     private val draft = MutableStateFlow<EntryDraft?>(null)
     private val keypad = MutableStateFlow(operationId == null)
+    private val prefillState = MutableStateFlow<PrefillState>(PrefillState.Idle)
+    private val refreshTick = MutableStateFlow(0)
+    private val refreshedBanks = mutableSetOf<Bank>()
     private var busy = false
 
     private val data: StateFlow<EntryData?> = combine(
@@ -108,7 +143,12 @@ internal class EntryViewModel(
         }
     }
 
-    val state: StateFlow<EntryUiState> = combine(load, draft, data, dayConverted, keypad) { loadState, current, loaded, converted, keypadVisible ->
+    val state: StateFlow<EntryUiState> = combine(
+        combine(load, draft, data, dayConverted, keypad) { loadState, current, loaded, converted, keypadVisible ->
+            Snapshot(loadState, current, loaded, converted, keypadVisible)
+        },
+        prefillState,
+    ) { (loadState, current, loaded, converted, keypadVisible), prefill ->
         when (loadState) {
             Load.Loading -> EntryUiState.Loading
             Load.NotFound -> EntryUiState.NotFound
@@ -117,7 +157,7 @@ internal class EntryViewModel(
                 if (current == null || loaded == null) {
                     EntryUiState.Loading
                 } else {
-                    EntryUiMapper.ready(current, loaded, operationId != null, converted, today(), keypadVisible)
+                    EntryUiMapper.ready(current, loaded, operationId != null, converted, today(), keypadVisible, prefill)
                 }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EntryUiState.Loading)
@@ -129,6 +169,7 @@ internal class EntryViewModel(
 
     init {
         viewModelScope.launch { initialize() }
+        trackPrefill()
     }
 
     private suspend fun initialize() {
@@ -157,6 +198,13 @@ internal class EntryViewModel(
     fun setKind(kind: EntryKind) = change { old, loaded ->
         if (old.kind == kind) return@change old
         var next = old.copy(kind = kind, focusedField = AmountSlot.From)
+        if (old.currency != null) {
+            next = when {
+                kind == EntryKind.Transfer -> next.withoutCurrency()
+                old.accountAmountManual -> next.copy(pristine = false)
+                else -> next.withFreshRate()
+            }
+        }
         val from = loaded.accounts.firstOrNull { it.id == old.accountId }
         if (kind == EntryKind.Transfer && from != null && (old.toAccountId == null || old.toAccountId == from.id)) {
             next = next.copy(toAccountId = EntryDefaults.defaultTransferTarget(from, loaded.accounts, loaded.operations)?.id)
@@ -167,11 +215,19 @@ internal class EntryViewModel(
     fun onKey(key: KeypadKey) = change { old, loaded ->
         val slot = effectiveSlot(old, loaded)
         val digits = minorDigits(old, loaded, slot)
-        if (slot == AmountSlot.From) old.copy(amount = old.amount.apply(key, digits)) else old.copy(toAmount = old.toAmount.apply(key, digits))
+        if (slot == AmountSlot.From) {
+            old.copy(amount = old.amount.apply(key, digits), pristine = false)
+        } else {
+            old.copy(toAmount = old.toAmount.apply(key, digits)).withTypedAccountAmount(old, loaded)
+        }
     }
 
     fun clearAmount() = change { old, loaded ->
-        if (effectiveSlot(old, loaded) == AmountSlot.From) old.copy(amount = old.amount.cleared()) else old.copy(toAmount = old.toAmount.cleared())
+        if (effectiveSlot(old, loaded) == AmountSlot.From) {
+            old.copy(amount = old.amount.cleared(), pristine = false)
+        } else {
+            old.copy(toAmount = old.toAmount.cleared()).withTypedAccountAmount(old, loaded)
+        }
     }
 
     fun openKeypad() {
@@ -191,6 +247,16 @@ internal class EntryViewModel(
         if (old.accountId == id) return@change old
         var next = old.copy(accountId = id)
         val from = loaded.accounts.firstOrNull { it.id == id }
+        if (isForeign(old, loaded)) {
+            val previous = accountOf(old.accountId, loaded)
+            if (from == null || from.type != AccountType.CARD || from.currency == old.currency) {
+                val keepsAccountAmount = from != null && from.type != AccountType.CARD && from.currency == previous?.currency
+                next = next.withoutCurrency()
+                if (keepsAccountAmount) next = next.copy(amount = old.toAmount)
+            } else {
+                next = next.withFreshRate()
+            }
+        }
         if (old.kind == EntryKind.Transfer && from != null && old.toAccountId == id) {
             next = next.copy(toAccountId = EntryDefaults.defaultTransferTarget(from, loaded.accounts, loaded.operations)?.id)
         }
@@ -205,6 +271,27 @@ internal class EntryViewModel(
         val swapped = old.copy(accountId = old.toAccountId, toAccountId = old.accountId)
         val withAmounts = if (isFx(old, loaded)) swapped.copy(amount = old.toAmount, toAmount = old.amount) else swapped
         withAmounts.fitted(loaded).reconciled(old, loaded)
+    }
+
+    fun selectCurrency(code: CurrencyCode) = change { old, loaded ->
+        val account = accountOf(old.accountId, loaded)
+        if (account == null || old.kind == EntryKind.Transfer) return@change old
+        if ((old.currency ?: account.currency) == code) return@change old
+        val next = if (code == account.currency) old.withoutCurrency() else old.copy(currency = code).withFreshRate()
+        next.copy(focusedField = AmountSlot.From).fitted(loaded)
+    }
+
+    /** «Вернуть»: the amount in the account currency goes back to what the rate service suggested. */
+    fun resetAccountAmount() = change { old, loaded ->
+        val state = prefillState.value as? PrefillState.Ready ?: return@change old
+        if (PrefillKey.of(old, accountOf(old.accountId, loaded)) != state.key) return@change old
+        val digits = accountOf(old.accountId, loaded)?.let { CurrencyMinorUnits.of(it.currency) } ?: 2
+        old.copy(
+            toAmount = AmountExpression.ofMinor(state.prefill.amount.amountMinor, digits, padFraction = true),
+            conversionSource = state.prefill.source,
+            accountAmountManual = false,
+            focusedField = AmountSlot.From,
+        )
     }
 
     fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id, categoryTouched = true) }
@@ -222,12 +309,16 @@ internal class EntryViewModel(
 
     fun setComment(comment: String) = change { old, _ -> old.copy(comment = comment) }
 
-    fun setDate(date: LocalDate) = change { old, _ -> old.copy(date = date) }
+    fun setDate(date: LocalDate) = change { old, _ -> if (old.date == date) old else old.copy(date = date, pristine = false) }
 
     fun save() {
         val current = draft.value ?: return
         val loaded = data.value ?: return
         if (busy) return
+        if (isRateOutstanding(current, loaded)) {
+            viewModelScope.launch { messageChannel.send(RATE_PENDING_MESSAGE) }
+            return
+        }
         when (val result = current.toInput(loaded.accounts, isEdit = operationId != null)) {
             is EntryResult.Invalid -> viewModelScope.launch { messageChannel.send(result.error.text) }
             is EntryResult.Valid -> run(failure = ::saveErrorText) {
@@ -265,7 +356,24 @@ internal class EntryViewModel(
 
     private fun change(transform: (EntryDraft, EntryData) -> EntryDraft) {
         val loaded = data.value ?: return
-        draft.update { old -> if (old == null) null else transform(old, loaded) }
+        draft.update { old -> if (old == null) null else transform(old, loaded).withoutStaleAccountAmount(old, loaded) }
+    }
+
+    /** The amount in the account currency belongs to one key; once the key changes, the old amount is dropped at once. */
+    private fun EntryDraft.withoutStaleAccountAmount(old: EntryDraft, loaded: EntryData): EntryDraft {
+        if (old.pristine && !pristine && conversionSource == ConversionSource.IMPORT) return copy(conversionSource = ConversionSource.MANUAL)
+        if (accountAmountManual || pristine || !isForeign(this, loaded)) return this
+        val oldKey = PrefillKey.of(old, accountOf(old.accountId, loaded))
+        if (PrefillKey.of(this, accountOf(accountId, loaded)) == oldKey) return this
+        return copy(toAmount = AmountExpression(), conversionSource = null)
+    }
+
+    /** A foreign amount whose rate is still being looked up: saving now would store the amount of an older key. */
+    private fun isRateOutstanding(current: EntryDraft, loaded: EntryData): Boolean {
+        if (!isForeign(current, loaded) || current.accountAmountManual || current.pristine) return false
+        val key = PrefillKey.of(current, accountOf(current.accountId, loaded)) ?: return false
+        val state = prefillState.value as? PrefillState.Keyed
+        return state == null || state is PrefillState.Loading || state.key != key
     }
 
     private fun today(): LocalDate = RatesCalendar.today(clock)
@@ -282,19 +390,133 @@ internal class EntryViewModel(
         return from != null && to != null && from.currency != to.currency
     }
 
+    private fun isForeign(current: EntryDraft, loaded: EntryData): Boolean =
+        PrefillKey.foreignCurrency(current, accountOf(current.accountId, loaded)) != null
+
     private fun effectiveSlot(current: EntryDraft, loaded: EntryData): AmountSlot =
-        if (isFx(current, loaded)) current.focusedField else AmountSlot.From
+        if (isFx(current, loaded) || isForeign(current, loaded)) current.focusedField else AmountSlot.From
 
     private fun minorDigits(current: EntryDraft, loaded: EntryData, slot: AmountSlot): Int {
+        if (isForeign(current, loaded)) {
+            val code = if (slot == AmountSlot.From) current.currency else accountOf(current.accountId, loaded)?.currency
+            return code?.let { CurrencyMinorUnits.of(it) } ?: 2
+        }
         val account = accountOf(if (slot == AmountSlot.From) current.accountId else current.toAccountId, loaded)
         return account?.let { CurrencyMinorUnits.of(it.currency) } ?: 2
     }
 
     /** Trims the typed amounts to the fraction digits of the chosen accounts, so the screen shows what is stored. */
-    private fun EntryDraft.fitted(loaded: EntryData): EntryDraft = copy(
-        amount = amount.truncated(accountOf(accountId, loaded)?.let { CurrencyMinorUnits.of(it.currency) } ?: 2),
-        toAmount = toAmount.truncated(accountOf(toAccountId, loaded)?.let { CurrencyMinorUnits.of(it.currency) } ?: 2),
+    private fun EntryDraft.fitted(loaded: EntryData): EntryDraft {
+        val accountDigits = accountOf(accountId, loaded)?.let { CurrencyMinorUnits.of(it.currency) } ?: 2
+        val foreign = PrefillKey.foreignCurrency(this, accountOf(accountId, loaded))
+        if (foreign != null) {
+            return copy(amount = amount.truncated(CurrencyMinorUnits.of(foreign)), toAmount = toAmount.truncated(accountDigits))
+        }
+        return copy(
+            amount = amount.truncated(accountDigits),
+            toAmount = toAmount.truncated(accountOf(toAccountId, loaded)?.let { CurrencyMinorUnits.of(it.currency) } ?: 2),
+        )
+    }
+
+    /** Back to one amount in the account currency; what was typed as the original stays as that amount. */
+    private fun EntryDraft.withoutCurrency(): EntryDraft = copy(
+        currency = null,
+        toAmount = AmountExpression(),
+        accountAmountManual = false,
+        conversionSource = null,
+        pristine = false,
     )
+
+    /** The purchase changed (kind, account, currency): the rate decides the amount in the account currency again. */
+    private fun EntryDraft.withFreshRate(): EntryDraft = copy(accountAmountManual = false, conversionSource = null, pristine = false)
+
+    /** The user typed the amount in the account currency: it is theirs now, no rate replaces it. */
+    private fun EntryDraft.withTypedAccountAmount(old: EntryDraft, loaded: EntryData): EntryDraft =
+        if (isForeign(old, loaded)) copy(accountAmountManual = true, conversionSource = ConversionSource.MANUAL, pristine = false) else this
+
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+    private fun trackPrefill() {
+        viewModelScope.launch {
+            combine(draft, data, refreshTick) { current, loaded, tick ->
+                if (current == null || loaded == null) {
+                    null
+                } else {
+                    PrefillKey.of(current, accountOf(current.accountId, loaded))?.let { PrefillRequest(it, tick) }
+                }
+            }.distinctUntilChanged()
+                .onEach { request -> onPrefillRequest(request) }
+                .debounce(PREFILL_DEBOUNCE_MILLIS)
+                .mapLatest { request -> request?.let { fetchPrefill(it.key) } }
+                .collect { result -> if (result != null) onPrefillResult(result) }
+        }
+    }
+
+    private fun onPrefillRequest(request: PrefillRequest?) {
+        if (request != null) {
+            prefillState.value = PrefillState.Loading(request.key)
+            return
+        }
+        prefillState.value = PrefillState.Idle
+        val loaded = data.value ?: return
+        draft.update { old ->
+            when {
+                old == null || !isForeign(old, loaded) || old.accountAmountManual || old.pristine -> old
+                old.toAmount == AmountExpression() && old.conversionSource == null -> old
+                else -> old.copy(toAmount = AmountExpression(), conversionSource = null)
+            }
+        }
+    }
+
+    private suspend fun fetchPrefill(key: PrefillKey): PrefillState.Keyed = try {
+        when (val result = amountPrefill.prefill(key.accountId, key.original, key.date, key.direction)) {
+            is PrefillResult.Ready -> PrefillState.Ready(key, result.prefill)
+            is PrefillResult.MissingRate -> PrefillState.Missing(key, result.currency, result.date)
+        }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        PrefillState.Failed(key)
+    }
+
+    private fun onPrefillResult(result: PrefillState.Keyed) {
+        val loaded = data.value ?: return
+        val current = draft.value ?: return
+        if (PrefillKey.of(current, accountOf(current.accountId, loaded)) != result.key) return
+        prefillState.value = result
+        if (result is PrefillState.Ready) refreshBankRatesIfMissing(result, loaded)
+        draft.update { old ->
+            when {
+                old == null || PrefillKey.of(old, accountOf(old.accountId, loaded)) != result.key -> old
+                old.accountAmountManual || old.pristine -> old
+                result is PrefillState.Ready -> old.copy(
+                    toAmount = AmountExpression.ofMinor(
+                        result.prefill.amount.amountMinor,
+                        CurrencyMinorUnits.of(result.prefill.amount.currency),
+                        padFraction = true,
+                    ),
+                    conversionSource = result.prefill.source,
+                )
+                else -> old.copy(toAmount = AmountExpression(), conversionSource = null)
+            }
+        }
+    }
+
+    /** The account has a bank but its rate of the day is not saved yet: fetch the snapshots once and ask again. */
+    private fun refreshBankRatesIfMissing(result: PrefillState.Ready, loaded: EntryData) {
+        val bank = accountOf(result.key.accountId, loaded)?.rateBank ?: return
+        val recent = result.key.date >= today().minus(DatePeriod(days = 1))
+        if (result.prefill.bank != null || !recent || !refreshedBanks.add(bank)) return
+        viewModelScope.launch {
+            try {
+                bankRatesRefresher.refreshIfStale()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                return@launch
+            }
+            refreshTick.update { it + 1 }
+        }
+    }
 
     /** A default category of the new mode when a change of kind or accounts switched the mode. */
     private fun EntryDraft.reconciled(old: EntryDraft, loaded: EntryData): EntryDraft {

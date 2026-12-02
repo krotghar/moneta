@@ -2,6 +2,9 @@ package app.moneytracker.feature.accounts.logic
 
 import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.model.account.PaymentSystem
+import app.moneytracker.core.model.rate.Bank
+import app.moneytracker.feature.accounts.cashAmd
 import app.moneytracker.feature.accounts.USD
 import app.moneytracker.feature.accounts.today
 import app.moneytracker.feature.accounts.depositTerms
@@ -111,6 +114,68 @@ class AccountFormTest {
 
         // Do
         val actual = (validForm.copy(startBalance = "1\u2009\u2060240,15").validate() as AccountFormResult.Valid).input.startBalanceMinor
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account has a bank and payment system EXPECT form carries them`() {
+        // Prepare
+        val account = cashAmd.copy(type = AccountType.CARD, rateBank = Bank.IDBANK, paymentSystem = PaymentSystem.MASTERCARD)
+        val expected = Pair(Bank.IDBANK, PaymentChoice.Mastercard)
+
+        // Do
+        val form = AccountForm.of(account)
+        val actual = Pair(form.rateBank, form.paymentChoice)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account has no payment system EXPECT none chosen`() {
+        // Prepare
+        val expected = PaymentChoice.None
+
+        // Do
+        val actual = AccountForm.of(cashAmd.copy(type = AccountType.CARD)).paymentChoice
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN card has bank and Visa EXPECT both stored`() {
+        // Prepare
+        val expected = Pair<Bank?, PaymentSystem?>(Bank.ARDSHINBANK, PaymentSystem.VISA)
+
+        // Do
+        val actual = validForm.copy(rateBank = Bank.ARDSHINBANK, paymentChoice = PaymentChoice.Visa).rateSettings()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account is not a card EXPECT no bank and no payment system`() {
+        // Prepare
+        val expected = Pair<Bank?, PaymentSystem?>(null, null)
+
+        // Do
+        val actual = validForm.copy(type = AccountType.CASH, rateBank = Bank.IDBANK, paymentChoice = PaymentChoice.Visa).rateSettings()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN other payment system chosen EXPECT it stored as not set`() {
+        // Prepare
+        val expected = Pair<Bank?, PaymentSystem?>(Bank.IDBANK, null)
+
+        // Do
+        val actual = validForm.copy(rateBank = Bank.IDBANK, paymentChoice = PaymentChoice.Other).rateSettings()
 
         // Check
         assertEquals(expected, actual)

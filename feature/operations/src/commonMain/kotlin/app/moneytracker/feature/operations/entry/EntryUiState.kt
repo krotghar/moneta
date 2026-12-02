@@ -8,7 +8,9 @@ import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.tag.TagId
 import app.moneytracker.feature.operations.entry.logic.AmountSlot
 import app.moneytracker.feature.operations.entry.logic.CategoryMode
+import app.moneytracker.feature.operations.entry.logic.CurrencySheetRow
 import app.moneytracker.feature.operations.entry.logic.EntryKind
+import app.moneytracker.feature.operations.entry.logic.SourceLine
 import kotlinx.datetime.LocalDate
 
 internal data class AccountChipUi(val id: AccountId, val name: String, val icon: String, val selected: Boolean)
@@ -19,6 +21,17 @@ internal data class AmountFieldUi(
     val value: String,
     val currency: String,
     val kind: AmountFieldKind,
+)
+
+/** The currency of the purchase chosen on the amount field of a card: [label] is «$ USD». */
+internal data class CurrencyChipUi(val label: String)
+
+/** An expense or an income in a currency other than the account's: the amount on the receipt and on the account. */
+internal data class ForeignAmountUi(
+    val original: AmountFieldUi,
+    val account: AmountFieldUi,
+    /** `null` while there is nothing to explain: no original amount typed yet. */
+    val source: SourceLine?,
 )
 
 internal sealed interface EntryUiState {
@@ -62,5 +75,9 @@ internal sealed interface EntryUiState {
         val tagIds: Set<TagId>,
         val tagLabels: List<TagLabel>,
         val comment: String,
+        /** The chip of the purchase currency on the amount field; `null` — a static account currency. */
+        val currencyChip: CurrencyChipUi? = null,
+        val foreign: ForeignAmountUi? = null,
+        val currencySheet: List<CurrencySheetRow> = emptyList(),
     ) : EntryUiState
 }

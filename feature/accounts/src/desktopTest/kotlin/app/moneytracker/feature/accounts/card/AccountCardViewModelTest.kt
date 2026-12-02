@@ -8,6 +8,8 @@ import app.moneytracker.core.database.databaseModule
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.account.AccountType
+import app.moneytracker.core.model.account.PaymentSystem
+import app.moneytracker.core.model.rate.Bank
 import app.moneytracker.core.designsystem.format.RuDates
 import app.moneytracker.core.model.money.FixedDecimal
 import app.moneytracker.core.model.money.Money
@@ -28,6 +30,7 @@ import app.moneytracker.core.rates.di.ratesModule
 import app.moneytracker.feature.accounts.AMD
 import app.moneytracker.feature.accounts.USD
 import app.moneytracker.feature.accounts.logic.AccountForm
+import app.moneytracker.feature.accounts.logic.PaymentChoice
 import app.moneytracker.feature.accounts.today
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -381,6 +384,24 @@ class AccountCardViewModelTest {
         viewModel.save(form)
         advanceUntilIdle()
         val actual = accounts.observeAccount(id).first()!!.name
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edited card saved with bank and payment system EXPECT rate settings stored`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(cardUsdInput)
+        val viewModel = viewModel(id)
+        val form = AccountForm.of(accounts.observeAccount(id).first()!!).copy(rateBank = Bank.IDBANK, paymentChoice = PaymentChoice.Mastercard)
+        val expected = Pair<Bank?, PaymentSystem?>(Bank.IDBANK, PaymentSystem.MASTERCARD)
+
+        // Do
+        viewModel.save(form)
+        advanceUntilIdle()
+        val account = accounts.observeAccount(id).first()!!
+        val actual = Pair(account.rateBank, account.paymentSystem)
 
         // Check
         assertEquals(expected, actual)

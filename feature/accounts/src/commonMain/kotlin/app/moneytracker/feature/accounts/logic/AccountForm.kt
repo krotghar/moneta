@@ -4,8 +4,10 @@ import app.moneytracker.core.model.account.Account
 import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.account.AccountType
 import app.moneytracker.core.model.account.LoanTerms
+import app.moneytracker.core.model.account.PaymentSystem
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.rate.Bank
 import kotlinx.datetime.LocalDate
 
 /** Currencies offered under the currency field. */
@@ -22,6 +24,12 @@ sealed interface AccountFormResult {
     data class Invalid(val errors: List<AccountFormError>) : AccountFormResult
 }
 
+/**
+ * The card scheme chips of the form. The model keeps only Visa and Mastercard, so [Other] and [None] are both stored
+ * as «not set».
+ */
+enum class PaymentChoice { None, Visa, Mastercard, Other }
+
 /** Text state of the account form; [loanTerms] are kept as they are (editing them is a later task). */
 data class AccountForm(
     val name: String,
@@ -32,7 +40,21 @@ data class AccountForm(
     val inBudget: Boolean,
     val archived: Boolean,
     val loanTerms: LoanTerms?,
+    /** The bank whose rate converts purchases in another currency; only a card has it. */
+    val rateBank: Bank? = null,
+    val paymentChoice: PaymentChoice = PaymentChoice.None,
 ) {
+    /** Bank and payment system to store: only a card has them, any other type converts by the official rate. */
+    fun rateSettings(): Pair<Bank?, PaymentSystem?> {
+        if (type != AccountType.CARD) return null to null
+        val system = when (paymentChoice) {
+            PaymentChoice.Visa -> PaymentSystem.VISA
+            PaymentChoice.Mastercard -> PaymentSystem.MASTERCARD
+            PaymentChoice.Other, PaymentChoice.None -> null
+        }
+        return rateBank to system
+    }
+
     fun validate(): AccountFormResult {
         val errors = mutableListOf<AccountFormError>()
         if (name.trim().isEmpty()) errors += AccountFormError.EmptyName
@@ -92,6 +114,12 @@ data class AccountForm(
             inBudget = account.inBudget,
             archived = account.archived,
             loanTerms = account.loanTerms,
+            rateBank = account.rateBank,
+            paymentChoice = when (account.paymentSystem) {
+                PaymentSystem.VISA -> PaymentChoice.Visa
+                PaymentSystem.MASTERCARD -> PaymentChoice.Mastercard
+                null -> PaymentChoice.None
+            },
         )
     }
 }

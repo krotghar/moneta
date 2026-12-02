@@ -10,6 +10,6 @@ import org.koin.dsl.module
 
 val currencyModule: Module = module {
     viewModel { CurrencyRatesViewModel(get(), get(), get(), get()) }
-    viewModel { CurrencyCalculatorViewModel(get(), get(), get()) }
+    viewModel { CurrencyCalculatorViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { (currency: CurrencyCode) -> CurrencyHistoryViewModel(currency, get(), get(), get()) }
 }

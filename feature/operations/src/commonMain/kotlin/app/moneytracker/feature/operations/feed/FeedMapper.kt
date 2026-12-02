@@ -39,6 +39,8 @@ internal data class FeedRow(
     val subtitleIcon: String?,
     val avatar: OperationAvatar,
     val amount: Money,
+    /** The amount in the currency of the account: what the balances count; [amount] is the original one of a foreign purchase. */
+    val accountAmount: Money,
     val amountKind: AmountKind,
     val secondary: Money?,
     val secondaryPrefix: String,
@@ -91,7 +93,7 @@ internal object FeedMapper {
                 subtitle = row.subtitle,
                 icon = row.avatar.iconName,
                 badge = RuDates.shortDate(operation.date, today),
-                amount = row.amount,
+                amount = row.accountAmount,
                 amountKind = row.amountKind,
                 operationId = operation.id,
             )
@@ -157,10 +159,11 @@ internal object FeedMapper {
                     ),
                     subtitleIcon = MtIcons.PLANNED.takeIf { recurring },
                     avatar = avatar(category),
-                    amount = money,
+                    amount = details.original ?: money,
+                    accountAmount = money,
                     amountKind = AmountKind.Expense,
-                    secondary = context.converted(money, operation.date),
-                    secondaryPrefix = "≈",
+                    secondary = if (details.original != null) money else context.converted(money, operation.date),
+                    secondaryPrefix = if (details.original != null) "→" else "≈",
                     tags = tagLabels,
                 )
             }
@@ -187,10 +190,11 @@ internal object FeedMapper {
                         else -> null
                     },
                     avatar = avatar(category),
-                    amount = money,
+                    amount = details.original ?: money,
+                    accountAmount = money,
                     amountKind = AmountKind.Income,
-                    secondary = context.converted(money, operation.date),
-                    secondaryPrefix = "≈",
+                    secondary = if (details.original != null) money else context.converted(money, operation.date),
+                    secondaryPrefix = if (details.original != null) "→" else "≈",
                     tags = tagLabels,
                 )
             }
@@ -214,6 +218,7 @@ internal object FeedMapper {
                     subtitleIcon = MtIcons.PLANNED.takeIf { recurring },
                     avatar = OperationAvatar.Transfer,
                     amount = fromMoney,
+                    accountAmount = fromMoney,
                     amountKind = AmountKind.Transfer,
                     secondary = toMoney.takeIf { crossCurrency },
                     secondaryPrefix = "→",
@@ -235,6 +240,7 @@ internal object FeedMapper {
                     subtitleIcon = MtIcons.PLANNED.takeIf { recurring },
                     avatar = OperationAvatar.Category("handshake", CategoryColor.Graphite),
                     amount = Money(details.amountMinor, account?.currency ?: UNKNOWN_CURRENCY),
+                    accountAmount = Money(details.amountMinor, account?.currency ?: UNKNOWN_CURRENCY),
                     amountKind = if (details.direction == DebtDirection.GIVEN) AmountKind.Expense else AmountKind.Income,
                     secondary = null,
                     secondaryPrefix = "≈",

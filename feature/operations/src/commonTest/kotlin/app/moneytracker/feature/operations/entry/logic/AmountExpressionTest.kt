@@ -341,6 +341,30 @@ class AmountExpressionTest {
     }
 
     @Test
+    fun `WHEN amount from minor units with padded fraction EXPECT fraction kept to minor digits`() {
+        // Prepare
+        val expected = "9${THOUSANDS}687,50"
+
+        // Do
+        val actual = AmountExpression.ofMinor(968_750, 2, padFraction = true).display
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN amount from whole minor units with padded fraction EXPECT no fraction`() {
+        // Prepare
+        val expected = "9${THOUSANDS}725"
+
+        // Do
+        val actual = AmountExpression.ofMinor(972_500, 2, padFraction = true).display
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN amount from minor units evaluated EXPECT same minor units`() {
         // Prepare
         val expected = AmountResult.Value(1_240_15)

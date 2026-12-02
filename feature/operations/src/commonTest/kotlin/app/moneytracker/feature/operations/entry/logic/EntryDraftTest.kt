@@ -8,6 +8,7 @@ import app.moneytracker.core.model.common.AuthorId
 import app.moneytracker.core.model.common.RecordMeta
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.operation.ConversionSource
 import app.moneytracker.core.model.operation.DebtDirection
 import app.moneytracker.core.model.operation.Operation
 import app.moneytracker.core.model.operation.OperationDetails
@@ -31,6 +32,7 @@ private val meta = RecordMeta(
     AuthorId(Uuid.parse("00000000-0000-0000-0000-00000000aaaa")),
 )
 private val date = LocalDate(2026, 11, 30)
+private const val THOUSANDS = "\u2009\u2060"
 
 private val cardId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000011"))
 private val cashId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000012"))
@@ -325,5 +327,145 @@ class EntryDraftTest {
 
         // Check
         assertNull(actual)
+    }
+
+    private fun foreignOperation(id: String, details: OperationDetails) =
+        Operation(OperationId(Uuid.parse(id)), date, details, null, emptySet(), null, null, null, meta)
+
+    @Test
+    fun `WHEN expense with original and bank card source edited without changes EXPECT same original and source`() {
+        // Prepare
+        val details = OperationDetails.Expense(cardId, 972_500, foodId, null, Money(2_500, USD), ConversionSource.BANK_CARD)
+        val operation = foreignOperation("00000000-0000-0000-0000-000000000071", details)
+        val expected = EntryResult.Valid(OperationInput(date, details, null, emptySet()))
+
+        // Do
+        val actual = EntryDraft.fromOperation(operation, accounts)?.toInput(accounts, isEdit = true)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income with original edited without changes EXPECT same original and source`() {
+        // Prepare
+        val details = OperationDetails.Income(cardId, 972_500, null, null, Money(2_500, USD), ConversionSource.BANK_NONCASH)
+        val operation = foreignOperation("00000000-0000-0000-0000-000000000072", details)
+        val expected = EntryResult.Valid(OperationInput(date, details, null, emptySet()))
+
+        // Do
+        val actual = EntryDraft.fromOperation(operation, accounts)?.toInput(accounts, isEdit = true)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN imported expense with original edited without changes EXPECT import source kept`() {
+        // Prepare
+        val details = OperationDetails.Expense(cardId, 968_750, null, null, Money(2_480, USD), ConversionSource.IMPORT)
+        val operation = foreignOperation("00000000-0000-0000-0000-000000000073", details)
+        val expected = EntryResult.Valid(OperationInput(date, details, null, emptySet()))
+
+        // Do
+        val actual = EntryDraft.fromOperation(operation, accounts)?.toInput(accounts, isEdit = true)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN ordinary expense is saved EXPECT no original and no source`() {
+        // Prepare
+        val expected = listOf(null, null)
+
+        // Do
+        val details = (expenseDraft.toInput(accounts) as EntryResult.Valid).input.details as OperationDetails.Expense
+        val actual = listOf(details.original, details.conversionSource)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN currency equals the account currency EXPECT no original and no source`() {
+        // Prepare
+        val draft = expenseDraft.copy(currency = AMD, conversionSource = ConversionSource.CBA)
+        val expected = EntryResult.Valid(expenseInput)
+
+        // Do
+        val actual = draft.toInput(accounts)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN foreign currency has no amount in the account currency EXPECT no account amount error`() {
+        // Prepare
+        val draft = expenseDraft.copy(amount = AmountExpression.ofMinor(2_500, 2), currency = USD, toAmount = AmountExpression())
+        val expected = EntryResult.Invalid(EntryError.NoAccountAmount)
+
+        // Do
+        val actual = draft.toInput(accounts)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN foreign amount is manual EXPECT manual source passed as is`() {
+        // Prepare
+        val draft = expenseDraft.copy(
+            amount = AmountExpression.ofMinor(2_500, 2),
+            currency = USD,
+            toAmount = AmountExpression.ofMinor(970_000, 2),
+            conversionSource = ConversionSource.MANUAL,
+            accountAmountManual = true,
+        )
+        val expected = EntryResult.Valid(
+            OperationInput(date, OperationDetails.Expense(cardId, 970_000, foodId, payeeId, Money(2_500, USD), ConversionSource.MANUAL), "milk", setOf(tagId)),
+        )
+
+        // Do
+        val actual = draft.toInput(accounts)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN foreign amount has a prefilled source EXPECT original and that source`() {
+        // Prepare
+        val draft = incomeDraft.copy(
+            amount = AmountExpression.ofMinor(2_500, 2),
+            currency = USD,
+            toAmount = AmountExpression.ofMinor(970_000, 2),
+            conversionSource = ConversionSource.BANK_NONCASH,
+        )
+        val expected = EntryResult.Valid(
+            OperationInput(date, OperationDetails.Income(cardId, 970_000, foodId, payeeId, Money(2_500, USD), ConversionSource.BANK_NONCASH), "milk", setOf(tagId)),
+        )
+
+        // Do
+        val actual = draft.toInput(accounts)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation with original turned into draft EXPECT pristine foreign draft with padded account amount`() {
+        // Prepare
+        val details = OperationDetails.Expense(cardId, 968_750, null, null, Money(2_480, USD), ConversionSource.BANK_CARD)
+        val operation = foreignOperation("00000000-0000-0000-0000-000000000074", details)
+        val expected = listOf("24,8", "9${THOUSANDS}687,50", USD, true, false)
+
+        // Do
+        val draft = requireNotNull(EntryDraft.fromOperation(operation, accounts))
+        val actual = listOf(draft.amount.display, draft.toAmount.display, draft.currency, draft.pristine, draft.accountAmountManual)
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

@@ -28,7 +28,12 @@ import app.moneytracker.core.model.rate.ExchangeRate
 import app.moneytracker.core.model.rate.ExchangeRateId
 import app.moneytracker.core.model.rate.RateSource
 import app.moneytracker.core.rates.RefreshResult
+import app.moneytracker.core.model.rate.Bank
+import app.moneytracker.core.model.rate.BankRateType
+import app.moneytracker.feature.currency.calculator.BankQuotes
 import app.moneytracker.feature.currency.calculator.CalcExpression
+import app.moneytracker.feature.currency.calculator.CalcRateSource
+import app.moneytracker.feature.currency.calculator.CalcSourceOptionUi
 import app.moneytracker.feature.currency.calculator.buildCalculatorState
 import app.moneytracker.feature.currency.calculator.CurrencyCalculatorContent
 import app.moneytracker.feature.currency.history.CurrencyHistoryContent
@@ -103,6 +108,7 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "calc-result" to {
         CalcPreview(listOf(CalcKey.Digit(1), CalcKey.Digit(0), CalcKey.Digit(0), CalcKey.Times, CalcKey.Digit(3), CalcKey.Equals))
     },
+    "calc-bank" to { CalcBankPreview(listOf(CalcKey.Digit(1), CalcKey.Digit(0), CalcKey.Digit(0))) },
     "calc-div-zero" to { CalcPreview(listOf(CalcKey.Digit(5), CalcKey.Divide, CalcKey.Digit(0))) },
     "history" to {
         CurrencyHistoryContent(CurrencyHistoryState(USD, today, history, null), {}, { _, _ -> null }, {}, {})
@@ -131,6 +137,28 @@ private fun CalcPreview(keys: List<CalcKey>) {
     val expression = keys.fold(CalcExpression()) { acc, key -> acc.press(key) }
     CurrencyCalculatorContent(
         buildCalculatorState(calcRates, expression, USD, today),
+        onBack = {}, onKey = {}, onSelect = {},
+    )
+}
+
+private val ardshinQuotes = BankQuotes(
+    bank = Bank.ARDSHINBANK,
+    type = BankRateType.NONCASH,
+    date = today.minus(DatePeriod(days = 1)),
+    sell = mapOf(USD to FixedDecimal.parse("391"), EUR to FixedDecimal.parse("431"), GEL to FixedDecimal.parse("148")),
+)
+
+/** The calculator on USD with the Ardshinbank sell rates; JPY has no bank quote and stays on the official rate. */
+@Composable
+private fun CalcBankPreview(keys: List<CalcKey>) {
+    val expression = keys.fold(CalcExpression()) { acc, key -> acc.press(key) }
+    val options = listOf(
+        CalcSourceOptionUi(CalcRateSource.Cba, "ЦБ Армении", "официальный курс", checked = false),
+        CalcSourceOptionUi(CalcRateSource.Bank(Bank.ARDSHINBANK), "Ардшинбанк", "безналичный · с сайта банка", checked = true),
+        CalcSourceOptionUi(CalcRateSource.Bank(Bank.IDBANK), "IDBank", "карточный · rate.am", checked = false),
+    )
+    CurrencyCalculatorContent(
+        buildCalculatorState(calcRates, expression, USD, today, ardshinQuotes, CalcRateSource.Bank(Bank.ARDSHINBANK), options),
         onBack = {}, onKey = {}, onSelect = {},
     )
 }

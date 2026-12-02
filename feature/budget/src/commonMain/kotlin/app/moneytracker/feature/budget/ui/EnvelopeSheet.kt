@@ -287,6 +287,8 @@ private fun ColumnScope.SpentTab(envelope: EnvelopeUi, state: BudgetUiState.Read
                 amount = -line.amount,
                 amountKind = AmountKind.Expense,
                 onClick = {},
+                secondaryAmount = state.names.operations[line.operationId]?.purchase,
+                secondaryPrefix = "из",
                 dense = true,
             )
         }

@@ -8,7 +8,13 @@ import app.moneytracker.core.database.databaseModule
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.OperationId
+import app.moneytracker.core.model.account.AccountId
+import app.moneytracker.core.rates.AmountPrefill
+import app.moneytracker.core.rates.BankRatesRefresher
+import app.moneytracker.core.rates.BankRefreshResult
 import app.moneytracker.core.rates.Conversion
+import app.moneytracker.core.rates.PrefillDirection
+import app.moneytracker.core.rates.PrefillResult
 import app.moneytracker.core.rates.RateConverter
 import app.moneytracker.core.rates.RateTable
 import app.moneytracker.feature.operations.deletion.di.deletionModule
@@ -45,6 +51,19 @@ class EntryModuleTest {
 
                     override suspend fun table(currencies: Set<CurrencyCode>, until: LocalDate): RateTable =
                         throw UnsupportedOperationException("not used by the entry screen")
+                }
+            }
+            single<AmountPrefill> {
+                object : AmountPrefill {
+                    override suspend fun prefill(accountId: AccountId, original: Money, date: LocalDate, direction: PrefillDirection): PrefillResult =
+                        PrefillResult.MissingRate(original.currency, date)
+                }
+            }
+            single<BankRatesRefresher> {
+                object : BankRatesRefresher {
+                    override suspend fun refresh(): BankRefreshResult = BankRefreshResult.NothingToTrack
+
+                    override suspend fun refreshIfStale(): BankRefreshResult = BankRefreshResult.NothingToTrack
                 }
             }
         }

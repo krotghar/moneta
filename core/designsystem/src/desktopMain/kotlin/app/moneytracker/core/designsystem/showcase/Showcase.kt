@@ -331,6 +331,11 @@ private fun AmountFieldSection() {
         "193 750", "֏ AMD", "Зачислить на «Карта Ameria»", compact = true, focused = true,
         hint = "По курсу дня вышло бы 194\u2009\u2060100\u00A0֏ — разница 350\u00A0֏",
     )
+    Caption("Валюта покупки — чип в поле")
+    AmountField(
+        "25", "$ USD", "Сумма в чеке", labelEnd = "на чеке, в валюте покупки", kind = AmountFieldKind.Expense, compact = true,
+        currencyContent = { MtFilterChip("$ USD", selected = false, onClick = {}, dropdown = true) },
+    )
     Caption("Ошибка")
     AmountField("0", "֏ AMD", "Сумма расхода", kind = AmountFieldKind.Expense, error = true, hint = "Введите сумму больше нуля")
 }

@@ -287,6 +287,7 @@ private fun EntryForm(
     modifier: Modifier,
     showDelete: Boolean,
 ) {
+    var currencySheet by remember { mutableStateOf(false) }
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
         verticalArrangement = Arrangement.spacedBy(Spacing.space3),
@@ -295,15 +296,23 @@ private fun EntryForm(
         if (state.isFx) {
             EntryFxContent(state, viewModel)
         } else {
-            AmountField(
-                value = state.from.value,
-                currency = state.from.currency,
-                label = state.from.label,
-                labelEnd = state.from.labelEnd,
-                kind = state.from.kind,
-                showCaret = state.keypadVisible,
-                modifier = Modifier.clickable { viewModel.openKeypad() },
-            )
+            val foreign = state.foreign
+            if (foreign != null) {
+                EntryCurrencyContent(state, foreign, viewModel, onPickCurrency = { currencySheet = true })
+            } else {
+                AmountField(
+                    value = state.from.value,
+                    currency = state.from.currency,
+                    label = state.from.label,
+                    labelEnd = state.from.labelEnd,
+                    kind = state.from.kind,
+                    showCaret = state.keypadVisible,
+                    modifier = Modifier.clickable { viewModel.openKeypad() },
+                    currencyContent = state.currencyChip?.let { chip ->
+                        { MtFilterChip(chip.label, selected = false, onClick = { currencySheet = true }, dropdown = true) }
+                    },
+                )
+            }
             if (state.kind == EntryKind.Transfer) {
                 Text("Откуда", style = MoneyTrackerTheme.typography.labelMedium, color = MoneyTrackerTheme.colors.onSurfaceVariant)
                 AccountChips(state.fromAccounts, viewModel::selectAccount)
@@ -348,6 +357,7 @@ private fun EntryForm(
         }
         if (showDelete) DeleteOperationButton(viewModel::delete, Modifier.offset(x = (-12).dp))
     }
+    if (currencySheet) CurrencySheet(state.currencySheet, onPick = viewModel::selectCurrency, onDismiss = { currencySheet = false })
 }
 
 @Composable
