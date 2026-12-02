@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import app.moneytracker.core.designsystem.component.AmountField
 import app.moneytracker.core.designsystem.component.MtFilterChip
 import app.moneytracker.core.designsystem.component.RateLine
@@ -26,6 +27,7 @@ import app.moneytracker.feature.operations.entry.logic.AmountSlot
 @Composable
 internal fun ColumnScope.EntryFxContent(state: EntryUiState.Ready, viewModel: EntryViewModel) {
     val to = requireNotNull(state.to)
+    val focusManager = LocalFocusManager.current
     AmountField(
         value = state.from.value,
         currency = state.from.currency,
@@ -35,7 +37,10 @@ internal fun ColumnScope.EntryFxContent(state: EntryUiState.Ready, viewModel: En
         compact = true,
         focused = state.keypadVisible && state.focused == AmountSlot.From,
         showCaret = state.keypadVisible && state.focused == AmountSlot.From,
-        modifier = Modifier.clickable { viewModel.focus(AmountSlot.From) },
+        modifier = Modifier.clickable {
+            focusManager.clearFocus()
+            viewModel.focus(AmountSlot.From)
+        },
         labelContent = { AccountDropdown(state.from.label, state.fromAccountName, state.fromAccounts, viewModel::selectAccount) },
     )
     RateLine(text = state.rateText.orEmpty(), onSwap = viewModel::swapAccounts)
@@ -49,7 +54,10 @@ internal fun ColumnScope.EntryFxContent(state: EntryUiState.Ready, viewModel: En
         focused = state.keypadVisible && state.focused == AmountSlot.To,
         showCaret = state.keypadVisible && state.focused == AmountSlot.To,
         hint = state.dayHint,
-        modifier = Modifier.clickable { viewModel.focus(AmountSlot.To) },
+        modifier = Modifier.clickable {
+            focusManager.clearFocus()
+            viewModel.focus(AmountSlot.To)
+        },
         labelContent = { AccountDropdown(to.label, state.toAccountName, state.toAccounts, viewModel::selectToAccount) },
     )
 }

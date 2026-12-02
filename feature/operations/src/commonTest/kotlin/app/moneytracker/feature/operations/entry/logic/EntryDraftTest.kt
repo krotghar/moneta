@@ -329,6 +329,20 @@ class EntryDraftTest {
         assertNull(actual)
     }
 
+    @Test
+    fun `WHEN income with a payee turned into draft and back EXPECT payee kept`() {
+        // Prepare
+        val operation = Operation(OperationId(Uuid.parse("00000000-0000-0000-0000-000000000075")), date, incomeInput.details, null, emptySet(), null, null, null, meta)
+        val expected = payeeId
+
+        // Do
+        val details = (EntryDraft.fromOperation(operation, accounts)?.toInput(accounts, isEdit = true) as EntryResult.Valid).input.details
+        val actual = (details as OperationDetails.Income).payeeId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     private fun foreignOperation(id: String, details: OperationDetails) =
         Operation(OperationId(Uuid.parse(id)), date, details, null, emptySet(), null, null, null, meta)
 

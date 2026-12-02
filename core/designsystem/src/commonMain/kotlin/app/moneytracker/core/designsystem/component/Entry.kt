@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.VisualTransformation
 import app.moneytracker.core.designsystem.format.toInputAmountText
@@ -530,6 +531,7 @@ fun TextInputField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     isError: Boolean = false,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     val colors = MoneyTrackerTheme.colors
     val interaction = remember { MutableInteractionSource() }
@@ -543,6 +545,7 @@ fun TextInputField(
                 singleLine = true,
                 visualTransformation = visualTransformation,
                 keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
                 textStyle = FieldTextStyle().copy(color = colors.onSurface),
                 cursorBrush = SolidColor(colors.primary),
                 interactionSource = interaction,

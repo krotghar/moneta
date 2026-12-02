@@ -68,6 +68,7 @@ internal object EntryUiMapper {
         today: LocalDate,
         keypadVisible: Boolean,
         prefill: PrefillState = PrefillState.Idle,
+        accountsExpanded: Boolean = false,
     ): EntryUiState.Ready {
         val from = data.accounts.firstOrNull { it.id == draft.accountId }
         val to = if (draft.kind == EntryKind.Transfer) data.accounts.firstOrNull { it.id == draft.toAccountId } else null
@@ -75,6 +76,13 @@ internal object EntryUiMapper {
         val mode = CategoryRule.modeFor(draft.kind, from, to)
         val keep = setOfNotNull(draft.accountId, draft.toAccountId)
         val ordered = EntryDefaults.orderedAccounts(data.accounts, data.operations, keep)
+        val budgetOnly = draft.kind != EntryKind.Transfer && !accountsExpanded && ordered.any { it.inBudget } && ordered.any { !it.inBudget }
+        val rowAccounts = when {
+            budgetOnly -> ordered.filter { it.inBudget || it.id == draft.accountId }
+            draft.kind == EntryKind.Transfer -> ordered
+            else -> ordered.sortedBy { !it.inBudget }
+        }
+        val showMoreAccounts = budgetOnly && ordered.any { !it.inBudget && it.id != draft.accountId }
         val fromMinorDigits = from?.let { CurrencyMinorUnits.of(it.currency) } ?: 0
         val toMinorDigits = to?.let { CurrencyMinorUnits.of(it.currency) } ?: 0
         val toMoney = to?.let { (draft.toAmount.evaluate(toMinorDigits) as? AmountResult.Value)?.let { v -> Money(v.minor, to.currency) } }
@@ -95,7 +103,7 @@ internal object EntryUiMapper {
             to = to?.takeIf { isFx }?.let { toField(draft.toAmount, it) },
             focused = if (isFx || foreign != null) draft.focusedField else AmountSlot.From,
             keypadVisible = keypadVisible,
-            fromAccounts = ordered.map { chip(it, it.id == draft.accountId) },
+            fromAccounts = rowAccounts.map { chip(it, it.id == draft.accountId) },
             toAccounts = ordered.map { chip(it, it.id == draft.toAccountId) },
             fromAccountName = from?.name.orEmpty(),
             toAccountName = to?.name.orEmpty(),
@@ -106,13 +114,14 @@ internal object EntryUiMapper {
             selectedCategoryKey = selectedKey(draft, mode),
             refundNote = refundNote(draft, data, mode),
             selectedCategoryId = if (mode == CategoryMode.None) null else draft.categoryId,
-            showPayee = draft.kind != EntryKind.Transfer,
+            showPayee = draft.kind == EntryKind.Expense,
             payeeName = data.payees.firstOrNull { it.id == draft.payeeId }?.name.orEmpty(),
             hasPayee = draft.payeeId != null,
             showTags = TAGS_ON_ENTRY,
             tagIds = draft.tagIds,
             tagLabels = data.tags.filter { it.id in draft.tagIds }.map { TagLabel(it.name, tagColorOf(it.id)) },
             comment = draft.comment,
+            showMoreAccounts = showMoreAccounts,
             currencyChip = if (hasChip) CurrencyChipUi(currencyLabel(draft.currency ?: requireNotNull(from).currency)) else null,
             foreign = foreign,
             currencySheet = if (hasChip) {
@@ -141,7 +150,7 @@ internal object EntryUiMapper {
         val accountField = AmountFieldUi(
             if (income) "Придёт на счёт" else "Спишется со счёта",
             if (income) "сверьте с выпиской" else "сверьте с SMS банка",
-            draft.toAmount.display,
+            if (draft.toAmount == AmountExpression()) "" else draft.toAmount.display,
             currencyLabel(account.currency),
             AmountFieldKind.Neutral,
         )

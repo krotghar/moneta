@@ -990,7 +990,7 @@ class EntryViewModelTest {
         viewModel.selectCurrency(USD)
         listOf(2, 5).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
         advanceUntilIdle()
-        val expected = Pair("0", "Ищем курс…")
+        val expected = Pair("", "Ищем курс…")
 
         // Do
         viewModel.onKey(KeypadKey.Digit(0))
@@ -1016,7 +1016,7 @@ class EntryViewModelTest {
         advanceUntilIdle()
         viewModel.selectCurrency(USD)
         listOf(2, 5).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
-        val expected = Pair("0", "Ищем курс…")
+        val expected = Pair("", "Ищем курс…")
 
         // Do
         advanceTimeBy(450)
@@ -1120,5 +1120,135 @@ class EntryViewModelTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the comment takes the focus on a new operation EXPECT keypad hidden`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.onCommentFocus(true)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).keypadVisible
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN the keypad is opened after the comment focus EXPECT keypad visible again`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.onCommentFocus(true)
+
+        // Do
+        viewModel.openKeypad()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).keypadVisible
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN the comment loses the focus EXPECT keypad unchanged`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.onCommentFocus(false)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).keypadVisible
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN accounts row is not expanded EXPECT only budget accounts in the row`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        accounts.create(depositInput)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf("Card")
+
+        // Do
+        val actual = (viewModel.state.value as EntryUiState.Ready).fromAccounts.map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the accounts row is expanded EXPECT off-budget accounts in the row`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        accounts.create(depositInput)
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf("Card", "Deposit")
+
+        // Do
+        viewModel.expandAccounts()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).fromAccounts.map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an expense with a payee is switched to income and saved EXPECT no payee`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val shop = payees.create("Shop")
+        val viewModel = EntryViewModel(null, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.applyPayee(PayeePick(shop, "Shop", null))
+        viewModel.setKind(EntryKind.Income)
+        listOf(5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = (operations.observeOperations().first().single().details as OperationDetails.Income).payeeId
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN an income with a payee is switched to expense and back EXPECT its payee kept`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val shop = payees.create("Shop")
+        val id = operations.create(OperationInput(today, OperationDetails.Income(card, 50_000, null, shop), null, emptySet()))
+        val viewModel = EntryViewModel(id, operations, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.setKind(EntryKind.Expense)
+        viewModel.setKind(EntryKind.Income)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = (operations.observeOperation(id).first()?.details as OperationDetails.Income).payeeId
+
+        // Check
+        assertEquals(shop, actual)
     }
 }

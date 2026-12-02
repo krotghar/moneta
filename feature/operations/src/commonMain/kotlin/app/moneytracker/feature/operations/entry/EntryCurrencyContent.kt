@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -57,6 +58,7 @@ internal fun ColumnScope.EntryCurrencyContent(
     onPickCurrency: () -> Unit,
 ) {
     val original = foreign.original
+    val focusManager = LocalFocusManager.current
     AmountField(
         value = original.value,
         currency = original.currency,
@@ -66,7 +68,10 @@ internal fun ColumnScope.EntryCurrencyContent(
         compact = true,
         focused = state.keypadVisible && state.focused == AmountSlot.From,
         showCaret = state.keypadVisible && state.focused == AmountSlot.From,
-        modifier = Modifier.clickable { viewModel.focus(AmountSlot.From) },
+        modifier = Modifier.clickable {
+            focusManager.clearFocus()
+            viewModel.focus(AmountSlot.From)
+        },
         currencyContent = state.currencyChip?.let { chip ->
             { MtFilterChip(chip.label, selected = false, onClick = onPickCurrency, dropdown = true) }
         },
@@ -82,7 +87,10 @@ internal fun ColumnScope.EntryCurrencyContent(
         compact = true,
         focused = state.keypadVisible && state.focused == AmountSlot.To,
         showCaret = state.keypadVisible && state.focused == AmountSlot.To,
-        modifier = Modifier.clickable { viewModel.focus(AmountSlot.To) },
+        modifier = Modifier.clickable {
+            focusManager.clearFocus()
+            viewModel.focus(AmountSlot.To)
+        },
     )
 }
 

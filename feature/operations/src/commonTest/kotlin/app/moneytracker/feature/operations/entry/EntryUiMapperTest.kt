@@ -47,6 +47,10 @@ private val USD = CurrencyCode("USD")
 private val cashId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000012"))
 private val cash = Account(cashId, "Cash", AccountType.CASH, AMD, true, false, Money(0, AMD), date, null, null, meta)
 private val cashData = data.copy(accounts = listOf(card, cash))
+private val depositId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000013"))
+private val deposit = Account(depositId, "Deposit", AccountType.DEPOSIT, AMD, false, false, Money(0, AMD), date, null, null, meta)
+private val mixedData = data.copy(accounts = listOf(card, deposit))
+private val offBudgetCard = card.copy(inBudget = false)
 private val foreignExpenseDraft = EntryDraft.empty(date, cardId, null).copy(
     amount = AmountExpression.ofMinor(2_500, 2),
     currency = USD,
@@ -80,6 +84,117 @@ class EntryUiMapperTest {
 
         // Check
         assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN there are budget and off-budget accounts EXPECT only budget ones and the more chip`() {
+        // Prepare
+        val expected = Pair(listOf("Card"), true)
+
+        // Do
+        val ready = EntryUiMapper.ready(EntryDraft.empty(date, cardId, null), mixedData, false, null, date, true)
+        val actual = Pair(ready.fromAccounts.map { it.name }, ready.showMoreAccounts)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an off-budget account is selected EXPECT it in the row and no more chip`() {
+        // Prepare
+        val expected = Pair(listOf("Card", "Deposit"), false)
+
+        // Do
+        val ready = EntryUiMapper.ready(EntryDraft.empty(date, depositId, null), mixedData, false, null, date, true)
+        val actual = Pair(ready.fromAccounts.map { it.name }, ready.showMoreAccounts)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the row is expanded EXPECT all accounts and no more chip`() {
+        // Prepare
+        val expected = Pair(listOf("Card", "Deposit"), false)
+
+        // Do
+        val ready = EntryUiMapper.ready(EntryDraft.empty(date, cardId, null), mixedData, false, null, date, true, accountsExpanded = true)
+        val actual = Pair(ready.fromAccounts.map { it.name }, ready.showMoreAccounts)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the row is expanded EXPECT off-budget accounts after the budget ones`() {
+        // Prepare
+        val expected = listOf("Card", "Cash", "Aaa")
+        val withCash = data.copy(accounts = listOf(deposit.copy(name = "Aaa"), card, cash))
+
+        // Do
+        val ready = EntryUiMapper.ready(EntryDraft.empty(date, cardId, null), withCash, false, null, date, true, accountsExpanded = true)
+        val actual = ready.fromAccounts.map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account amount is not known yet EXPECT an empty field`() {
+        // Prepare
+        val draft = foreignExpenseDraft.copy(toAmount = AmountExpression(), conversionSource = null)
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, data, false, null, date, true).foreign?.account?.value
+
+        // Check
+        assertEquals("", actual)
+    }
+
+    @Test
+    fun `WHEN no account is in the budget EXPECT all accounts and no more chip`() {
+        // Prepare
+        val expected = Pair(listOf("Card", "Deposit"), false)
+        val noBudget = data.copy(accounts = listOf(offBudgetCard, deposit))
+
+        // Do
+        val ready = EntryUiMapper.ready(EntryDraft.empty(date, cardId, null), noBudget, false, null, date, true)
+        val actual = Pair(ready.fromAccounts.map { it.name }, ready.showMoreAccounts)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the operation is a transfer EXPECT all accounts in both rows and no more chip`() {
+        // Prepare
+        val expected = Triple(listOf("Card", "Deposit"), listOf("Card", "Deposit"), false)
+        val draft = EntryDraft.empty(date, cardId, null).copy(kind = EntryKind.Transfer, toAccountId = depositId)
+
+        // Do
+        val ready = EntryUiMapper.ready(draft, mixedData, false, null, date, true)
+        val actual = Triple(ready.fromAccounts.map { it.name }, ready.toAccounts.map { it.name }, ready.showMoreAccounts)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the operation is an income EXPECT no payee field`() {
+        // Do
+        val actual = EntryUiMapper.ready(incomeDraft, data, false, null, date, true).showPayee
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN the operation is an expense EXPECT the payee field`() {
+        // Do
+        val actual = EntryUiMapper.ready(EntryDraft.empty(date, cardId, null), data, false, null, date, true).showPayee
+
+        // Check
+        assertEquals(true, actual)
     }
 
     @Test

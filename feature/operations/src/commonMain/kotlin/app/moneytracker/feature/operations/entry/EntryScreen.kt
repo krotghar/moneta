@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -41,6 +43,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -192,14 +197,18 @@ private fun DeleteOperationButton(onClick: () -> Unit, modifier: Modifier = Modi
 
 /** Without the keypad: «Удалить операцию» on the left, the FAB «Сохранить» on the right. */
 @Composable
-private fun EntryBottomRow(onDelete: () -> Unit, onSave: (() -> Unit)?) {
+private fun EntryBottomRow(onDelete: (() -> Unit)?, onSave: (() -> Unit)?) {
     Row(
         Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.height(48.dp).offset(x = (-12).dp), contentAlignment = Alignment.CenterStart) {
-            DeleteOperationButton(onDelete)
+        if (onDelete != null) {
+            Box(Modifier.height(48.dp).offset(x = (-12).dp), contentAlignment = Alignment.CenterStart) {
+                DeleteOperationButton(onDelete)
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
         }
         if (onSave != null) MtExtendedFab("Сохранить", onSave, icon = "check")
     }
@@ -236,43 +245,35 @@ private fun ColumnScope.ReadyContent(
     // window, not by the space left here: the system keyboard of the comment field must not switch the layout.
     val window = LocalWindowInfo.current.containerSize
     val windowHeight = with(LocalDensity.current) { window.height.toDp() }
-    Box(Modifier.fillMaxWidth().weight(1f)) {
-        if (!state.keypadVisible) {
-            Column(Modifier.fillMaxSize()) {
-                header()
-                EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f), showDelete = false)
-                SnackbarHost(snackbar)
-                EntryBottomRow(onDelete = viewModel::delete, onSave = viewModel::save)
-            }
-        } else if (window.width > window.height && windowHeight < LANDSCAPE_MAX_HEIGHT) {
-            Row(Modifier.fillMaxSize()) {
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    header()
-                    EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f), showDelete = state.isEdit)
-                    SnackbarHost(snackbar)
-                }
-                Box(
-                    Modifier
-                        .width(LANDSCAPE_KEYPAD_WIDTH)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(topStart = Radius.xl, bottomStart = Radius.xl))
-                        .background(MoneyTrackerTheme.colors.surfaceContainerLow)
-                        .padding(Spacing.space3),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Keypad(onKey = viewModel::onKey, onDone = viewModel::save, onClear = viewModel::clearAmount)
-                }
-            }
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                header()
-                EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f), showDelete = state.isEdit)
-                SnackbarHost(snackbar)
+    val landscape = window.width > window.height && windowHeight < LANDSCAPE_MAX_HEIGHT
+    // One layout for every state: the form stays at the same place of the composition, so a switch of the keypad
+    // (the comment takes the focus) does not recreate it and its focus, scroll and sheets survive.
+    Row(Modifier.fillMaxWidth().weight(1f)) {
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            header()
+            EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f), showDelete = state.keypadVisible && state.isEdit)
+            SnackbarHost(snackbar)
+            if (!state.keypadVisible) {
+                EntryBottomRow(onDelete = if (state.isEdit) viewModel::delete else null, onSave = viewModel::save)
+            } else if (!landscape) {
                 Column(
                     Modifier.fillMaxWidth().clip(MtShapes.sheet).background(MoneyTrackerTheme.colors.surfaceContainerLow).padding(Spacing.space3),
                 ) {
                     Keypad(onKey = viewModel::onKey, onDone = viewModel::save, onClear = viewModel::clearAmount)
                 }
+            }
+        }
+        if (state.keypadVisible && landscape) {
+            Box(
+                Modifier
+                    .width(LANDSCAPE_KEYPAD_WIDTH)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(topStart = Radius.xl, bottomStart = Radius.xl))
+                    .background(MoneyTrackerTheme.colors.surfaceContainerLow)
+                    .padding(Spacing.space3),
+                contentAlignment = Alignment.Center,
+            ) {
+                Keypad(onKey = viewModel::onKey, onDone = viewModel::save, onClear = viewModel::clearAmount)
             }
         }
     }
@@ -288,6 +289,7 @@ private fun EntryForm(
     showDelete: Boolean,
 ) {
     var currencySheet by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
         verticalArrangement = Arrangement.spacedBy(Spacing.space3),
@@ -307,7 +309,10 @@ private fun EntryForm(
                     labelEnd = state.from.labelEnd,
                     kind = state.from.kind,
                     showCaret = state.keypadVisible,
-                    modifier = Modifier.clickable { viewModel.openKeypad() },
+                    modifier = Modifier.clickable {
+                        focusManager.clearFocus()
+                        viewModel.openKeypad()
+                    },
                     currencyContent = state.currencyChip?.let { chip ->
                         { MtFilterChip(chip.label, selected = false, onClick = { currencySheet = true }, dropdown = true) }
                     },
@@ -324,7 +329,7 @@ private fun EntryForm(
                     color = MoneyTrackerTheme.colors.onSurfaceVariant,
                 )
             } else {
-                AccountChips(state.fromAccounts, viewModel::selectAccount)
+                AccountChips(state.fromAccounts, viewModel::selectAccount, state.showMoreAccounts, viewModel::expandAccounts)
             }
         }
         if (state.categoryMode != CategoryMode.None) {
@@ -353,7 +358,15 @@ private fun EntryForm(
                 LinkField("storefront", state.payeeName, onClick = { onOpenPage(EntryPage.Payee) }, placeholder = "Получатель", hint = "из последних")
             }
             if (state.showTags) TagsField(state.tagLabels, onClick = { onOpenPage(EntryPage.Tags) })
-            TextInputField("notes", state.comment, viewModel::setComment, placeholder = "Комментарий")
+            TextInputField(
+                "notes",
+                state.comment,
+                viewModel::setComment,
+                modifier = Modifier.onFocusChanged { viewModel.onCommentFocus(it.hasFocus) },
+                placeholder = "Комментарий",
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            )
         }
         if (showDelete) DeleteOperationButton(viewModel::delete, Modifier.offset(x = (-12).dp))
     }
@@ -361,11 +374,17 @@ private fun EntryForm(
 }
 
 @Composable
-internal fun AccountChips(accounts: List<AccountChipUi>, onSelect: (app.moneytracker.core.model.account.AccountId) -> Unit) {
+internal fun AccountChips(
+    accounts: List<AccountChipUi>,
+    onSelect: (app.moneytracker.core.model.account.AccountId) -> Unit,
+    showMore: Boolean = false,
+    onMore: () -> Unit = {},
+) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
         items(accounts, key = { it.id.value.toString() }) { account ->
             MtFilterChip(account.name, account.selected, onClick = { onSelect(account.id) }, leadingIcon = account.icon)
         }
+        if (showMore) item(key = "more") { MtFilterChip("Ещё", selected = false, onClick = onMore, leadingIcon = "add") }
     }
 }
 

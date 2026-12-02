@@ -14,6 +14,7 @@ import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.ConversionSource
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.operation.OperationId
+import app.moneytracker.core.model.payee.PayeeId
 import app.moneytracker.core.model.rate.Bank
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.CategoryRepository
@@ -112,6 +113,10 @@ internal class EntryViewModel(
     private val keypad = MutableStateFlow(operationId == null)
     private val prefillState = MutableStateFlow<PrefillState>(PrefillState.Idle)
     private val refreshTick = MutableStateFlow(0)
+    private val accountsExpanded = MutableStateFlow(false)
+
+    /** The payee of the loaded operation if it was an income: the only payee an income may keep (its field is hidden). */
+    private var loadedIncomePayee: PayeeId? = null
     private val refreshedBanks = mutableSetOf<Bank>()
     private var busy = false
 
@@ -148,7 +153,8 @@ internal class EntryViewModel(
             Snapshot(loadState, current, loaded, converted, keypadVisible)
         },
         prefillState,
-    ) { (loadState, current, loaded, converted, keypadVisible), prefill ->
+        accountsExpanded,
+    ) { (loadState, current, loaded, converted, keypadVisible), prefill, expanded ->
         when (loadState) {
             Load.Loading -> EntryUiState.Loading
             Load.NotFound -> EntryUiState.NotFound
@@ -157,7 +163,7 @@ internal class EntryViewModel(
                 if (current == null || loaded == null) {
                     EntryUiState.Loading
                 } else {
-                    EntryUiMapper.ready(current, loaded, operationId != null, converted, today(), keypadVisible, prefill)
+                    EntryUiMapper.ready(current, loaded, operationId != null, converted, today(), keypadVisible, prefill, expanded)
                 }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EntryUiState.Loading)
@@ -190,6 +196,7 @@ internal class EntryViewModel(
         if (existing == null) {
             load.value = Load.Unsupported
         } else {
+            loadedIncomePayee = existing.payeeId.takeIf { existing.kind == EntryKind.Income }
             draft.value = existing
             load.value = Load.Ready
         }
@@ -198,6 +205,7 @@ internal class EntryViewModel(
     fun setKind(kind: EntryKind) = change { old, loaded ->
         if (old.kind == kind) return@change old
         var next = old.copy(kind = kind, focusedField = AmountSlot.From)
+        if (kind == EntryKind.Income) next = next.copy(payeeId = loadedIncomePayee)
         if (old.currency != null) {
             next = when {
                 kind == EntryKind.Transfer -> next.withoutCurrency()
@@ -228,6 +236,16 @@ internal class EntryViewModel(
         } else {
             old.copy(toAmount = old.toAmount.cleared()).withTypedAccountAmount(old, loaded)
         }
+    }
+
+    /** «Ещё» on the account row: the non-budget accounts join the row. */
+    fun expandAccounts() {
+        accountsExpanded.value = true
+    }
+
+    /** A field of text takes the focus: the system keyboard comes, the keypad of amounts goes. */
+    fun onCommentFocus(focused: Boolean) {
+        if (focused) keypad.value = false
     }
 
     fun openKeypad() {
