@@ -146,6 +146,8 @@ data class MappedRecurring(
     val comment: String?,
     val rule: RecurrenceRule,
     val zenChanged: Instant,
+    /** The day after the last occurrence Zenmoney already processed; computed, not part of the LWW comparison. */
+    val trackFrom: LocalDate? = null,
 )
 
 data class MappedSkip(

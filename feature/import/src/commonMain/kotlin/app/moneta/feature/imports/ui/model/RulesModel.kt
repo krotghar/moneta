@@ -1,9 +1,11 @@
 package app.moneta.feature.imports.ui.model
 
 import app.moneta.core.designsystem.component.AmountKind
+import app.moneta.core.designsystem.format.RecurrenceText
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationKind
+import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.feature.imports.ui.text.ImportTexts
 import app.moneta.feature.imports.ui.text.pluralRu
 import app.moneta.imports.zenmoney.model.RecurringCandidate
@@ -29,7 +31,7 @@ internal fun ruleRow(candidate: RecurringCandidate, checked: Boolean): RuleRow {
     val title = candidate.categoryName ?: candidate.payeeName ?: kindTitle(candidate.kind)
     val payeeInSubtitle = if (fromCategory) candidate.payeeName else null
     val subtitle = listOfNotNull(
-        schedule(candidate.unit, candidate.step, candidate.startDate),
+        schedule(candidate.unit, candidate.step, candidate.startDate, candidate.weekdays),
         candidate.accountName,
         payeeInSubtitle,
     ).joinToString(" · ")
@@ -55,7 +57,14 @@ private fun kindTitle(kind: OperationKind): String = when (kind) {
     OperationKind.DEBT -> "Долг"
 }
 
-internal fun schedule(unit: PeriodUnit, step: Int, startDate: LocalDate): String = when (unit) {
+internal fun schedule(
+    unit: PeriodUnit,
+    step: Int,
+    startDate: LocalDate,
+    weekdays: Set<DayOfWeek> = emptySet(),
+): String = if (unit == PeriodUnit.WEEK && weekdays.size > 1) {
+    RecurrenceText.describe(RecurrenceRule(startDate, null, unit, step, weekdays))
+} else when (unit) {
     PeriodUnit.DAY -> if (step == 1) "каждый день" else "раз в $step дн."
     PeriodUnit.WEEK -> if (step == 1) {
         "${weekdayEvery(startDate.dayOfWeek)} ${weekdayAccusative(startDate.dayOfWeek)}"

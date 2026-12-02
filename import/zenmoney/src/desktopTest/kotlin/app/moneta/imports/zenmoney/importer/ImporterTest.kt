@@ -25,6 +25,7 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.RecurringPlan
 import app.moneta.core.model.tag.TagInput
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BudgetRepository
@@ -1309,6 +1310,56 @@ class ImporterTest {
         // Do
         runImport()
         val actual = recurring.findByExternalRef(zenRef("rem-rent"))?.comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN recurring rule imported again unchanged EXPECT it reported unchanged`() = runTest {
+        // Prepare
+        mapped = baseImport.copy(recurring = listOf(rentRecurring.copy(trackFrom = LocalDate(2026, 12, 2))))
+        runImport()
+        now = importTime + 1.hours
+        val expected = 1
+
+        // Do
+        val actual = runImport().entities.getValue(EntityKind.RECURRING).unchanged
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN markers move back on repeated import EXPECT track from not decreased`() = runTest {
+        // Prepare
+        mapped = baseImport.copy(recurring = listOf(rentRecurring.copy(trackFrom = LocalDate(2026, 12, 2))))
+        runImport()
+        now = importTime + 1.hours
+        mapped = baseImport.copy(recurring = listOf(rentRecurring.copy(trackFrom = LocalDate(2026, 11, 2))))
+        val expected = LocalDate(2026, 12, 2)
+
+        // Do
+        runImport()
+        val actual = recurring.findByExternalRef(zenRef("rem-rent"))?.trackFrom
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new processed marker moves track from EXPECT overdue occurrence no longer expected`() = runTest {
+        // Prepare
+        mapped = baseImport.copy(recurring = listOf(rentRecurring.copy(trackFrom = LocalDate(2026, 12, 2))))
+        runImport()
+        now = importTime + 1.hours
+        mapped = baseImport.copy(recurring = listOf(rentRecurring.copy(trackFrom = LocalDate(2027, 1, 2))))
+        val expected = emptyList<LocalDate>()
+
+        // Do
+        runImport()
+        val rule = assertNotNull(recurring.findByExternalRef(zenRef("rem-rent")))
+        val actual = RecurringPlan.expected(listOf(rule), emptySet(), LocalDate(2027, 1, 20)).map { it.date }
 
         // Check
         assertEquals(expected, actual)

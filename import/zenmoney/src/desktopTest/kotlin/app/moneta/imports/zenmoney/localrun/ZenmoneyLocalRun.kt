@@ -2,6 +2,7 @@ package app.moneta.imports.zenmoney.localrun
 
 import app.moneta.core.database.DesktopDatabasePlatform
 import app.moneta.core.database.databaseModule
+import app.moneta.core.model.recurring.RecurringPlan
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.core.model.repository.CategoryRepository
@@ -20,7 +21,10 @@ import app.moneta.imports.zenmoney.model.ZenmoneyToken
 import app.moneta.imports.zenmoney.rates.UnavailableHistoricalRates
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import java.io.File
@@ -91,6 +95,7 @@ class ZenmoneyLocalRun {
                 lateinit var report: ImportReport
                 val time = measureTime { report = importer.import(diff, allRules) {} }
                 print(run, report, time.inWholeMilliseconds)
+                printRecurring(run, koin.get<RecurringOperationRepository>(), clock.now())
                 if (run == 2) {
                     val createdOnRepeat = report.entities.values.sumOf { it.created }
                     println("LOCALRUN repeat createdTotal=$createdOnRepeat")
@@ -100,6 +105,16 @@ class ZenmoneyLocalRun {
         } finally {
             application.close()
         }
+    }
+
+    private suspend fun printRecurring(run: Int, repository: RecurringOperationRepository, now: Instant) {
+        val today = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val rules = repository.observeRecurringOperations().first()
+        val expected = RecurringPlan.expected(rules, repository.observeHandled().first(), today)
+        println(
+            "LOCALRUN run=$run recurring rules=${rules.size} trackFrom=${rules.count { it.trackFrom != null }} " +
+                "expectedOverdue=${expected.count { it.date < today }}",
+        )
     }
 
     private suspend fun loadDiff(dumpPath: String?, tokenPath: String?): ZenmoneyDiff {

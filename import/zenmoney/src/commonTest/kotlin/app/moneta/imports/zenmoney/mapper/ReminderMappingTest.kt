@@ -9,17 +9,22 @@ import app.moneta.imports.zenmoney.dto.ZenAccount
 import app.moneta.imports.zenmoney.dto.ZenAmount
 import app.moneta.imports.zenmoney.dto.ZenInstrument
 import app.moneta.imports.zenmoney.dto.ZenReminder
+import app.moneta.imports.zenmoney.dto.ZenReminderMarker
 import app.moneta.imports.zenmoney.dto.ZenUser
 import app.moneta.imports.zenmoney.dto.ZenmoneyDiff
 import app.moneta.imports.zenmoney.model.EntityKind
+import app.moneta.imports.zenmoney.model.ImportWarning
+import app.moneta.imports.zenmoney.model.ImportWarningKind
 import app.moneta.imports.zenmoney.model.MappedDetails
 import app.moneta.imports.zenmoney.model.MappedRecurring
 import app.moneta.imports.zenmoney.model.MappedSkip
 import app.moneta.imports.zenmoney.model.RecurringCandidate
 import app.moneta.imports.zenmoney.model.SkipReason
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Instant
 
 private val RUB = CurrencyCode("RUB")
@@ -164,5 +169,80 @@ class ReminderMappingTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN day step 7 points 0 and 3 EXPECT week rule with two weekdays`() {
+        // Prepare
+        val reminder = monthlyReminder.copy(interval = "day", step = 7, points = listOf(0, 3), startDate = "2026-01-05", endDate = null)
+        val diff = baseDiff.copy(reminder = listOf(reminder))
+        val expected = RecurrenceRule(
+            LocalDate(2026, 1, 5), null, PeriodUnit.WEEK, 1, setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY),
+        )
+
+        // Do
+        val actual = mapper.map(diff, setOf("rem-monthly"), today).recurring.single().rule
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN month points nonzero EXPECT warning and rule by start date`() {
+        // Prepare
+        val diff = baseDiff.copy(reminder = listOf(monthlyReminder.copy(points = listOf(2))))
+        val expected = Pair(ImportWarning(ImportWarningKind.REMINDER_POINTS_IGNORED, 1), RecurrenceRule(LocalDate(2024, 1, 31), LocalDate(2025, 1, 31), PeriodUnit.MONTH, 1))
+
+        // Do
+        val result = mapper.map(diff, setOf("rem-monthly"), today)
+        val actual = Pair(result.warnings.single(), result.recurring.single().rule)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN processed markers EXPECT trackFrom day after last`() {
+        // Prepare
+        val markers = listOf(
+            ZenReminderMarker("m1", "rem-monthly", "processed", "2024-03-01"),
+            ZenReminderMarker("m2", "rem-monthly", "deleted", "2024-04-30"),
+            ZenReminderMarker("m3", "rem-monthly", "planned", "2024-08-31"),
+        )
+        val diff = baseDiff.copy(reminder = listOf(monthlyReminder), reminderMarker = markers)
+        val expected = LocalDate(2024, 5, 1)
+
+        // Do
+        val actual = mapper.map(diff, setOf("rem-monthly"), today).recurring.single().trackFrom
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN marker is before rule date EXPECT that occurrence still expected`() {
+        // Prepare
+        val reminder = monthlyReminder.copy(startDate = "2024-09-01", endDate = null)
+        val markers = listOf(ZenReminderMarker("m1", "rem-monthly", "processed", "2024-08-31"))
+        val diff = baseDiff.copy(reminder = listOf(reminder), reminderMarker = markers)
+
+        // Do
+        val actual = mapper.map(diff, setOf("rem-monthly"), today).recurring.single().trackFrom
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN only planned markers EXPECT trackFrom null`() {
+        // Prepare
+        val markers = listOf(ZenReminderMarker("m1", "rem-monthly", "planned", "2024-03-01"))
+        val diff = baseDiff.copy(reminder = listOf(monthlyReminder), reminderMarker = markers)
+
+        // Do
+        val actual = mapper.map(diff, setOf("rem-monthly"), today).recurring.single().trackFrom
+
+        // Check
+        assertNull(actual)
     }
 }

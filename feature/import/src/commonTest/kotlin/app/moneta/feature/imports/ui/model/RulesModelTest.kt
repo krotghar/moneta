@@ -6,6 +6,7 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.imports.zenmoney.model.RecurringCandidate
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -114,6 +115,18 @@ class RulesModelTest {
 
         // Do
         val actual = PeriodUnit.entries.mapIndexed { index, unit -> schedule(unit, 1, starts[index]) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN weekly schedule has several weekdays EXPECT phrase with the weekdays`() {
+        // Prepare
+        val expected = "каждую неделю, пн и чт"
+
+        // Do
+        val actual = schedule(PeriodUnit.WEEK, 1, monday, setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY))
 
         // Check
         assertEquals(expected, actual)

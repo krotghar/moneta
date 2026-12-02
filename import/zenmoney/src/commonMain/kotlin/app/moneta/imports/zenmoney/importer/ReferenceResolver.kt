@@ -13,9 +13,9 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.payee.PayeeId
-import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.toInput
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.PayeeRepository
@@ -213,7 +213,7 @@ internal class ReferenceResolver(
             }
             is DetailsResolution.Resolved -> resolution
         }
-        val input = RecurringOperationInput(resolved.details, item.comment, item.rule)
+        val input = RecurringOperationInput(resolved.details, item.comment, item.rule, item.trackFrom)
         if (existing == null) {
             recurring[item.zenId] = ResolvedRef(recurringRepository.create(input, ref), deletedLocally = false)
             report.created(EntityKind.RECURRING)
@@ -224,11 +224,24 @@ internal class ReferenceResolver(
             report.deletedHere(EntityKind.RECURRING)
             return
         }
-        when (lwwDecision(existing.meta.updatedAt, item.zenChanged, existing.toInput() == input)) {
-            LwwDecision.UNCHANGED -> report.unchanged(EntityKind.RECURRING)
-            LwwDecision.LOCAL_EDIT_NEWER -> report.skipped(EntityKind.RECURRING, SkipReason.LOCAL_EDIT_NEWER)
+        // trackFrom is computed from the markers, so the LWW comparison leaves it out; it only grows.
+        val trackFrom = listOfNotNull(existing.trackFrom, item.trackFrom).maxOrNull()
+        val contentSame = existing.toInput().copy(trackFrom = null) == input.copy(trackFrom = null)
+        when (lwwDecision(existing.meta.updatedAt, item.zenChanged, contentSame)) {
+            LwwDecision.UNCHANGED -> {
+                if (trackFrom != existing.trackFrom) {
+                    recurringRepository.update(existing.id, existing.toInput().copy(trackFrom = trackFrom))
+                }
+                report.unchanged(EntityKind.RECURRING)
+            }
+            LwwDecision.LOCAL_EDIT_NEWER -> {
+                if (trackFrom != existing.trackFrom) {
+                    recurringRepository.update(existing.id, existing.toInput().copy(trackFrom = trackFrom))
+                }
+                report.skipped(EntityKind.RECURRING, SkipReason.LOCAL_EDIT_NEWER)
+            }
             LwwDecision.UPDATE -> {
-                recurringRepository.update(existing.id, input)
+                recurringRepository.update(existing.id, input.copy(trackFrom = trackFrom))
                 report.updated(EntityKind.RECURRING)
             }
         }
@@ -470,6 +483,4 @@ internal class ReferenceResolver(
     private fun Category.toInput() = CategoryInput(parentId, name, kind, archived, color, icon)
 
     private fun Tag.toInput() = TagInput(name, archived)
-
-    private fun RecurringOperation.toInput() = RecurringOperationInput(details, comment, rule)
 }
