@@ -1,0 +1,22 @@
+CREATE TABLE hidden_recurring_pattern (
+    key TEXT NOT NULL PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    author_id TEXT NOT NULL
+);
+
+selectAlive:
+SELECT * FROM hidden_recurring_pattern WHERE deleted_at IS NULL;
+
+selectByKey:
+SELECT * FROM hidden_recurring_pattern WHERE key = :key;
+
+insert:
+INSERT INTO hidden_recurring_pattern VALUES ?;
+
+restore:
+UPDATE hidden_recurring_pattern SET deleted_at = NULL, updated_at = :updatedAt WHERE key = :key;
+
+softDelete:
+UPDATE hidden_recurring_pattern SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE key = :key;

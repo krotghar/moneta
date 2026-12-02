@@ -60,6 +60,10 @@ data class Account(
     /** The bank whose rate converts a foreign-currency purchase on this account; `null` — the official rate. */
     val rateBank: Bank? = null,
     val paymentSystem: PaymentSystem? = null,
+    /** Counted in the savings reserve; read only for accounts outside the budget. */
+    val countInSavings: Boolean = true,
 )
+
+fun AccountType.countsInSavingsByDefault(): Boolean = this != AccountType.LOAN
 
 data class AccountBalance(val accountId: AccountId, val balance: Money)

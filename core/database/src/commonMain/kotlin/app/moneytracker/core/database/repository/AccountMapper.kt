@@ -45,6 +45,7 @@ internal fun AccountRow.toDomain(): Account {
         meta = metaOf(created_at, updated_at, deleted_at, author_id),
         rateBank = rate_bank?.let(Bank::valueOf),
         paymentSystem = payment_system?.let(PaymentSystem::valueOf),
+        countInSavings = count_in_savings.toBool(),
     )
 }
 

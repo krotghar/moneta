@@ -92,6 +92,13 @@ private val usdInput = AccountInput("Dollars", AccountType.BANK_ACCOUNT, USD, tr
 private val cashAccount = MappedAccount("acc-cash", cashInput, Money(240_000, AMD), zenOld)
 private val usdAccount = MappedAccount("acc-usd", usdInput, Money(100, USD), zenOld)
 
+private val depositInput = AccountInput("Deposit", AccountType.DEPOSIT, AMD, false, false, 0, LocalDate(2026, 1, 1), null)
+private val offBudgetCardInput = AccountInput("Savings card", AccountType.CARD, AMD, false, false, 0, LocalDate(2026, 1, 1), null)
+private val loanInput = AccountInput("Loan", AccountType.LOAN, AMD, false, false, 0, LocalDate(2026, 1, 1), null)
+private val depositAccount = MappedAccount("acc-deposit", depositInput, Money(0, AMD), zenOld)
+private val offBudgetCardAccount = MappedAccount("acc-card", offBudgetCardInput, Money(0, AMD), zenOld)
+private val loanAccount = MappedAccount("acc-loan", loanInput, Money(0, AMD), zenOld)
+
 private val foodCategory = MappedCategory("cat-food", null, "Food", CategoryKind.EXPENSE, false, null, null, zenOld)
 private val cafeCategory = MappedCategory("cat-cafe", "cat-food", "Cafe", CategoryKind.EXPENSE, false, null, null, zenOld)
 private val salaryCategory = MappedCategory("cat-salary", null, "Salary", CategoryKind.INCOME, false, null, null, zenOld)
@@ -261,6 +268,27 @@ class ImporterTest {
 
         // Do
         val actual = runImport().entities.mapValues { it.value.created }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deposit off-budget card and loan imported EXPECT only loan not counted in savings`() = runTest {
+        // Prepare
+        mapped = baseImport.copy(
+            accounts = listOf(depositAccount, offBudgetCardAccount, loanAccount),
+            operations = emptyList(),
+            recurring = emptyList(),
+            allocations = emptyList(),
+        )
+        val expected = mapOf("acc-deposit" to true, "acc-card" to true, "acc-loan" to false)
+
+        // Do
+        runImport()
+        val actual = listOf("acc-deposit", "acc-card", "acc-loan").associateWith {
+            accounts.findByExternalRef(zenRef(it))?.countInSavings
+        }
 
         // Check
         assertEquals(expected, actual)

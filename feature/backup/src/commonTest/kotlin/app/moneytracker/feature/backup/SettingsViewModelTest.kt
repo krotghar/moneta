@@ -134,6 +134,7 @@ class SettingsViewModelTest {
         override suspend fun update(id: AccountId, input: AccountInput) = error("unexpected")
         override suspend fun updateRateSettings(id: AccountId, rateBank: Bank?, paymentSystem: PaymentSystem?) =
             error("unexpected")
+        override suspend fun updateCountInSavings(id: AccountId, countInSavings: Boolean) = error("unexpected")
         override suspend fun delete(id: AccountId) = error("unexpected")
         override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")
     }

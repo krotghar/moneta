@@ -4,6 +4,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneytracker.core.database.internal.RecordWriter
 import app.moneytracker.core.database.repository.SqlAccountRepository
 import app.moneytracker.core.database.repository.SqlBankRateRepository
+import app.moneytracker.core.database.repository.SqlHiddenRecurringPatternRepository
 import app.moneytracker.core.database.repository.SqlOperationRepository
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.PaymentSystem
@@ -15,6 +16,7 @@ import app.moneytracker.core.model.operation.ConversionSource
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.operation.OperationId
 import app.moneytracker.core.model.operation.OperationInput
+import app.moneytracker.core.model.recurring.RecurringPatternKey
 import app.moneytracker.core.model.rate.Bank
 import app.moneytracker.core.model.rate.BankRate
 import app.moneytracker.core.model.rate.BankRateType
@@ -37,6 +39,8 @@ private val authorId = AuthorId(Uuid.parse("00000000-0000-0000-0000-00000000aaaa
 private val accountUuid = Uuid.parse("00000000-0000-0000-0000-000000000011")
 private val oldOperationUuid = Uuid.parse("00000000-0000-0000-0000-000000000021")
 private val newOperationUuid = Uuid.parse("00000000-0000-0000-0000-000000000022")
+private val depositUuid = Uuid.parse("00000000-0000-0000-0000-000000000012")
+private val loanUuid = Uuid.parse("00000000-0000-0000-0000-000000000013")
 private val account = AccountId(accountUuid)
 private val dec1 = LocalDate(2026, 12, 1)
 private val USD = CurrencyCode("USD")
@@ -45,6 +49,10 @@ private val USD = CurrencyCode("USD")
 private val schema1Rows = listOf(
     "INSERT INTO account (id, name, type, currency, in_budget, archived, start_balance, start_date, created_at, " +
         "updated_at, author_id) VALUES ('$accountUuid', 'Card', 'CARD', 'AMD', 1, 0, 0, 20260101, 1, 1, '${authorId.value}')",
+    "INSERT INTO account (id, name, type, currency, in_budget, archived, start_balance, start_date, created_at, " +
+        "updated_at, author_id) VALUES ('$depositUuid', 'Deposit', 'DEPOSIT', 'AMD', 0, 0, 0, 20260101, 1, 1, '${authorId.value}')",
+    "INSERT INTO account (id, name, type, currency, in_budget, archived, start_balance, start_date, created_at, " +
+        "updated_at, author_id) VALUES ('$loanUuid', 'Loan', 'LOAN', 'AMD', 0, 0, 0, 20260101, 1, 1, '${authorId.value}')",
     "INSERT INTO operation (id, kind, date, outcome_account_id, outcome_amount, created_at, updated_at, author_id) " +
         "VALUES ('$oldOperationUuid', 'EXPENSE', 20261130, '$accountUuid', 150000, 1, 1, '${authorId.value}')",
 )
@@ -74,6 +82,7 @@ class MigrationTest {
     private val accounts = SqlAccountRepository(database, writer, { ids.removeFirst() }, dispatcher)
     private val operations = SqlOperationRepository(database, writer, { ids.removeFirst() }, dispatcher)
     private val bankRates = SqlBankRateRepository(database, dispatcher)
+    private val hiddenPatterns = SqlHiddenRecurringPatternRepository(database, writer, dispatcher)
 
     private fun migrateFromSchema1() {
         schema1Rows.forEach { driver.execute(null, it, 0) }
@@ -129,6 +138,34 @@ class MigrationTest {
             migratedAccount?.rateBank to migratedAccount?.paymentSystem,
             bankRates.snapshot(Bank.ARDSHINBANK, dec1),
         )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN schema 1 migrated EXPECT card and deposit counted and loan not counted in savings`() = runTest(dispatcher) {
+        // Prepare
+        migrateFromSchema1()
+        val expected = listOf(true, true, false)
+
+        // Do
+        val actual = listOf(account, AccountId(depositUuid), AccountId(loanUuid)).map { accounts.observeAccount(it).first()?.countInSavings }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN schema 1 migrated EXPECT hidden patterns writable`() = runTest(dispatcher) {
+        // Prepare
+        migrateFromSchema1()
+        val key = RecurringPatternKey("-|netflix|USD|MONTH")
+        val expected = setOf(key)
+
+        // Do
+        hiddenPatterns.hide(key)
+        val actual = hiddenPatterns.observeHidden().first()
 
         // Check
         assertEquals(expected, actual)

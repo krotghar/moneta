@@ -41,6 +41,7 @@ include(":core:navigation")
 include(":core:designsystem")
 include(":core:rates")
 include(":core:budget")
+include(":core:analytics")
 
 include(":feature:operations")
 include(":feature:accounts")

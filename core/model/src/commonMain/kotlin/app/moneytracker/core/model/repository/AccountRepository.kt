@@ -20,11 +20,17 @@ interface AccountRepository {
      * including planned ones (the import check against Zenmoney balances).
      */
     fun observeBalances(asOf: LocalDate?): Flow<List<AccountBalance>>
+    /** Sets [Account.countInSavings] by `AccountType.countsInSavingsByDefault()`. */
     suspend fun create(input: AccountInput, externalRef: ExternalRef? = null): AccountId
-    /** Leaves [Account.rateBank] and [Account.paymentSystem] as they are: they change only via [updateRateSettings]. */
+    /**
+     * Leaves [Account.rateBank] and [Account.paymentSystem] as they are: they change only via [updateRateSettings].
+     * Leaves [Account.countInSavings] as it is: it changes only via [updateCountInSavings].
+     */
     suspend fun update(id: AccountId, input: AccountInput)
 
     suspend fun updateRateSettings(id: AccountId, rateBank: Bank?, paymentSystem: PaymentSystem?)
+
+    suspend fun updateCountInSavings(id: AccountId, countInSavings: Boolean)
 
     /** Throws Conflict if live operations or recurring operations reference the account. */
     suspend fun delete(id: AccountId)

@@ -88,6 +88,7 @@ private val deposit = AccountInput(
         payoffUnit = PeriodUnit.MONTH,
     ),
 )
+private val loan = deposit.copy(name = "Loan", type = AccountType.LOAN)
 private val walletRef = ExternalRef(ExternalSource.ZENMONEY, "zm-account-1")
 
 class AccountRepositoryTest {
@@ -438,6 +439,84 @@ class AccountRepositoryTest {
         repository.updateRateSettings(id, null, null)
         val account = repository.observeAccount(id).first()
         val actual = account?.rateBank to account?.paymentSystem
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN card created EXPECT counted in savings`() = runTest(dispatcher) {
+        // Prepare
+        val expected = true
+
+        // Do
+        val id = repository.create(wallet)
+        val actual = repository.observeAccount(id).first()?.countInSavings
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deposit created EXPECT counted in savings`() = runTest(dispatcher) {
+        // Prepare
+        val expected = true
+
+        // Do
+        val id = repository.create(deposit)
+        val actual = repository.observeAccount(id).first()?.countInSavings
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN loan created EXPECT not counted in savings`() = runTest(dispatcher) {
+        // Prepare
+        val expected = false
+
+        // Do
+        val id = repository.create(loan)
+        val actual = repository.observeAccount(id).first()?.countInSavings
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN flag updated EXPECT it is observed and logged`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(wallet)
+        currentTime = T2
+        val key = accountUuid1.toString()
+        val expected = Triple(
+            false,
+            T2,
+            listOf(
+                Change_log(1, "ACCOUNT", key, "CREATE", T1.toEpochMilliseconds(), 0),
+                Change_log(2, "ACCOUNT", key, "UPDATE", T2.toEpochMilliseconds(), 0),
+            ),
+        )
+
+        // Do
+        repository.updateCountInSavings(id, false)
+        val account = repository.observeAccount(id).first()
+        val actual = Triple(account?.countInSavings, account?.meta?.updatedAt, database.changeLogQueries.selectAll().executeAsList())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account updated by input EXPECT flag kept`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(wallet)
+        repository.updateCountInSavings(id, false)
+        val expected = false
+
+        // Do
+        repository.update(id, renamedWallet)
+        val actual = repository.observeAccount(id).first()?.countInSavings
 
         // Check
         assertEquals(expected, actual)

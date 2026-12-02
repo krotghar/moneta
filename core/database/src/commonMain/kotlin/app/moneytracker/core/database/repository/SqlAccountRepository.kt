@@ -15,6 +15,7 @@ import app.moneytracker.core.model.account.AccountBalance
 import app.moneytracker.core.model.account.AccountId
 import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.account.PaymentSystem
+import app.moneytracker.core.model.account.countsInSavingsByDefault
 import app.moneytracker.core.model.common.DomainException
 import app.moneytracker.core.model.common.ExternalRef
 import app.moneytracker.core.model.common.IdGenerator
@@ -79,6 +80,7 @@ internal class SqlAccountRepository(
                     author_id = authorId,
                     rate_bank = null,
                     payment_system = null,
+                    count_in_savings = input.type.countsInSavingsByDefault().toDb(),
                 ),
             )
             logChange(EntityType.ACCOUNT, id.toString(), ChangeType.CREATE)
@@ -121,6 +123,15 @@ internal class SqlAccountRepository(
         writer.write {
             database.requireAccount(key)
             queries.updateRateSettings(rateBank?.name, paymentSystem?.name, now, key)
+            logChange(EntityType.ACCOUNT, key, ChangeType.UPDATE)
+        }
+    }
+
+    override suspend fun updateCountInSavings(id: AccountId, countInSavings: Boolean) {
+        val key = id.value.toString()
+        writer.write {
+            database.requireAccount(key)
+            queries.updateCountInSavings(countInSavings.toDb(), now, key)
             logChange(EntityType.ACCOUNT, key, ChangeType.UPDATE)
         }
     }
