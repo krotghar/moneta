@@ -50,7 +50,6 @@ import app.moneta.core.model.money.Money
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.RuMonths
 import kotlin.math.abs
-import app.moneta.core.designsystem.chart.HeatLevel as DsHeatLevel
 
 private const val SUMMARY_CATEGORIES = 4
 private const val SUMMARY_TRENDS = 3
@@ -371,7 +370,7 @@ internal fun CalendarCard(calendar: CalendarMonth, weekdays: WeekdayReport, onCl
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             CalendarMonthHeatmap(
                 days = calendar.days.map { day ->
-                    HeatDay(day.date.day, DsHeatLevel.valueOf(day.level.name), amountLabel = null, isFuture = day.isFuture)
+                    HeatDay(day.date.day, day.level.toChart(), amountLabel = null, isFuture = day.isFuture)
                 },
                 leadingBlanks = calendar.month.firstDay.dayOfWeek.ordinal,
                 compact = true,

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.moneta.core.analytics.report.CapitalPoint
 import app.moneta.core.analytics.report.CapitalReport
 import app.moneta.core.analytics.report.capital
 import app.moneta.core.designsystem.chart.AxisLabel
@@ -38,8 +39,8 @@ import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.RuMonths
-import kotlinx.datetime.yearMonth
 import kotlin.math.abs
+import kotlinx.datetime.yearMonth
 
 private const val CAPITAL_MONTHS = 12
 
@@ -62,7 +63,7 @@ internal fun CapitalScreen(nav: ReportNav) {
         item(key = "head") { CapitalHead(data) }
         if (report.warnings.isNotEmpty()) item { MissingRatePlate(report.warnings.size) }
         item(key = "chart") { CapitalChart(report) }
-        item(key = "parts-head") { MoneySectionHeader("Из чего сейчас") }
+        item(key = "parts-head") { ReportSectionHeader("Из чего сейчас") }
         val parts = compositionParts(data)
         val maxAbs = parts.maxOfOrNull { abs(it.amount.amountMinor) }?.takeIf { it > 0 } ?: 1L
         parts.forEach { part -> item { PartRow(part, abs(part.amount.amountMinor).toFloat() / maxAbs) } }
@@ -109,13 +110,8 @@ private fun CapitalChart(report: CapitalReport) {
             height = 196.dp,
             todayIndex = last,
             yMin = if (low >= 0) maxOf(0L, low - pad) else low - pad,
-            tooltip = { index ->
-                val point = points[index]
-                ScrubTooltip(
-                    title = RuMonths.day(point.date),
-                    lines = listOf(point.total.text(AmountSign.Auto), "${point.change.number(AmountSign.Explicit)} за месяц"),
-                )
-            },
+            tooltip = { index -> ScrubTooltip(RuMonths.day(points[index].date), pointLines(points[index])) },
+            pointDescription = { index -> (listOf(RuMonths.day(points[index].date)) + pointLines(points[index])).joinToString(", ") },
         )
         Text(
             "Палец на графике — капитал на конец месяца.",
@@ -124,6 +120,9 @@ private fun CapitalChart(report: CapitalReport) {
         )
     }
 }
+
+private fun pointLines(point: CapitalPoint): List<String> =
+    listOf(point.total.text(AmountSign.Auto), "${point.change.number(AmountSign.Explicit)} за месяц")
 
 /** One line of «Из чего сейчас». [note] goes after the name in a smaller font. */
 private class CapitalPart(val name: String, val note: String?, val amount: Money, val sign: AmountSign)

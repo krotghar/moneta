@@ -1,6 +1,7 @@
 package app.moneta.core.designsystem.chart
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -13,9 +14,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -65,7 +69,8 @@ private val SelectedColumnPadding = 5.dp
  * Tap on a group calls [onSelect]. [average] — dashed `on-surface` horizontal line. Y labels on the right.
  * [groupWidth] `null` fits the width; a value makes the chart scrollable, initially scrolled to the end; the Y labels
  * stay in place. [compact] — no axes and labels (summary widget), bars relative to the maximum, a baseline at the
- * bottom.
+ * bottom. Pass [scrollState] to scroll two charts together. With [onSelect], TalkBack and the arrow keys move the
+ * selection too ([indexSelection]); [groupDescription] is what is read for the selected group.
  */
 @Composable
 fun BarChart(
@@ -80,6 +85,8 @@ fun BarChart(
     groupWidth: Dp? = null,
     compact: Boolean = false,
     yLabel: (Long) -> String = ::compactAmountLabel,
+    scrollState: ScrollState = rememberScrollState(Int.MAX_VALUE),
+    groupDescription: (Int) -> String = { index -> "${groups[index].label}: ${groups[index].values.joinToString(", ", transform = yLabel)}" },
 ) {
     val scheme = MonetaTheme.colors
     val labelStyle = MonetaTheme.typography.bodySmall.copy(color = scheme.onSurfaceVariant, fontFeatureSettings = "tnum")
@@ -95,7 +102,6 @@ fun BarChart(
             with(density) { tickLabels.maxOf { measurer.measure(it, labelStyle).size.width }.toDp() } + BarYLabelGap
         }
     }
-    val scrollState = rememberScrollState(Int.MAX_VALUE)
     val currentOnSelect by rememberUpdatedState(onSelect)
     val palette = BarPalette(
         bars = colors,
@@ -107,7 +113,16 @@ fun BarChart(
         selectedLabel = scheme.onSurface,
     )
 
-    BoxWithConstraints(modifier.height(height).semantics { this.contentDescription = contentDescription }) {
+    var stepped by remember { mutableStateOf<Int?>(null) }
+    val selection = if (onSelect != null && !compact) {
+        Modifier.indexSelection(groups.size, selectedIndex, groupDescription) {
+            stepped = it
+            currentOnSelect?.invoke(it)
+        }
+    } else {
+        Modifier
+    }
+    BoxWithConstraints(modifier.height(height).semantics { this.contentDescription = contentDescription }.then(selection)) {
         val viewport = (maxWidth - labelAreaWidth).coerceAtLeast(0.dp)
         val contentWidth = if (groupWidth == null) viewport else maxOf(viewport, groupWidth * groups.size)
         val scrollable = contentWidth > viewport
@@ -118,6 +133,14 @@ fun BarChart(
                 plotBottomPx = (if (compact) height - 1.dp else height - BarAxisHeight).toPx(),
                 hi = ticks.last(),
             )
+        }
+        val target = stepped
+        if (scrollable && target != null) {
+            val viewportPx = with(density) { viewport.toPx() }
+            LaunchedEffect(target, geometry, viewportPx) {
+                scrollState.reveal(target * geometry.stepPx, (target + 1) * geometry.stepPx, viewportPx)
+                stepped = null
+            }
         }
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxHeight().then(if (scrollable) Modifier.horizontalScroll(scrollState) else Modifier)) {

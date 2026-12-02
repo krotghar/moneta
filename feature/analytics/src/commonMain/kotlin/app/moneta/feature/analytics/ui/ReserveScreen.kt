@@ -27,6 +27,7 @@ import app.moneta.core.designsystem.chart.LineSeries
 import app.moneta.core.designsystem.chart.ScrubTooltip
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -36,8 +37,8 @@ import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.RuMonths
-import kotlinx.datetime.LocalDate
 import kotlin.math.roundToLong
+import kotlinx.datetime.LocalDate
 
 private const val RESERVE_MONTHS = 12
 private const val FULL_WINDOW = 6
@@ -67,7 +68,7 @@ internal fun ReserveScreen(nav: ReportNav) {
         if (report.points.count { it.months != null } >= 2) item(key = "chart") { ReserveChart(report.points) }
         item(key = "accounts-head") {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                MoneySectionHeader("Учитывать в сбережениях")
+                ReportSectionHeader("Учитывать в сбережениях")
                 Text(
                     "Только счета вне бюджета. Бюджетные счета — оборотные деньги на текущие траты, в запас не входят.",
                     style = MonetaTheme.typography.bodySmall,
@@ -130,7 +131,7 @@ private fun noReserveText(current: ReservePoint): String = if (current.averageEx
 /** «по 2 месяцам истории — пока грубо, уточнится к марту». */
 private fun roughNote(current: ReservePoint, today: LocalDate): String {
     val used = current.monthsUsed
-    val words = if (used == 1) "месяцу" else "месяцам"
+    val words = ruPlural(used, "месяцу", "месяцам", "месяцам")
     val fullAt = current.month.shiftedBy(FULL_WINDOW - used)
     return "по $used $words истории — пока грубо, уточнится ${byMonthText(fullAt, today)}"
 }
@@ -188,19 +189,16 @@ private fun ReserveChart(all: List<ReservePoint>) {
             yMin = range.first,
             yMax = range.last,
             yLabel = { "${chartMonthsLabel(it)} мес." },
-            tooltip = { index ->
-                val point = points[index]
-                ScrubTooltip(
-                    title = RuMonths.day(point.date),
-                    lines = listOfNotNull(
-                        point.months?.let { reserveMonthsText(it) } ?: "не посчитать",
-                        "накопления ${point.savings.text(AmountSign.Auto)}",
-                    ),
-                )
-            },
+            tooltip = { index -> ScrubTooltip(RuMonths.day(points[index].date), pointLines(points[index])) },
+            pointDescription = { index -> (listOf(RuMonths.day(points[index].date)) + pointLines(points[index])).joinToString(", ") },
         )
     }
 }
+
+private fun pointLines(point: ReservePoint): List<String> = listOf(
+    point.months?.let { reserveMonthsText(it) } ?: "не посчитать",
+    "накопления ${point.savings.text(AmountSign.Auto)}",
+)
 
 private fun chartMonthsLabel(value: Long): String {
     val text = oneDecimal(value / CHART_SCALE)

@@ -23,8 +23,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.moneta.core.analytics.report.CategoryTrend
@@ -101,7 +101,7 @@ internal fun TrendsScreen(nav: ReportNav) {
                     item("none") { OverviewInfoNote("Ни одна категория не растёт и не падает стабильно последние 6 месяцев.", Modifier.padding(top = 8.dp)) }
                 }
                 if (rising.isNotEmpty()) {
-                    item("rising") { OverviewSectionHeader("Стабильно растут · ${rising.size}", icon = "trending_up") }
+                    item("rising") { ReportSectionHeader("Стабильно растут · ${rising.size}", icon = "trending_up") }
                     rising.forEach { trend ->
                         item("r-${trend.categoryId.value}") {
                             TrendRow(trend, span, data.refs) { nav.open(AnalyticsCategoryRoute(trend.categoryId.value.toString())) }
@@ -109,7 +109,7 @@ internal fun TrendsScreen(nav: ReportNav) {
                     }
                 }
                 if (falling.isNotEmpty()) {
-                    item("falling") { OverviewSectionHeader("Стабильно падают · ${falling.size}", icon = "trending_down") }
+                    item("falling") { ReportSectionHeader("Стабильно падают · ${falling.size}", icon = "trending_down") }
                     falling.forEach { trend ->
                         item("f-${trend.categoryId.value}") {
                             TrendRow(trend, span, data.refs) { nav.open(AnalyticsCategoryRoute(trend.categoryId.value.toString())) }
@@ -117,7 +117,7 @@ internal fun TrendsScreen(nav: ReportNav) {
                     }
                 }
                 if (onlyCategory == null && report.withoutTrend.isNotEmpty()) {
-                    item("flat") { OverviewSectionHeader("Без явного тренда · ${report.withoutTrend.size}", icon = "trending_flat") }
+                    item("flat") { ReportSectionHeader("Без явного тренда · ${report.withoutTrend.size}", icon = "trending_flat") }
                     item("flat-row") {
                         FlatRow(namesWithRest(report.withoutTrend.map { data.refs.categoryName(it) })) { nav.open(AnalyticsCategoriesRoute) }
                     }

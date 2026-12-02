@@ -9,7 +9,6 @@ import app.moneta.core.analytics.yearAgo
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.model.money.CurrencyCode
-import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.label
@@ -75,8 +74,6 @@ internal fun whyVerdict(frequencyEffect: Money, ticketEffect: Money, extraCount:
 
 private fun Long.signum(): Int = if (this > 0) 1 else if (this < 0) -1 else 0
 
-private fun Money.abs(): Money = Money(abs(amountMinor), currency)
-
 /** «Ноябрь по 18-е» for an unfinished month, otherwise the period label: «Ноябрь 2026», «IV квартал 2026». */
 internal fun currentLabel(clip: PeriodClip): String {
     val period = clip.period
@@ -90,19 +87,14 @@ internal fun currentLabel(clip: PeriodClip): String {
 /** The months of an «среднее 3 мес.» base: «август – октябрь»; [short] — «авг – окт». */
 internal fun averageMonths(period: AnalyticsPeriod, short: Boolean = false): String? {
     val month = (period as? AnalyticsPeriod.Month)?.month ?: return null
-    val first = minusMonths(month, 3)
-    val last = minusMonths(month, 1)
+    val first = month.shiftedBy(-3)
+    val last = month.shiftedBy(-1)
     return if (short) {
         if (first.year == last.year) "${RuMonths.short(first)} – ${RuMonths.short(last)}"
         else "${RuMonths.short(first)} ${first.year} – ${RuMonths.short(last)} ${last.year}"
     } else {
         RuMonths.range(first, last)
     }
-}
-
-private fun minusMonths(month: YearMonth, count: Int): YearMonth {
-    val index = month.year * 12 + month.month.ordinal - count
-    return YearMonth(index.floorDiv(12), index.mod(12) + 1)
 }
 
 /**
@@ -117,7 +109,7 @@ internal fun baseLabel(base: ComparisonBase, clip: PeriodClip): String {
         ComparisonBase.PREVIOUS -> when {
             month == null -> "Прошлый ${clip.period.noun().nominative}"
             else -> {
-                val previous = minusMonths(month, 1)
+                val previous = month.shiftedBy(-1)
                 if (clip.isPartial) "К ${sameDay(previous, day)} ${RuMonths.genitive(previous)}" else RuMonths.nominative(previous)
             }
         }
@@ -143,7 +135,7 @@ private fun sameDay(month: YearMonth, day: Int): Int = minOf(day, month.lastDay.
  * октябре (+8 %)», «…, чем год назад»; no difference — «Как обычно» / «Столько же, сколько в октябре».
  */
 internal fun compareHeadline(diff: Money, ratio: Double?, base: ComparisonBase, period: AnalyticsPeriod): String {
-    val previousMonth = (period as? AnalyticsPeriod.Month)?.month?.let { minusMonths(it, 1) }
+    val previousMonth = (period as? AnalyticsPeriod.Month)?.month?.let { it.shiftedBy(-1) }
     val whom = when (base) {
         ComparisonBase.AVERAGE_3 -> null
         ComparisonBase.PREVIOUS -> previousMonth?.let { "в ${RuMonths.prepositional(it)}" } ?: "в прошлом ${period.noun().prepositional}"
@@ -173,11 +165,11 @@ internal fun compareFootnote(base: ComparisonBase, clip: PeriodClip, threshold: 
         ComparisonBase.PREVIOUS -> when {
             month == null -> "Сравниваем с прошлым периодом такой же длины."
             clip.isPartial -> {
-                val previous = minusMonths(month, 1)
+                val previous = month.shiftedBy(-1)
                 "Сравниваем на то же число: 1–${clip.through.day} ${RuMonths.genitive(month)} против " +
                     "1–${sameDay(previous, clip.through.day)} ${RuMonths.genitive(previous)}."
             }
-            else -> "Сравниваем ${RuMonths.lowerNominative(month)} с ${RuMonths.instrumental(minusMonths(month, 1))}."
+            else -> "Сравниваем ${RuMonths.lowerNominative(month)} с ${RuMonths.instrumental(month.shiftedBy(-1))}."
         }
         ComparisonBase.YEAR_AGO -> when {
             month == null -> "Год назад — тот же период прошлого года."
@@ -218,12 +210,6 @@ internal fun whyDeltaSuffix(base: ComparisonBase, period: AnalyticsPeriod): Stri
     ComparisonBase.AVERAGE_3 -> "к обычному"
     ComparisonBase.PREVIOUS -> "к прошлому ${period.noun().dative}"
     ComparisonBase.YEAR_AGO -> "за год"
-}
-
-private fun unitMinor(currency: CurrencyCode): Long {
-    var unit = 1L
-    repeat(CurrencyMinorUnits.of(currency)) { unit *= 10 }
-    return unit
 }
 
 /** Why the base is missing: the title and the text of the empty state. */

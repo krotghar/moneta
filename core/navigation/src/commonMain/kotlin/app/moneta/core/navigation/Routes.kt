@@ -62,9 +62,9 @@ data object AnalyticsTrendsRoute : Route
 @Serializable
 data object AnalyticsCategoriesRoute : Route
 
-/** One top-level category: months, trend, subcategories. */
+/** One top-level category: months, trend, subcategories; [tagId] — the tag filter carried from «Расходы по категориям». */
 @Serializable
-data class AnalyticsCategoryRoute(val categoryId: String) : Route
+data class AnalyticsCategoryRoute(val categoryId: String, val tagId: String? = null) : Route
 
 /** Почему выросло; [base] — `ComparisonBase` name. */
 @Serializable
@@ -79,6 +79,7 @@ data class AnalyticsOpsRoute(
     val payeeId: String? = null,
     val from: String? = null,
     val to: String? = null,
+    val tagId: String? = null,
 ) : Route
 
 /** Сравнение с обычным. */

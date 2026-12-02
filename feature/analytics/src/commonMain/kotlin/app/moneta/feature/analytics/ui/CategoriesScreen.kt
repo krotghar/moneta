@@ -70,7 +70,7 @@ internal fun CategoriesScreen(nav: ReportNav) {
                     share = if (row.amount.amountMinor > 0) percentText(row.share) else null,
                     avatar = data.refs.avatar(row.categoryId),
                     delta = row.delta?.toDeltaValue(),
-                    onClick = { nav.open(AnalyticsCategoryRoute(row.categoryId.value.toString())) },
+                    onClick = { nav.open(AnalyticsCategoryRoute(row.categoryId.value.toString(), params.tagId?.value?.toString())) },
                 )
             }
         }

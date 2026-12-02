@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.moneta.core.analytics.report.EnvelopePaceDetail
-import app.moneta.core.analytics.report.PACE_WARNING_RATIO
 import app.moneta.core.analytics.report.PaceBase
 import app.moneta.core.analytics.report.PaceReport
 import app.moneta.core.analytics.report.envelopePace
@@ -44,9 +43,6 @@ import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.RuMonths
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.YearMonth
-import kotlinx.datetime.plus
 import kotlin.uuid.Uuid
 
 internal data class PaceParams(val base: PaceBase, val envelope: CategoryId?)
@@ -119,7 +115,7 @@ internal fun PaceScreen(route: AnalyticsPaceRoute, nav: ReportNav) {
         }
         if (envelopeId == null) {
             item("env-head") {
-                OverviewSectionHeader("По конвертам", trailing = "прошло ${percentText(report.elapsedRatio)} месяца")
+                ReportSectionHeader("По конвертам", trailing = "прошло ${percentText(report.elapsedRatio)} месяца")
             }
             if (report.envelopes.isEmpty()) {
                 item("env-empty") {
@@ -210,7 +206,11 @@ private fun PaceChart(report: PaceReport, detail: EnvelopePaceDetail?) {
             add(LineSeries(base.map { it.whole() }, colors.onSurfaceVariant, dashed = true, width = 1.5.dp, hollowDot = true))
         }
     }
-    val baseName = if (report.base == PaceBase.PREVIOUS_MONTH) RuMonths.lowerNominative(report.month.previous()) else "обычно"
+    val baseName = if (report.base == PaceBase.PREVIOUS_MONTH) RuMonths.lowerNominative(report.month.shiftedBy(-1)) else "обычно"
+    fun lines(index: Int) = buildList {
+        cumulative.getOrNull(index)?.let { add("${RuMonths.lowerNominative(report.month)} · ${it.text()}") }
+        base.getOrNull(index)?.let { add("$baseName · ${it.text()}") }
+    }
     LineChart(
         series = series,
         contentDescription = "Накопленные траты по дням: ${RuMonths.lowerNominative(report.month)} против ${paceBaseName(report.month, report.base, report.baseMonthsUsed)}",
@@ -219,17 +219,10 @@ private fun PaceChart(report: PaceReport, detail: EnvelopePaceDetail?) {
         height = 200.dp,
         guides = detail?.let { listOf(ChartGuide(it.allocated.whole(), colors.primary, "распределено ${it.allocated.number()}")) }.orEmpty(),
         todayIndex = if (partial) cumulative.lastIndex.takeIf { it >= 0 } else null,
-        tooltip = { index ->
-            val lines = buildList {
-                cumulative.getOrNull(index)?.let { add("${RuMonths.lowerNominative(report.month)} · ${it.text()}") }
-                base.getOrNull(index)?.let { add("$baseName · ${it.text()}") }
-            }
-            ScrubTooltip(RuMonths.day(dayOfMonth(report.month, index)), lines)
-        },
+        tooltip = { index -> ScrubTooltip(RuMonths.day(dayOfMonth(report.month, index)), lines(index)) },
+        pointDescription = { index -> (listOf(RuMonths.day(dayOfMonth(report.month, index))) + lines(index)).joinToString(", ") },
     )
 }
-
-private fun YearMonth.previous(): YearMonth = plus(-1, DateTimeUnit.MONTH)
 
 @Composable
 private fun EnvelopeCard(report: PaceReport, detail: EnvelopePaceDetail) {
@@ -241,11 +234,10 @@ private fun EnvelopeCard(report: PaceReport, detail: EnvelopePaceDetail) {
     val baseLabel = when {
         report.base == PaceBase.AVERAGE_3 -> if (partial) "Обычно к $day-му" else "Обычно за месяц"
         partial && baseDate != null -> "К ${RuMonths.day(baseDate)}"
-        else -> "За ${RuMonths.lowerNominative(report.month.previous())}"
+        else -> "За ${RuMonths.lowerNominative(report.month.shiftedBy(-1))}"
     }
     val over = detail.remaining.amountMinor < 0
-    val warn = !over && detail.allocated.amountMinor > 0 &&
-        detail.spent.amountMinor.toDouble() / detail.allocated.amountMinor > PACE_WARNING_RATIO
+    val warn = !over && report.envelopes.any { it.categoryId == detail.categoryId && it.isWarning }
     val leftLabel = when {
         over -> "Перерасход"
         detail.daysLeft > 0 -> "Осталось на ${detail.daysLeft} ${ruPlural(detail.daysLeft, "день", "дня", "дней")}"
@@ -268,8 +260,6 @@ private fun EnvelopeCard(report: PaceReport, detail: EnvelopePaceDetail) {
         EnvelopeLine(leftLabel, detail.remaining.abs().text(), leftColor)
     }
 }
-
-private fun Money.abs(): Money = if (amountMinor < 0) Money(-amountMinor, currency) else this
 
 @Composable
 private fun EnvelopeLine(label: String, amount: String, amountColor: Color = Color.Unspecified) {

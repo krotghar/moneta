@@ -167,6 +167,7 @@ private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
             Shot("trends", AnalyticsTrendsRoute),
             Shot("categories", AnalyticsCategoriesRoute),
             Shot("category", AnalyticsCategoryRoute(cafe)),
+            Shot("category-tag", AnalyticsCategoryRoute(cafe, ids.guests.value.toString())),
             Shot("why", AnalyticsWhyRoute(cafe)),
             Shot("ops-category", AnalyticsOpsRoute(categoryId = cafe)),
             Shot("ops-subcategory", AnalyticsOpsRoute(categoryId = ids.restaurants.value.toString(), includeSubcategories = false)),

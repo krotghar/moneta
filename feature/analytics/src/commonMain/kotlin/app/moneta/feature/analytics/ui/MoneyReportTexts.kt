@@ -12,7 +12,6 @@ import app.moneta.feature.analytics.state.RuMonths
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
-import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.yearMonth
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -111,15 +110,11 @@ internal fun recurrenceText(period: RecurrencePeriod): String = when (period) {
     RecurrencePeriod.YEAR -> "каждый год"
 }
 
-private val weekdaysPlural = listOf(
-    "понедельникам", "вторникам", "средам", "четвергам", "пятницам", "субботам", "воскресеньям",
-)
-
 /** «каждый месяц, около 5-го», «каждую неделю, по средам», «каждый год, около 12 марта». */
 internal fun recurrenceDetailText(pattern: RecurringPattern): String = when (pattern.period) {
     RecurrencePeriod.WEEK -> {
         val day = DayOfWeek(pattern.typicalDay.coerceIn(1, 7))
-        "каждую неделю, по ${weekdaysPlural[day.isoDayNumber - 1]}"
+        "каждую неделю, ${weekdayDative(day)}"
     }
     RecurrencePeriod.MONTH -> "каждый месяц, около ${pattern.typicalDay}-го"
     RecurrencePeriod.YEAR -> "каждый год, около ${RuMonths.day(pattern.lastDate)}"
@@ -156,12 +151,8 @@ internal fun priceChangeText(change: PriceChange, mainCurrency: CurrencyCode, to
         val diff = Money(change.current.amountMinor - change.previous.amountMinor, change.current.currency)
         "${diff.number(AmountSign.Explicit)} с ${monthSinceText(change.since, today)}"
     } else {
-        "${amountWithoutCurrency(change.previous)} → ${formatAmount(change.current, AmountSign.None)}"
+        "${change.previous.exactNumber()} → ${formatAmount(change.current, AmountSign.None)}"
     }
-
-/** «3,49» — the exact amount without the currency sign. */
-internal fun amountWithoutCurrency(money: Money): String =
-    formatAmount(money, AmountSign.None).substringBeforeLast('\u00A0')
 
 /** «Узнали по категории, сумме ±15 %, промежутку в месяц ±3 дня и комментарию. …» */
 internal fun recurringHowText(period: RecurrencePeriod, hasComment: Boolean): String {
@@ -193,11 +184,6 @@ internal fun percentNumberText(percent: Long): String = if (percent < 0) "$MINUS
 
 /** Savings rate: «43 %», «−8 %». */
 internal fun savingsRateText(ratio: Double): String = percentNumberText((ratio * 100).roundToLong())
-
-internal fun YearMonth.shiftedBy(months: Int): YearMonth {
-    val total = year * 12 + month.ordinal + months
-    return YearMonth(total.floorDiv(12), total.mod(12) + 1)
-}
 
 /**
  * Y range of a line that does not start at zero, on whole [steps] (the smallest one giving at most three intervals

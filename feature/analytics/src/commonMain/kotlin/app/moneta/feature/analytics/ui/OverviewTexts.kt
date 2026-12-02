@@ -46,7 +46,7 @@ internal fun paceBaseReference(report: PaceReport): String {
     return when (report.base) {
         PaceBase.PREVIOUS_MONTH -> {
             val date = report.baseDate
-            if (partial && date != null) "чем к ${RuMonths.day(date)}" else "чем в ${RuMonths.prepositional(report.month.shiftMonths(-1))}"
+            if (partial && date != null) "чем к ${RuMonths.day(date)}" else "чем в ${RuMonths.prepositional(report.month.shiftedBy(-1))}"
         }
         PaceBase.AVERAGE_3 -> if (partial) "чем обычно к ${report.through.day}-му" else "чем обычно"
     }
@@ -61,10 +61,10 @@ internal fun paceHeadNote(report: PaceReport): String? {
 
 /** Legend of the base line: «октябрь», «среднее за авг – окт» (only the months the base used). */
 internal fun paceBaseName(month: YearMonth, base: PaceBase, monthsUsed: Int): String = when (base) {
-    PaceBase.PREVIOUS_MONTH -> RuMonths.lowerNominative(month.shiftMonths(-1))
+    PaceBase.PREVIOUS_MONTH -> RuMonths.lowerNominative(month.shiftedBy(-1))
     PaceBase.AVERAGE_3 -> {
-        val first = month.shiftMonths(-(maxOf(monthsUsed, 1)))
-        val last = month.shiftMonths(-1)
+        val first = month.shiftedBy(-(maxOf(monthsUsed, 1)))
+        val last = month.shiftedBy(-1)
         if (first == last) "среднее за ${RuMonths.lowerNominative(last)}" else "среднее за ${shortRange(first, last)}"
     }
 }
@@ -138,7 +138,7 @@ internal fun namesWithRest(names: List<String>, shown: Int = 4): String {
 /** The last full month of the trends window for the period (the window ends there). */
 internal fun trendsWindowEnd(period: AnalyticsPeriod, today: LocalDate): YearMonth {
     val last = period.lastMonth
-    return if (last.lastDay < today) last else last.shiftMonths(-1)
+    return if (last.lastDay < today) last else last.shiftedBy(-1)
 }
 
 /** Body of «Мало истории для трендов». */
@@ -147,7 +147,7 @@ internal fun notEnoughTrendsText(fullMonths: Int, required: Int, period: Analyti
     val have = when {
         fullMonths <= 0 -> "Полных месяцев пока нет."
         fullMonths <= 3 -> {
-            val names = (fullMonths - 1 downTo 0).map { RuMonths.lowerNominative(end.shiftMonths(-(it))) }
+            val names = (fullMonths - 1 downTo 0).map { RuMonths.lowerNominative(end.shiftedBy(-(it))) }
             val list = if (names.size == 1) names.single() else names.dropLast(1).joinToString(", ") + " и " + names.last()
             "Сейчас есть $fullMonths: $list."
         }
@@ -163,7 +163,7 @@ internal fun comparisonBaseLabel(base: ComparisonBase, period: AnalyticsPeriod, 
     val isMonth = period is AnalyticsPeriod.Month
     if (!clip.isPartial) {
         return when (base) {
-            ComparisonBase.PREVIOUS -> if (isMonth) RuMonths.nominative(period.lastMonth.shiftMonths(-1)) else "Прошлый ${period.noun().nominative}"
+            ComparisonBase.PREVIOUS -> if (isMonth) RuMonths.nominative(period.lastMonth.shiftedBy(-1)) else "Прошлый ${period.noun().nominative}"
             ComparisonBase.AVERAGE_3 -> if (isMonth) "Среднее 3 мес." else "Среднее 3 периодов"
             ComparisonBase.YEAR_AGO -> "Год назад"
         }
@@ -206,7 +206,7 @@ internal fun compareHead(delta: Delta, period: AnalyticsPeriod, clip: PeriodClip
     val reference = when {
         period !is AnalyticsPeriod.Month -> "чем в прошлом ${period.noun().prepositional}"
         clip.isPartial -> "чем к ${RuMonths.day(baseThrough(period.shift(-1), clip))}"
-        else -> "чем в ${RuMonths.prepositional(period.month.shiftMonths(-1))}"
+        else -> "чем в ${RuMonths.prepositional(period.month.shiftedBy(-1))}"
     }
     val ratio = delta.ratio
     return when {
@@ -292,6 +292,3 @@ internal fun monthDayTicks(length: Int): List<Int> = listOf(0, 9, 19, length - 1
 
 /** «12 ноября» for the day [index] (0-based) of [month]. */
 internal fun dayOfMonth(month: YearMonth, index: Int): LocalDate = month.firstDay.plus(index, DateTimeUnit.DAY)
-
-/** [count] months later (earlier when negative). */
-private fun YearMonth.shiftMonths(count: Int): YearMonth = plus(count, DateTimeUnit.MONTH)

@@ -95,22 +95,23 @@ fun AnalyticsBook.category(
     categoryId: CategoryId,
     period: AnalyticsPeriod,
     base: ComparisonBase = ComparisonBase.AVERAGE_3,
+    tagId: TagId? = null,
 ): CategoryDetail {
     val clip = period.clip(today)
-    val byTop = periodSpend(period, null)
-    val byEnvelope = periodSpend(period, null, byTop = false)
-    val baseSpend = baseSpend(period, base, null)
+    val byTop = periodSpend(period, tagId)
+    val byEnvelope = periodSpend(period, tagId, byTop = false)
+    val baseSpend = baseSpend(period, base, tagId)
     val amount = byTop[categoryId] ?: 0L
-    val allTotal = byTop.values.sum()
+    val allTotal = if (tagId == null) byTop.values.sum() else periodSpend(period, null).values.sum()
 
     val months = monthRange(period.lastMonth.plusMonths(-11), period.lastMonth).map { month ->
         val through = minOf(month.lastDay, today)
-        MonthAmount(month, money(spend(month.firstDay, through, null)[categoryId] ?: 0L), month.lastDay > today)
+        MonthAmount(month, money(spend(month.firstDay, through, tagId)[categoryId] ?: 0L), month.lastDay > today)
     }
     val threeBefore = monthRange(period.lastMonth.plusMonths(-3), period.lastMonth.plusMonths(-1))
     val start = historyStart?.yearMonth
     val average3 = if (start != null && threeBefore.first() >= start && threeBefore.last().lastDay < today) {
-        money(roundDiv(threeBefore.sumOf { spend(it.firstDay, it.lastDay, null)[categoryId] ?: 0L }, 3))
+        money(roundDiv(threeBefore.sumOf { spend(it.firstDay, it.lastDay, tagId)[categoryId] ?: 0L }, 3))
     } else {
         null
     }
@@ -120,7 +121,7 @@ fun AnalyticsBook.category(
     for (month in monthRange(period.from.yearMonth, through.yearMonth)) {
         for (flow in byMonth[month]?.flows.orEmpty()) {
             if (flow.type == FlowType.EXPENSE && flow.date >= period.from && flow.date <= through &&
-                flow.topCategoryId == categoryId
+                flow.topCategoryId == categoryId && (tagId == null || tagId in flow.tagIds)
             ) {
                 counts.merge(flow.categoryId, 1, Int::plus)
             }
@@ -148,7 +149,7 @@ fun AnalyticsBook.category(
         operationCount = counts.entries.filter { isWithin(it.key, categoryId) }.sumOf { it.value },
         months = months,
         average3 = average3,
-        trend = trendOf(categoryId, period),
+        trend = if (tagId == null) trendOf(categoryId, period) else null,
         subcategories = subcategories,
     )
 }

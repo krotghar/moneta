@@ -38,6 +38,7 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.tag.TagId
 import app.moneta.core.navigation.AnalyticsCategoryRoute
 import app.moneta.core.navigation.AnalyticsOpsRoute
 import app.moneta.core.navigation.AnalyticsWhyRoute
@@ -53,10 +54,13 @@ import kotlin.uuid.Uuid
 @Composable
 internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
     val id = CategoryId(Uuid.parse(route.categoryId))
-    val viewModel = reportViewModel("category-${route.categoryId}", id) { book, period, categoryId ->
-        book.category(categoryId, period, ComparisonBase.AVERAGE_3)
+    val routeTag = route.tagId?.let { TagId(Uuid.parse(it)) }
+    val viewModel = reportViewModel("category-${route.categoryId}-${route.tagId}", routeTag) { book, period, tag ->
+        book.category(id, period, ComparisonBase.AVERAGE_3, tag)
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val tagId by viewModel.params.collectAsStateWithLifecycle()
+    val tagArg = tagId?.value?.toString()
     val ready = state as? ReportState.Ready
     val refs = ready?.data?.refs
     val title = refs?.categoryName(id) ?: ""
@@ -72,11 +76,20 @@ internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
                 CategoryAvatar(avatar.icon, avatar.color, size = 32.dp, iconSize = 18.dp)
             }
         },
+        belowPeriod = tagId?.let { tag ->
+            { data ->
+                RemovableChip(
+                    "#${data.refs.tagName(tag).orEmpty()}",
+                    onRemove = { viewModel.updateParams { null } },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                )
+            }
+        },
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = FabListPadding),
         fab = { data ->
             MtExtendedFab(
                 "Операции · ${data.report.operationCount}",
-                onClick = { nav.open(AnalyticsOpsRoute(categoryId = route.categoryId)) },
+                onClick = { nav.open(AnalyticsOpsRoute(categoryId = route.categoryId, tagId = tagArg)) },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                 icon = "receipt_long",
             )
@@ -95,6 +108,7 @@ internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
                 selectedIndex = index,
                 onSelect = { selected = it },
                 average = detail.average3?.whole(),
+                groupDescription = { i -> "${RuMonths.nominative(detail.months[i].month)} ${detail.months[i].month.year}: ${detail.months[i].amount.text()}" },
             )
         }
         item("legend") { CategoryLegend(detail) }
@@ -107,7 +121,7 @@ internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
         if (subs.any { !it.isParentItself }) {
             item("subs-head") {
                 val periodName = (data.period as? AnalyticsPeriod.Month)?.let { RuMonths.lowerNominative(it.month) } ?: data.period.label()
-                OverviewSectionHeader(
+                ReportSectionHeader(
                     "Подкатегории · $periodName",
                     trailing = if (detail.subcategories.any { it.delta != null }) "к среднему" else null,
                 )
@@ -125,7 +139,11 @@ internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
                         delta = sub.delta?.toDeltaValue(),
                         amountWidth = 96.dp,
                         onClick = {
-                            nav.open(AnalyticsOpsRoute(categoryId = sub.categoryId.value.toString(), includeSubcategories = false))
+                            nav.open(
+                                AnalyticsOpsRoute(
+                                    categoryId = sub.categoryId.value.toString(), includeSubcategories = false, tagId = tagArg,
+                                ),
+                            )
                         },
                     )
                 }

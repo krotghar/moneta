@@ -11,6 +11,7 @@ import app.moneta.core.analytics.operationTemplate
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.tag.TagId
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
@@ -35,12 +36,46 @@ private val novemberFood = augustFood.copy(
     id = OperationId(Uuid.fromLongs(0, 1105)), date = LocalDate(2026, 11, 4), details = OperationDetails.Expense(card, 200_000, food, null),
 )
 
+private val trip = TagId(Uuid.fromLongs(0, 52))
+private val taggedBook = AnalyticsBook.build(
+    baseInput.copy(operations = listOf(augustFood, septemberFood, octoberFood, novemberCafe.copy(tagIds = setOf(trip)), novemberFood)),
+)
+
 private val book = AnalyticsBook.build(
     baseInput.copy(operations = listOf(augustFood, septemberFood, octoberFood, novemberCafe, novemberFood)),
 )
 private val shortBook = AnalyticsBook.build(baseInput.copy(operations = listOf(septemberFood, octoberFood, novemberCafe)))
 
 class CategoryDetailTest {
+    @Test
+    fun `WHEN category detailed with a tag EXPECT share of all expenses without the tag filter`() {
+        // Prepare
+        val expected = 1_200_000.0 / 1_400_000
+
+        // Do
+        val actual = taggedBook.category(food, november, tagId = trip).shareOfAll
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category detailed with a tag EXPECT only tagged operations in amount count months base and subcategories`() {
+        // Prepare
+        val expected = listOf(1_200_000L, 1L, 0L, 1_200_000L, 1L, 0L, 0L)
+
+        // Do
+        val detail = taggedBook.category(food, november, tagId = trip)
+        val actual = listOf(
+            detail.amount.amountMinor, detail.operationCount.toLong(), detail.months[8].amount.amountMinor,
+            detail.months.last().amount.amountMinor, detail.subcategories.size.toLong(),
+            detail.average3?.amountMinor, detail.delta?.base?.amountMinor,
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     @Test
     fun `WHEN category detailed EXPECT twelve months with zeros and the current one partial`() {
         // Prepare

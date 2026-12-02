@@ -4,8 +4,12 @@ import app.moneta.core.analytics.report.Delta
 import app.moneta.core.designsystem.component.DeltaValue
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.plus
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -19,13 +23,34 @@ internal fun Money.text(sign: AmountSign = AmountSign.Auto): String = formatAmou
 /** The same without the currency sign: «28 900», «+8 700». */
 internal fun Money.number(sign: AmountSign = AmountSign.Auto): String = text(sign).substringBeforeLast(NBSP)
 
-/** Whole units for the charts (half away from zero). */
-internal fun Money.whole(): Long {
+/** The exact amount without the currency sign: «3,49». */
+internal fun Money.exactNumber(): String = formatAmount(this, AmountSign.None).substringBeforeLast(NBSP)
+
+/** The currency sign of the report sums: «֏», «$». */
+internal fun CurrencyCode.sign(): String = Money(0, this).text().substringAfterLast(NBSP)
+
+internal fun Money.abs(): Money = if (amountMinor < 0) Money(-amountMinor, currency) else this
+
+/** Minor units in one unit of [currency]: 100 for cents. */
+internal fun unitMinor(currency: CurrencyCode): Long {
     var unit = 1L
     repeat(CurrencyMinorUnits.of(currency)) { unit *= 10 }
+    return unit
+}
+
+/** Whole units for the charts (half away from zero). */
+internal fun Money.whole(): Long {
+    val unit = unitMinor(currency)
     val magnitude = (abs(amountMinor) + unit / 2) / unit
     return if (amountMinor < 0) -magnitude else magnitude
 }
+
+/** [count] months later (earlier when negative). */
+internal fun YearMonth.shiftedBy(count: Int): YearMonth = plus(count, DateTimeUnit.MONTH)
+
+/** A net expense as the feed writes it: spent «−3 600 ֏», refunds in excess «+1 500 ֏». */
+internal fun Money.netExpenseText(): String =
+    abs().text(if (amountMinor > 0) AmountSign.Minus else if (amountMinor < 0) AmountSign.Plus else AmountSign.None)
 
 /** «8 %», «<1 %» for a share above zero that rounds to nothing. */
 internal fun percentText(ratio: Double): String {

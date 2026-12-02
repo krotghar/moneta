@@ -12,7 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.MtButton
@@ -24,27 +23,6 @@ import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.navigation.ImportRoute
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.feature.analytics.navigation.ReportNav
-
-/** `mt-dayhead` inside the padded report list: title-small with an optional 18 dp icon, no side padding. */
-@Composable
-internal fun MoneySectionHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    icon: String? = null,
-    color: Color = Color.Unspecified,
-    iconTint: Color = Color.Unspecified,
-) {
-    val colors = MonetaTheme.colors
-    val textColor = if (color != Color.Unspecified) color else colors.onSurface
-    Row(
-        modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.space1),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) MtIcon(icon, size = 18.dp, tint = if (iconTint != Color.Unspecified) iconTint else textColor)
-        Text(title, style = MonetaTheme.typography.titleSmall, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
 
 /** Plate «N сумм не учтено — нет курса». */
 @Composable

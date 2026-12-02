@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -97,25 +96,6 @@ internal fun MarkLabel(text: String, modifier: Modifier = Modifier, icon: String
             color = colors.onSurfaceVariant,
             maxLines = 1,
         )
-    }
-}
-
-/** Group header of a report list (`mt-dayhead` without padding): optional icon and the title. */
-@Composable
-internal fun GroupTitle(title: String, modifier: Modifier = Modifier, icon: String? = null, note: String? = null) {
-    val colors = MonetaTheme.colors
-    Row(
-        modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) MtIcon(icon, size = 18.dp, tint = colors.onSurfaceVariant)
-        Text(title, style = MonetaTheme.typography.titleSmall, color = colors.onSurface, maxLines = 1)
-        if (note != null) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                Text(note, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
-            }
-        }
     }
 }
 

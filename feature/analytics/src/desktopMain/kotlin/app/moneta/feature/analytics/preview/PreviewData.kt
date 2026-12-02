@@ -61,7 +61,7 @@ internal enum class PreviewHistory(val argument: String) {
 private fun amd(drams: Long): Long = drams * 100
 
 /** Ids the snapshot opens screens with. */
-internal class PreviewIds(val cafe: CategoryId, val groceries: CategoryId, val restaurants: CategoryId)
+internal class PreviewIds(val cafe: CategoryId, val groceries: CategoryId, val restaurants: CategoryId, val guests: TagId)
 
 /**
  * A made-up household paid in drams on a budget card: rent that went up in November 2026, groceries slowly falling,
@@ -140,7 +140,7 @@ internal suspend fun seedPreviewData(koin: Koin, history: PreviewHistory): Previ
         ),
     )
 
-    if (history == PreviewHistory.Empty) return PreviewIds(cafe, groceries, restaurants)
+    if (history == PreviewHistory.Empty) return PreviewIds(cafe, groceries, restaurants, guests)
 
     val random = Random(42)
     val items = ArrayList<NewOperation>()
@@ -225,7 +225,7 @@ internal suspend fun seedPreviewData(koin: Koin, history: PreviewHistory): Previ
 
     operations.createAll(items.filter { it.input.date <= PREVIEW_TODAY.plus(DatePeriod(days = 3)) })
     budget.setAllocations(allocations)
-    return PreviewIds(cafe, groceries, restaurants)
+    return PreviewIds(cafe, groceries, restaurants, guests)
 }
 
 private fun YearMonth.plusOne(): YearMonth = if (month.ordinal == 11) YearMonth(year + 1, 1) else YearMonth(year, month.ordinal + 2)

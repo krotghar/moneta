@@ -1,6 +1,7 @@
 package app.moneta.core.designsystem.chart
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,6 +100,9 @@ private val TooltipAnchorGap = 6.dp
  * Scrub vs scroll: a fitting chart starts the scrub on press, and a vertical drag of the screen (a parent scroll
  * consuming the pointer) cancels it. A scrollable chart scrolls on a drag and starts the scrub after a long press
  * without moving; from then on the moves belong to the scrub until release.
+ *
+ * Pass [scrollState] to scroll two charts together. With [pointDescription], TalkBack and the arrow keys step the
+ * marker and the tooltip through the points ([indexSelection]) and read that text for the current one.
  */
 @Composable
 fun LineChart(
@@ -113,6 +118,8 @@ fun LineChart(
     yMax: Long? = null,
     yLabel: (Long) -> String = ::compactAmountLabel,
     tooltip: (@Composable (index: Int) -> Unit)? = null,
+    scrollState: ScrollState = rememberScrollState(Int.MAX_VALUE),
+    pointDescription: ((Int) -> String)? = null,
 ) {
     val colors = MonetaTheme.colors
     val labelStyle = MonetaTheme.typography.bodySmall.copy(color = colors.onSurfaceVariant, fontFeatureSettings = "tnum")
@@ -125,10 +132,18 @@ fun LineChart(
     val labelAreaWidth = remember(tickLabels, labelStyle, measurer, density) {
         with(density) { tickLabels.maxOf { measurer.measure(it, labelStyle).size.width }.toDp() } + YLabelGap
     }
-    val scrollState = rememberScrollState(Int.MAX_VALUE)
     var scrubIndex by remember { mutableStateOf<Int?>(null) }
+    var stepped by remember { mutableStateOf<Int?>(null) }
+    val selection = if (pointDescription != null) {
+        Modifier.indexSelection(pointCount, scrubIndex, pointDescription) {
+            scrubIndex = it
+            stepped = it
+        }
+    } else {
+        Modifier
+    }
 
-    BoxWithConstraints(modifier.height(height).semantics { this.contentDescription = contentDescription }) {
+    BoxWithConstraints(modifier.height(height).semantics { this.contentDescription = contentDescription }.then(selection)) {
         val viewport = (maxWidth - labelAreaWidth).coerceAtLeast(0.dp)
         val inset = if (pointSpacing == null) FitInset else ScrollInset
         val contentWidth = if (pointSpacing == null) viewport else maxOf(viewport, inset * 2 + pointSpacing * (pointCount - 1).coerceAtLeast(0))
@@ -142,6 +157,15 @@ fun LineChart(
                 lo = ticks.first(),
                 hi = ticks.last(),
             )
+        }
+        val selected = stepped
+        if (scrollable && selected != null) {
+            val viewportPx = with(density) { viewport.toPx() }
+            LaunchedEffect(selected, geometry, viewportPx) {
+                val x = geometry.x(selected)
+                scrollState.reveal(x - geometry.insetPx, x + geometry.insetPx, viewportPx)
+                stepped = null
+            }
         }
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxHeight()) {

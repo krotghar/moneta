@@ -79,10 +79,9 @@ internal fun RecurringScreen(nav: ReportNav) {
             item(key = "head") { RecurringHead(data) }
             groupRecurring(report.patterns).forEach { (group, patterns) ->
                 item(key = "group-${group.name}") {
-                    MoneySectionHeader(
+                    ReportSectionHeader(
                         "${group.title} · ${patterns.size}",
                         icon = group.icon,
-                        iconTint = MonetaTheme.colors.onSurfaceVariant,
                     )
                 }
                 patterns.forEach { pattern ->
@@ -92,7 +91,7 @@ internal fun RecurringScreen(nav: ReportNav) {
         }
         if (report.hidden.isNotEmpty()) {
             item(key = "hidden") {
-                MoneySectionHeader("Скрытые · ${report.hidden.size}", icon = "visibility_off", iconTint = MonetaTheme.colors.onSurfaceVariant)
+                ReportSectionHeader("Скрытые · ${report.hidden.size}", icon = "visibility_off")
             }
             report.hidden.forEach { pattern ->
                 item(key = "hidden-" + pattern.key.value + pattern.firstDate) {
@@ -292,7 +291,7 @@ private fun Payments(pattern: RecurringPattern, data: ReportData<RecurringReport
                 Text(dayText(payment.date, data.today), style = typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
                 if (older != null && older.amount != payment.amount) {
                     Text(
-                        "было ${amountWithoutCurrency(older.amount)} ",
+                        "было ${older.amount.exactNumber()} ",
                         style = typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,

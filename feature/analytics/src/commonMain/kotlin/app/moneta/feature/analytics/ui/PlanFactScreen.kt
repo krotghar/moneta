@@ -60,7 +60,7 @@ internal fun PlanFactScreen(nav: ReportNav) {
         if (stable.isNotEmpty()) {
             item {
                 val over = MonetaTheme.extendedColors.budgetOver
-                MoneySectionHeader(
+                ReportSectionHeader(
                     overspendingTitle(stable.map { it.overspentMonths }, report.months.size),
                     icon = "error",
                     color = over,
@@ -77,7 +77,7 @@ internal fun PlanFactScreen(nav: ReportNav) {
                     )
                 }
             }
-            if (rest.isNotEmpty()) item { MoneySectionHeader("Остальные конверты") }
+            if (rest.isNotEmpty()) item { ReportSectionHeader("Остальные конверты") }
         }
         rest.forEach { envelope -> item { EnvelopeRow(envelope, data.refs) { open(envelope) } } }
         item { BudgetMatrixRow("Всего", report.totals.map(::matrixCell), emphasized = true) }

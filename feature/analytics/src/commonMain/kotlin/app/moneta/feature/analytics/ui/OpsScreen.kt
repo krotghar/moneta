@@ -39,7 +39,6 @@ import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.component.TagLabel
-import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.mapping.categoryPath
@@ -64,6 +63,7 @@ import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.label
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -71,8 +71,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.yearMonth
 import org.koin.compose.koinInject
-import kotlin.math.abs
-import kotlin.uuid.Uuid
 
 /**
  * The filters of «Операции»: the route's, minus what the user has taken off. [range] — the route's own period instead
@@ -92,6 +90,7 @@ internal data class OpsParams(
 internal fun AnalyticsOpsRoute.toParams() = OpsParams(
     categoryId = categoryId?.let { CategoryId(Uuid.parse(it)) },
     includeSubcategories = includeSubcategories,
+    tagId = tagId?.let { TagId(Uuid.parse(it)) },
     payeeId = payeeId?.let { PayeeId(Uuid.parse(it)) },
     date = date?.let(LocalDate::parse),
     range = from?.let { start -> to?.let { end -> rangeOf(LocalDate.parse(start), LocalDate.parse(end)) } },
@@ -188,8 +187,7 @@ internal fun signedFlowsText(flows: List<AnalyticsFlow>, currency: CurrencyCode)
             FlowType.REFUND, FlowType.INCOME -> -flow.amount.amountMinor
         }
     }
-    val money = Money(abs(expense), currency)
-    return money.text(if (expense > 0) AmountSign.Minus else if (expense < 0) AmountSign.Plus else AmountSign.None)
+    return Money(expense, currency).netExpenseText()
 }
 
 /** Flows by day, newest first, as they come. */

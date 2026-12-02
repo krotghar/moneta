@@ -26,6 +26,7 @@ import app.moneta.core.analytics.FlowType
 import app.moneta.core.analytics.flows
 import app.moneta.core.analytics.report.CalendarMonth
 import app.moneta.core.analytics.report.CalendarYear
+import app.moneta.core.analytics.report.HeatLevel as DomainHeatLevel
 import app.moneta.core.analytics.report.WeekdayReport
 import app.moneta.core.analytics.report.calendarMonth
 import app.moneta.core.analytics.report.calendarYear
@@ -42,7 +43,6 @@ import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
-import app.moneta.core.model.money.Money
 import app.moneta.core.navigation.AnalyticsOpsRoute
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
@@ -52,7 +52,6 @@ import app.moneta.feature.analytics.state.RuMonths
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
-import app.moneta.core.analytics.report.HeatLevel as DomainHeatLevel
 
 /** What the calendar shows: a month with its chosen day, or a year; and the weekdays of the shown period. */
 internal sealed interface CalendarView {
@@ -119,7 +118,14 @@ internal fun defaultDay(month: CalendarMonth, today: LocalDate): LocalDate? = wh
     else -> month.days.firstOrNull { it.level == DomainHeatLevel.MAX }?.date
 }
 
-private fun DomainHeatLevel.toChart(): HeatLevel = HeatLevel.valueOf(name)
+internal fun DomainHeatLevel.toChart(): HeatLevel = when (this) {
+    DomainHeatLevel.NONE -> HeatLevel.NONE
+    DomainHeatLevel.L1 -> HeatLevel.L1
+    DomainHeatLevel.L2 -> HeatLevel.L2
+    DomainHeatLevel.L3 -> HeatLevel.L3
+    DomainHeatLevel.L4 -> HeatLevel.L4
+    DomainHeatLevel.MAX -> HeatLevel.MAX
+}
 
 private fun YearMonth.leadingBlanks(): Int = firstDay.dayOfWeek.ordinal
 
@@ -143,15 +149,12 @@ private fun MonthView(
                 if (date <= data.today) onSelect(date)
             },
         )
-        HeatScale(note = "в тысячах ${currencySign(data)}")
+        HeatScale(note = "в тысячах ${data.book.mainCurrency.sign()}")
         val selected = view.selected
         val day = view.day
         if (selected != null && day != null) DayCard(selected, day, data.refs, data.today) { onOpenDay(selected) }
     }
 }
-
-private fun currencySign(data: ReportData<*>): String =
-    Money(0, data.book.mainCurrency).text().substringAfterLast('\u00A0')
 
 @Composable
 private fun DayCard(date: LocalDate, selection: FlowSelection, refs: AnalyticsRefs, today: LocalDate, onClick: () -> Unit) {
@@ -226,7 +229,7 @@ private val weekdayShort = listOf("пн", "вт", "ср", "чт", "пт", "сб"
 @Composable
 private fun WeekdaysBlock(report: WeekdayReport) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        GroupTitle("По дням недели", note = "в среднем за день, без регулярных")
+        ReportSectionHeader("По дням недели", trailing = "в среднем за день, без регулярных")
         WeekdayBars(
             report.days.map { day ->
                 WeekdayBar(weekdayShort[day.dayOfWeek.ordinal], day.average.whole(), day.average.text(), day.isMax)

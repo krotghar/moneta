@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import app.moneta.core.designsystem.component.dashedBorder
 import app.moneta.core.designsystem.icon.MtIcon
@@ -38,9 +37,14 @@ internal sealed interface LegendMark {
     data class DashedBox(val color: Color) : LegendMark
 }
 
-/** Legend under a chart: marks with labels, gap 16; [trailing] pushed to the end. */
+/** Legend under a chart: marks with labels, gap 16; [trailing] (with [trailingIcon]) pushed to the end. */
 @Composable
-internal fun OverviewLegend(items: List<Pair<LegendMark, String>>, modifier: Modifier = Modifier, trailing: String? = null) {
+internal fun OverviewLegend(
+    items: List<Pair<LegendMark, String>>,
+    modifier: Modifier = Modifier,
+    trailing: String? = null,
+    trailingIcon: String? = null,
+) {
     val colors = MonetaTheme.colors
     val style = MonetaTheme.typography.bodySmall
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -51,7 +55,12 @@ internal fun OverviewLegend(items: List<Pair<LegendMark, String>>, modifier: Mod
             }
         }
         if (trailing != null) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Row(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (trailingIcon != null) MtIcon(trailingIcon, size = 16.dp, tint = colors.onSurfaceVariant)
                 Text(trailing, style = style, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
             }
         }
@@ -76,20 +85,24 @@ private fun LegendMarkBox(mark: LegendMark) {
     }
 }
 
-/** Section header like `mt-dayhead` inside a padded list: [title] (title-small 600), optional icon and [trailing]. */
+/**
+ * Section header `mt-dayhead` inside a padded report list: title-small, an optional 18 dp icon and [trailing] at the
+ * end. [color] — the title and the icon (overspending); otherwise the icon is `on-surface-variant`.
+ */
 @Composable
-internal fun OverviewSectionHeader(title: String, modifier: Modifier = Modifier, icon: String? = null, trailing: String? = null) {
+internal fun ReportSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    icon: String? = null,
+    trailing: String? = null,
+    color: Color = Color.Unspecified,
+) {
     val colors = MonetaTheme.colors
+    val textColor = if (color != Color.Unspecified) color else colors.onSurface
     Row(modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) MtIcon(icon, size = 18.dp, tint = colors.onSurfaceVariant)
-            Text(
-                title,
-                style = MonetaTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (icon != null) MtIcon(icon, size = 18.dp, tint = if (color != Color.Unspecified) color else colors.onSurfaceVariant)
+            Text(title, style = MonetaTheme.typography.titleSmall, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (trailing != null) {
             Text(trailing, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)

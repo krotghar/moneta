@@ -95,13 +95,13 @@ private fun LazyListScope.compareContent(data: ReportData<CompareReport>, nav: R
     }
     val baseName = report.base.name
     if (report.increased.isNotEmpty()) {
-        item(key = "up-title") { GroupTitle("Больше обычного", icon = "arrow_upward") }
+        item(key = "up-title") { ReportSectionHeader("Больше обычного", icon = "arrow_upward") }
         items(report.increased, key = { "up-${it.categoryId.value}" }) { row ->
             CompareRow(row, data) { nav.open(AnalyticsWhyRoute(row.categoryId.value.toString(), baseName)) }
         }
     }
     if (report.decreased.isNotEmpty()) {
-        item(key = "down-title") { GroupTitle("Меньше обычного", icon = "arrow_downward") }
+        item(key = "down-title") { ReportSectionHeader("Меньше обычного", icon = "arrow_downward") }
         items(report.decreased, key = { "down-${it.categoryId.value}" }) { row ->
             CompareRow(row, data) { nav.open(AnalyticsCategoryRoute(row.categoryId.value.toString())) }
         }

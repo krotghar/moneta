@@ -1,24 +1,24 @@
 package app.moneta.feature.analytics.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.moneta.core.analytics.report.IncomeExpenseMonth
@@ -32,7 +32,6 @@ import app.moneta.core.designsystem.chart.LineChart
 import app.moneta.core.designsystem.chart.LineSeries
 import app.moneta.core.designsystem.chart.ScrubTooltip
 import app.moneta.core.designsystem.format.AmountSign
-import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.feature.analytics.navigation.ReportNav
@@ -40,6 +39,7 @@ import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.RuMonths
 import kotlin.math.roundToLong
+import kotlinx.coroutines.launch
 
 /** Months of data behind the bars; six are visible, the rest scroll in from the left. */
 private const val WINDOW_MONTHS = 24
@@ -49,6 +49,9 @@ private const val VISIBLE_MONTHS = 6
 internal fun IncomeExpenseScreen(nav: ReportNav) {
     val viewModel = reportViewModel("income-expense", Unit) { book, period, _ -> book.incomeExpense(period, WINDOW_MONTHS) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val barsScroll = rememberScrollState(Int.MAX_VALUE)
+    val rateScroll = rememberScrollState(Int.MAX_VALUE)
+    ScrollTogether(barsScroll, rateScroll)
     ReportScaffold(
         title = "Доходы и расходы",
         state = state,
@@ -61,19 +64,45 @@ internal fun IncomeExpenseScreen(nav: ReportNav) {
             return@ReportScaffold
         }
         if (data.book.warnings.isNotEmpty()) item { MissingRatePlate(data.book.warnings.size) }
-        item(key = "chart") { MonthsBlock(data) }
-        item(key = "rate") { SavingsRateBlock(data.report) }
+        item(key = "chart") { MonthsBlock(data, barsScroll) }
+        item(key = "rate") { SavingsRateBlock(data.report, rateScroll) }
+    }
+}
+
+/**
+ * The bars and the savings rate under them show the same months: a scroll of one moves the other by the same distance
+ * from the end (their widths and Y labels differ, the ends match).
+ */
+@Composable
+private fun ScrollTogether(first: ScrollState, second: ScrollState) {
+    LaunchedEffect(first, second) {
+        launch { follow(first, second) }
+        follow(second, first)
+    }
+}
+
+private suspend fun follow(leader: ScrollState, follower: ScrollState) {
+    var followerMeasured = false
+    snapshotFlow { Triple(leader.maxValue - leader.value, leader.maxValue, follower.maxValue) }.collect { (fromEnd, leaderMax, followerMax) ->
+        if (leaderMax == Int.MAX_VALUE || followerMax == Int.MAX_VALUE || follower.isScrollInProgress) return@collect
+        val justMeasured = !followerMeasured
+        followerMeasured = true
+        if (justMeasured || leader.isScrollInProgress) follower.scrollTo(followerMax - fromEnd)
     }
 }
 
 @Composable
-private fun MonthsBlock(data: ReportData<IncomeExpenseReport>) {
+private fun MonthsBlock(data: ReportData<IncomeExpenseReport>, scrollState: ScrollState) {
     val months = data.report.months
     var selected by rememberSaveable(data.period.toString()) { mutableStateOf(months.lastIndex) }
     val extended = MonetaTheme.extendedColors
     val chartWidthMonths = months.size > VISIBLE_MONTHS
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Legend(showEarlier = chartWidthMonths)
+        OverviewLegend(
+            listOf(LegendMark.Swatch(extended.chartIncome) to "доходы", LegendMark.Swatch(extended.chartExpense) to "расходы"),
+            trailing = if (chartWidthMonths) "раньше" else null,
+            trailingIcon = "swipe_right",
+        )
         BarChart(
             groups = months.map { BarGroup(RuMonths.short(it.month), listOf(it.values.income.whole(), it.values.expense.whole()), it.isPartial) },
             colors = listOf(extended.chartIncome, extended.chartExpense),
@@ -82,34 +111,14 @@ private fun MonthsBlock(data: ReportData<IncomeExpenseReport>) {
             onSelect = { selected = it },
             height = 186.dp,
             groupWidth = if (chartWidthMonths) 53.dp else null,
+            scrollState = scrollState,
+            groupDescription = { index ->
+                val values = months[index].values
+                "${monthTitle(months[index])}: доходы ${values.income.text(AmountSign.Explicit)}, " +
+                    "расходы ${values.expense.text(AmountSign.Minus)}"
+            },
         )
         months.getOrNull(selected)?.let { MonthCard(it) }
-    }
-}
-
-@Composable
-private fun Legend(showEarlier: Boolean) {
-    val colors = MonetaTheme.colors
-    val extended = MonetaTheme.extendedColors
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            LegendItem("доходы", extended.chartIncome)
-            LegendItem("расходы", extended.chartExpense)
-        }
-        if (showEarlier) {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                MtIcon("swipe_right", size = 16.dp, tint = colors.onSurfaceVariant)
-                Text("раньше", style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun LegendItem(text: String, color: Color) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).background(color, RoundedCornerShape(2.dp)))
-        Text(text, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
     }
 }
 
@@ -117,11 +126,7 @@ private fun LegendItem(text: String, color: Color) {
 private fun MonthCard(month: IncomeExpenseMonth) {
     val colors = MonetaTheme.colors
     val values = month.values
-    val title = if (month.isPartial) {
-        "${RuMonths.nominative(month.month)}, ${throughDayText(month.through)} — месяц ещё идёт"
-    } else {
-        "${RuMonths.nominative(month.month)} ${month.month.year}"
-    }
+    val title = if (month.isPartial) "${monthTitle(month)} — месяц ещё идёт" else monthTitle(month)
     MoneyCard {
         Text(title, style = MonetaTheme.typography.titleSmall, color = colors.onSurface)
         val incomeColor = if (values.income.amountMinor > 0) MonetaTheme.extendedColors.amountIncome else colors.onSurface
@@ -135,7 +140,7 @@ private fun MonthCard(month: IncomeExpenseMonth) {
 }
 
 @Composable
-private fun SavingsRateBlock(report: IncomeExpenseReport) {
+private fun SavingsRateBlock(report: IncomeExpenseReport, scrollState: ScrollState) {
     val months = report.months
     val rates = months.map { month -> month.values.savingsRate?.let { (it * 100).roundToLong() } }
     if (rates.all { it == null }) return
@@ -162,6 +167,15 @@ private fun SavingsRateBlock(report: IncomeExpenseReport) {
             yMax = range.last,
             yLabel = ::percentNumberText,
             tooltip = { index -> RateTooltip(months[index]) },
+            scrollState = scrollState,
+            pointDescription = { index ->
+                val values = months[index].values
+                listOfNotNull(
+                    monthTitle(months[index]),
+                    values.savingsRate?.let { "норма ${savingsRateText(it)}" },
+                    "сбережения ${values.savings.text(AmountSign.Explicit)}",
+                ).joinToString(", ")
+            },
         )
     }
 }
@@ -169,16 +183,18 @@ private fun SavingsRateBlock(report: IncomeExpenseReport) {
 @Composable
 private fun RateTooltip(month: IncomeExpenseMonth) {
     val values = month.values
-    val title = if (month.isPartial) {
-        "${RuMonths.nominative(month.month)}, ${throughDayText(month.through)}"
-    } else {
-        "${RuMonths.nominative(month.month)} ${month.month.year}"
-    }
     ScrubTooltip(
-        title = title,
+        title = monthTitle(month),
         lines = listOfNotNull(
             values.savingsRate?.let { "норма ${savingsRateText(it)}" },
             "сбережения ${values.savings.text(AmountSign.Explicit)}",
         ),
     )
+}
+
+/** «Ноябрь 2026», or «Ноябрь, по 18-е» for the month still going. */
+private fun monthTitle(month: IncomeExpenseMonth): String = if (month.isPartial) {
+    "${RuMonths.nominative(month.month)}, ${throughDayText(month.through)}"
+} else {
+    "${RuMonths.nominative(month.month)} ${month.month.year}"
 }
