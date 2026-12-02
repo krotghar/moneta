@@ -4,6 +4,7 @@ import app.moneta.core.analytics.report.EnvelopePlanFact
 import app.moneta.core.analytics.report.PlanFactCell
 import app.moneta.core.analytics.report.PriceChange
 import app.moneta.core.analytics.report.RecurrencePeriod
+import app.moneta.core.analytics.report.RecurringOccurrence
 import app.moneta.core.analytics.report.RecurringPattern
 import app.moneta.core.designsystem.component.BudgetMatrixCell
 import app.moneta.core.model.account.AccountId
@@ -12,9 +13,11 @@ import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.RecurringPatternKey
+import app.moneta.core.navigation.RecurringFormRoute
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
@@ -376,6 +379,28 @@ class MoneyReportTextsTest {
 
         // Do
         val actual = YearMonth(2026, 11).shiftedBy(4)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN making a pattern regular EXPECT form from the latest payment with the pattern period`() {
+        // Prepare
+        val latest = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000012"))
+        val pattern = monthlyUsd.copy(
+            period = RecurrencePeriod.WEEK,
+            prefill = prefill.copy(rule = prefill.rule.copy(unit = PeriodUnit.WEEK)),
+            occurrences = listOf(
+                RecurringOccurrence(OperationId(Uuid.parse("00000000-0000-0000-0000-000000000011")), LocalDate(2026, 11, 4), Money(399, usd)),
+                RecurringOccurrence(latest, LocalDate(2026, 11, 18), Money(399, usd)),
+                RecurringOccurrence(OperationId(Uuid.parse("00000000-0000-0000-0000-000000000013")), LocalDate(2026, 11, 11), Money(399, usd)),
+            ),
+        )
+        val expected = RecurringFormRoute(fromOperationId = latest.value.toString(), unit = "WEEK", step = 1)
+
+        // Do
+        val actual = makeRegularRoute(pattern)
 
         // Check
         assertEquals(expected, actual)

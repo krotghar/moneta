@@ -64,6 +64,7 @@ private val rentRule = RecurringOperation(
 )
 private val transferRule = rentRule.copy(details = OperationDetails.Transfer(cardId, 50_000, depositId, 50_000, null))
 private val debtRule = rentRule.copy(details = OperationDetails.Debt(cardId, 250_000, DebtDirection.GIVEN, landlordId))
+private val incomeRule = rentRule.copy(details = OperationDetails.Income(cardId, 650_000, null, landlordId))
 private val uncategorizedRule = rentRule.copy(details = OperationDetails.Expense(cardId, 250_000, null, null))
 
 class PlannedOccurrenceUiTest {
@@ -115,6 +116,66 @@ class PlannedOccurrenceUiTest {
         // Do
         val row = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, december10), today, lookup)!!
         val actual = row.title to row.subtitle
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN future occurrence is drawn in the account card EXPECT its date as the badge`() {
+        // Prepare
+        val expected = "10 дек"
+
+        // Do
+        val actual = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, december10), today, lookup, forAccount = cardId)!!.badge
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN overdue occurrence is drawn in the account card EXPECT badge since the date`() {
+        // Prepare
+        val expected = "с 28 ноября"
+
+        // Do
+        val actual = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, november28), today, lookup, forAccount = cardId)!!.badge
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense row is drawn in the card of its account EXPECT subtitle without that account`() {
+        // Prepare
+        val expected = "Арендодатель"
+
+        // Do
+        val actual = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, december10), today, lookup, forAccount = cardId)!!.subtitle
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income row is drawn in the card of its account EXPECT subtitle without that account`() {
+        // Prepare
+        val expected = "Арендодатель"
+
+        // Do
+        val actual = PlannedOccurrenceUi.row(PlannedOccurrence(incomeRule, december10), today, lookup, forAccount = cardId)!!.subtitle
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN debt row is drawn in the card of its account EXPECT subtitle without that account`() {
+        // Prepare
+        val expected = ""
+
+        // Do
+        val actual = PlannedOccurrenceUi.row(PlannedOccurrence(debtRule, december10), today, lookup, forAccount = cardId)!!.subtitle
 
         // Check
         assertEquals(expected, actual)

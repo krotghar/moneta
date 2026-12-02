@@ -43,6 +43,7 @@ import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.recurring.RecurringPatternKey
 import app.moneta.core.navigation.OperationEditorRoute
+import app.moneta.core.navigation.RecurringFormRoute
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.AnalyticsRefs
@@ -115,9 +116,20 @@ internal fun RecurringScreen(nav: ReportNav) {
                 openKey = null
                 viewModel.hidePattern(pattern.key)
             },
+            onMakeRegular = {
+                openKey = null
+                nav.open(makeRegularRoute(pattern))
+            },
         )
     }
 }
+
+/** The rule form prefilled from the latest payment, repeating at the pattern's period. */
+internal fun makeRegularRoute(pattern: RecurringPattern): RecurringFormRoute = RecurringFormRoute(
+    fromOperationId = pattern.occurrences.maxBy { it.date }.operationId.value.toString(),
+    unit = pattern.prefill.rule.unit.name,
+    step = 1,
+)
 
 /** «Подписки / Музыка» (a subcategory path) or, with a comment, «Подписки / Spotify». */
 internal fun patternTitle(pattern: RecurringPattern, refs: AnalyticsRefs): String {
@@ -223,6 +235,7 @@ private fun PatternSheet(
     onDismiss: () -> Unit,
     onOpenOperation: (String) -> Unit,
     onHide: () -> Unit,
+    onMakeRegular: () -> Unit,
 ) {
     val colors = MonetaTheme.colors
     val typography = MonetaTheme.typography
@@ -258,7 +271,12 @@ private fun PatternSheet(
             }
             Payments(pattern, data, onOpenOperation)
             Text(recurringHowText(pattern.period, pattern.comment != null), style = typography.bodySmall, color = colors.onSurfaceVariant)
-            MtButton("Не повторяется", onClick = onHide, variant = ButtonVariant.Text)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                MtButton("Не повторяется", onClick = onHide, variant = ButtonVariant.Text)
+                if (!pattern.isRegular) {
+                    MtButton("Сделать регулярной", onClick = onMakeRegular, icon = "event_repeat")
+                }
+            }
         }
     }
 }

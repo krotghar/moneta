@@ -170,16 +170,19 @@ internal object RecurringDetector {
             }
         }
 
+        val accountAmount = accountAmounts[last.operationId]?.amountMinor ?: last.original.amountMinor
         val ruleFromOperations = payments.mapNotNull { it.recurringOperationId }.lastOrNull()
         val ruleId: RecurringOperationId? = ruleFromOperations ?: input.recurringOperations.firstOrNull { rule ->
             val details = rule.details as? OperationDetails.Expense ?: return@firstOrNull false
             val ruleAmount = details.original ?: currencyOfAccount[details.accountId]?.let { Money(details.amountMinor, it) }
+            val sameAmount = ruleAmount != null && ruleAmount.currency == currency && isSimilar(typical.amountMinor, ruleAmount.amountMinor)
+            // A rule made from the form keeps only the amount of the account: a dollar payment from a dram card.
+            val sameAccountAmount = details.original == null && details.accountId == last.accountId &&
+                isSimilar(accountAmount, details.amountMinor)
             (details.categoryId ?: CategoryId.UNCATEGORIZED) == last.categoryId &&
-                rule.rule.unit == unit && rule.rule.step == 1 &&
-                ruleAmount != null && ruleAmount.currency == currency && isSimilar(typical.amountMinor, ruleAmount.amountMinor)
+                rule.rule.unit == unit && rule.rule.step == 1 && (sameAmount || sameAccountAmount)
         }?.id
 
-        val accountAmount = accountAmounts[last.operationId]?.amountMinor ?: last.original.amountMinor
         val next = when (spec.period) {
             RecurrencePeriod.WEEK -> last.date.plus(1, DateTimeUnit.WEEK)
             RecurrencePeriod.MONTH -> last.date.plus(1, DateTimeUnit.MONTH)

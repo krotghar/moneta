@@ -20,6 +20,7 @@ import app.moneta.core.model.rate.RateSource
 import app.moneta.core.analytics.usdRateNovember10
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
@@ -78,6 +79,14 @@ private val monthlyWithRuleLink = monthly.map { it.copy(recurringOperationId = R
 private val matchingRule = RecurringOperation(
     RecurringOperationId(Uuid.fromLongs(0, 8)), OperationDetails.Expense(card, 1_050_000, cafe, null), null,
     RecurrenceRule(LocalDate(2026, 8, 10), null, PeriodUnit.MONTH, 1), null, meta,
+)
+
+private val dollarsFromDramCard = listOf(LocalDate(2026, 8, 10), LocalDate(2026, 9, 10), LocalDate(2026, 10, 10)).mapIndexed { index, date ->
+    at(130L + index, date).copy(details = OperationDetails.Expense(card, 159_600, cafe, null, Money(399, USD), ConversionSource.BANK_CARD))
+}
+private val ruleFromForm = matchingRule.copy(
+    id = RecurringOperationId(Uuid.fromLongs(0, 10)),
+    details = OperationDetails.Expense(card, 160_000, cafe, null),
 )
 
 private val usdRateJuly = ExchangeRate(
@@ -264,6 +273,19 @@ class RecurringDetectorTest {
 
         // Do
         val pattern = reportOf(monthly, listOf(matchingRule)).patterns.single()
+        val actual = Pair(pattern.isRegular, pattern.ruleId)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN dollar payments from a dram card have a rule in drams EXPECT pattern regular with the rule`() {
+        // Prepare
+        val expected = Pair(true, ruleFromForm.id)
+
+        // Do
+        val pattern = reportOf(dollarsFromDramCard, listOf(ruleFromForm)).patterns.single()
         val actual = Pair(pattern.isRegular, pattern.ruleId)
 
         // Check

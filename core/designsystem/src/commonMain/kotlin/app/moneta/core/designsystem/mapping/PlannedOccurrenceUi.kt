@@ -78,7 +78,8 @@ object PlannedOccurrenceUi {
 
     /**
      * The row of [occurrence]; `null` when an account of the rule is unknown. [forAccount] is the account card the
-     * row is drawn in: a transfer then shows the side of that account.
+     * row is drawn in: a transfer then shows the side of that account, the subtitle leaves out that account, and a
+     * coming occurrence shows its date instead of the frequency (the card has no day headers).
      */
     fun row(occurrence: PlannedOccurrence, today: LocalDate, lookup: PlannedLookup, forAccount: AccountId? = null): PlannedRowUi? {
         val rule = occurrence.rule
@@ -92,7 +93,11 @@ object PlannedOccurrenceUi {
             amount = shape.amount,
             amountKind = shape.kind,
             date = occurrence.date,
-            badge = if (due) RecurrenceText.dueBadge(occurrence.date, today) else RecurrenceText.frequencyBadge(rule.rule),
+            badge = when {
+                due -> RecurrenceText.dueBadge(occurrence.date, today)
+                forAccount != null -> RuDates.shortDate(occurrence.date, today)
+                else -> RecurrenceText.frequencyBadge(rule.rule)
+            },
             actionable = due,
             postable = rule.details !is OperationDetails.Debt,
         )
@@ -145,7 +150,7 @@ object PlannedOccurrenceUi {
             account?.let {
                 Shape(
                     title = category?.let { c -> categoryPath(c, lookup.categories) } ?: NO_CATEGORY,
-                    subtitle = join(details.payeeId?.let(lookup.payees::get)?.name, it.name, comment),
+                    subtitle = join(details.payeeId?.let(lookup.payees::get)?.name, it.name.unless(it.id == forAccount), comment),
                     avatar = avatar(category, lookup.categories),
                     amount = Money(details.amountMinor, it.currency),
                     kind = AmountKind.Expense,
@@ -158,7 +163,7 @@ object PlannedOccurrenceUi {
             account?.let {
                 Shape(
                     title = category?.let { c -> categoryPath(c, lookup.categories) } ?: NO_CATEGORY,
-                    subtitle = join(details.payeeId?.let(lookup.payees::get)?.name, it.name, comment),
+                    subtitle = join(details.payeeId?.let(lookup.payees::get)?.name, it.name.unless(it.id == forAccount), comment),
                     avatar = avatar(category, lookup.categories),
                     amount = Money(details.amountMinor, it.currency),
                     kind = AmountKind.Income,
@@ -191,7 +196,7 @@ object PlannedOccurrenceUi {
             account?.let {
                 Shape(
                     title = if (counterparty != null) "Долг · $counterparty" else "Долг",
-                    subtitle = join(it.name, comment),
+                    subtitle = join(it.name.unless(it.id == forAccount), comment),
                     avatar = HANDSHAKE,
                     amount = Money(details.amountMinor, it.currency),
                     kind = if (details.direction == DebtDirection.GIVEN) AmountKind.Expense else AmountKind.Income,
@@ -218,6 +223,8 @@ object PlannedOccurrenceUi {
         } else {
             categoryVisualOf(category, byId).let { OperationAvatar.Category(it.icon, it.color) }
         }
+
+    private fun String.unless(condition: Boolean): String? = takeUnless { condition }
 
     private fun join(vararg parts: String?): String = parts.filter { !it.isNullOrBlank() }.joinToString(SEPARATOR)
 }

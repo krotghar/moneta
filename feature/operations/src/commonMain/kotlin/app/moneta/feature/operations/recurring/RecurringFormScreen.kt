@@ -154,7 +154,7 @@ internal fun RecurringFormRoute(navigator: Navigator, route: RecurringFormDestin
             onOpenCategories = { navigator.navigateTo(CategoriesRoute) },
         )
         page == FormPage.Payee && ready != null -> PayeePickerPage(
-            kind = if (ready.form.kind == RuleKind.Income) OperationKind.INCOME else OperationKind.EXPENSE,
+            kind = OperationKind.EXPENSE,
             hasPayee = ready.form.payeeId != null,
             onPick = {
                 viewModel.applyPayee(it)
@@ -369,12 +369,12 @@ private fun FormBody(
                     onClick = { onOpenPage(FormPage.Categories) },
                 )
             }
-            if (form.kind == RuleKind.Expense || form.kind == RuleKind.Income) {
+            if (form.kind == RuleKind.Expense) {
                 LinkField(
                     icon = "storefront",
                     text = data.payees.firstOrNull { it.id == form.payeeId }?.name.orEmpty(),
                     onClick = { onOpenPage(FormPage.Payee) },
-                    placeholder = if (form.kind == RuleKind.Income) "Отправитель" else "Получатель",
+                    placeholder = "Получатель",
                 )
             }
             app.moneta.core.designsystem.component.TextInputField(
