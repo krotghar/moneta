@@ -152,6 +152,15 @@ private val earlierIncome = Operation(
     OperationDetails.Income(card, 4_000, salary, null), null, emptySet(), null, null, null, meta,
 )
 
+private val cashbackToday = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000522")), LocalDate(2026, 11, 25),
+    OperationDetails.Income(card, 200_000, salary, null), null, emptySet(), null, null, null, meta,
+)
+private val bigSalarySameDay = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000523")), LocalDate(2026, 11, 25),
+    OperationDetails.Income(card, 85_000_000, salary, null), null, emptySet(), null, null, null, meta,
+)
+
 private val usdRateOctober1 = ExchangeRate(
     ExchangeRateId(Uuid.parse("00000000-0000-0000-0000-000000000301")), LocalDate(2026, 10, 1),
     USD, AMD, FixedDecimal.parse("400"), RateSource.CBA, meta,
@@ -280,7 +289,7 @@ class ExpectedIncomeCalculatorTest {
     fun `WHEN income has no category or a category of both kinds EXPECT it is expected`() {
         // Prepare
         val input = baseInput.copy(operations = listOf(uncategorizedIncome, rentIncome))
-        val expected = listOf(uncategorizedIncome.id, rentIncome.id)
+        val expected = listOf(rentIncome.id, uncategorizedIncome.id)
 
         // Do
         val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
@@ -372,6 +381,32 @@ class ExpectedIncomeCalculatorTest {
         // Prepare
         val input = baseInput.copy(operations = listOf(laterIncome, earlierIncome))
         val expected = listOf(earlierIncome.id, laterIncome.id)
+
+        // Do
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two incomes fall on one day EXPECT the larger one first`() {
+        // Prepare
+        val input = baseInput.copy(operations = listOf(cashbackToday, bigSalarySameDay))
+        val expected = listOf(bigSalarySameDay.id, cashbackToday.id)
+
+        // Do
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a smaller income is earlier than a larger one EXPECT date order kept`() {
+        // Prepare
+        val input = baseInput.copy(operations = listOf(bigSalarySameDay, earlierIncome))
+        val expected = listOf(earlierIncome.id, bigSalarySameDay.id)
 
         // Do
         val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }

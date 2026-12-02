@@ -201,7 +201,7 @@ class CurrencyCalculatorViewModelTest {
         // Prepare
         val viewModel = viewModel(setOf(USD, GEL))
         viewModel.selectSource(USD)
-        val expected = "1\u00A0$ = 2,67\u00A0GEL · рыночный"
+        val expected = "1\u00A0$ = 2,67\u00A0₾ · рыночный"
 
         // Do
         val actual = viewModel.state.value.rows.first { it.currency == GEL }.sub

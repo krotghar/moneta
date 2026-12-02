@@ -254,7 +254,7 @@ private fun TagsBlock(tags: List<TagEntry>, onOpen: (TagEntry) -> Unit) {
         Text("Метки", style = MoneyTrackerTheme.typography.titleSmall, color = colors.onSurface)
         Text("в бюджете не участвуют", style = MoneyTrackerTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         if (tags.isEmpty()) {
-            Text("Меток пока нет. Создайте метку кнопкой «+».", style = MoneyTrackerTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            Text("Меток пока нет. Добавьте: «+» → «Метка».", style = MoneyTrackerTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
             tags.forEach { tag ->

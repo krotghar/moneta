@@ -83,7 +83,8 @@ object ExpectedIncomeCalculator {
             )
         }
         if (items.isEmpty()) return ExpectedIncome.NONE
-        return ExpectedIncome(items, items.map { it.line.amount }.sum(input.mainCurrency))
+        val ordered = items.sortedWith(compareBy<ExpectedInflow> { it.line.date }.thenByDescending { it.line.amount.amountMinor })
+        return ExpectedIncome(ordered, items.map { it.line.amount }.sum(input.mainCurrency))
     }
 
     private class Inflow(val accountId: AccountId, val amountMinor: Long, val categoryId: CategoryId?, val mainAmountMinor: Long?)

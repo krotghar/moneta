@@ -41,7 +41,7 @@ class TransferRateTest {
     @Test
     fun `WHEN currency has no minor units EXPECT rate by whole units`() {
         // Prepare
-        val expected = "1${NBSP}$ = 150,00${NBSP}JPY"
+        val expected = "1${NBSP}$ = 150,00${NBSP}¥"
 
         // Do
         val actual = TransferRate.text(Money(10_00, USD), Money(1_500, JPY))

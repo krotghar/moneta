@@ -41,6 +41,8 @@ private val symbols = mapOf(
     "KZT" to "₸",
     "UAH" to "₴",
     "TRY" to "₺",
+    "JPY" to "¥",
+    "GEL" to "₾",
 )
 
 /** Currency sign shown after amounts; the ISO code when the currency has no sign of its own. */

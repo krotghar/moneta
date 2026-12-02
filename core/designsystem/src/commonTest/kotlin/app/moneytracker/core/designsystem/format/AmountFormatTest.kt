@@ -83,9 +83,21 @@ class AmountFormatTest {
     }
 
     @Test
+    fun `WHEN currency is lari EXPECT its sign`() {
+        // Prepare
+        val expected = "12,50\u00A0₾"
+
+        // Do
+        val actual = formatAmount(Money(1_250, CurrencyCode("GEL")), AmountSign.None)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN currency without minor units EXPECT no decimal part`() {
         // Prepare
-        val expected = "1\u2009\u2060500 JPY"
+        val expected = "1\u2009\u2060500\u00A0¥"
 
         // Do
         val actual = formatAmount(jpy1500, AmountSign.None)
