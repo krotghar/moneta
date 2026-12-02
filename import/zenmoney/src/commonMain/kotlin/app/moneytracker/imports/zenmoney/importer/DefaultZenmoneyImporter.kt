@@ -81,7 +81,12 @@ internal class DefaultZenmoneyImporter(
             warnings += ImportWarning(ImportWarningKind.RECURRING_LINK_ONLY_ON_CREATE, operationWriter.recurringLinkNotUpdated)
         }
 
-        val referenceAllocations = AllocationWriter(budget, resolver, report).write(mapped.allocations, applied.startMonth, applied.mainCurrency)
+        val referenceAllocations = AllocationWriter(budget, resolver, report).write(
+            mapped.allocations,
+            mapped.staleAllocations,
+            applied.startMonth,
+            applied.mainCurrency,
+        )
         stage(ImportStage.ALLOCATIONS, mapped.allocations.count { it.zeroSkipReason == null })
 
         val ratesResult = loadRates(mapped.accounts.map { it.input.currency }, applied, mapped.firstOperationDate, today)

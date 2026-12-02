@@ -1,5 +1,6 @@
 package app.moneytracker.imports.zenmoney.mapper
 
+import app.moneytracker.core.model.category.CategoryKind
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.imports.zenmoney.ZenmoneyMapper
 import app.moneytracker.imports.zenmoney.dto.ZenmoneyDiff
@@ -42,7 +43,13 @@ class DefaultZenmoneyMapper : ZenmoneyMapper {
         val recurring = mapRecurring(diff, selectedReminderIds, context)
         val operations = mapOperations(diff, context, recurring.recurring.map { it.zenId }.toSet())
         val categories = mapCategories(diff)
-        val allocations = mapBudgets(diff, main, dates.firstDate, categories.map { it.zenId }.toSet(), notes)
+        val spending = BudgetSpending(
+            operations = operations.operations,
+            budgetAccountIds = context.budgetAccountIds,
+            accountCurrency = context.accountCurrency,
+            expenseCategoryZenIds = categories.filter { it.kind == CategoryKind.EXPENSE }.map { it.zenId }.toSet(),
+        )
+        val budgets = mapBudgets(diff, main, dates.firstDate, categories.map { it.zenId }.toSet(), spending, notes)
 
         val warnings = buildList {
             if (notes.roundedAmounts > 0) add(ImportWarning(ImportWarningKind.AMOUNTS_ROUNDED, notes.roundedAmounts))
@@ -66,7 +73,8 @@ class DefaultZenmoneyMapper : ZenmoneyMapper {
             payees = mapPayees(diff),
             operations = operations.operations,
             deletedOperations = operations.deleted,
-            allocations = allocations,
+            allocations = budgets.allocations,
+            staleAllocations = budgets.stale,
             recurring = recurring.recurring,
             firstOperationDate = dates.firstDate,
             skips = notes.skips,

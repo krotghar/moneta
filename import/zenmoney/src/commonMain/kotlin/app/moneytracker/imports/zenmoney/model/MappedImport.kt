@@ -20,6 +20,7 @@ data class MappedImport(
     val operations: List<MappedOperation>,
     val deletedOperations: List<MappedDeletedOperation>,
     val allocations: List<MappedAllocation>,
+    val staleAllocations: List<StaleAllocation> = emptyList(),
     val recurring: List<MappedRecurring>,
     val firstOperationDate: LocalDate?,
     val skips: List<MappedSkip>,
@@ -125,6 +126,18 @@ data class MappedAllocation(
      * otherwise it is skipped with this reason.
      */
     val zeroSkipReason: SkipReason? = null,
+    /** Spent in the category between the start of the Zenmoney period and our month; taken off only in the start month. */
+    val leadInSpendMinor: Long = 0,
+    /** The latest change of the operations behind [leadInSpendMinor]. */
+    val leadInChanged: Instant? = null,
+    /** What an import before the month shift wrote under [externalId]; such a value is replaced, not kept as a local edit. */
+    val unshiftedAmount: Money? = null,
+)
+
+/** A key an import before the month shift wrote [amount] under, with no row behind it now: cleared if left untouched. */
+data class StaleAllocation(
+    val externalId: String,
+    val amount: Money,
 )
 
 data class MappedRecurring(

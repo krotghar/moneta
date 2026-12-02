@@ -28,6 +28,7 @@ data class ZenUser(
     val id: Long,
     val parent: Long? = null,
     val currency: Int? = null,
+    val monthStartDay: Int? = null,
 )
 
 @Serializable
