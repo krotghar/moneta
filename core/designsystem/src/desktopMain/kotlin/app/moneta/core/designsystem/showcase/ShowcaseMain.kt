@@ -34,7 +34,7 @@ fun main(args: Array<String>) {
     }
     application {
         val state = rememberWindowState(size = DpSize(420.dp, 900.dp))
-        Window(onCloseRequest = ::exitApplication, title = "Money Tracker — дизайн-система", state = state) {
+        Window(onCloseRequest = ::exitApplication, title = "moneta. — дизайн-система", state = state) {
             var dark by remember { mutableStateOf(false) }
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 ShowcaseScreen(dark = dark, onDarkChange = { dark = it })

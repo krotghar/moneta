@@ -8,6 +8,6 @@ import java.io.File
 
 internal actual fun platformBackupModule(): Module = module {
     single<BackupPlatform> {
-        DesktopBackupPlatform(File(System.getProperty("user.home"), ".money-tracker/backup"))
+        DesktopBackupPlatform(File(System.getProperty("user.home"), ".moneta/backup"))
     }
 }

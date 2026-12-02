@@ -55,7 +55,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 /**
- * Budget screens on synthetic data in an in-memory database, so the real `~/.money-tracker` base is never
+ * Budget screens on synthetic data in an in-memory database, so the real `~/.moneta` base is never
  * touched: `./gradlew :feature:budget:run`. `--args="snapshot <dir>"` writes PNGs of every screen in both themes.
  */
 fun main(args: Array<String>) {
@@ -68,7 +68,7 @@ fun main(args: Array<String>) {
     runBlocking { seedPreviewData(koin, scenario) }
     application {
         val state = rememberWindowState(size = DpSize(400.dp, 860.dp))
-        Window(onCloseRequest = ::exitApplication, title = "Money Tracker — бюджет (синтетика)", state = state) {
+        Window(onCloseRequest = ::exitApplication, title = "moneta. — бюджет (синтетика)", state = state) {
             var dark by remember { mutableStateOf(false) }
             val viewModel = remember { koin.get<BudgetViewModel> { parametersOf(PREVIEW_MONTH) } }
             MonetaTheme(darkTheme = dark) {

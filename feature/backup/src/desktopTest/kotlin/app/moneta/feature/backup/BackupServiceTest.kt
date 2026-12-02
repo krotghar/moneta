@@ -232,7 +232,7 @@ class BackupServiceTest {
         // Prepare
         seed(appV1)
         serviceV1.export(ExportTarget.Directory(out.absolutePath))
-        val expected = "money-tracker-backup-2023-11-14-2213-2.sqlite"
+        val expected = "moneta-backup-2023-11-14-2213-2.sqlite"
 
         // Do
         val actual = serviceV1.export(ExportTarget.Directory(out.absolutePath)).fileName
@@ -677,7 +677,7 @@ class BackupServiceTest {
             override fun writeText(path: String, text: String) = throw java.io.IOException("synthetic failure")
         }
         val service = BackupService(driverV1, unwritable, MonetaDatabase.Schema, clock, { TimeZone.UTC })
-        val expected = "money-tracker-backup-2023-11-14-2213.sqlite"
+        val expected = "moneta-backup-2023-11-14-2213.sqlite"
 
         // Do
         val actual = service.export(ExportTarget.Directory(out.absolutePath)).fileName

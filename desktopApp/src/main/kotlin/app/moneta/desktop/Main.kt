@@ -15,7 +15,7 @@ import java.io.File
 
 /**
  * Launch options for manual checks: `--theme=dark|light` (default: system theme), `--phone` (390×844 window),
- * `--db=<path>` (database file instead of `~/.money-tracker/money-tracker.db`).
+ * `--db=<path>` (database file instead of `~/.moneta/moneta.db`).
  */
 fun main(args: Array<String>) {
     val darkTheme = when (args.optionValue("--theme")) {
@@ -26,11 +26,11 @@ fun main(args: Array<String>) {
     val phone = "--phone" in args
     val database = args.optionValue("--db")
         ?.let(::File)
-        ?: File(System.getProperty("user.home"), ".money-tracker/money-tracker.db")
+        ?: File(System.getProperty("user.home"), ".moneta/moneta.db")
     application {
         val windowState = if (phone) rememberWindowState(size = DpSize(390.dp, 844.dp)) else rememberWindowState()
         val icon = remember { BitmapPainter(loadIcon()) }
-        Window(onCloseRequest = ::exitApplication, title = "Money Tracker", icon = icon, state = windowState) {
+        Window(onCloseRequest = ::exitApplication, title = "moneta.", icon = icon, state = windowState) {
             App(DesktopDatabasePlatform(database), darkTheme = darkTheme)
         }
     }

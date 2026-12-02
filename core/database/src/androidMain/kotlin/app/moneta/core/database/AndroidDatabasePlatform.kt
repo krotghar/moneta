@@ -13,7 +13,7 @@ class AndroidDatabasePlatform(private val context: Context) : DatabasePlatform {
     override fun createDriver(): SqlDriver = AndroidSqliteDriver(
         schema = MonetaDatabase.Schema,
         context = context,
-        name = "money-tracker.db",
+        name = "moneta.db",
         callback = object : AndroidSqliteDriver.Callback(MonetaDatabase.Schema) {
             override fun onConfigure(db: SupportSQLiteDatabase) {
                 db.setForeignKeyConstraintsEnabled(true)

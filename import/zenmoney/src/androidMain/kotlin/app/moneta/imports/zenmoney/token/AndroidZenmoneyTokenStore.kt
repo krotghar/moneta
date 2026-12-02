@@ -92,7 +92,7 @@ class AndroidZenmoneyTokenStore(context: Context) : ZenmoneyTokenStore {
     private companion object {
         const val FILE_NAME = "zenmoney.token"
         const val KEYSTORE = "AndroidKeyStore"
-        const val KEY_ALIAS = "money_tracker_zenmoney_token"
+        const val KEY_ALIAS = "moneta_zenmoney_token"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_SIZE_BYTES = 12
         const val TAG_SIZE_BITS = 128

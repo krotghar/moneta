@@ -8,6 +8,6 @@ import java.nio.file.Paths
 
 internal actual val zenmoneyPlatformModule: Module = module {
     single<ZenmoneyTokenStore> {
-        DesktopZenmoneyTokenStore(Paths.get(System.getProperty("user.home"), ".money-tracker", "zenmoney.token"))
+        DesktopZenmoneyTokenStore(Paths.get(System.getProperty("user.home"), ".moneta", "zenmoney.token"))
     }
 }

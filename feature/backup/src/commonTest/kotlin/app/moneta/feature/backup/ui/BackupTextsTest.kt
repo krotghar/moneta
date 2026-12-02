@@ -19,7 +19,7 @@ class BackupTextsTest {
     @Test
     fun `WHEN error is not a backup EXPECT file is not a backup text`() {
         // Prepare
-        val expected = "Это не резервная копия Money Tracker. Данные не изменены."
+        val expected = "Это не резервная копия moneta. Данные не изменены."
 
         // Do
         val actual = BackupError.NotABackup.message()

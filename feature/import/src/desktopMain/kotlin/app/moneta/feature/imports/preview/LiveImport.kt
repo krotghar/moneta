@@ -38,7 +38,7 @@ import java.nio.file.Path
 /**
  * The real import flow in a window, for a manual run on a real account.
  *
- * Everything lives in a temporary directory that is removed on exit; `~/.money-tracker` is not touched.
+ * Everything lives in a temporary directory that is removed on exit; `~/.moneta` is not touched.
  * If `ZM_TOKEN_FILE` is set, the token is copied from that file into the temporary token store programmatically:
  * it is never typed, shown or printed, and the screen opens with a saved token.
  * Only counters are printed to stdout, as `LIVE ...` lines when the flow reaches the summary.
@@ -63,7 +63,7 @@ internal fun runLive() {
         ratesModule,
         zenmoneyModule,
         importModule,
-        // Last, so that it replaces the store that zenmoneyModule points at `~/.money-tracker`.
+        // Last, so that it replaces the store that zenmoneyModule points at `~/.moneta`.
         module { single<ZenmoneyTokenStore> { tokenStore } },
     )
 

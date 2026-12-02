@@ -15,7 +15,7 @@ class BackupFileFormatTest {
     @Test
     fun `WHEN default file name built EXPECT local date and time with zero padding`() {
         // Prepare
-        val expected = "money-tracker-backup-2026-03-05-1007.sqlite"
+        val expected = "moneta-backup-2026-03-05-1007.sqlite"
 
         // Do
         val actual = BackupFileFormat.defaultFileName(earlyMorningUtc, yerevan)
@@ -27,7 +27,7 @@ class BackupFileFormatTest {
     @Test
     fun `WHEN default file name built near midnight UTC EXPECT local date of time zone`() {
         // Prepare
-        val expected = "money-tracker-backup-2027-01-01-0230.sqlite"
+        val expected = "moneta-backup-2027-01-01-0230.sqlite"
 
         // Do
         val actual = BackupFileFormat.defaultFileName(lateEveningUtc, yerevan)

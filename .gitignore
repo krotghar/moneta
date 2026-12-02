@@ -33,8 +33,8 @@ captures/
 *.jks
 *.keystore
 
-# Secrets and personal financial data (keep them in ~/.money-tracker-private/)
-.money-tracker-private/
+# Secrets and personal financial data (keep them in ~/.moneta-private/)
+.moneta-private/
 *.token
 *.pem
 *.key

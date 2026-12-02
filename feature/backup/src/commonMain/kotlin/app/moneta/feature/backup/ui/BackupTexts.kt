@@ -27,7 +27,7 @@ internal fun BackupUiState.toStatus(timeZone: TimeZone, today: LocalDate): Backu
 }
 
 internal fun BackupError.message(): String = when (this) {
-    BackupError.NotABackup -> "Это не резервная копия Money Tracker. Данные не изменены."
+    BackupError.NotABackup -> "Это не резервная копия moneta. Данные не изменены."
     is BackupError.NewerVersion, is BackupError.UnsupportedFormat ->
         "Копия сделана в более новой версии приложения. Обновите приложение и повторите."
     BackupError.Corrupted -> "Файл копии повреждён. Данные не изменены."

@@ -6,7 +6,7 @@ import kotlin.time.Instant
 
 object BackupFileFormat {
     const val APPLICATION_ID = 0x4D54524B
-    const val FORMAT = "money-tracker-backup"
+    const val FORMAT = "moneta-backup"
     const val FORMAT_VERSION = 1L
     const val FILE_EXTENSION = "sqlite"
     const val MIME_TYPE = "application/vnd.sqlite3"
@@ -18,6 +18,6 @@ object BackupFileFormat {
         val day = local.day.toString().padStart(2, '0')
         val hour = local.hour.toString().padStart(2, '0')
         val minute = local.minute.toString().padStart(2, '0')
-        return "money-tracker-backup-$year-$month-$day-$hour$minute.$FILE_EXTENSION"
+        return "moneta-backup-$year-$month-$day-$hour$minute.$FILE_EXTENSION"
     }
 }

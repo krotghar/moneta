@@ -95,7 +95,7 @@ private val snapshots: List<Pair<String, @Composable () -> Unit>> = listOf(
     "settings-backup-loading" to { SettingsSample(lastExport = LastExport.Loading) },
     "settings-exporting" to { SettingsSample(state = BackupUiState.Exporting) },
     "settings-exported" to {
-        SettingsSample(state = BackupUiState.Exported("money-tracker-backup-2026-11-30-1015.sqlite", lastExportAt))
+        SettingsSample(state = BackupUiState.Exported("moneta-backup-2026-11-30-1015.sqlite", lastExportAt))
     },
     "settings-failed" to { SettingsSample(state = BackupUiState.Failed(BackupError.NotABackup)) },
     "settings-restored" to { SettingsSample(state = BackupUiState.Restored(lastExportAt)) },

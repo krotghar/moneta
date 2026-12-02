@@ -71,7 +71,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 /**
- * The «Аналитика» tab on synthetic data in an in-memory database (the real `~/.money-tracker` is never touched):
+ * The «Аналитика» tab on synthetic data in an in-memory database (the real `~/.moneta` is never touched):
  * `./gradlew :feature:analytics:run [--args="full|short|empty"]` — a window with a small back stack of the report
  * screens and a theme switch; `--args="snapshot <dir> [screen…]"` writes PNGs of every screen (or the named ones) in
  * both themes and the three histories; `--args="seed <file>"` writes the full synthetic history into a new database
@@ -87,7 +87,7 @@ fun main(args: Array<String>) {
     runBlocking { seedPreviewData(app.koin, history) }
     application {
         val state = rememberWindowState(size = DpSize(400.dp, 860.dp))
-        Window(onCloseRequest = ::exitApplication, title = "Money Tracker — аналитика (синтетика)", state = state) {
+        Window(onCloseRequest = ::exitApplication, title = "moneta. — аналитика (синтетика)", state = state) {
             var dark by remember { mutableStateOf(false) }
             val stack = remember { mutableStateListOf<Route>(AnalyticsRoute) }
             val nav = remember {

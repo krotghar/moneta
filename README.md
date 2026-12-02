@@ -1,3 +1,3 @@
-# money-tracker
+# moneta.
 
 Личный учёт финансов на Kotlin Multiplatform.
