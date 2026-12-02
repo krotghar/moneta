@@ -8,8 +8,7 @@ import app.moneytracker.core.designsystem.format.AmountSign
 import app.moneytracker.core.designsystem.format.RuDates
 import app.moneytracker.core.designsystem.format.currencySymbol
 import app.moneytracker.core.designsystem.format.formatAmount
-import app.moneytracker.core.designsystem.mapping.categoryColorOf
-import app.moneytracker.core.designsystem.mapping.iconOrFallback
+import app.moneytracker.core.designsystem.mapping.categoryVisualOf
 import app.moneytracker.core.designsystem.mapping.tagColorOf
 import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.model.account.Account
@@ -230,7 +229,8 @@ internal object EntryUiMapper {
         val top = ranked.take(slots)
         val selected = draft.categoryId?.let { id -> data.categories.firstOrNull { it.id == id } }
         val shown = if (selected != null && top.none { it.id == selected.id }) listOf(selected) + top.take(slots - 1) else top
-        val items = shown.map(::item)
+        val byId = data.categories.associateBy { it.id }
+        val items = shown.map { item(it, byId) }
         return if (optional) listOf(CategoryPickerItem(NO_CATEGORY_KEY, NO_CATEGORY_NAME, NO_CATEGORY_ICON, CategoryColor.Graphite)) + items else items
     }
 
@@ -241,10 +241,8 @@ internal object EntryUiMapper {
         return if (category.kind == CategoryKind.EXPENSE) "Возврат — в конверт «${category.name}»" else null
     }
 
-    private fun item(category: Category) = CategoryPickerItem(
-        category.id.value.toString(),
-        category.name,
-        iconOrFallback(category.icon),
-        categoryColorOf(category.color, category.id),
-    )
+    private fun item(category: Category, byId: Map<CategoryId, Category>): CategoryPickerItem {
+        val visual = categoryVisualOf(category, byId)
+        return CategoryPickerItem(category.id.value.toString(), category.name, visual.icon, visual.color)
+    }
 }

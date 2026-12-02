@@ -5,6 +5,7 @@ import app.moneytracker.core.model.account.AccountInput
 import app.moneytracker.core.model.account.AccountType
 import app.moneytracker.core.model.account.LoanTerms
 import app.moneytracker.core.model.account.PaymentSystem
+import app.moneytracker.core.model.account.countsInSavingsByDefault
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.rate.Bank
@@ -43,7 +44,11 @@ data class AccountForm(
     /** The bank whose rate converts purchases in another currency; only a card has it. */
     val rateBank: Bank? = null,
     val paymentChoice: PaymentChoice = PaymentChoice.None,
+    /** `null` means «by type»: the account follows the selected type until the switch is touched. */
+    val countInSavings: Boolean? = null,
 ) {
+    fun savingsOn(): Boolean = countInSavings ?: type.countsInSavingsByDefault()
+
     /** Bank and payment system to store: only a card has them, any other type converts by the official rate. */
     fun rateSettings(): Pair<Bank?, PaymentSystem?> {
         if (type != AccountType.CARD) return null to null
@@ -114,6 +119,7 @@ data class AccountForm(
             inBudget = account.inBudget,
             archived = account.archived,
             loanTerms = account.loanTerms,
+            countInSavings = account.countInSavings,
             rateBank = account.rateBank,
             paymentChoice = when (account.paymentSystem) {
                 PaymentSystem.VISA -> PaymentChoice.Visa

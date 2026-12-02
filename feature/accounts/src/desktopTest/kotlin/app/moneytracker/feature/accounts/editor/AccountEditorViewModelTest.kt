@@ -153,6 +153,51 @@ class AccountEditorViewModelTest {
     }
 
     @Test
+    fun `WHEN loan outside budget saved untouched EXPECT savings off`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        val expected = false
+
+        // Do
+        viewModel.save(cardForm.copy(type = AccountType.LOAN, inBudget = false))
+        advanceUntilIdle()
+        val actual = accounts.observeAccounts().first().single().countInSavings
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN card outside budget saved with savings switched off EXPECT savings off`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        val expected = false
+
+        // Do
+        viewModel.save(cardForm.copy(inBudget = false, countInSavings = false))
+        advanceUntilIdle()
+        val actual = accounts.observeAccounts().first().single().countInSavings
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN loan outside budget saved with savings switched on EXPECT savings on`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        val expected = true
+
+        // Do
+        viewModel.save(cardForm.copy(type = AccountType.LOAN, inBudget = false, countInSavings = true))
+        advanceUntilIdle()
+        val actual = accounts.observeAccounts().first().single().countInSavings
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN valid form saved EXPECT screen closed`() = runTest(dispatcher) {
         // Prepare
         val viewModel = viewModel()

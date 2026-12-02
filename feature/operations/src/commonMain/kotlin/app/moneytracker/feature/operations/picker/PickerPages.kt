@@ -5,16 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -50,8 +47,7 @@ import app.moneytracker.core.designsystem.component.MtTagChip
 import app.moneytracker.core.designsystem.format.RuDates
 import app.moneytracker.core.designsystem.format.ruPlural
 import app.moneytracker.core.designsystem.icon.MtIcon
-import app.moneytracker.core.designsystem.mapping.categoryColorOf
-import app.moneytracker.core.designsystem.mapping.iconOrFallback
+import app.moneytracker.core.designsystem.mapping.CategoryVisual
 import app.moneytracker.core.designsystem.mapping.tagColorOf
 import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.designsystem.theme.MoneyTrackerTheme
@@ -92,7 +88,7 @@ private fun LazyListScope.categoryNodeItems(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             PickRow(
                 onClick = { onPick(node.parent.id) },
-                leading = { CategoryDot(node.parent) },
+                leading = { CategoryDot(node.visuals.getValue(node.parent.id)) },
                 title = node.parent.name,
                 subtitle = node.subtitle,
                 checked = selected == node.parent.id,
@@ -106,7 +102,9 @@ private fun LazyListScope.categoryNodeItems(
                 )
             }
         }
-        if (isOpen) node.children.forEach { child -> ChildRow(child, selected == child.id) { onPick(child.id) } }
+        if (isOpen) node.children.forEach { child ->
+            ChildRow(child, node.visuals.getValue(child.id), selected == child.id) { onPick(child.id) }
+        }
     }
 }
 
@@ -157,26 +155,25 @@ internal fun CategoryAllPage(
 }
 
 @Composable
-private fun ChildRow(category: Category, checked: Boolean, onClick: () -> Unit) {
+private fun ChildRow(category: Category, visual: CategoryVisual, checked: Boolean, onClick: () -> Unit) {
     val colors = MoneyTrackerTheme.colors
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 36.dp)) {
-        Box(Modifier.width(1.dp).fillMaxHeight().background(colors.outlineVariant))
-        Row(
-            Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Spacing.space4),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                category.name,
-                style = MoneyTrackerTheme.typography.bodyLarge,
-                fontWeight = if (checked) FontWeight.Bold else null,
-                color = colors.onSurface,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (checked) MtIcon("check", tint = colors.primary)
-        }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 68.dp, end = Spacing.space4),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CategoryAvatar(visual.icon, visual.color, size = 32.dp, iconSize = 18.dp)
+        Text(
+            category.name,
+            style = MoneyTrackerTheme.typography.bodyLarge,
+            fontWeight = if (checked) FontWeight.SemiBold else null,
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (checked) MtIcon("check", tint = colors.primary)
     }
 }
 
@@ -256,9 +253,9 @@ private fun PayeeRow(item: PayeeItem, today: kotlinx.datetime.LocalDate?, onClic
     PickRow(
         onClick = onClick,
         leading = {
-            val category = item.category
-            if (category != null) {
-                CategoryAvatar(iconOrFallback(category.icon), categoryColorOf(category.color, category.id))
+            val visual = item.categoryVisual
+            if (visual != null) {
+                CategoryAvatar(visual.icon, visual.color)
             } else {
                 CategoryAvatar("storefront", CategoryColor.Graphite)
             }
@@ -425,8 +422,8 @@ private fun PickRow(
 }
 
 @Composable
-private fun CategoryDot(category: Category) {
-    CategoryAvatar(iconOrFallback(category.icon), categoryColorOf(category.color, category.id))
+private fun CategoryDot(visual: CategoryVisual) {
+    CategoryAvatar(visual.icon, visual.color)
 }
 
 @Composable

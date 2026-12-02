@@ -35,6 +35,7 @@ private val cafeExpense = Operation(
     externalRef = null,
     meta = meta,
 )
+private val bareCafe = cafe.copy(icon = null)
 private val uncategorizedExpense = cafeExpense.copy(details = OperationDetails.Expense(cardId, 1_000, null, null), comment = null)
 private val cafeRefund = cafeExpense.copy(
     details = OperationDetails.Income(cardId, 120_000, cafeId, pizzeriaId),
@@ -86,7 +87,7 @@ class FeedMapperTest {
             title = "Еда / Кафе",
             subtitle = "Пиццерия · Карта Ameria · обед",
             subtitleIcon = null,
-            avatar = OperationAvatar.Category("local_cafe", CategoryColor.Blue),
+            avatar = OperationAvatar.Category("local_cafe", CategoryColor.Green),
             amount = Money(450_000, AMD),
             accountAmount = Money(450_000, AMD),
             amountKind = AmountKind.Expense,
@@ -134,7 +135,7 @@ class FeedMapperTest {
             title = "Еда / Кафе · возврат",
             subtitle = "Пиццерия · Карта Ameria · в конверт «Кафе»",
             subtitleIcon = "undo",
-            avatar = OperationAvatar.Category("local_cafe", CategoryColor.Blue),
+            avatar = OperationAvatar.Category("local_cafe", CategoryColor.Green),
             amount = Money(120_000, AMD),
             accountAmount = Money(120_000, AMD),
             amountKind = AmountKind.Income,
@@ -256,6 +257,19 @@ class FeedMapperTest {
         // Do
         val actual = FeedMapper.map(listOf(cafeExpense), accounts, categories, payees, tags, AMD, convertedToDrams, today)
             .single().rows.single().secondary
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense is in a subcategory without icon EXPECT avatar with the parent icon and color`() {
+        // Prepare
+        val expected = OperationAvatar.Category("restaurant", CategoryColor.Green)
+
+        // Do
+        val actual = FeedMapper.map(listOf(cafeExpense), accounts, listOf(food, bareCafe), payees, tags, AMD, noRates, today)
+            .single().rows.single().avatar
 
         // Check
         assertEquals(expected, actual)

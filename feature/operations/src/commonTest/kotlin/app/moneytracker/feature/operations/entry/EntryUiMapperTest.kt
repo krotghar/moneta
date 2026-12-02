@@ -9,6 +9,8 @@ import app.moneytracker.core.model.category.CategoryKind
 import app.moneytracker.core.model.common.AuthorId
 import app.moneytracker.core.model.common.RecordMeta
 import app.moneytracker.core.designsystem.component.AmountFieldKind
+import app.moneytracker.core.designsystem.component.CategoryPickerItem
+import app.moneytracker.core.designsystem.mapping.categoryColorOf
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.money.Money
 import app.moneytracker.core.model.operation.ConversionSource
@@ -42,6 +44,9 @@ private val salaryId = CategoryId(Uuid.parse("00000000-0000-0000-0000-0000000000
 private val card = Account(cardId, "Card", AccountType.CARD, AMD, true, false, Money(0, AMD), date, null, null, meta)
 private val food = Category(foodId, null, "Food", CategoryKind.EXPENSE, false, false, null, null, null, meta)
 private val salary = Category(salaryId, null, "Salary", CategoryKind.INCOME, false, false, null, null, null, meta)
+private val foodWithIcon = food.copy(icon = "restaurant")
+private val bareSub = Category(CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000023")), foodId, "Sub", CategoryKind.EXPENSE, false, false, null, null, null, meta)
+private val ownIconSub = bareSub.copy(icon = "local_cafe")
 private val data = EntryData(listOf(card), emptyList(), listOf(food, salary), emptyList(), emptyList(), emptyMap())
 private val USD = CurrencyCode("USD")
 private val cashId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000012"))
@@ -61,6 +66,32 @@ private val nonCashPrefill = Prefill(Money(972_500, AMD), ConversionSource.BANK_
 private val incomeDraft = EntryDraft.empty(date, cardId, null).copy(kind = EntryKind.Income)
 
 class EntryUiMapperTest {
+
+    @Test
+    fun `WHEN category tile is a subcategory without icon EXPECT parent icon and color`() {
+        // Prepare
+        val expected = CategoryPickerItem(bareSub.id.value.toString(), "Sub", "restaurant", categoryColorOf(null, foodId))
+
+        // Do
+        val actual = EntryUiMapper.ready(EntryDraft.empty(date, cardId, null).copy(categoryId = bareSub.id), data.copy(categories = listOf(foodWithIcon, bareSub)), false, null, date, true)
+            .categoryItems.single { it.key == bareSub.id.value.toString() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category tile is a subcategory with own icon EXPECT own icon and parent color`() {
+        // Prepare
+        val expected = CategoryPickerItem(ownIconSub.id.value.toString(), "Sub", "local_cafe", categoryColorOf(null, foodId))
+
+        // Do
+        val actual = EntryUiMapper.ready(EntryDraft.empty(date, cardId, null).copy(categoryId = ownIconSub.id), data.copy(categories = listOf(foodWithIcon, ownIconSub)), false, null, date, true)
+            .categoryItems.single { it.key == ownIconSub.id.value.toString() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 
     @Test
     fun `WHEN income has an expense category selected EXPECT refund note under the grid`() {

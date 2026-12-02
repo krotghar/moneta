@@ -214,6 +214,8 @@ class AccountCardViewModel(
                 val failure = write {
                     accounts.update(accountId, input)
                     accounts.updateRateSettings(accountId, bank, paymentSystem)
+                    val savings = form.savingsOn()
+                    if (savings != account.countInSavings) accounts.updateCountInSavings(accountId, savings)
                 }
                 if (failure == null) local.update { it.copy(editing = false) }
             }

@@ -7,6 +7,8 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneytracker.core.database.DatabasePlatform
 import app.moneytracker.core.database.MoneyTrackerDatabase
 import app.moneytracker.core.database.databaseModule
+import app.moneytracker.core.designsystem.mapping.CategoryVisual
+import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.model.category.CategoryInput
 import app.moneytracker.core.model.category.CategoryKind
 import app.moneytracker.core.model.operation.OperationKind
@@ -78,6 +80,40 @@ class PickerViewModelsTest {
         viewModel.setQuery("caf")
         advanceUntilIdle()
         val actual = viewModel.state.value.nodes.map { it.parent.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category is archived EXPECT it is not shown in category picker`() = runTest(dispatcher) {
+        // Prepare
+        categories.create(foodInput)
+        categories.create(transportInput.copy(archived = true))
+        val viewModel = CategoryAllViewModel(categories, CategoryPickMode.Expense)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf("Food")
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.state.value.nodes.map { it.parent.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory has an archived parent EXPECT it is shown at top level with parent icon and color`() = runTest(dispatcher) {
+        // Prepare
+        val parent = categories.create(CategoryInput(null, "Food", CategoryKind.EXPENSE, true, 1, "restaurant"))
+        val child = categories.create(CategoryInput(parent, "Cafe", CategoryKind.EXPENSE, false, 2, null))
+        val viewModel = CategoryAllViewModel(categories, CategoryPickMode.Expense)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = CategoryVisual("restaurant", CategoryColor.Blue)
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.state.value.nodes.single().visuals.getValue(child)
 
         // Check
         assertEquals(expected, actual)

@@ -408,6 +408,41 @@ class AccountCardViewModelTest {
     }
 
     @Test
+    fun `WHEN edited account outside budget saved with savings switched off EXPECT savings off`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(cardUsdInput.copy(inBudget = false))
+        val viewModel = viewModel(id)
+        val form = AccountForm.of(accounts.observeAccount(id).first()!!).copy(countInSavings = false)
+        val expected = false
+
+        // Do
+        viewModel.save(form)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.countInSavings
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edited account outside budget saved with savings untouched EXPECT savings unchanged`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(cardUsdInput.copy(inBudget = false))
+        accounts.updateCountInSavings(id, false)
+        val viewModel = viewModel(id)
+        val form = AccountForm.of(accounts.observeAccount(id).first()!!).copy(name = "Карта 2")
+        val expected = false
+
+        // Do
+        viewModel.save(form)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.countInSavings
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN foreign account has rate for today EXPECT balance converted by that rate`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)

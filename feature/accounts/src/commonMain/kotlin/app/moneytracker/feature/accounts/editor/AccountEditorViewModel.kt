@@ -2,6 +2,7 @@ package app.moneytracker.feature.accounts.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneytracker.core.model.account.countsInSavingsByDefault
 import app.moneytracker.core.model.common.DomainException
 import app.moneytracker.core.model.repository.AccountRepository
 import app.moneytracker.core.model.repository.SettingsRepository
@@ -58,6 +59,8 @@ class AccountEditorViewModel(
                         val id = accounts.create(result.input)
                         val (bank, paymentSystem) = form.rateSettings()
                         if (bank != null || paymentSystem != null) accounts.updateRateSettings(id, bank, paymentSystem)
+                        val savings = form.savingsOn()
+                        if (savings != form.type.countsInSavingsByDefault()) accounts.updateCountInSavings(id, savings)
                         closedChannel.send(Unit)
                     } catch (error: DomainException) {
                         saving = false

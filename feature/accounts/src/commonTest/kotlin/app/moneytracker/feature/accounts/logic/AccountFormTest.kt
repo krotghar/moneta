@@ -180,4 +180,52 @@ class AccountFormTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN new loan form is not touched EXPECT savings off`() {
+        // Prepare
+        val expected = false
+
+        // Do
+        val actual = validForm.copy(type = AccountType.LOAN).savingsOn()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new card form is not touched EXPECT savings on`() {
+        // Prepare
+        val expected = true
+
+        // Do
+        val actual = validForm.savingsOn()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN savings switched on explicitly for a loan EXPECT savings on`() {
+        // Prepare
+        val expected = true
+
+        // Do
+        val actual = validForm.copy(type = AccountType.LOAN, countInSavings = true).savingsOn()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN form built from account that is out of savings EXPECT savings off`() {
+        // Prepare
+        val expected = false
+
+        // Do
+        val actual = AccountForm.of(cashAmd.copy(countInSavings = false)).savingsOn()
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

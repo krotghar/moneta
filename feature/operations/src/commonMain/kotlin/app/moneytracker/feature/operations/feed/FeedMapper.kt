@@ -6,9 +6,8 @@ import app.moneytracker.core.designsystem.component.TagLabel
 import app.moneytracker.core.designsystem.component.iconName
 import app.moneytracker.core.designsystem.format.RuDates
 import app.moneytracker.core.designsystem.icon.MtIcons
-import app.moneytracker.core.designsystem.mapping.categoryColorOf
 import app.moneytracker.core.designsystem.mapping.categoryPath
-import app.moneytracker.core.designsystem.mapping.iconOrFallback
+import app.moneytracker.core.designsystem.mapping.categoryVisualOf
 import app.moneytracker.core.designsystem.mapping.tagColorOf
 import app.moneytracker.core.designsystem.theme.CategoryColor
 import app.moneytracker.core.model.account.Account
@@ -158,7 +157,7 @@ internal object FeedMapper {
                         comment,
                     ),
                     subtitleIcon = MtIcons.PLANNED.takeIf { recurring },
-                    avatar = avatar(category),
+                    avatar = avatar(category, context.categories),
                     amount = details.original ?: money,
                     accountAmount = money,
                     amountKind = AmountKind.Expense,
@@ -189,7 +188,7 @@ internal object FeedMapper {
                         recurring -> MtIcons.PLANNED
                         else -> null
                     },
-                    avatar = avatar(category),
+                    avatar = avatar(category, context.categories),
                     amount = details.original ?: money,
                     accountAmount = money,
                     amountKind = AmountKind.Income,
@@ -250,11 +249,11 @@ internal object FeedMapper {
         }
     }
 
-    private fun avatar(category: Category?): OperationAvatar.Category =
+    private fun avatar(category: Category?, byId: Map<CategoryId, Category>): OperationAvatar.Category =
         if (category == null) {
             OperationAvatar.Category("help", CategoryColor.Graphite)
         } else {
-            OperationAvatar.Category(iconOrFallback(category.icon), categoryColorOf(category.color, category.id))
+            categoryVisualOf(category, byId).let { OperationAvatar.Category(it.icon, it.color) }
         }
 
     private fun subtitle(vararg parts: String?): String =

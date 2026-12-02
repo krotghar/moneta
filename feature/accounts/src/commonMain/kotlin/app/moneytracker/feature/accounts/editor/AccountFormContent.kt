@@ -182,6 +182,29 @@ internal fun AccountFormContent(
                         Switch(checked = form.inBudget, onCheckedChange = { form = form.copy(inBudget = it) })
                     }
                 }
+                if (!form.inBudget) {
+                    val on = form.savingsOn()
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Учитывать в сбережениях",
+                                style = MoneyTrackerTheme.typography.titleMedium,
+                                color = colors.onSurface,
+                            )
+                            Text(
+                                if (on) "Остаток входит в «Запас» в аналитике"
+                                else "В «Запас» не входит — по умолчанию так у кредита",
+                                style = MoneyTrackerTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = on, onCheckedChange = { form = form.copy(countInSavings = it) })
+                    }
+                }
                 Column(Modifier.height(88.dp)) {}
             }
         }

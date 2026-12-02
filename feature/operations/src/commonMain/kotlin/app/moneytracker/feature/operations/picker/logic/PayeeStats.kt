@@ -1,5 +1,7 @@
 package app.moneytracker.feature.operations.picker.logic
 
+import app.moneytracker.core.designsystem.mapping.CategoryVisual
+import app.moneytracker.core.designsystem.mapping.categoryVisualOf
 import app.moneytracker.core.model.category.Category
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.category.CategoryKind
@@ -15,6 +17,7 @@ internal data class PayeeItem(
     val name: String,
     /** Category to put on the entry screen together with this payee. */
     val category: Category?,
+    val categoryVisual: CategoryVisual?,
     val count: Int,
     val last: LocalDate?,
 )
@@ -38,10 +41,12 @@ internal object PayeeStats {
         return payees
             .map { payee ->
                 val own = byPayee[payee.id].orEmpty().sortedWith(newestFirst)
+                val category = categoryOf(own, wanted, allowedKinds, categoriesById)
                 PayeeItem(
                     id = payee.id,
                     name = payee.name,
-                    category = categoryOf(own, wanted, allowedKinds, categoriesById),
+                    category = category,
+                    categoryVisual = category?.let { categoryVisualOf(it, categoriesById) },
                     count = own.size,
                     last = own.firstOrNull()?.date,
                 )

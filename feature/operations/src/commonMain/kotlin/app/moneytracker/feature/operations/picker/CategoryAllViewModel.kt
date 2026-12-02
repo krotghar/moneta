@@ -37,7 +37,7 @@ internal class CategoryAllViewModel(
     }
 
     val state: StateFlow<CategoryAllState> = combine(
-        categories.observeCategories(includeArchived = false),
+        categories.observeCategories(includeArchived = true),
         query,
         expanded,
     ) { list, text, opened ->
