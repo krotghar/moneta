@@ -3,6 +3,7 @@ package app.moneta.core.database
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.internal.RecordWriter
 import app.moneta.core.database.repository.SqlAccountRepository
+import app.moneta.core.database.repository.SqlOperationRepository
 import app.moneta.core.database.repository.SqlRecurringOperationRepository
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
@@ -13,7 +14,12 @@ import app.moneta.core.model.common.ExternalSource
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.common.DomainException
+import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
@@ -21,11 +27,13 @@ import app.moneta.core.model.recurring.RecurringOperationInput
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -34,6 +42,25 @@ private val NOW = Instant.fromEpochMilliseconds(1_700_000_000_000)
 private val authorId = AuthorId(Uuid.parse("00000000-0000-0000-0000-00000000aaaa"))
 private val accountUuid = Uuid.parse("00000000-0000-0000-0000-000000000011")
 private val recurringUuid = Uuid.parse("00000000-0000-0000-0000-000000000071")
+
+private val card = AccountInput("Card", AccountType.CARD, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null)
+private val plannedDate = LocalDate(2026, 12, 5)
+private val postedDate = LocalDate(2026, 12, 7)
+private val rentOperation = OperationInput(postedDate, OperationDetails.Expense(AccountId(accountUuid), 150_000, null, null), "rent", emptySet())
+private val weeklyWithCount = RecurringOperationInput(
+    details = OperationDetails.Expense(AccountId(accountUuid), 150_000, null, null),
+    comment = null,
+    rule = RecurrenceRule(
+        LocalDate(2026, 12, 2), null, PeriodUnit.WEEK, 2, weekdays = setOf(DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY), count = 6,
+    ),
+    trackFrom = LocalDate(2026, 12, 20),
+)
+private val monthlyOnLastDay = RecurringOperationInput(
+    details = OperationDetails.Expense(AccountId(accountUuid), 150_000, null, null),
+    comment = null,
+    rule = RecurrenceRule(LocalDate(2026, 12, 5), null, PeriodUnit.MONTH, 1, monthDay = 31),
+)
+private val rentKey = { id: RecurringOperationId -> OccurrenceKey(id, plannedDate) }
 
 private val rentRef = ExternalRef(ExternalSource.ZENMONEY, "zm-reminder-1")
 private val rent = RecurringOperationInput(
@@ -44,6 +71,7 @@ private val rent = RecurringOperationInput(
 
 class RecurringOperationRepositoryTest {
     private val ids = ArrayDeque(listOf(accountUuid, recurringUuid))
+    private val nextId = { ids.removeFirstOrNull() ?: Uuid.random() }
     private val driver = JdbcSqliteDriver(
         JdbcSqliteDriver.IN_MEMORY,
         Properties().apply { put("foreign_keys", "true") },
@@ -55,8 +83,9 @@ class RecurringOperationRepositoryTest {
         override fun now() = NOW
     }
     private val writer = RecordWriter(database, clock, { authorId }, dispatcher)
-    private val accounts = SqlAccountRepository(database, writer, { ids.removeFirst() }, dispatcher)
-    private val repository = SqlRecurringOperationRepository(database, writer, { ids.removeFirst() }, dispatcher)
+    private val accounts = SqlAccountRepository(database, writer, nextId, dispatcher)
+    private val repository = SqlRecurringOperationRepository(database, writer, nextId, dispatcher)
+    private val operations = SqlOperationRepository(database, writer, nextId, dispatcher)
 
     @AfterTest
     fun tearDown() {
@@ -105,4 +134,275 @@ class RecurringOperationRepositoryTest {
             // Check
             assertEquals(expected, actual)
         }
+
+    @Test
+    fun `WHEN rule with weekdays count and track from created EXPECT all fields read back`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val expected = weeklyWithCount.rule to weeklyWithCount.trackFrom
+
+        // Do
+        repository.create(weeklyWithCount)
+        val created = repository.observeRecurringOperations().first().single()
+        val actual = created.rule to created.trackFrom
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule updated with month day EXPECT month day and cleared track from stored`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(weeklyWithCount)
+        val expected = monthlyOnLastDay.rule to null
+
+        // Do
+        repository.update(id, monthlyOnLastDay)
+        val updated = repository.observeRecurringOperation(id).first()
+        val actual = updated?.rule to updated?.trackFrom
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence posted EXPECT operation linked to rule and occurrence handled`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        val expected = id to setOf(rentKey(id))
+
+        // Do
+        val operationId = repository.post(id, plannedDate, rentOperation)
+        val actual = operations.observeOperation(operationId).first()?.recurringOperationId to repository.observeHandled().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence posted on another day EXPECT occurrence keeps planned date`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        val expected = Pair(postedDate, setOf(rentKey(id)))
+
+        // Do
+        val operationId = repository.post(id, plannedDate, rentOperation)
+        val actual = Pair(operations.observeOperation(operationId).first()?.date, repository.observeHandled().first())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence posted with rule update EXPECT rule amount changed`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        val update = rent.copy(details = OperationDetails.Expense(AccountId(accountUuid), 170_000, null, null))
+        val expected = update.details
+
+        // Do
+        repository.post(id, plannedDate, rentOperation, update)
+        val actual = repository.observeRecurringOperation(id).first()?.details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence posted without rule update EXPECT rule amount kept`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        val expected = rent.details
+
+        // Do
+        repository.post(id, plannedDate, rentOperation)
+        val actual = repository.observeRecurringOperation(id).first()?.details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule is deleted before posting EXPECT not found and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        repository.delete(id)
+        val expected = Triple(DomainException.NotFound::class, emptyList<Operation>(), emptySet<OccurrenceKey>())
+
+        // Do
+        val error = assertFailsWith<DomainException.NotFound> { repository.post(id, plannedDate, rentOperation) }
+        val actual = Triple(error::class, operations.observeOperations(OperationFilter()).first(), repository.observeHandled().first())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence skipped EXPECT it is handled`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        val expected = setOf(rentKey(id))
+
+        // Do
+        repository.skip(id, plannedDate)
+        val actual = repository.observeHandled().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN skip taken back EXPECT occurrence not handled`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        repository.skip(id, plannedDate)
+        val expected = emptySet<OccurrenceKey>()
+
+        // Do
+        repository.unskip(id, plannedDate)
+        val actual = repository.observeHandled().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN skip taken back and skipped again EXPECT occurrence handled without unique violation`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        repository.skip(id, plannedDate)
+        repository.unskip(id, plannedDate)
+        val expected = setOf(rentKey(id))
+
+        // Do
+        repository.skip(id, plannedDate)
+        val actual = repository.observeHandled().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posted operation deleted EXPECT occurrence awaited again`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        val operationId = repository.post(id, plannedDate, rentOperation)
+        val expected = emptySet<OccurrenceKey>()
+
+        // Do
+        operations.delete(operationId)
+        val actual = repository.observeHandled().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deleted operation restored EXPECT occurrence handled again`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        val operationId = repository.post(id, plannedDate, rentOperation)
+        operations.delete(operationId)
+        val expected = setOf(rentKey(id))
+
+        // Do
+        operations.restore(operationId)
+        val actual = repository.observeHandled().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence posted again after operation deleted EXPECT handled by new operation`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        val first = repository.post(id, plannedDate, rentOperation)
+        operations.delete(first)
+        val expected = true to setOf(rentKey(id))
+
+        // Do
+        val second = repository.post(id, plannedDate, rentOperation)
+        val actual = (second != first) to repository.observeHandled().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence posted twice EXPECT conflict and only the first operation kept`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        val first = repository.post(id, plannedDate, rentOperation)
+        val expected = Triple(DomainException.Conflict::class, 1, setOf(first))
+
+        // Do
+        val error = assertFailsWith<DomainException.Conflict> { repository.post(id, plannedDate, rentOperation) }
+        val kept = operations.observeOperations(OperationFilter()).first()
+        val actual = Triple(error::class, kept.size, kept.map { it.id }.toSet())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posted occurrence skipped EXPECT conflict and occurrence still posted`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        repository.post(id, plannedDate, rentOperation)
+        val expected = DomainException.Conflict::class to setOf(rentKey(id))
+
+        // Do
+        val error = assertFailsWith<DomainException.Conflict> { repository.skip(id, plannedDate) }
+        val actual = error::class to repository.observeHandled().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN skipped occurrence posted EXPECT conflict and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        repository.skip(id, plannedDate)
+        val expected = Triple(DomainException.Conflict::class, emptyList<Operation>(), setOf(rentKey(id)))
+
+        // Do
+        val error = assertFailsWith<DomainException.Conflict> { repository.post(id, plannedDate, rentOperation) }
+        val actual = Triple(error::class, operations.observeOperations(OperationFilter()).first(), repository.observeHandled().first())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN skipped occurrence skipped again EXPECT it stays handled`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        repository.skip(id, plannedDate)
+        val expected = setOf(rentKey(id))
+
+        // Do
+        repository.skip(id, plannedDate)
+        val actual = repository.observeHandled().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

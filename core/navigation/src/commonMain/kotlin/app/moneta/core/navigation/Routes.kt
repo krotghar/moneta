@@ -8,8 +8,32 @@ data object HomeRoute : Route
 @Serializable
 data object OperationsRoute : Route
 
+/**
+ * The operation editor. With [recurringId] it is the «Провести» mode of a recurring rule: [occurrenceDate] (ISO) is
+ * the planned date of the occurrence and [operationId] is not used. Ids are UUID strings.
+ */
 @Serializable
-data class OperationEditorRoute(val operationId: String? = null) : Route
+data class OperationEditorRoute(
+    val operationId: String? = null,
+    val recurringId: String? = null,
+    val occurrenceDate: String? = null,
+) : Route
+
+/** The list of recurring rules («Регулярные»), opened from the «Операции» header. */
+@Serializable
+data object RecurringRoute : Route
+
+/**
+ * The form of a recurring rule. [recurringId] — edit the rule, otherwise a new one. [fromOperationId] with [unit]
+ * (a `PeriodUnit` name) and [step] prefills it from an operation («Сделать регулярной» in the analytics).
+ */
+@Serializable
+data class RecurringFormRoute(
+    val recurringId: String? = null,
+    val fromOperationId: String? = null,
+    val unit: String? = null,
+    val step: Int? = null,
+) : Route
 
 @Serializable
 data object AccountsRoute : Route

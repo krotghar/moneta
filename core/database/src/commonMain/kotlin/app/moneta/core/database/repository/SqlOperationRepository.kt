@@ -7,7 +7,7 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.internal.ChangeType
 import app.moneta.core.database.internal.EntityType
 import app.moneta.core.database.internal.RecordWriter
-import app.moneta.core.database.internal.WriteScope
+import app.moneta.core.database.internal.insertOperationRow
 import app.moneta.core.database.internal.toDb
 import app.moneta.core.database.internal.toDbDate
 import app.moneta.core.database.internal.toUuid
@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import app.moneta.core.database.Operation as OperationRow
 
 internal class SqlOperationRepository(
     private val database: MonetaDatabase,
@@ -71,7 +70,7 @@ internal class SqlOperationRepository(
     ): OperationId {
         val id = idGenerator.newId()
         writer.write {
-            insertOperation(id.toString(), NewOperation(input, externalRef, originalPayee, recurringOperationId))
+            insertOperationRow(id.toString(), NewOperation(input, externalRef, originalPayee, recurringOperationId))
         }
         return OperationId(id)
     }
@@ -79,7 +78,7 @@ internal class SqlOperationRepository(
     override suspend fun createAll(items: List<NewOperation>): List<OperationId> {
         val ids = items.map { idGenerator.newId() }
         writer.write {
-            items.forEachIndexed { index, item -> insertOperation(ids[index].toString(), item) }
+            items.forEachIndexed { index, item -> insertOperationRow(ids[index].toString(), item) }
         }
         return ids.map { OperationId(it) }
     }
@@ -138,38 +137,5 @@ internal class SqlOperationRepository(
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.let { row ->
             row.toDomain(queries.selectTagsFor(row.id).executeAsList().map { TagId(it.toUuid()) }.toSet())
         }
-    }
-
-    private fun WriteScope.insertOperation(key: String, item: NewOperation) {
-        val input = item.input
-        database.validateDetails(input.details, input.tagIds)
-        val columns = input.details.toColumns()
-        queries.insert(
-            OperationRow(
-                id = key,
-                kind = columns.kind,
-                date = input.date.toDbDate(),
-                outcome_account_id = columns.outcomeAccountId,
-                outcome_amount = columns.outcomeAmount,
-                income_account_id = columns.incomeAccountId,
-                income_amount = columns.incomeAmount,
-                category_id = columns.categoryId,
-                payee_id = columns.payeeId,
-                comment = input.comment,
-                recurring_operation_id = item.recurringOperationId?.value?.toString(),
-                original_payee = item.originalPayee,
-                external_source = item.externalRef?.source?.name,
-                external_id = item.externalRef?.id,
-                created_at = item.createdAt?.toEpochMilliseconds() ?: now,
-                updated_at = now,
-                deleted_at = null,
-                author_id = authorId,
-                original_amount = columns.originalAmount,
-                original_currency = columns.originalCurrency,
-                conversion_source = columns.conversionSource,
-            ),
-        )
-        input.tagIds.forEach { queries.insertTag(key, it.value.toString()) }
-        logChange(EntityType.OPERATION, key, ChangeType.CREATE)
     }
 }

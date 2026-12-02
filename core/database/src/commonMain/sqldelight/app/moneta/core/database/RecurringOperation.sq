@@ -18,6 +18,10 @@ CREATE TABLE recurring_operation (
     updated_at INTEGER NOT NULL,
     deleted_at INTEGER,
     author_id TEXT NOT NULL,
+    weekdays TEXT,
+    month_day INTEGER,
+    occurrence_count INTEGER,
+    track_from INTEGER,
     CHECK ((outcome_account_id IS NULL) = (outcome_amount IS NULL)),
     CHECK ((income_account_id IS NULL) = (income_amount IS NULL))
 );
@@ -41,6 +45,10 @@ UPDATE recurring_operation SET
     end_date = :endDate,
     interval_unit = :intervalUnit,
     interval_step = :intervalStep,
+    weekdays = :weekdays,
+    month_day = :monthDay,
+    occurrence_count = :occurrenceCount,
+    track_from = :trackFrom,
     updated_at = :updatedAt
 WHERE id = :id;
 

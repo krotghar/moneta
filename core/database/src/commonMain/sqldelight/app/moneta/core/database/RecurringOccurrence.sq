@@ -1,0 +1,40 @@
+CREATE TABLE recurring_occurrence (
+    id TEXT NOT NULL PRIMARY KEY,
+    recurring_operation_id TEXT NOT NULL REFERENCES recurring_operation(id),
+    date INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    operation_id TEXT REFERENCES operation(id),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    author_id TEXT NOT NULL,
+    UNIQUE (recurring_operation_id, date)
+);
+
+insert:
+INSERT INTO recurring_occurrence VALUES ?;
+
+-- Includes soft-deleted rows: the key is unique, so a taken-back skip is revived instead of inserted again.
+selectByKey:
+SELECT * FROM recurring_occurrence WHERE recurring_operation_id = :recurringOperationId AND date = :date;
+
+updateState:
+UPDATE recurring_occurrence SET
+    state = :state,
+    operation_id = :operationId,
+    updated_at = :updatedAt,
+    deleted_at = NULL
+WHERE id = :id;
+
+softDelete:
+UPDATE recurring_occurrence SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
+
+selectHandled:
+SELECT recurring_occurrence.recurring_operation_id, recurring_occurrence.date
+FROM recurring_occurrence
+LEFT JOIN operation ON operation.id = recurring_occurrence.operation_id
+WHERE recurring_occurrence.deleted_at IS NULL
+  AND (
+      recurring_occurrence.state = 'SKIPPED'
+      OR (recurring_occurrence.state = 'POSTED' AND operation.id IS NOT NULL AND operation.deleted_at IS NULL)
+  );

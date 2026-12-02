@@ -1,14 +1,17 @@
 package app.moneta.core.database
 
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.internal.RecordWriter
 import app.moneta.core.database.repository.SqlAccountRepository
 import app.moneta.core.database.repository.SqlBankRateRepository
 import app.moneta.core.database.repository.SqlHiddenRecurringPatternRepository
 import app.moneta.core.database.repository.SqlOperationRepository
+import app.moneta.core.database.repository.SqlRecurringOperationRepository
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.PaymentSystem
 import app.moneta.core.model.common.AuthorId
+import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.FixedDecimal
 import app.moneta.core.model.money.Money
@@ -16,6 +19,9 @@ import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringPatternKey
 import app.moneta.core.model.rate.Bank
 import app.moneta.core.model.rate.BankRate
@@ -166,6 +172,151 @@ class MigrationTest {
         // Do
         hiddenPatterns.hide(key)
         val actual = hiddenPatterns.observeHidden().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}
+
+private val recurringUuid = Uuid.parse("00000000-0000-0000-0000-000000000071")
+private val withOperationsUuid = Uuid.parse("00000000-0000-0000-0000-000000000072")
+private val deletedRuleUuid = Uuid.parse("00000000-0000-0000-0000-000000000073")
+
+class MigrationFromSchema3Test {
+    private val file: File = Files.createTempFile("schema3", ".db").toFile().also { copy ->
+        File("src/commonMain/sqldelight/databases/3.db").copyTo(copy, overwrite = true)
+    }
+    private val driver = JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}", Properties().apply { put("foreign_keys", "true") })
+    private val database = MonetaDatabase(driver)
+    private val dispatcher = StandardTestDispatcher()
+    private val clock = object : Clock {
+        override fun now() = NOW
+    }
+    private val writer = RecordWriter(database, clock, { authorId }, dispatcher)
+    private val recurring = SqlRecurringOperationRepository(database, writer, { Uuid.random() }, dispatcher)
+
+    private fun migrateFromSchema3() {
+        driver.execute(
+            null,
+            "INSERT INTO account (id, name, type, currency, in_budget, archived, start_balance, start_date, created_at, " +
+                "updated_at, author_id) VALUES ('$accountUuid', 'Card', 'CARD', 'AMD', 1, 0, 0, 20260101, 1, 1, '${authorId.value}')",
+            0,
+        )
+        driver.execute(
+            null,
+            "INSERT INTO recurring_operation (id, kind, outcome_account_id, outcome_amount, start_date, interval_unit, " +
+                "interval_step, created_at, updated_at, author_id) VALUES ('$recurringUuid', 'EXPENSE', '$accountUuid', " +
+                "150000, 20261210, 'MONTH', 1, 1, 1, '${authorId.value}')",
+            0,
+        )
+        driver.execute(
+            null,
+            "INSERT INTO recurring_operation (id, kind, outcome_account_id, outcome_amount, start_date, interval_unit, " +
+                "interval_step, created_at, updated_at, author_id) VALUES ('$withOperationsUuid', 'EXPENSE', '$accountUuid', " +
+                "150000, 20260131, 'MONTH', 1, 1, 1, '${authorId.value}')",
+            0,
+        )
+        driver.execute(
+            null,
+            "INSERT INTO recurring_operation (id, kind, outcome_account_id, outcome_amount, start_date, interval_unit, " +
+                "interval_step, created_at, updated_at, deleted_at, author_id) VALUES ('$deletedRuleUuid', 'EXPENSE', " +
+                "'$accountUuid', 150000, 20260131, 'MONTH', 1, 1, 1, 2, '${authorId.value}')",
+            0,
+        )
+        listOf(
+            "'00000000-0000-0000-0000-000000000081', 20261130, NULL",
+            "'00000000-0000-0000-0000-000000000082', 20261231, NULL",
+            "'00000000-0000-0000-0000-000000000083', 20270215, 5",
+        ).forEach { row ->
+            val (id, date, deletedAt) = row.split(", ")
+            driver.execute(
+                null,
+                "INSERT INTO operation (id, kind, date, outcome_account_id, outcome_amount, recurring_operation_id, " +
+                    "created_at, updated_at, deleted_at, author_id) VALUES ($id, 'EXPENSE', $date, '$accountUuid', 150000, " +
+                    "'$withOperationsUuid', 1, 1, $deletedAt, '${authorId.value}')",
+                0,
+            )
+        }
+        MonetaDatabase.Schema.migrate(driver, 3, MonetaDatabase.Schema.version)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        driver.close()
+        file.delete()
+    }
+
+    @Test
+    fun `WHEN schema 3 migrated EXPECT old rule read without weekdays`() = runTest(dispatcher) {
+        // Prepare
+        migrateFromSchema3()
+        val expected = RecurrenceRule(LocalDate(2026, 12, 10), null, PeriodUnit.MONTH, 1)
+
+        // Do
+        val actual = recurring.observeRecurringOperation(RecurringOperationId(recurringUuid)).first()?.rule
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN schema 3 migrated EXPECT rule with operations tracked from the day after the last live one`() = runTest(dispatcher) {
+        // Prepare
+        migrateFromSchema3()
+        val expected = LocalDate(2027, 1, 1)
+
+        // Do
+        val actual = recurring.observeRecurringOperation(RecurringOperationId(withOperationsUuid)).first()?.trackFrom
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN schema 3 migrated EXPECT rule without operations tracked from the migration day`() = runTest(dispatcher) {
+        // Prepare
+        migrateFromSchema3()
+        val migrationDayAtLeast = LocalDate(2026, 12, 1)
+        val expected = true
+
+        // Do
+        val trackFrom = recurring.observeRecurringOperation(RecurringOperationId(recurringUuid)).first()?.trackFrom
+        val actual = trackFrom != null && trackFrom >= migrationDayAtLeast
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN schema 3 migrated EXPECT deleted rule left without track from`() = runTest(dispatcher) {
+        // Prepare
+        migrateFromSchema3()
+        val expected = null
+
+        // Do
+        val actual = driver.executeQuery(
+            null,
+            "SELECT track_from FROM recurring_operation WHERE id = '$deletedRuleUuid'",
+            { cursor ->
+                check(cursor.next().value)
+                QueryResult.Value(cursor.getLong(0))
+            },
+            0,
+        ).value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN schema 3 migrated EXPECT occurrence table writable`() = runTest(dispatcher) {
+        // Prepare
+        migrateFromSchema3()
+        val expected = setOf(OccurrenceKey(RecurringOperationId(recurringUuid), LocalDate(2026, 12, 10)))
+
+        // Do
+        recurring.skip(RecurringOperationId(recurringUuid), LocalDate(2026, 12, 10))
+        val actual = recurring.observeHandled().first()
 
         // Check
         assertEquals(expected, actual)

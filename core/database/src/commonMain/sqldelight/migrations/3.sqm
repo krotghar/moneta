@@ -1,0 +1,32 @@
+ALTER TABLE recurring_operation ADD COLUMN weekdays TEXT;
+ALTER TABLE recurring_operation ADD COLUMN month_day INTEGER;
+ALTER TABLE recurring_operation ADD COLUMN occurrence_count INTEGER;
+ALTER TABLE recurring_operation ADD COLUMN track_from INTEGER;
+
+CREATE TABLE recurring_occurrence (
+    id TEXT NOT NULL PRIMARY KEY,
+    recurring_operation_id TEXT NOT NULL REFERENCES recurring_operation(id),
+    date INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    operation_id TEXT REFERENCES operation(id),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    author_id TEXT NOT NULL,
+    UNIQUE (recurring_operation_id, date)
+);
+
+-- Rules that existed before the occurrences were tracked count only from the day after their last posted operation
+-- (or from the migration day), so that the whole past of the rule does not turn into overdue occurrences.
+UPDATE recurring_operation SET track_from = COALESCE(
+    (
+        SELECT CAST(strftime('%Y%m%d', substr(last.date, 1, 4) || '-' || substr(last.date, 5, 2) || '-' || substr(last.date, 7, 2), '+1 day') AS INTEGER)
+        FROM (
+            SELECT MAX(operation.date) AS date FROM operation
+            WHERE operation.recurring_operation_id = recurring_operation.id AND operation.deleted_at IS NULL
+        ) AS last
+        WHERE last.date IS NOT NULL
+    ),
+    CAST(strftime('%Y%m%d', 'now', 'localtime') AS INTEGER)
+)
+WHERE deleted_at IS NULL;

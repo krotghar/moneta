@@ -10,10 +10,16 @@ import androidx.navigation.NavHostController
 import app.moneta.core.navigation.CurrencyCalculatorRoute
 import app.moneta.core.navigation.ImportRoute
 import app.moneta.core.navigation.OperationEditorRoute
+import app.moneta.core.navigation.RecurringFormRoute
 
 internal const val FIRST_TAB = 0
 
-private val barlessRoutes = listOf(OperationEditorRoute::class, ImportRoute::class, CurrencyCalculatorRoute::class)
+private val barlessRoutes = listOf(
+    OperationEditorRoute::class,
+    ImportRoute::class,
+    CurrencyCalculatorRoute::class,
+    RecurringFormRoute::class,
+)
 
 /**
  * The bottom bar tabs, each with its own back stack in its own [NavHostController]: switching tabs keeps every

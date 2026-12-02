@@ -17,6 +17,11 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.PlannedOccurrence
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.rate.ExchangeRate
 import app.moneta.core.model.rate.ExchangeRateId
 import app.moneta.core.model.rate.RateSource
@@ -181,6 +186,20 @@ private val baseInput = BudgetInput(
     today = today,
 )
 
+private fun monthlyRule(index: Int, details: OperationDetails) = RecurringOperation(
+    RecurringOperationId(Uuid.parse("00000000-0000-0000-0000-0000000007$index")), details, null,
+    RecurrenceRule(LocalDate(2026, 1, 25), null, PeriodUnit.MONTH, 1), null, meta,
+)
+private val salaryRule = monthlyRule(11, OperationDetails.Income(card, 250_000, salary, null))
+private val refundRule = monthlyRule(12, OperationDetails.Income(card, 4_000, food, null))
+private val depositToCardRule = monthlyRule(13, OperationDetails.Transfer(deposit, 30_000, card, 30_000, null))
+private val usdSalaryRule = monthlyRule(14, OperationDetails.Income(usdCard, 100, salary, null))
+private val inNovember25 = PlannedOccurrence(salaryRule, LocalDate(2026, 11, 25))
+private val salaryInflow = ExpectedInflow(
+    InflowSource.FromRecurring(salaryRule, LocalDate(2026, 11, 25)),
+    BreakdownLine.ExpectedRecurringLine(salaryRule.id, LocalDate(2026, 11, 25), Money(250_000, AMD), null, Money(250_000, AMD)),
+)
+
 class ExpectedIncomeCalculatorTest {
 
     @Test
@@ -227,7 +246,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = listOf(salaryOnLastDay.id)
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -266,7 +285,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = listOf(salaryTomorrow.id, salaryOnDecember25.id)
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, december).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, december).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -279,7 +298,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = emptyList<OperationId>()
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -292,7 +311,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = listOf(rentIncome.id, uncategorizedIncome.id)
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -305,7 +324,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = emptyList<OperationId>()
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -318,7 +337,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = listOf(debtReceived.id)
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -331,7 +350,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = listOf(fromDeposit.id)
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -344,7 +363,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = emptyList<OperationId>()
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -357,7 +376,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = emptyList<OperationId>()
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -370,7 +389,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = emptyList<OperationId>()
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -383,7 +402,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = listOf(earlierIncome.id, laterIncome.id)
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -396,7 +415,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = listOf(bigSalarySameDay.id, cashbackToday.id)
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -409,7 +428,7 @@ class ExpectedIncomeCalculatorTest {
         val expected = listOf(earlierIncome.id, bigSalarySameDay.id)
 
         // Do
-        val actual = ExpectedIncomeCalculator.calculate(input, november).items.map { it.operation.id }
+        val actual = ExpectedIncomeCalculator.calculate(input, november).items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -515,6 +534,114 @@ class ExpectedIncomeCalculatorTest {
 
         // Do
         val actual = ExpectedIncomeCalculator.calculate(beforeInput, november).total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income rule has an occurrence this month EXPECT it is expected with its total`() {
+        // Prepare
+        val expected = ExpectedIncome(listOf(salaryInflow), Money(250_000, AMD))
+
+        // Do
+        val actual = ExpectedIncomeCalculator.calculate(baseInput, november, listOf(inNovember25))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income rule occurrence is overdue or today EXPECT both expected and only the overdue one marked due`() {
+        // Prepare
+        val overdue = PlannedOccurrence(salaryRule, LocalDate(2026, 11, 18))
+        val dueToday = PlannedOccurrence(depositToCardRule, LocalDate(2026, 11, 20))
+        val expected = listOf(true, false)
+
+        // Do
+        val actual = ExpectedIncomeCalculator.calculate(baseInput, november, listOf(overdue, dueToday)).items.map { it.due }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN today is the last day of the month and an income rule is overdue EXPECT the occurrence is expected`() {
+        // Prepare
+        val lastDay = baseInput.copy(today = LocalDate(2026, 11, 30), operations = listOf(salaryTomorrow))
+        val overdue = PlannedOccurrence(salaryRule, LocalDate(2026, 11, 18))
+        val expected = listOf(InflowSource.FromRecurring(salaryRule, LocalDate(2026, 11, 18)))
+
+        // Do
+        val actual = ExpectedIncomeCalculator.calculate(lastDay, november, listOf(overdue)).items.map { it.source }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income rule occurrence is in the future EXPECT it is not marked due`() {
+        // Prepare
+        val expected = listOf(false)
+
+        // Do
+        val actual = ExpectedIncomeCalculator.calculate(baseInput, november, listOf(inNovember25)).items.map { it.due }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule is a refund to an expense category EXPECT nothing is expected`() {
+        // Prepare
+        val expected = ExpectedIncome.NONE
+
+        // Do
+        val actual = ExpectedIncomeCalculator.calculate(
+            baseInput, november, listOf(PlannedOccurrence(refundRule, LocalDate(2026, 11, 25))),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule is a transfer from a tracking account to a budget one EXPECT it is expected`() {
+        // Prepare
+        val expected = listOf(Money(30_000, AMD))
+
+        // Do
+        val actual = ExpectedIncomeCalculator.calculate(
+            baseInput, november, listOf(PlannedOccurrence(depositToCardRule, LocalDate(2026, 11, 25))),
+        ).items.map { it.line.amount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule occurrence is in a later month EXPECT it is not expected in this one`() {
+        // Prepare
+        val expected = ExpectedIncome.NONE
+
+        // Do
+        val actual = ExpectedIncomeCalculator.calculate(
+            baseInput, november, listOf(PlannedOccurrence(salaryRule, LocalDate(2026, 12, 25))),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule has no rate to the main currency EXPECT it is skipped`() {
+        // Prepare
+        val expected = ExpectedIncome.NONE
+
+        // Do
+        val actual = ExpectedIncomeCalculator.calculate(
+            baseInput, november, listOf(PlannedOccurrence(usdSalaryRule, LocalDate(2026, 11, 25))),
+        )
 
         // Check
         assertEquals(expected, actual)

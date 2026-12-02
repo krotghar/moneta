@@ -1,13 +1,18 @@
 package app.moneta.core.model.repository
 
 import app.moneta.core.model.common.ExternalRef
+import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
 import kotlinx.coroutines.flow.Flow
+import kotlinx.datetime.LocalDate
 
 interface RecurringOperationRepository {
     fun observeRecurringOperations(): Flow<List<RecurringOperation>>
+    fun observeRecurringOperation(id: RecurringOperationId): Flow<RecurringOperation?>
     suspend fun create(input: RecurringOperationInput, externalRef: ExternalRef? = null): RecurringOperationId
     suspend fun update(id: RecurringOperationId, input: RecurringOperationInput)
     suspend fun delete(id: RecurringOperationId)
@@ -16,4 +21,36 @@ interface RecurringOperationRepository {
      * so that a repeated import does not recreate what the user deleted.
      */
     suspend fun findByExternalRef(ref: ExternalRef): RecurringOperation?
+
+    /**
+     * Occurrences that need no action any more: skipped, or posted with an operation that is still alive.
+     * Deleting a posted operation makes its occurrence awaited again, restoring it makes it handled again.
+     */
+    fun observeHandled(): Flow<Set<OccurrenceKey>>
+
+    /**
+     * Posts the occurrence planned for [occurrenceDate] in one transaction: creates [operation] linked to the rule,
+     * marks the occurrence posted (reusing its row if it was handled before) and, when [ruleUpdate] is given,
+     * updates the rule («new amount for the next ones»). The operation date may differ from [occurrenceDate].
+     *
+     * @throws app.moneta.core.model.common.DomainException.NotFound if the rule is deleted; nothing is written.
+     * @throws app.moneta.core.model.common.DomainException.Conflict if the occurrence is already posted (its
+     * operation is live) or skipped; nothing is written.
+     */
+    suspend fun post(
+        id: RecurringOperationId,
+        occurrenceDate: LocalDate,
+        operation: OperationInput,
+        ruleUpdate: RecurringOperationInput? = null,
+    ): OperationId
+
+    /**
+     * Skips the occurrence planned for [date]: it no longer waits in the feed.
+     *
+     * @throws app.moneta.core.model.common.DomainException.Conflict if it is already posted (its operation is live).
+     */
+    suspend fun skip(id: RecurringOperationId, date: LocalDate)
+
+    /** Takes a skip back: the occurrence waits again. Does nothing if the occurrence is not skipped. */
+    suspend fun unskip(id: RecurringOperationId, date: LocalDate)
 }

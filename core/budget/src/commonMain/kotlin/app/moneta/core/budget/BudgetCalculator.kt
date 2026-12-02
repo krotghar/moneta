@@ -121,45 +121,30 @@ object BudgetCalculator {
             }
         }
         val expenseCategories = input.categories.filter { it.kind == CategoryKind.EXPENSE }.map { it.id }.toSet()
-        fun mainAmountOf(accountId: AccountId, amountMinor: Long): Long? =
-            if (accounts[accountId]?.currency == input.mainCurrency) amountMinor else null
+        val flows = BudgetFlowRules(input.accounts, input.mainCurrency, expenseCategories)
 
         for (operation in input.operations) {
             if (operation.date > input.today) continue
             when (val details = operation.details) {
-                is OperationDetails.Expense -> if (isBudget(details.accountId)) {
-                    adjustOpening(operation, details.accountId, -details.amountMinor)
-                    record(operation, details.accountId, details.amountMinor, details.categoryId, true, null)
-                }
-                is OperationDetails.Income -> if (isBudget(details.accountId)) {
-                    adjustOpening(operation, details.accountId, details.amountMinor)
-                    record(
-                        operation, details.accountId, details.amountMinor, details.categoryId, false, null,
-                        toEnvelope = details.categoryId in expenseCategories,
-                    )
-                }
-                is OperationDetails.Debt -> if (isBudget(details.accountId)) {
+                is OperationDetails.Expense -> adjustOpening(operation, details.accountId, -details.amountMinor)
+                is OperationDetails.Income -> adjustOpening(operation, details.accountId, details.amountMinor)
+                is OperationDetails.Debt -> {
                     val given = details.direction == DebtDirection.GIVEN
                     adjustOpening(operation, details.accountId, if (given) -details.amountMinor else details.amountMinor)
-                    record(operation, details.accountId, details.amountMinor, null, given, null)
                 }
                 is OperationDetails.Transfer -> {
-                    val fromBudget = isBudget(details.fromAccountId)
-                    val toBudget = isBudget(details.toAccountId)
                     adjustOpening(operation, details.fromAccountId, -details.fromAmountMinor)
                     adjustOpening(operation, details.toAccountId, details.toAmountMinor)
-                    if (fromBudget && !toBudget) {
-                        record(
-                            operation, details.fromAccountId, details.fromAmountMinor, details.categoryId, true,
-                            mainAmountOf(details.toAccountId, details.toAmountMinor),
-                        )
-                    } else if (!fromBudget && toBudget) {
-                        record(
-                            operation, details.toAccountId, details.toAmountMinor, details.categoryId, false,
-                            mainAmountOf(details.fromAccountId, details.fromAmountMinor),
-                        )
-                    }
                 }
+            }
+            flows.outflowOf(operation.details)?.let {
+                record(operation, it.accountId, it.amountMinor, it.categoryId, true, it.mainAmountMinor)
+            }
+            flows.inflowOf(operation.details)?.let {
+                record(operation, it.accountId, it.amountMinor, it.categoryId, false, it.mainAmountMinor)
+            }
+            flows.refundOf(operation.details)?.let {
+                record(operation, it.accountId, it.amountMinor, it.categoryId, false, it.mainAmountMinor, toEnvelope = true)
             }
         }
 

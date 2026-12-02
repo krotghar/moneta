@@ -8,6 +8,7 @@ import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.rate.ExchangeRate
+import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.core.model.repository.CategoryRepository
@@ -45,6 +46,7 @@ class BudgetService(
     private val budget: BudgetRepository,
     private val rates: ExchangeRateRepository,
     private val expectedRecurring: ExpectedRecurringSource,
+    private val recurringPlanner: RecurringPlanner,
     private val today: TodaySource,
     private val computeDispatcher: CoroutineDispatcher,
 ) {
@@ -85,10 +87,14 @@ class BudgetService(
                 )
             }
         }
-        return combine(inputOnDay, today.observeToday(), expectedRecurring.observeExpected(month)) { input, day, expected ->
+        val awaited = recurringPlanner.observe { month.lastDay }
+        return combine(inputOnDay, today.observeToday(), expectedRecurring.observeExpected(month), awaited) { input, day, expected, planned ->
             val built = input(day)
             val ledger = BudgetCalculator.calculate(built, month)
-            BudgetSnapshot.Ready(ledger.month(month, expected), ExpectedIncomeCalculator.calculate(built, month)) as BudgetSnapshot
+            BudgetSnapshot.Ready(
+                ledger.month(month, expected),
+                ExpectedIncomeCalculator.calculate(built, month, planned.expected),
+            ) as BudgetSnapshot
         }.flowOn(computeDispatcher)
     }
 

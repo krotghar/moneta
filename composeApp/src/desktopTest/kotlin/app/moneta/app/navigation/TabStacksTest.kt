@@ -13,6 +13,8 @@ import app.moneta.core.navigation.CurrencyCalculatorRoute
 import app.moneta.core.navigation.ImportRoute
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.OperationsRoute
+import app.moneta.core.navigation.RecurringFormRoute
+import app.moneta.core.navigation.RecurringRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -40,6 +42,8 @@ class TabStacksTest {
         composable<ImportRoute> {}
         composable<CurrencyCalculatorRoute> {}
         composable<CategoriesRoute> {}
+        composable<RecurringRoute> {}
+        composable<RecurringFormRoute> {}
     }
     private val operationsTab = NavHostController().apply {
         navigatorProvider.addNavigator(ComposeNavigator())
@@ -239,6 +243,31 @@ class TabStacksTest {
     fun `WHEN currency calculator is shown EXPECT the bottom bar is hidden`() {
         // Prepare
         operationsTab.navigate(CurrencyCalculatorRoute)
+
+        // Do
+        val actual = operationsTab.currentBackStack.value.showsNavigationBar()
+
+        // Check
+        assertFalse(actual)
+    }
+
+    @Test
+    fun `WHEN recurring list is shown EXPECT the bottom bar is shown`() {
+        // Prepare
+        operationsTab.navigate(RecurringRoute)
+
+        // Do
+        val actual = operationsTab.currentBackStack.value.showsNavigationBar()
+
+        // Check
+        assertTrue(actual)
+    }
+
+    @Test
+    fun `WHEN recurring form is on the stack EXPECT navigation bar hidden`() {
+        // Prepare
+        operationsTab.navigate(RecurringRoute)
+        operationsTab.navigate(RecurringFormRoute())
 
         // Do
         val actual = operationsTab.currentBackStack.value.showsNavigationBar()

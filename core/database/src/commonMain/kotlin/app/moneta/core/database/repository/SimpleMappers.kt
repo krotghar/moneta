@@ -24,6 +24,8 @@ import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.tag.Tag
 import app.moneta.core.model.tag.TagId
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.isoDayNumber
 import app.moneta.core.database.Budget_allocation as BudgetAllocationRow
 import app.moneta.core.database.Exchange_rate as ExchangeRateRow
 import app.moneta.core.database.Operation as OperationRow
@@ -72,10 +74,21 @@ internal fun RecurringOperationRow.toDomain(): RecurringOperation = RecurringOpe
         endDate = end_date?.toLocalDate(),
         unit = PeriodUnit.valueOf(interval_unit),
         step = interval_step.toInt(),
+        weekdays = weekdays.toWeekdays(),
+        monthDay = month_day?.toInt(),
+        count = occurrence_count?.toInt(),
     ),
     externalRef = externalRefOf(external_source, external_id),
     meta = metaOf(created_at, updated_at, deleted_at, author_id),
+    trackFrom = track_from?.toLocalDate(),
 )
+
+/** ISO day numbers separated by commas, `null` for «none». */
+internal fun Set<DayOfWeek>.toDbWeekdays(): String? =
+    takeIf { it.isNotEmpty() }?.map { it.isoDayNumber }?.sorted()?.joinToString(",")
+
+private fun String?.toWeekdays(): Set<DayOfWeek> =
+    this?.split(',')?.filter { it.isNotBlank() }?.map { DayOfWeek(it.trim().toInt()) }?.toSet().orEmpty()
 
 internal fun BudgetAllocationRow.toDomain(): BudgetAllocation = BudgetAllocation(
     id = BudgetAllocationId(id.toUuid()),

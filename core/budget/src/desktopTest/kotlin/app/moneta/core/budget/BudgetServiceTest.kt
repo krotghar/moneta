@@ -16,6 +16,11 @@ import app.moneta.core.model.money.FixedDecimal
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.RecurringPlanner
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.core.model.rate.ExchangeRateInput
@@ -78,7 +83,9 @@ class BudgetServiceTest {
     private val operations = application.koin.get<OperationRepository>()
     private val budget = application.koin.get<BudgetRepository>()
     private val rates = application.koin.get<ExchangeRateRepository>()
+    private val recurring = application.koin.get<RecurringOperationRepository>()
     private val currentDay = MutableStateFlow(LocalDate(2026, 12, 31))
+    private val planner = RecurringPlanner(application.koin.get(), { currentDay })
     private val service = BudgetService(
         settings = settings,
         accounts = accounts,
@@ -86,7 +93,8 @@ class BudgetServiceTest {
         operations = operations,
         budget = budget,
         rates = rates,
-        expectedRecurring = NoExpectedRecurring,
+        expectedRecurring = PlannerExpectedRecurring(planner, accounts),
+        recurringPlanner = planner,
         today = { currentDay },
         computeDispatcher = dispatcher,
     )
@@ -260,7 +268,7 @@ class BudgetServiceTest {
 
         // Do
         val snapshot = service.observeMonth(november).first() as BudgetSnapshot.Ready
-        val actual = snapshot.expectedIncome.items.map { it.operation.id }
+        val actual = snapshot.expectedIncome.items.mapNotNull { it.operation?.id }
 
         // Check
         assertEquals(expected, actual)
@@ -309,6 +317,90 @@ class BudgetServiceTest {
 
         // Do
         val actual = (service.observeMonth(november).first() as BudgetSnapshot.Ready).expectedIncome
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN recurring rules exist EXPECT the month of the budget is unchanged`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        currentDay.value = LocalDate(2026, 11, 20)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        budget.setAllocations(listOf(AllocationChange(food, november, Money(50_000, AMD))))
+        val before = (service.observeMonth(november).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active
+        // The rules are really expected in the envelope, and still nothing else changes.
+        val expected = Triple(before.free, before.envelopes.map { it.copy(expected = Figure.of(AMD, emptyList())) }, true)
+
+        // Do
+        recurring.create(
+            RecurringOperationInput(
+                OperationDetails.Expense(card, 12_000, food, null), null,
+                RecurrenceRule(LocalDate(2026, 11, 18), null, PeriodUnit.MONTH, 1),
+            ),
+        )
+        recurring.create(
+            RecurringOperationInput(
+                OperationDetails.Income(card, 250_000, null, null), null,
+                RecurrenceRule(LocalDate(2026, 11, 25), null, PeriodUnit.MONTH, 1),
+            ),
+        )
+        val month = (service.observeMonth(november).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active
+        val actual = Triple(
+            month.free,
+            month.envelopes.map { it.copy(expected = Figure.of(AMD, emptyList())) },
+            month.envelopes.any { it.expected.lines.isNotEmpty() },
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an income rule is posted on its date EXPECT free money grows by the expected total`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        currentDay.value = LocalDate(2026, 11, 20)
+        val card = accounts.create(cardInput)
+        val details = OperationDetails.Income(card, 250_000, null, null)
+        val rule = recurring.create(
+            RecurringOperationInput(details, null, RecurrenceRule(LocalDate(2026, 11, 25), null, PeriodUnit.MONTH, 1)),
+        )
+        val before = service.observeMonth(november).first() as BudgetSnapshot.Ready
+        val expected = before.expectedIncome.total
+
+        // Do
+        currentDay.value = LocalDate(2026, 11, 25)
+        recurring.post(rule, LocalDate(2026, 11, 25), OperationInput(LocalDate(2026, 11, 25), details, null, emptySet()))
+        val after = service.observeMonth(november).first() as BudgetSnapshot.Ready
+        val actual = (after.month as BudgetMonth.Active).free.total - (before.month as BudgetMonth.Active).free.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an income rule is overdue EXPECT it is expected as due and leaves when posted`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        currentDay.value = LocalDate(2026, 11, 20)
+        val card = accounts.create(cardInput)
+        val details = OperationDetails.Income(card, 250_000, null, null)
+        val rule = recurring.create(
+            RecurringOperationInput(details, null, RecurrenceRule(LocalDate(2026, 11, 18), null, PeriodUnit.MONTH, 1)),
+        )
+        val expected = listOf(true) to ExpectedIncome.NONE
+
+        // Do
+        val overdue = (service.observeMonth(november).first() as BudgetSnapshot.Ready).expectedIncome.items.map { it.due }
+        recurring.post(rule, LocalDate(2026, 11, 18), OperationInput(LocalDate(2026, 11, 20), details, null, emptySet()))
+        val posted = (service.observeMonth(november).first() as BudgetSnapshot.Ready).expectedIncome
+        val actual = overdue to posted
 
         // Check
         assertEquals(expected, actual)
