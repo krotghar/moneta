@@ -10,6 +10,7 @@ local.properties
 secrets.properties
 .env
 .env.*
+!.env.example
 
 # IDE
 .idea/

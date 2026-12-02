@@ -1,0 +1,86 @@
+package app.moneta.server
+
+import app.moneta.server.auth.TokenGenerator
+import app.moneta.server.db.Db
+import app.moneta.server.rates.RatesSources
+import app.moneta.sync.protocol.api.CreateFamilyRequest
+import app.moneta.sync.protocol.api.CreateInviteResponse
+import app.moneta.sync.protocol.api.JoinRequest
+import app.moneta.sync.protocol.api.SessionResponse
+import app.moneta.sync.protocol.api.SyncHeaders
+import app.moneta.sync.protocol.api.SyncPaths
+import app.moneta.sync.protocol.api.SyncJson
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.contentType
+import io.ktor.serialization.kotlinx.json.json
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import javax.sql.DataSource
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+/** Один настоящий Postgres на JVM; на каждый вызов [create] — своя пустая база с миграциями. */
+object TestDatabase {
+    private val postgres: EmbeddedPostgres by lazy { EmbeddedPostgres.builder().start() }
+    private val counter = AtomicInteger()
+
+    fun create(): DataSource {
+        val name = "test_${counter.incrementAndGet()}"
+        postgres.postgresDatabase.connection.use { it.createStatement().execute("create database $name") }
+        return postgres.getDatabase("postgres", name).also(Db::migrate)
+    }
+}
+
+class TestClock(var millis: Long = 1_900_000_000_000L) : Clock {
+    override fun now(): Instant = Instant.fromEpochMilliseconds(millis)
+}
+
+/** Свежая база, часы и зависимости сервера; секрет бутстрапа случайный на каждый запуск. */
+class ServerFixture(
+    val rates: RatesSources? = null,
+    val bootstrapSecret: String = UUID.randomUUID().toString(),
+    rateLimitPerMinute: Int = 1_000,
+) {
+    val clock = TestClock()
+    val db = Db(TestDatabase.create())
+    val config = ServerConfig(
+        dbUrl = "unused",
+        dbUser = "unused",
+        dbPassword = "unused",
+        bootstrapSecret = bootstrapSecret,
+        ratesEnabled = false,
+        authRateLimitPerMinute = rateLimitPerMinute,
+    )
+    val deps = ServerDeps(db, clock, config, rates, TokenGenerator(java.util.Random(1)))
+}
+
+fun io.ktor.server.testing.ApplicationTestBuilder.jsonClient(): HttpClient =
+    createClient { install(ContentNegotiation) { json(SyncJson) } }
+
+fun HttpRequestBuilder.bearer(token: String) = header(HttpHeaders.Authorization, "Bearer $token")
+
+suspend fun HttpClient.createFamily(
+    secret: String,
+    memberId: String? = null,
+    memberName: String = "Owner",
+): SessionResponse = post(SyncPaths.FAMILIES) {
+    header(SyncHeaders.BOOTSTRAP_SECRET, secret)
+    contentType(ContentType.Application.Json)
+    setBody(CreateFamilyRequest("Family", memberName, "Phone", memberId))
+}.body()
+
+suspend fun HttpClient.createInvite(token: String): CreateInviteResponse = post(SyncPaths.INVITES) { bearer(token) }.body()
+
+suspend fun HttpClient.joinFamily(code: String, memberName: String = "Member"): SessionResponse = post(SyncPaths.JOIN) {
+    contentType(ContentType.Application.Json)
+    setBody(JoinRequest(code, memberName, "Tablet"))
+}.body()
