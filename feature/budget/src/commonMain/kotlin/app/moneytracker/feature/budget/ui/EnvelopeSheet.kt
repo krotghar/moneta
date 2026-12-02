@@ -1,24 +1,28 @@
 package app.moneytracker.feature.budget.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,11 +52,14 @@ import app.moneytracker.core.model.operation.OperationKind
 import app.moneytracker.feature.budget.state.AllocateEditor
 import app.moneytracker.feature.budget.state.BudgetUiState
 import app.moneytracker.feature.budget.state.EnvelopeUi
+import app.moneytracker.feature.budget.state.SpendingWindow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.datetime.minusMonth
 import kotlinx.datetime.plusMonth
 import app.moneytracker.core.designsystem.component.BreakdownLine as BreakdownRow
 
-private const val VISIBLE_OPERATIONS = 4
+private const val LOAD_AHEAD_ITEMS = 20
 
 /**
  * Breakdown of one envelope: «Доступно», «Распределено» and «Расход» tabs. [onEdit] opens the amount edit, with the
@@ -62,7 +69,9 @@ private const val VISIBLE_OPERATIONS = 4
 internal fun EnvelopeSheet(state: BudgetUiState.Ready, categoryId: CategoryId, onEdit: ((Money?) -> Unit)?) {
     val envelope = state.envelopes.firstOrNull { it.categoryId == categoryId }
     var tab by remember { mutableIntStateOf(0) }
-    BreakdownSheet(Modifier.verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    // «Расход» scrolls its own lazy list (it can be long); the other tabs scroll the whole sheet.
+    BreakdownSheet(if (tab == 2) Modifier else Modifier.verticalScroll(scroll)) {
         if (envelope == null) {
             Text(
                 "В этом месяце у категории нет конверта",
@@ -245,64 +254,55 @@ private fun AllocatedTab(envelope: EnvelopeUi, state: BudgetUiState.Ready, onEdi
 }
 
 @Composable
-private fun SpentTab(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
+private fun ColumnScope.SpentTab(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
     val main = state.mainCurrency
     val spending = envelope.activity.lines.filterIsInstance<BreakdownLine.OperationLine>().filter { it.amount.amountMinor < 0 }
     val refunds = envelope.activity.lines.filter { it.amount.amountMinor > 0 }
     val total = -spending.map { it.amount }.sum(main)
-    var expanded by remember { mutableStateOf(false) }
-    BreakdownTotal(total, negativeIsOver = false)
-    val visible = if (expanded) spending else spending.take(VISIBLE_OPERATIONS)
-    visible.forEach { line ->
-        OperationRow(
-            title = operationTitle(line, state.names, incoming = false),
-            subtitle = operationCaption(line, state.names),
-            avatar = if (line.kind == OperationKind.TRANSFER) {
-                OperationAvatar.Transfer
-            } else {
-                OperationAvatar.Category(categoryIcon(envelope.icon), categoryColor(envelope.color, envelope.categoryId))
-            },
-            amount = -line.amount,
-            amountKind = AmountKind.Expense,
-            onClick = {},
-            dense = true,
-        )
+    var limit by remember { mutableIntStateOf(SpendingWindow.PAGE_SIZE) }
+    val hasMore by rememberUpdatedState(SpendingWindow.hasMore(spending.size, limit))
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState) {
+        // Once per list length: the next page arrives, the list grows, and the end has to come near again.
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            if (info.totalItemsCount > 0 && last >= info.totalItemsCount - LOAD_AHEAD_ITEMS && hasMore) info.totalItemsCount else -1
+        }
+            .distinctUntilChanged()
+            .filter { it >= 0 }
+            .collect { limit = SpendingWindow.nextLimit(limit) }
     }
-    val hidden = spending.size - visible.size
-    if (hidden > 0) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clickable { expanded = true }
-                .padding(horizontal = Spacing.space4),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "Ещё ${RuDates.plural(hidden, "операция", "операции", "операций")}",
-                style = MoneyTrackerTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = MoneyTrackerTheme.colors.primary,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                withCurrencyGlyphs(formatAmount(spending.drop(VISIBLE_OPERATIONS).map { it.amount }.sum(main), AmountSign.Auto)),
-                style = MoneyTrackerTheme.amountTypography.small,
-                color = MoneyTrackerTheme.colors.onSurface,
-                softWrap = false,
-                maxLines = 1,
+    LazyColumn(Modifier.weight(1f, fill = false), state = listState) {
+        item(key = "total") { BreakdownTotal(total, negativeIsOver = false) }
+        items(SpendingWindow.shown(spending, limit)) { line ->
+            OperationRow(
+                title = operationTitle(line, state.names, incoming = false),
+                subtitle = operationCaption(line, state.names),
+                avatar = if (line.kind == OperationKind.TRANSFER) {
+                    OperationAvatar.Transfer
+                } else {
+                    OperationAvatar.Category(categoryIcon(envelope.icon), categoryColor(envelope.color, envelope.categoryId))
+                },
+                amount = -line.amount,
+                amountKind = AmountKind.Expense,
+                onClick = {},
+                dense = true,
             )
         }
-    }
-    BreakdownSum("Расход за ${RuDates.nominative(state.month)}", total)
-    if (refunds.isNotEmpty()) {
-        Text(
-            withCurrencyGlyphs(
-                "Возвраты ${formatAmount(refunds.map { it.amount }.sum(main), AmountSign.Plus)} не вычитаются из расхода — " +
-                    "они отдельной строкой пополняют «Доступно».",
-            ),
-            style = MoneyTrackerTheme.typography.bodySmall,
-            color = MoneyTrackerTheme.colors.onSurfaceVariant,
-            modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3),
-        )
+        item(key = "sum") { BreakdownSum("Расход за ${RuDates.nominative(state.month)}", total) }
+        if (refunds.isNotEmpty()) {
+            item(key = "refunds") {
+                Text(
+                    withCurrencyGlyphs(
+                        "Возвраты ${formatAmount(refunds.map { it.amount }.sum(main), AmountSign.Plus)} не вычитаются из расхода — " +
+                            "они отдельной строкой пополняют «Доступно».",
+                    ),
+                    style = MoneyTrackerTheme.typography.bodySmall,
+                    color = MoneyTrackerTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3),
+                )
+            }
+        }
     }
 }

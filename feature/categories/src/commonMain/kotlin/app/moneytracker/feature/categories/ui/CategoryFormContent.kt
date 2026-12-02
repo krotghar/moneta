@@ -106,9 +106,11 @@ internal fun CategoryFormContent(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("В архиве", style = MoneyTrackerTheme.typography.bodyLarge, color = colors.onSurface, modifier = Modifier.weight(1f))
-            Switch(checked = form.archived, onCheckedChange = viewModel::setArchived)
+        if (state.isEdit) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("В архиве", style = MoneyTrackerTheme.typography.bodyLarge, color = colors.onSurface, modifier = Modifier.weight(1f))
+                Switch(checked = form.archived, onCheckedChange = viewModel::setArchived)
+            }
         }
         if (showSaveButton) MtButton("Сохранить", viewModel::save, Modifier.fillMaxWidth())
     }

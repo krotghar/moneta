@@ -198,36 +198,72 @@ class AllocateEditorTest {
     }
 
     @Test
-    fun `WHEN focus moves next from the middle EXPECT the following row`() {
+    fun `WHEN done pressed from the middle EXPECT move to the following row`() {
         // Prepare
-        val expected = third
+        val expected: AllocateDone = AllocateDone.Next(third)
 
         // Do
-        val actual = AllocateEditor.next(rows, second)
+        val actual = AllocateEditor.done(rows, second)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN focus moves next from the last row EXPECT the first row`() {
+    fun `WHEN done pressed on the last row EXPECT keypad hidden`() {
         // Prepare
-        val expected = first
+        val expected: AllocateDone = AllocateDone.HideKeypad
 
         // Do
-        val actual = AllocateEditor.next(rows, third)
+        val actual = AllocateEditor.done(rows, third)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN focus moves next with a single row EXPECT the same row`() {
+    fun `WHEN done pressed with a single row EXPECT keypad hidden`() {
         // Prepare
-        val expected = first
+        val expected: AllocateDone = AllocateDone.HideKeypad
 
         // Do
-        val actual = AllocateEditor.next(listOf(firstRow), first)
+        val actual = AllocateEditor.done(listOf(firstRow), first)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN done pressed with focus outside the list EXPECT keypad hidden`() {
+        // Prepare
+        val expected: AllocateDone = AllocateDone.HideKeypad
+
+        // Do
+        val actual = AllocateEditor.done(rows, CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000099")))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN last row is focused EXPECT it is last`() {
+        // Prepare
+        val expected = true
+
+        // Do
+        val actual = AllocateEditor.isLast(rows, third)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a row before the last is focused EXPECT it is not last`() {
+        // Prepare
+        val expected = false
+
+        // Do
+        val actual = AllocateEditor.isLast(rows, second)
 
         // Check
         assertEquals(expected, actual)

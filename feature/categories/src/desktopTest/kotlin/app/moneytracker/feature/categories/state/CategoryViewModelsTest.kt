@@ -12,8 +12,15 @@ import app.moneytracker.core.model.category.CategoryKind
 import app.moneytracker.core.model.money.CurrencyCode
 import app.moneytracker.core.model.operation.OperationDetails
 import app.moneytracker.core.model.operation.OperationInput
+import app.moneytracker.core.model.recurring.RecurrenceRule
+import app.moneytracker.core.model.recurring.RecurringOperationInput
+import app.moneytracker.core.model.common.PeriodUnit
 import app.moneytracker.core.model.repository.AccountRepository
+import app.moneytracker.core.model.budget.AllocationChange
+import app.moneytracker.core.model.money.Money
+import app.moneytracker.core.model.repository.BudgetRepository
 import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.RecurringOperationRepository
 import app.moneytracker.core.model.repository.OperationRepository
 import app.moneytracker.core.model.repository.TagRepository
 import app.moneytracker.core.model.tag.TagInput
@@ -29,6 +36,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import org.koin.dsl.koinApplication
 import java.util.Properties
 import kotlin.test.AfterTest
@@ -56,6 +64,8 @@ class CategoryViewModelsTest {
     private val tags = application.koin.get<TagRepository>()
     private val accounts = application.koin.get<AccountRepository>()
     private val operations = application.koin.get<OperationRepository>()
+    private val recurring = application.koin.get<RecurringOperationRepository>()
+    private val budget = application.koin.get<BudgetRepository>()
 
     @BeforeTest
     fun setUp() {
@@ -71,7 +81,7 @@ class CategoryViewModelsTest {
     @Test
     fun `WHEN category saved from the new form EXPECT it is created with the form values`() = runTest(dispatcher) {
         // Prepare
-        val viewModel = CategoryEditorViewModel(categories, null, null, null)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, null, null)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         viewModel.setName("Snacks")
@@ -94,7 +104,7 @@ class CategoryViewModelsTest {
         val food = categories.create(foodInput)
         categories.create(CategoryInput(food, "Cafe", CategoryKind.EXPENSE, false, null, null))
         val transport = categories.create(transportInput)
-        val viewModel = CategoryEditorViewModel(categories, food, null, null)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         viewModel.setParent(transport)
@@ -114,7 +124,7 @@ class CategoryViewModelsTest {
         // Prepare
         val food = categories.create(foodInput)
         categories.create(CategoryInput(food, "Cafe", CategoryKind.EXPENSE, false, null, null))
-        val viewModel = CategoryEditorViewModel(categories, food, null, null)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
         val expected = "Категорию нельзя удалить: в ней есть операции или подкатегории. Её можно отправить в архив."
 
         // Do
@@ -130,7 +140,7 @@ class CategoryViewModelsTest {
     fun `WHEN subcategory form opened with a parent EXPECT parent and its kind preset`() = runTest(dispatcher) {
         // Prepare
         val food = categories.create(foodInput)
-        val viewModel = CategoryEditorViewModel(categories, null, food, CategoryKind.INCOME)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, food, CategoryKind.INCOME)
         backgroundScope.launch { viewModel.state.collect {} }
 
         // Do
@@ -210,7 +220,7 @@ class CategoryViewModelsTest {
     @Test
     fun `WHEN save tapped twice EXPECT one category created and one close`() = runTest(dispatcher) {
         // Prepare
-        val viewModel = CategoryEditorViewModel(categories, null, null, null)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, null, null)
         val closes = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.state.collect {} }
         backgroundScope.launch { viewModel.closed.collect { closes.add(it) } }
@@ -234,7 +244,7 @@ class CategoryViewModelsTest {
         // Prepare
         val old = categories.create(CategoryInput(null, "Old", CategoryKind.EXPENSE, true, null, null))
         val child = categories.create(CategoryInput(old, "Child", CategoryKind.EXPENSE, false, null, null))
-        val viewModel = CategoryEditorViewModel(categories, child, null, null)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, child, null, null)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         viewModel.setName("Renamed")
@@ -253,7 +263,7 @@ class CategoryViewModelsTest {
         // Prepare
         val food = categories.create(foodInput)
         val cafe = categories.create(CategoryInput(food, "Cafe", CategoryKind.EXPENSE, false, null, null))
-        val viewModel = CategoryEditorViewModel(categories, cafe, null, null)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, cafe, null, null)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
 
@@ -264,5 +274,239 @@ class CategoryViewModelsTest {
 
         // Check
         assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN category has an operation EXPECT it cannot be deleted`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val account = accounts.create(AccountInput("Cash", AccountType.CASH, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null))
+        operations.create(OperationInput(LocalDate(2026, 11, 1), OperationDetails.Expense(account, 100, food, null), null, emptySet()))
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        val expected = false
+
+        // Do
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).canDelete
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category has a subcategory EXPECT it cannot be deleted`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        categories.create(CategoryInput(food, "Cafe", CategoryKind.EXPENSE, false, null, null))
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        val expected = false
+
+        // Do
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).canDelete
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category is empty EXPECT it can be deleted`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        val expected = true
+
+        // Do
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).canDelete
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new category is being created EXPECT it cannot be deleted`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        val expected = false
+
+        // Do
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).canDelete
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deletion is refused by the repository EXPECT it cannot be deleted any more`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        budget.setAllocations(listOf(AllocationChange(food, YearMonth(2026, 11), Money(1_000, CurrencyCode("AMD")))))
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        val expected = false
+
+        // Do
+        viewModel.delete()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).canDelete
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category archived EXPECT it archived with the other fields kept`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(CategoryInput(null, "Food", CategoryKind.EXPENSE, false, 3, "restaurant"))
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        val expected = CategoryInput(null, "Food", CategoryKind.EXPENSE, true, 3, "restaurant")
+
+        // Do
+        viewModel.archive()
+        advanceUntilIdle()
+        val saved = categories.observeCategories(includeArchived = true).first().single { it.id == food }
+        val actual = CategoryInput(saved.parentId, saved.name, saved.kind, saved.archived, saved.color, saved.icon)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category archived with an unsaved name in the form EXPECT the saved name kept`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setName("Renamed")
+
+        val expected = "Food"
+
+        // Do
+        viewModel.archive()
+        advanceUntilIdle()
+        val actual = categories.observeCategories(includeArchived = true).first().single { it.id == food }.name
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category archived EXPECT the screen closed`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        val closes = mutableListOf<Unit>()
+        backgroundScope.launch { viewModel.closed.collect { closes.add(it) } }
+
+        val expected = 1
+
+        // Do
+        viewModel.archive()
+        advanceUntilIdle()
+        val actual = closes.size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category has a recurring operation EXPECT it cannot be deleted`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val account = accounts.create(AccountInput("Cash", AccountType.CASH, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null))
+        recurring.create(RecurringOperationInput(OperationDetails.Expense(account, 100, food, null), null, RecurrenceRule(LocalDate(2026, 11, 1), null, PeriodUnit.MONTH, 1)))
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).canDelete
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN archived category has an operation EXPECT delete not offered`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(CategoryInput(null, "Food", CategoryKind.EXPENSE, true, null, null))
+        val account = accounts.create(AccountInput("Cash", AccountType.CASH, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null))
+        operations.create(OperationInput(LocalDate(2026, 11, 1), OperationDetails.Expense(account, 100, food, null), null, emptySet()))
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).canOfferDelete
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN archived category is empty EXPECT delete offered`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(CategoryInput(null, "Food", CategoryKind.EXPENSE, true, null, null))
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = true
+
+        // Do
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).canOfferDelete
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN active category has an operation EXPECT delete offered`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val account = accounts.create(AccountInput("Cash", AccountType.CASH, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null))
+        operations.create(OperationInput(LocalDate(2026, 11, 1), OperationDetails.Expense(account, 100, food, null), null, emptySet()))
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = true
+
+        // Do
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).canOfferDelete
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new category is being created EXPECT delete not offered`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).canOfferDelete
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

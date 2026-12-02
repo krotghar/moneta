@@ -11,6 +11,12 @@ import app.moneytracker.feature.budget.ui.AmountExpression
 import app.moneytracker.feature.budget.ui.RuDates
 import kotlinx.datetime.YearMonth
 
+/** Result of the keypad's done key in «Распределить». */
+internal sealed interface AllocateDone {
+    data class Next(val id: CategoryId) : AllocateDone
+    data object HideKeypad : AllocateDone
+}
+
 /** Input and focus rules of the allocation screen, apart from the UI. */
 internal object AllocateEditor {
 
@@ -50,12 +56,15 @@ internal object AllocateEditor {
         return AmountExpression(if (replaces) "" else text, minorDigits).press(key).text
     }
 
-    /** The row after [focused]; the last one is followed by the first. */
-    fun next(rows: List<AllocateRow>, focused: CategoryId?): CategoryId? {
-        if (rows.isEmpty()) return null
+    /** What the keypad's done key does: moves to the row after [focused], or hides the keypad on the last row. */
+    fun done(rows: List<AllocateRow>, focused: CategoryId?): AllocateDone {
         val index = rows.indexOfFirst { it.categoryId == focused }
-        return rows[(index + 1) % rows.size].categoryId
+        if (index < 0 || index == rows.lastIndex) return AllocateDone.HideKeypad
+        return AllocateDone.Next(rows[index + 1].categoryId)
     }
+
+    /** Whether [focused] is the last row, i.e. the done key hides the keypad instead of moving on. */
+    fun isLast(rows: List<AllocateRow>, focused: CategoryId?): Boolean = done(rows, focused) == AllocateDone.HideKeypad
 
     /**
      * The row to keep the focus on after the list changed: [focused] if it is still there, otherwise the row at

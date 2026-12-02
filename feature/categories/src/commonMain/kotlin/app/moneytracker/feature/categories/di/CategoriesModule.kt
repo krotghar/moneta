@@ -12,6 +12,6 @@ import org.koin.dsl.module
 val categoriesModule: Module = module {
     viewModel { (segment: CategorySegment) -> CategoriesViewModel(get(), get(), get(), segment) }
     viewModel { (categoryId: CategoryId?, presetParent: CategoryId?, presetKind: CategoryKind?) ->
-        CategoryEditorViewModel(get(), categoryId, presetParent, presetKind)
+        CategoryEditorViewModel(get(), get(), get(), categoryId, presetParent, presetKind)
     }
 }

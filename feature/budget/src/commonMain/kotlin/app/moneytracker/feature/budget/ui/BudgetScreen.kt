@@ -102,6 +102,7 @@ internal fun BudgetScreen(
     initialAllocateFocus: CategoryId? = null,
     onBack: (() -> Unit)? = null,
     onOpenOperation: (OperationId) -> Unit = {},
+    onNewCategory: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var sheet by rememberSaveable(saver = BudgetSheetStateSaver) { mutableStateOf(initialSheet) }
@@ -153,6 +154,7 @@ internal fun BudgetScreen(
                 onOpenExpected = { sheet = BudgetSheet.Expected },
                 onOpenEnvelope = { if (current.canEdit && current.free != null) openEdit(it) else sheet = BudgetSheet.Envelope(it) },
                 onAllocate = { allocate = current.month },
+                onNewCategory = onNewCategory,
             )
         }
 
@@ -230,6 +232,7 @@ internal fun BudgetScreen(
             initialFocus = initialAllocateFocus,
             snackbar = snackbar,
             onClose = { allocate = null },
+            onNewCategory = onNewCategory,
         )
     }
 }
@@ -242,6 +245,7 @@ private fun AllocateDialog(
     initialFocus: CategoryId?,
     snackbar: SnackbarHostState,
     onClose: () -> Unit,
+    onNewCategory: () -> Unit,
 ) {
     val viewModel = allocateViewModel(budget.month)
     // The pin is released here, not when the screen leaves the composition: a rotation recreates it with the focus.
@@ -257,10 +261,13 @@ private fun AllocateDialog(
             is AllocateUiState.Ready -> AllocateScreen(
                 state = current,
                 budget = budget,
-                initialFocus = initialFocus,
+                initialFocus = viewModel.focus ?: initialFocus,
+                initialKeypadShown = viewModel.keypadShown,
+                onKeypadShown = viewModel::setKeypadShown,
                 onSetAllocated = viewModel::setAllocated,
                 onPin = viewModel::pin,
                 onClose = close,
+                onNewCategory = onNewCategory,
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))
@@ -278,6 +285,7 @@ private fun MonthContent(
     onOpenExpected: () -> Unit,
     onOpenEnvelope: (CategoryId) -> Unit,
     onAllocate: () -> Unit,
+    onNewCategory: () -> Unit,
 ) {
     val main = state.mainCurrency
     val envelopes = state.envelopes
@@ -336,6 +344,21 @@ private fun MonthContent(
                 }
             }
         }
+        item(key = "new-category") { NewCategoryRow(onNewCategory) }
+    }
+}
+
+/** Last line of the envelope lists: opens the new category form. */
+@Composable
+internal fun NewCategoryRow(onClick: () -> Unit) {
+    val primary = MoneyTrackerTheme.colors.primary
+    Row(
+        Modifier.fillMaxWidth().height(56.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Spacing.space4),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MtIcon("add", tint = primary)
+        Text("Новая категория", style = MoneyTrackerTheme.typography.labelLarge, color = primary)
     }
 }
 

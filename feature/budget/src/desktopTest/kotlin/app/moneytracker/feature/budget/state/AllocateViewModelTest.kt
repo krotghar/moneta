@@ -91,6 +91,43 @@ class AllocateViewModelTest {
     }
 
     @Test
+    fun `WHEN focus and keypad state set EXPECT screen coming back reads them`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val viewModel = AllocateViewModel(service, categories, october)
+        val expected = food to false
+
+        // Do
+        viewModel.pin(food)
+        viewModel.setKeypadShown(false)
+        val actual = viewModel.focus to viewModel.keypadShown
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN screen closed with focus set EXPECT focus cleared and keypad shown again`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val viewModel = AllocateViewModel(service, categories, october)
+        viewModel.pin(food)
+        viewModel.setKeypadShown(false)
+        val expected = null to true
+
+        // Do
+        viewModel.pin(null)
+        val actual = viewModel.focus to viewModel.keypadShown
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN amount set EXPECT allocation saved and free recalculated`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)

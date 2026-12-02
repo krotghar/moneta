@@ -99,6 +99,13 @@ class AccountCardViewModelTest {
 
     private fun expense(id: AccountId) = OperationInput(today, OperationDetails.Expense(id, 1_000, null, null), null, emptySet())
 
+    /** One operation per day, going back from today, so the rounding of a page to whole days does not change the count. */
+    private suspend fun createOnDistinctDays(id: AccountId, count: Int) {
+        repeat(count) { index ->
+            operations.create(OperationInput(today.minus(DatePeriod(days = index)), OperationDetails.Expense(id, 1_000, null, null), null, emptySet()))
+        }
+    }
+
     @Test
     fun `WHEN account has no operations and flag requested EXPECT flag changed at once`() = runTest(dispatcher) {
         // Prepare
@@ -241,13 +248,13 @@ class AccountCardViewModelTest {
     }
 
     @Test
-    fun `WHEN more than five operations EXPECT five recent ones`() = runTest(dispatcher) {
+    fun `WHEN more operations than a page EXPECT the first page`() = runTest(dispatcher) {
         // Prepare
         val id = accounts.create(depositInput)
-        repeat(6) { operations.create(expense(id)) }
+        createOnDistinctDays(id, HISTORY_PAGE_SIZE + 1)
         val viewModel = viewModel(id)
         backgroundScope.launch { viewModel.state.collect {} }
-        val expected = 5
+        val expected = HISTORY_PAGE_SIZE
 
         // Do
         advanceUntilIdle()
@@ -258,18 +265,87 @@ class AccountCardViewModelTest {
     }
 
     @Test
-    fun `WHEN show all requested EXPECT every operation`() = runTest(dispatcher) {
+    fun `WHEN more operations than a page EXPECT more to load`() = runTest(dispatcher) {
         // Prepare
         val id = accounts.create(depositInput)
-        repeat(6) { operations.create(expense(id)) }
+        createOnDistinctDays(id, HISTORY_PAGE_SIZE + 1)
         val viewModel = viewModel(id)
         backgroundScope.launch { viewModel.state.collect {} }
-        val expected = 6
+        val expected = true
 
         // Do
-        viewModel.showAll()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountCardUiState.Content).hasMore
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN next page requested EXPECT every operation`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        createOnDistinctDays(id, HISTORY_PAGE_SIZE + 1)
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = HISTORY_PAGE_SIZE + 1
+
+        // Do
+        viewModel.loadMore()
         advanceUntilIdle()
         val actual = (viewModel.state.value as AccountCardUiState.Content).operations.sumOf { it.rows.size }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN next page requested EXPECT nothing more to load`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        createOnDistinctDays(id, HISTORY_PAGE_SIZE + 1)
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = false
+
+        // Do
+        viewModel.loadMore()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountCardUiState.Content).hasMore
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations fit a page EXPECT all of them at once`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        createOnDistinctDays(id, 3)
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = 3
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountCardUiState.Content).operations.sumOf { it.rows.size }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations fit a page EXPECT nothing more to load`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        createOnDistinctDays(id, 3)
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = false
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountCardUiState.Content).hasMore
 
         // Check
         assertEquals(expected, actual)

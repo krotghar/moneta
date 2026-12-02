@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -21,6 +22,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -53,11 +56,15 @@ import app.moneytracker.feature.accounts.logic.budgetFlagHint
 import app.moneytracker.feature.accounts.logic.budgetFlagInfo
 import app.moneytracker.feature.accounts.ui.HeaderIconButton
 import app.moneytracker.feature.accounts.ui.InfoPlate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
 
-/** Card of an account (`AccountEditorRoute(id)`): balance, budget flag, recent operations, editing. */
+private const val LOAD_AHEAD_ITEMS = 20
+
+/** Card of an account (`AccountEditorRoute(id)`): balance, budget flag, operations history, editing. */
 @Composable
 fun AccountCardScreen(navigator: Navigator, accountId: String) {
     val id = runCatching { AccountId(Uuid.parse(accountId)) }.getOrNull()
@@ -93,7 +100,7 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                     state = current,
                     onBack = navigator::navigateBack,
                     onFlag = viewModel::requestBudgetFlag,
-                    onShowAll = viewModel::showAll,
+                    onLoadMore = viewModel::loadMore,
                     onOpenOperation = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
                 )
                 MtExtendedFab("Изменить", viewModel::startEdit, Modifier.align(Alignment.BottomEnd).padding(16.dp), icon = "edit")
@@ -134,11 +141,24 @@ private fun CardContent(
     state: AccountCardUiState.Content,
     onBack: () -> Unit,
     onFlag: (Boolean) -> Unit,
-    onShowAll: () -> Unit,
+    onLoadMore: () -> Unit,
     onOpenOperation: (app.moneytracker.core.model.operation.OperationId) -> Unit,
 ) {
     val colors = MoneyTrackerTheme.colors
     val account = state.account
+    val listState = rememberLazyListState()
+    val hasMore by rememberUpdatedState(state.hasMore)
+    LaunchedEffect(listState) {
+        // Once per list length: the next page arrives, the list grows, and the end has to come near again.
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            if (info.totalItemsCount > 0 && last >= info.totalItemsCount - LOAD_AHEAD_ITEMS && hasMore) info.totalItemsCount else -1
+        }
+            .distinctUntilChanged()
+            .filter { it >= 0 }
+            .collect { onLoadMore() }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().height(64.dp).padding(horizontal = Spacing.space1),
@@ -147,7 +167,7 @@ private fun CardContent(
             HeaderIconButton("arrow_back", "Назад", onBack)
             Text(account.name, style = MoneyTrackerTheme.typography.titleLarge, color = colors.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
         }
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f), state = listState) {
             item {
                 Column(
                     Modifier.padding(horizontal = Spacing.space4),
@@ -186,7 +206,6 @@ private fun CardContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("История операций", style = MoneyTrackerTheme.typography.titleSmall, color = colors.onSurface, modifier = Modifier.weight(1f))
-                    if (state.canShowAll) MtButton("Все", onShowAll, variant = ButtonVariant.Text)
                 }
             }
             val planned = state.planned

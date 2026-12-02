@@ -62,7 +62,7 @@ sealed interface AccountCardUiState {
         val hasOperations: Boolean,
         val operations: List<AccountHistoryDay>,
         val planned: AccountPlannedBlock?,
-        val canShowAll: Boolean,
+        val hasMore: Boolean,
         val t13Note: String?,
         val confirmBudgetChange: Boolean?,
         val editing: Boolean,
@@ -70,7 +70,7 @@ sealed interface AccountCardUiState {
     ) : AccountCardUiState
 }
 
-private data class CardLocal(val showAll: Boolean = false, val confirm: Boolean? = null, val editing: Boolean = false)
+private data class CardLocal(val limit: Int = HISTORY_PAGE_SIZE, val confirm: Boolean? = null, val editing: Boolean = false)
 
 private data class CardData(
     val day: LocalDate,
@@ -81,7 +81,7 @@ private data class CardData(
     val categories: List<Category>,
 )
 
-/** Account card: balance, the «Учитывать в бюджете» flag with the P7 confirmation, recent operations, editing. */
+/** Account card: balance, the «Учитывать в бюджете» flag with the P7 confirmation, operations history, editing. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountCardViewModel(
     private val accountId: AccountId,
@@ -114,7 +114,7 @@ class AccountCardViewModel(
 
     /**
      * The balance in the main currency at today's rate. It depends only on the balance, the main currency and the
-     * rates, so switching editing, dialogs or «Все» does not reload rates.
+     * rates, so switching editing, dialogs or loading more history does not reload rates.
      */
     private val convertedBalance: Flow<Money?> = combine(
         data.map { card -> card.account?.let { card.balances[it.id] ?: it.startBalance } },
@@ -130,7 +130,7 @@ class AccountCardViewModel(
         val today = card.day
         val balance = card.balances[account.id] ?: account.startBalance
         val (planned, past) = card.operations.partition { it.date > today }
-        val shown = if (ui.showAll) past else past.take(RECENT_COUNT)
+        val shown = firstDays(past, ui.limit)
         val accountsById = card.accounts.associateBy { it.id }
         val categoriesById = card.categories.associateBy { it.id }
         AccountCardUiState.Content(
@@ -147,7 +147,7 @@ class AccountCardViewModel(
                 today = today,
             ),
             planned = AccountOperationsMapper.planned(planned, account, accountsById, categoriesById, today),
-            canShowAll = !ui.showAll && past.size > RECENT_COUNT,
+            hasMore = shown.size < past.size,
             t13Note = t13Note(account, main),
             confirmBudgetChange = ui.confirm,
             editing = ui.editing,
@@ -170,7 +170,8 @@ class AccountCardViewModel(
     /** The account was deleted: the screen should close. */
     val closed: Flow<Unit> = closedChannel.receiveAsFlow()
 
-    fun showAll() = local.update { it.copy(showAll = true) }
+    /** Shows the next page of the history. */
+    fun loadMore() = local.update { it.copy(limit = it.limit + HISTORY_PAGE_SIZE) }
 
     /** The switch: an account with operations asks for confirmation first, because past months are recounted. */
     fun requestBudgetFlag(on: Boolean) {
@@ -262,7 +263,6 @@ class AccountCardViewModel(
     private companion object {
         val WATCHED_CURRENCY = CurrencyCode("USD")
         val EARLIEST = LocalDate(1900, 1, 1)
-        const val RECENT_COUNT = 5
         const val STOP_TIMEOUT_MILLIS = 5_000L
     }
 }

@@ -38,6 +38,16 @@ class AllocateViewModel(
     private val drafts = MutableStateFlow<Map<CategoryId, Draft>>(emptyMap())
     private var shown: Map<CategoryId, Money> = emptyMap()
     private val pinned = MutableStateFlow<CategoryId?>(null)
+    private val keypad = MutableStateFlow(true)
+
+    /**
+     * The envelope under the focus while the screen is open. The screen leaves the composition when another route is
+     * opened from it and comes back with this view model, so it restores the focus from here.
+     */
+    val focus: CategoryId? get() = pinned.value
+
+    /** Whether the keypad is shown; like [focus], kept for the screen coming back. */
+    val keypadShown: Boolean get() = keypad.value
 
     /** Every value typed per envelope while the screen is open: what is not in it came from outside. */
     private val typed = MutableStateFlow<Map<CategoryId, Set<Money>>>(emptyMap())
@@ -62,7 +72,14 @@ class AllocateViewModel(
     /** The envelope under the focus stays in the list while the screen is open, even when it is empty. */
     fun pin(categoryId: CategoryId?) {
         pinned.value = categoryId
-        if (categoryId == null) typed.value = emptyMap()
+        if (categoryId == null) {
+            typed.value = emptyMap()
+            keypad.value = true
+        }
+    }
+
+    fun setKeypadShown(shown: Boolean) {
+        keypad.value = shown
     }
 
     /** Ignored until the screen is loaded: the main currency is not known before. */

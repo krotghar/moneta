@@ -7,6 +7,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.navigation.BudgetRoute
+import app.moneytracker.core.navigation.CategoryEditorRoute
 import app.moneytracker.core.navigation.EnvelopeDetailsRoute
 import app.moneytracker.core.navigation.Navigator
 import app.moneytracker.core.navigation.OperationEditorRoute
@@ -52,5 +53,6 @@ private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: (()
         initialSheet = envelope?.let { BudgetSheet.Envelope(it) },
         onBack = onBack,
         onOpenOperation = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
+        onNewCategory = { navigator.navigateTo(CategoryEditorRoute()) },
     )
 }

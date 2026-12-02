@@ -197,6 +197,7 @@ fun Keypad(
     modifier: Modifier = Modifier,
     doneContentDescription: String = "Сохранить",
     backspaceContentDescription: String = "Стереть",
+    doneIcon: String = "check",
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
@@ -217,7 +218,7 @@ fun Keypad(
             TextKey(",", KeyStyle.Digit) { onKey(KeypadKey.Comma) }
             DigitKey(0, onKey)
             TextKey("000", KeyStyle.Digit) { onKey(KeypadKey.TripleZero) }
-            Key(KeyStyle.Done, onClick = onDone, description = doneContentDescription) { MtIcon("check", size = 32.dp, tint = it) }
+            Key(KeyStyle.Done, onClick = onDone, description = doneContentDescription) { MtIcon(doneIcon, size = 32.dp, tint = it) }
         }
     }
 }

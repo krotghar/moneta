@@ -5,7 +5,6 @@ import app.moneytracker.core.model.category.Category
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.category.CategoryKind
 import app.moneytracker.core.model.operation.Operation
-import app.moneytracker.core.model.operation.OperationDetails
 
 enum class CategorySegment { Expenses, Incomes, Tags }
 
@@ -33,7 +32,7 @@ object CategoriesTree {
         } else {
             setOf(CategoryKind.INCOME, CategoryKind.BOTH)
         }
-        val counts = operations.mapNotNull { categoryIdOf(it.details) }.groupingBy { it }.eachCount()
+        val counts = operations.mapNotNull { it.details.categoryId() }.groupingBy { it }.eachCount()
         val inSegment = categories.filter { !it.isSystem && it.kind in kinds }
         val active = inSegment.filter { !it.archived }
         val activeIds = active.map { it.id }.toSet()
@@ -63,11 +62,4 @@ object CategoriesTree {
         } else {
             "$childCount ${ruPlural(childCount, "подкатегория", "подкатегории", "подкатегорий")} · ${operationsText(total)}"
         }
-
-    private fun categoryIdOf(details: OperationDetails): CategoryId? = when (details) {
-        is OperationDetails.Expense -> details.categoryId
-        is OperationDetails.Income -> details.categoryId
-        is OperationDetails.Transfer -> details.categoryId
-        is OperationDetails.Debt -> null
-    }
 }

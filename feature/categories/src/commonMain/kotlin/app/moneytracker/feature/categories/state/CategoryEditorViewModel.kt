@@ -5,19 +5,25 @@ import androidx.lifecycle.viewModelScope
 import app.moneytracker.core.designsystem.mapping.categoryColorOf
 import app.moneytracker.core.model.category.Category
 import app.moneytracker.core.model.category.CategoryId
+import app.moneytracker.core.model.category.CategoryInput
 import app.moneytracker.core.model.category.CategoryKind
 import app.moneytracker.core.model.common.DomainException
+import app.moneytracker.core.model.operation.OperationFilter
 import app.moneytracker.core.model.repository.CategoryRepository
+import app.moneytracker.core.model.repository.OperationRepository
+import app.moneytracker.core.model.repository.RecurringOperationRepository
 import app.moneytracker.feature.categories.logic.CategoryForm
 import app.moneytracker.feature.categories.logic.CategoryFormResult
 import app.moneytracker.feature.categories.logic.CategoryMessages
 import app.moneytracker.feature.categories.logic.DEFAULT_CATEGORY_ICON
+import app.moneytracker.feature.categories.logic.categoryId
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -33,6 +39,16 @@ sealed interface CategoryEditorState {
         val parents: List<Category>,
         /** A category with subcategories can only stay top-level. */
         val hasChildren: Boolean,
+        /**
+         * An edited category nothing refers to: no subcategories, operations or recurring operations, and the
+         * repository did not refuse the deletion in this session of the screen. Always `false` for a new one.
+         */
+        val canDelete: Boolean,
+        /**
+         * Whether the screen offers «Удалить категорию»: for an edited category that can be deleted, or that is not
+         * archived yet (the dialog then offers the archive). An archived category that cannot be deleted has nothing to offer.
+         */
+        val canOfferDelete: Boolean,
     ) : CategoryEditorState
 }
 
@@ -42,6 +58,8 @@ sealed interface CategoryEditorState {
  */
 class CategoryEditorViewModel(
     private val categories: CategoryRepository,
+    operations: OperationRepository,
+    recurring: RecurringOperationRepository,
     private val categoryId: CategoryId?,
     presetParent: CategoryId?,
     presetKind: CategoryKind?,
@@ -50,6 +68,18 @@ class CategoryEditorViewModel(
     private val notFound = MutableStateFlow(false)
     private var originalParentId: CategoryId? = null
     private var originalKind: CategoryKind? = null
+    private var originalArchived = false
+    private val deleteRefused = MutableStateFlow(false)
+    private val referenced: Flow<Boolean> = if (categoryId == null) {
+        flowOf(false)
+    } else {
+        combine(
+            operations.observeOperations(OperationFilter(categoryId = categoryId)),
+            recurring.observeRecurringOperations(),
+        ) { operationList, recurringList ->
+            operationList.isNotEmpty() || recurringList.any { it.details.categoryId() == categoryId }
+        }
+    }
 
     /** Set when a save starts; cleared only if it failed, so a repeat during or after a successful save is ignored. */
     private var saving = false
@@ -69,6 +99,7 @@ class CategoryEditorViewModel(
                 } else {
                     originalParentId = category.parentId
                     originalKind = category.kind
+                    originalArchived = category.archived
                     form.value = CategoryForm(
                         name = category.name,
                         kind = category.kind,
@@ -86,16 +117,24 @@ class CategoryEditorViewModel(
         form,
         notFound,
         categories.observeCategories(includeArchived = true),
-    ) { current, missing, all ->
+        referenced,
+        deleteRefused,
+    ) { current, missing, all, isReferenced, refused ->
         when {
             missing -> CategoryEditorState.NotFound
             current == null -> CategoryEditorState.Loading
-            else -> CategoryEditorState.Ready(
-                form = current,
-                isEdit = categoryId != null,
-                parents = CategoryForm.parentCandidates(all, current.kind, categoryId, keep = keptParent(current.kind)),
-                hasChildren = categoryId != null && all.any { it.parentId == categoryId },
-            )
+            else -> {
+                val hasChildren = categoryId != null && all.any { it.parentId == categoryId }
+                val canDelete = categoryId != null && !hasChildren && !isReferenced && !refused
+                CategoryEditorState.Ready(
+                    form = current,
+                    isEdit = categoryId != null,
+                    parents = CategoryForm.parentCandidates(all, current.kind, categoryId, keep = keptParent(current.kind)),
+                    hasChildren = hasChildren,
+                    canDelete = canDelete,
+                    canOfferDelete = categoryId != null && (canDelete || !originalArchived),
+                )
+            }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), CategoryEditorState.Loading)
 
@@ -147,8 +186,33 @@ class CategoryEditorViewModel(
             try {
                 categories.delete(id)
                 closedChannel.send(Unit)
+            } catch (error: DomainException.Conflict) {
+                // Something the screen cannot see refers to the category (a budget allocation, a goal): offer the archive.
+                deleteRefused.value = true
+                messageChannel.send(CategoryMessages.deleteCategory(error))
             } catch (error: DomainException) {
                 messageChannel.send(CategoryMessages.deleteCategory(error))
+            }
+        }
+    }
+
+    /** Archives the category as it is saved; what is typed in the form and not saved is not applied. */
+    fun archive() {
+        val id = categoryId ?: return
+        if (saving) return
+        saving = true
+        viewModelScope.launch {
+            val category = categories.observeCategory(id).first()
+            if (category == null) {
+                saving = false
+                return@launch
+            }
+            try {
+                categories.update(id, CategoryInput(category.parentId, category.name, category.kind, true, category.color, category.icon))
+                closedChannel.send(Unit)
+            } catch (error: DomainException) {
+                saving = false
+                messageChannel.send(CategoryMessages.saveCategory(error, hasParent = category.parentId != null))
             }
         }
     }

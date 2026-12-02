@@ -75,7 +75,7 @@ internal fun CategoryEditorScreen(categoryId: CategoryId?, onBack: () -> Unit) {
                 mainText = "Сохранить",
                 mainIcon = "check",
                 onMain = viewModel::save,
-                items = if (current.isEdit) {
+                items = if (current.canOfferDelete) {
                     listOf(FabMenuItem("Удалить категорию", "delete", danger = true) { confirmDelete = true })
                 } else {
                     emptyList()
@@ -84,18 +84,29 @@ internal fun CategoryEditorScreen(categoryId: CategoryId?, onBack: () -> Unit) {
                 onExpandedChange = { menuExpanded = it },
             )
         }
-        val withMenu = (state as? CategoryEditorState.Ready)?.isEdit == true
+        val withMenu = (state as? CategoryEditorState.Ready)?.canOfferDelete == true
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (withMenu) 144.dp else 96.dp))
     }
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Удалить категорию?") },
-            text = { Text("Категорию без операций и подкатегорий можно удалить. Иначе отправьте её в архив.") },
-            confirmButton = {
-                MtButton("Удалить", { confirmDelete = false; viewModel.delete() }, variant = ButtonVariant.Text, contentColor = colors.error)
-            },
-            dismissButton = { MtButton("Отмена", { confirmDelete = false }, variant = ButtonVariant.Text) },
-        )
+    val ready = state as? CategoryEditorState.Ready
+    if (confirmDelete && ready != null) {
+        if (ready.canDelete) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("Удалить категорию?") },
+                text = { Text("Категорию нельзя будет вернуть.") },
+                confirmButton = {
+                    MtButton("Удалить", { confirmDelete = false; viewModel.delete() }, variant = ButtonVariant.Text, contentColor = colors.error)
+                },
+                dismissButton = { MtButton("Отмена", { confirmDelete = false }, variant = ButtonVariant.Text) },
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("Отправить в архив?") },
+                text = { Text("В категории есть операции или подкатегории — удалить её нельзя. В архиве она скрыта из выбора, операции остаются.") },
+                confirmButton = { MtButton("В архив", { confirmDelete = false; viewModel.archive() }, variant = ButtonVariant.Text) },
+                dismissButton = { MtButton("Отмена", { confirmDelete = false }, variant = ButtonVariant.Text) },
+            )
+        }
     }
 }

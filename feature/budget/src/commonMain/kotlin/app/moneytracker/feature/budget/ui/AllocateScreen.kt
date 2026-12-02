@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,6 +66,7 @@ import app.moneytracker.core.designsystem.theme.withCurrencyGlyphs
 import app.moneytracker.core.model.category.CategoryId
 import app.moneytracker.core.model.money.CurrencyMinorUnits
 import app.moneytracker.core.model.money.Money
+import app.moneytracker.feature.budget.state.AllocateDone
 import app.moneytracker.feature.budget.state.AllocateEditor
 import app.moneytracker.feature.budget.state.AllocateGroupHeader
 import app.moneytracker.feature.budget.state.AllocateRow
@@ -90,6 +92,9 @@ internal fun AllocateScreen(
     onSetAllocated: (CategoryId, Long) -> Unit,
     onPin: (CategoryId?) -> Unit,
     onClose: () -> Unit,
+    onNewCategory: () -> Unit = {},
+    initialKeypadShown: Boolean = true,
+    onKeypadShown: (Boolean) -> Unit = {},
 ) {
     val rows = state.rows
     val digits = CurrencyMinorUnits.of(state.mainCurrency)
@@ -136,7 +141,10 @@ internal fun AllocateScreen(
 
     val listState = rememberLazyListState()
     val items = state.items
-    LaunchedEffect(focused) {
+    var keypadShown by rememberSaveable { mutableStateOf(initialKeypadShown) }
+    LaunchedEffect(keypadShown) { onKeypadShown(keypadShown) }
+    // The keypad coming back shrinks the list: the focused row must stay in view then too.
+    LaunchedEffect(focused, keypadShown) {
         val index = items.indexOfFirst { it is AllocateRow && it.categoryId == focused }
         if (index < 0) return@LaunchedEffect
         withFrameNanos { }
@@ -146,7 +154,16 @@ internal fun AllocateScreen(
         if (!visible) listState.animateScrollToItem((index - 2).coerceAtLeast(0))
     }
 
-    fun goNext() = focus(AllocateEditor.next(rows, focused))
+    // Dragging the list by hand hides the keypad; the programmatic scroll to the focused row does not count.
+    val dragged by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragged) { if (dragged) keypadShown = false }
+    val isLast = AllocateEditor.isLast(rows, focused)
+    fun onDone() {
+        when (val action = AllocateEditor.done(rows, focused)) {
+            is AllocateDone.Next -> focus(action.id)
+            AllocateDone.HideKeypad -> keypadShown = false
+        }
+    }
 
     val list = @Composable { modifier: Modifier ->
         LazyColumn(modifier, state = listState, contentPadding = PaddingValues(top = Spacing.space1, bottom = Spacing.space2)) {
@@ -164,7 +181,10 @@ internal fun AllocateScreen(
                             amountText = toInputAmountText(AmountExpression(shown, digits).display()),
                             amountIsZero = shown.isEmpty(),
                             focused = isFocused,
-                            onFocus = { if (!isFocused) focus(entry.categoryId) },
+                            onFocus = {
+                                keypadShown = true
+                                if (!isFocused) focus(entry.categoryId)
+                            },
                             onOpen = { breakdownKey = entry.categoryId.value.toString() },
                             onLastMonth = { commit(AllocateEditor.lastMonthText(entry)) },
                             onCover = { entry.overspending?.let { commit(AllocateEditor.coverText(text, it)) } },
@@ -172,14 +192,16 @@ internal fun AllocateScreen(
                     }
                 }
             }
+            item(key = "new-category") { NewCategoryRow(onNewCategory) }
         }
     }
     val keypad = @Composable {
         Keypad(
             onKey = { commit(AllocateEditor.press(text, it, fresh, digits)) },
-            onDone = ::goNext,
+            onDone = ::onDone,
             onClear = { commit("") },
-            doneContentDescription = "Сохранить и перейти к следующему конверту",
+            doneContentDescription = if (isLast) "Готово, скрыть клавиатуру" else "Следующий конверт",
+            doneIcon = if (isLast) "check" else "arrow_downward",
         )
     }
 
@@ -194,7 +216,7 @@ internal fun AllocateScreen(
                 AllocateFreeCard(state.free)
                 list(Modifier.weight(1f))
             }
-            Box(
+            if (keypadShown) Box(
                 Modifier
                     .width(LANDSCAPE_KEYPAD_WIDTH)
                     .fillMaxHeight()
@@ -209,7 +231,7 @@ internal fun AllocateScreen(
             AllocateHeader(state.month, onClose)
             AllocateFreeCard(state.free)
             list(Modifier.weight(1f))
-            Box(
+            if (keypadShown) Box(
                 Modifier
                     .fillMaxWidth()
                     .clip(MtShapes.sheet)
