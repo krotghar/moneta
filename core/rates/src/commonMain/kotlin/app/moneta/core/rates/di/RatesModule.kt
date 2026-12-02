@@ -8,6 +8,7 @@ import app.moneta.core.rates.RatesHistoryLoader
 import app.moneta.core.rates.RatesRefresher
 import app.moneta.core.rates.RepositoryRateConverter
 import app.moneta.core.rates.RepositoryTrackedCurrencies
+import app.moneta.core.rates.ServerRatesWriter
 import app.moneta.core.rates.TrackedCurrencies
 import app.moneta.core.rates.internal.DailyRatesRefresher
 import app.moneta.core.rates.internal.DefaultAmountPrefill
@@ -15,6 +16,7 @@ import app.moneta.core.rates.internal.DefaultBankRatesRefresher
 import app.moneta.core.rates.internal.DefaultManualRates
 import app.moneta.core.rates.internal.DefaultRatesHistoryLoader
 import app.moneta.core.rates.internal.DefaultRatesRefresher
+import app.moneta.core.rates.internal.DefaultServerRatesWriter
 import app.moneta.core.rates.internal.RateStore
 import app.moneta.core.rates.source.MarketRatesSource
 import app.moneta.core.rates.source.OfficialRatesSource
@@ -51,7 +53,8 @@ val ratesModule: Module = module {
         val sources = listOf(AcbaRatesSource(client), ArdshinbankRatesSource(client), RateAmRatesSource(client))
         DefaultBankRatesRefresher(sources, get(), get(), get(), get())
     }
-    single<RatesRefresher> { DailyRatesRefresher(DefaultRatesRefresher(get(), get(), get(), get(), get()), get()) }
+    single<RatesRefresher> { DailyRatesRefresher(DefaultRatesRefresher(get(), get(), get(), get(), get()), get(), getOrNull()) }
+    single<ServerRatesWriter> { DefaultServerRatesWriter(get(), get()) }
     single<AmountPrefill> { DefaultAmountPrefill(get(), get(), get(), get(), get(), get(), get()) }
     single<RatesHistoryLoader> { DefaultRatesHistoryLoader(get(), get(), get()) }
     single<ManualRates> { DefaultManualRates(get(), get()) }

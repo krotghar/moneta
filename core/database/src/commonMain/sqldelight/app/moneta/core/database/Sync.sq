@@ -1,0 +1,338 @@
+-- Sync metadata (4.2). Values are protocol JSON (sync:protocol SyncJson), written only by sync:client.
+
+-- Last state of a record known to be on the server: field -> {v, t}.
+CREATE TABLE sync_shadow (
+    entity_type TEXT NOT NULL,
+    record_id TEXT NOT NULL,
+    fields TEXT NOT NULL,
+    PRIMARY KEY (entity_type, record_id)
+);
+
+-- Outgoing queue: stamped local edits not yet acknowledged by the server.
+CREATE TABLE sync_outbox (
+    entity_type TEXT NOT NULL,
+    record_id TEXT NOT NULL,
+    fields TEXT NOT NULL,
+    rejected INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (entity_type, record_id)
+);
+
+-- Pulled records waiting to be applied in one transaction.
+CREATE TABLE sync_inbox (
+    revision INTEGER NOT NULL PRIMARY KEY,
+    entity_type TEXT NOT NULL,
+    record_id TEXT NOT NULL,
+    record TEXT NOT NULL
+);
+
+selectShadow:
+SELECT fields FROM sync_shadow WHERE entity_type = :entityType AND record_id = :recordId;
+
+deleteShadow:
+DELETE FROM sync_shadow WHERE entity_type = :entityType AND record_id = :recordId;
+
+insertShadow:
+INSERT INTO sync_shadow (entity_type, record_id, fields) VALUES (:entityType, :recordId, :fields);
+
+selectOutbox:
+SELECT * FROM sync_outbox WHERE entity_type = :entityType AND record_id = :recordId;
+
+selectOutboxPending:
+SELECT * FROM sync_outbox WHERE rejected = 0 ORDER BY entity_type, record_id;
+
+countOutboxPending:
+SELECT COUNT(*) FROM sync_outbox WHERE rejected = 0;
+
+countOutboxRejected:
+SELECT COUNT(*) FROM sync_outbox WHERE rejected = 1;
+
+deleteOutbox:
+DELETE FROM sync_outbox WHERE entity_type = :entityType AND record_id = :recordId;
+
+insertOutbox:
+INSERT INTO sync_outbox (entity_type, record_id, fields, rejected) VALUES (:entityType, :recordId, :fields, :rejected);
+
+insertInbox:
+INSERT OR REPLACE INTO sync_inbox (revision, entity_type, record_id, record) VALUES (:revision, :entityType, :recordId, :record);
+
+deleteInboxRevision:
+DELETE FROM sync_inbox WHERE revision = :revision;
+
+-- A newer revision of a record supersedes an older one still waiting (a skipped record is retried, not replayed).
+deleteInboxRecord:
+DELETE FROM sync_inbox WHERE entity_type = :entityType AND record_id = :recordId;
+
+selectInbox:
+SELECT * FROM sync_inbox ORDER BY revision;
+
+countInbox:
+SELECT COUNT(*) FROM sync_inbox;
+
+clearInbox:
+DELETE FROM sync_inbox;
+
+clearShadow:
+DELETE FROM sync_shadow;
+
+clearOutbox:
+DELETE FROM sync_outbox;
+
+-- change_log as the capture queue.
+selectUnsyncedChanges:
+SELECT entity_type, entity_id, MAX(changed_at) AS changed_at, MAX(seq) AS seq
+FROM change_log WHERE synced = 0
+GROUP BY entity_type, entity_id
+ORDER BY MAX(seq);
+
+maxChangeSeq:
+SELECT MAX(seq) FROM change_log;
+
+markChangesSyncedUpTo:
+UPDATE change_log SET synced = 1 WHERE seq <= :seq;
+
+markEntityChangesSynced:
+UPDATE change_log SET synced = 1 WHERE entity_type = :entityType AND entity_id = :entityId AND seq <= :seq;
+
+countUnsyncedChanges:
+SELECT COUNT(*) FROM change_log WHERE synced = 0;
+
+-- local_state as a key-value store for sync settings.
+selectLocalValue:
+SELECT value FROM local_state WHERE key = :key;
+
+upsertLocalValue:
+INSERT OR REPLACE INTO local_state (key, value) VALUES (:key, :value);
+
+deleteLocalValue:
+DELETE FROM local_state WHERE key = :key;
+
+-- Rows including soft-deleted ones, for encoding and applying records.
+accountById:
+SELECT * FROM account WHERE id = :id;
+allAccounts:
+SELECT * FROM account;
+categoryById:
+SELECT * FROM category WHERE id = :id;
+allCategories:
+SELECT * FROM category;
+payeeById:
+SELECT * FROM payee WHERE id = :id;
+allPayees:
+SELECT * FROM payee;
+tagById:
+SELECT * FROM tag WHERE id = :id;
+allTags:
+SELECT * FROM tag;
+operationById:
+SELECT * FROM operation WHERE id = :id;
+allOperations:
+SELECT * FROM operation;
+allOperationTags:
+SELECT * FROM operation_tag;
+recurringOperationById:
+SELECT * FROM recurring_operation WHERE id = :id;
+allRecurringOperations:
+SELECT * FROM recurring_operation;
+recurringOccurrenceById:
+SELECT * FROM recurring_occurrence WHERE id = :id;
+recurringOccurrenceByKey:
+SELECT * FROM recurring_occurrence WHERE recurring_operation_id = :recurringOperationId AND date = :date;
+allRecurringOccurrences:
+SELECT * FROM recurring_occurrence;
+budgetAllocationById:
+SELECT * FROM budget_allocation WHERE id = :id;
+-- Alive row first, otherwise the most recently changed deleted one.
+budgetAllocationByKey:
+SELECT * FROM budget_allocation WHERE category_id = :categoryId AND month = :month
+ORDER BY deleted_at IS NULL DESC, updated_at DESC, id LIMIT 1;
+allBudgetAllocations:
+SELECT * FROM budget_allocation;
+categoryGoalById:
+SELECT * FROM category_goal WHERE id = :id;
+categoryGoalByKey:
+SELECT * FROM category_goal WHERE category_id = :categoryId
+ORDER BY deleted_at IS NULL DESC, updated_at DESC, id LIMIT 1;
+allCategoryGoals:
+SELECT * FROM category_goal;
+exchangeRateById:
+SELECT * FROM exchange_rate WHERE id = :id;
+-- Any source: the alive row of a key is unique across sources.
+exchangeRateByKey:
+SELECT * FROM exchange_rate WHERE date = :date AND base_currency = :base AND quote_currency = :quote
+ORDER BY deleted_at IS NULL DESC, updated_at DESC, id;
+allManualExchangeRates:
+SELECT * FROM exchange_rate WHERE source = 'MANUAL';
+settingByKey:
+SELECT * FROM setting WHERE key = :key;
+allSettings:
+SELECT * FROM setting;
+hiddenPatternByKey:
+SELECT * FROM hidden_recurring_pattern WHERE key = :key;
+allHiddenPatterns:
+SELECT * FROM hidden_recurring_pattern;
+
+-- Full-row writes from sync (no change_log: incoming changes are not local edits).
+updateAccountRow:
+UPDATE account SET name = :name, type = :type, currency = :currency, in_budget = :inBudget, archived = :archived,
+    start_balance = :startBalance, start_date = :startDate, terms_interest_rate = :termsInterestRate,
+    terms_start_date = :termsStartDate, terms_period_count = :termsPeriodCount, terms_period_unit = :termsPeriodUnit,
+    terms_capitalization = :termsCapitalization, terms_payoff_step = :termsPayoffStep,
+    terms_payoff_unit = :termsPayoffUnit, external_source = :externalSource, external_id = :externalId,
+    created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt, author_id = :authorId,
+    rate_bank = :rateBank, payment_system = :paymentSystem, count_in_savings = :countInSavings
+WHERE id = :id;
+insertAccountRow:
+INSERT INTO account VALUES ?;
+
+updateCategoryRow:
+UPDATE category SET parent_id = :parentId, name = :name, kind = :kind, archived = :archived, is_system = :isSystem,
+    color = :color, icon = :icon, external_source = :externalSource, external_id = :externalId,
+    created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt, author_id = :authorId
+WHERE id = :id;
+insertCategoryRow:
+INSERT INTO category VALUES ?;
+
+updatePayeeRow:
+UPDATE payee SET name = :name, external_source = :externalSource, external_id = :externalId,
+    created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt, author_id = :authorId
+WHERE id = :id;
+insertPayeeRow:
+INSERT INTO payee VALUES ?;
+
+updateTagRow:
+UPDATE tag SET name = :name, archived = :archived, external_source = :externalSource, external_id = :externalId,
+    created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt, author_id = :authorId
+WHERE id = :id;
+insertTagRow:
+INSERT INTO tag VALUES ?;
+
+updateOperationRow:
+UPDATE operation SET kind = :kind, date = :date, outcome_account_id = :outcomeAccountId,
+    outcome_amount = :outcomeAmount, income_account_id = :incomeAccountId, income_amount = :incomeAmount,
+    category_id = :categoryId, payee_id = :payeeId, comment = :comment, recurring_operation_id = :recurringOperationId,
+    original_payee = :originalPayee, external_source = :externalSource, external_id = :externalId,
+    created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt, author_id = :authorId,
+    original_amount = :originalAmount, original_currency = :originalCurrency, conversion_source = :conversionSource
+WHERE id = :id;
+insertOperationRow:
+INSERT INTO operation VALUES ?;
+deleteOperationTags:
+DELETE FROM operation_tag WHERE operation_id = :operationId;
+insertOperationTag:
+INSERT INTO operation_tag (operation_id, tag_id) VALUES (:operationId, :tagId);
+operationTags:
+SELECT tag_id FROM operation_tag WHERE operation_id = :operationId ORDER BY tag_id;
+
+updateRecurringOperationRow:
+UPDATE recurring_operation SET kind = :kind, outcome_account_id = :outcomeAccountId, outcome_amount = :outcomeAmount,
+    income_account_id = :incomeAccountId, income_amount = :incomeAmount, category_id = :categoryId,
+    payee_id = :payeeId, comment = :comment, start_date = :startDate, end_date = :endDate,
+    interval_unit = :intervalUnit, interval_step = :intervalStep, external_source = :externalSource,
+    external_id = :externalId, created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt,
+    author_id = :authorId, weekdays = :weekdays, month_day = :monthDay, occurrence_count = :occurrenceCount,
+    track_from = :trackFrom
+WHERE id = :id;
+insertRecurringOperationRow:
+INSERT INTO recurring_operation VALUES ?;
+
+updateRecurringOccurrenceRow:
+UPDATE recurring_occurrence SET recurring_operation_id = :recurringOperationId, date = :date, state = :state,
+    operation_id = :operationId, created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt,
+    author_id = :authorId
+WHERE id = :id;
+insertRecurringOccurrenceRow:
+INSERT INTO recurring_occurrence VALUES ?;
+
+updateBudgetAllocationRow:
+UPDATE budget_allocation SET category_id = :categoryId, month = :month, amount = :amount, currency = :currency,
+    external_source = :externalSource, external_id = :externalId, created_at = :createdAt, updated_at = :updatedAt,
+    deleted_at = :deletedAt, author_id = :authorId
+WHERE id = :id;
+insertBudgetAllocationRow:
+INSERT INTO budget_allocation VALUES ?;
+
+updateCategoryGoalRow:
+UPDATE category_goal SET category_id = :categoryId, type = :type, amount = :amount, currency = :currency,
+    target_month = :targetMonth, created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt,
+    author_id = :authorId
+WHERE id = :id;
+insertCategoryGoalRow:
+INSERT INTO category_goal VALUES ?;
+
+updateExchangeRateRow:
+UPDATE exchange_rate SET date = :date, base_currency = :baseCurrency, quote_currency = :quoteCurrency, rate = :rate,
+    source = :source, created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt, author_id = :authorId
+WHERE id = :id;
+insertExchangeRateRow:
+INSERT INTO exchange_rate VALUES ?;
+
+updateSettingRow:
+UPDATE setting SET value = :value, created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt,
+    author_id = :authorId
+WHERE key = :key;
+insertSettingRow:
+INSERT INTO setting VALUES ?;
+
+updateHiddenPatternRow:
+UPDATE hidden_recurring_pattern SET created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt,
+    author_id = :authorId
+WHERE key = :key;
+insertHiddenPatternRow:
+INSERT INTO hidden_recurring_pattern VALUES ?;
+
+-- Joining a family starts from a clean slate (decision 5a): user data goes, the system category and the rate caches
+-- (official and bank rates are not synced) stay.
+wipeOperationTags:
+DELETE FROM operation_tag;
+wipeRecurringOccurrences:
+DELETE FROM recurring_occurrence;
+wipeOperations:
+DELETE FROM operation;
+wipeRecurringOperations:
+DELETE FROM recurring_operation;
+wipeBudgetAllocations:
+DELETE FROM budget_allocation;
+wipeCategoryGoals:
+DELETE FROM category_goal;
+wipeManualExchangeRates:
+DELETE FROM exchange_rate WHERE source = 'MANUAL';
+wipeSettings:
+DELETE FROM setting;
+wipeHiddenPatterns:
+DELETE FROM hidden_recurring_pattern;
+wipeTags:
+DELETE FROM tag;
+wipePayees:
+DELETE FROM payee;
+wipeAccounts:
+DELETE FROM account;
+wipeCategories:
+DELETE FROM category WHERE is_system = 0;
+wipeChangeLog:
+DELETE FROM change_log;
+
+-- Creating a family: the server may give a member id other than the local author id; the device's rows follow it.
+reassignAuthorAccount:
+UPDATE account SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorCategory:
+UPDATE category SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorPayee:
+UPDATE payee SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorTag:
+UPDATE tag SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorOperation:
+UPDATE operation SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorRecurringOperation:
+UPDATE recurring_operation SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorRecurringOccurrence:
+UPDATE recurring_occurrence SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorBudgetAllocation:
+UPDATE budget_allocation SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorCategoryGoal:
+UPDATE category_goal SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorExchangeRate:
+UPDATE exchange_rate SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorSetting:
+UPDATE setting SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorHiddenRecurringPattern:
+UPDATE hidden_recurring_pattern SET author_id = :newAuthor WHERE author_id = :oldAuthor;

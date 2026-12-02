@@ -7,7 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import java.io.File
 import java.util.Properties
 
-class DesktopDatabasePlatform(private val databaseFile: File) : DatabasePlatform {
+class DesktopDatabasePlatform(val databaseFile: File) : DatabasePlatform {
     override val dispatcher: CoroutineDispatcher = Dispatchers.IO
 
     override fun createDriver(): SqlDriver {

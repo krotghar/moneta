@@ -31,6 +31,14 @@ internal class RateStore(private val repository: ExchangeRateRepository) {
         }
     }
 
+    /** A rate published by the sync server, under the same merge rule as a download. */
+    suspend fun writeServer(date: LocalDate, currency: CurrencyCode, perUnit: FixedDecimal, source: RateSource): Unit = lock.withLock {
+        val existing = stored(currency, date, date).firstOrNull()
+        if (RateMergePolicy.shouldWrite(existing, perUnit, source)) {
+            repository.upsert(ExchangeRateInput(date, currency, AMD, perUnit, source))
+        }
+    }
+
     suspend fun writeManual(currency: CurrencyCode, date: LocalDate, perUnit: FixedDecimal): ExchangeRateId =
         lock.withLock { repository.upsert(ExchangeRateInput(date, currency, AMD, perUnit, RateSource.MANUAL)) }
 

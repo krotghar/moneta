@@ -38,6 +38,7 @@ import org.koin.dsl.onClose
 import kotlin.time.Clock
 
 fun databaseModule(platform: DatabasePlatform): Module = module {
+    single<DatabasePlatform> { platform }
     single<SqlDriver> { platform.createDriver() } onClose { it?.close() }
     single { MonetaDatabase(get()) }
     single<Clock> { Clock.System }

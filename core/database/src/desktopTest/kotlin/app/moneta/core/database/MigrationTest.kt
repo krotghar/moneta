@@ -322,3 +322,44 @@ class MigrationFromSchema3Test {
         assertEquals(expected, actual)
     }
 }
+
+class MigrationFromSchema4Test {
+    private val file: File = Files.createTempFile("schema4", ".db").toFile().also { copy ->
+        File("src/commonMain/sqldelight/databases/4.db").copyTo(copy, overwrite = true)
+    }
+    private val driver = JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}", Properties().apply { put("foreign_keys", "true") })
+    private val database = MonetaDatabase(driver)
+
+    @AfterTest
+    fun tearDown() {
+        driver.close()
+        file.delete()
+    }
+
+    @Test
+    fun `WHEN schema 4 migrated EXPECT sync tables writable and existing rows kept`() {
+        // Prepare
+        driver.execute(
+            null,
+            "INSERT INTO account (id, name, type, currency, in_budget, archived, start_balance, start_date, created_at, " +
+                "updated_at, author_id) VALUES ('$accountUuid', 'Card', 'CARD', 'AMD', 1, 0, 0, 20260101, 1, 1, '${authorId.value}')",
+            0,
+        )
+        MonetaDatabase.Schema.migrate(driver, 4, MonetaDatabase.Schema.version)
+        val expected = Triple("{}", "{}", "Card")
+
+        // Do
+        val q = database.syncQueries
+        q.insertShadow("ACCOUNT", accountUuid.toString(), "{}")
+        q.insertOutbox("ACCOUNT", accountUuid.toString(), "{}", 0)
+        q.insertInbox(1, "ACCOUNT", accountUuid.toString(), "{}")
+        val actual = Triple(
+            q.selectShadow("ACCOUNT", accountUuid.toString()).executeAsOne(),
+            q.selectOutbox("ACCOUNT", accountUuid.toString()).executeAsOne().fields,
+            q.accountById(accountUuid.toString()).executeAsOne().name,
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}
