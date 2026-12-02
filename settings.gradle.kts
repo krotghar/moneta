@@ -55,3 +55,5 @@ include(":feature:backup")
 include(":import:zenmoney")
 
 include(":sync:protocol")
+
+include(":server")

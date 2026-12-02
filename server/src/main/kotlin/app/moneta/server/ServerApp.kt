@@ -1,0 +1,115 @@
+package app.moneta.server
+
+import app.moneta.server.auth.AUTH_RATE_LIMIT
+import app.moneta.server.auth.DeviceAuth
+import app.moneta.server.auth.authRoutes
+import app.moneta.server.rates.RatesJob
+import app.moneta.server.rates.RatesRepository
+import app.moneta.server.rates.ratesRoutes
+import app.moneta.server.sync.SyncService
+import app.moneta.server.sync.syncRoutes
+import app.moneta.sync.protocol.api.ApiError
+import app.moneta.sync.protocol.api.ApiErrors
+import app.moneta.sync.protocol.api.SyncJson
+import app.moneta.sync.protocol.api.SyncHeaders
+import app.moneta.sync.protocol.api.SyncLimits
+import app.moneta.sync.protocol.api.SyncPaths
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationStarted
+import io.ktor.server.application.createApplicationPlugin
+import io.ktor.server.application.install
+import io.ktor.server.plugins.BadRequestException
+import io.ktor.server.plugins.bodylimit.RequestBodyLimit
+import io.ktor.server.plugins.calllogging.CallLogging
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders
+import io.ktor.server.plugins.origin
+import io.ktor.server.plugins.ratelimit.RateLimit
+import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.slf4j.LoggerFactory
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+
+private const val BODY_LIMIT_BYTES = 8L * 1024 * 1024
+
+fun Application.module(deps: ServerDeps) {
+    val log = LoggerFactory.getLogger("app.moneta.server")
+    install(ContentNegotiation) { json(SyncJson) }
+    install(XForwardedHeaders) { useLastProxy() }
+    install(ProtocolVersion)
+    install(CallLogging)
+    install(RequestBodyLimit) { bodyLimit { BODY_LIMIT_BYTES } }
+    install(RateLimit) {
+        register(AUTH_RATE_LIMIT) {
+            rateLimiter(limit = deps.config.authRateLimitPerMinute, refillPeriod = 1.minutes)
+            requestKey { it.request.origin.remoteAddress }
+        }
+    }
+    install(StatusPages) {
+        status(HttpStatusCode.TooManyRequests) { call, status -> call.respond(status, ApiError(ApiErrors.RATE_LIMITED)) }
+        exception<ApiException> { call, e -> call.respond(e.status, ApiError(e.error, e.message?.takeIf { it != e.error })) }
+        exception<io.ktor.server.plugins.CannotTransformContentToTypeException> { call, _ ->
+            call.respond(HttpStatusCode.BadRequest, ApiError(ApiErrors.BAD_REQUEST))
+        }
+        exception<BadRequestException> { call, _ -> call.respond(HttpStatusCode.BadRequest, ApiError(ApiErrors.BAD_REQUEST)) }
+        exception<io.ktor.server.plugins.PayloadTooLargeException> { call, _ ->
+            call.respond(HttpStatusCode.PayloadTooLarge, ApiError(ApiErrors.BATCH_TOO_LARGE))
+        }
+        exception<Throwable> { call, e ->
+            if (e is CancellationException) throw e
+            log.error("Unhandled error", e)
+            call.respond(HttpStatusCode.InternalServerError, ApiError(ApiErrors.INTERNAL))
+        }
+    }
+
+    val auth = DeviceAuth(deps.db, deps.clock)
+    val ratesRepository = RatesRepository(deps.db)
+    routing {
+        get(SyncPaths.HEALTH) { call.respondText("""{"status":"ok"}""", ContentType.Application.Json) }
+        authRoutes(deps, auth)
+        syncRoutes(auth, SyncService(deps.db, deps.clock))
+        ratesRoutes(auth, ratesRepository)
+    }
+
+    val sources = deps.rates
+    if (deps.config.ratesEnabled && sources != null) {
+        val job = RatesJob(sources, ratesRepository, deps.db, deps.clock)
+        monitor.subscribe(ApplicationStarted) {
+            launch {
+                while (true) {
+                    try {
+                        job.refresh()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        log.warn("Rates refresh failed: {}", e.message)
+                    }
+                    delay(REFRESH_PERIOD)
+                }
+            }
+        }
+    }
+}
+
+private val REFRESH_PERIOD = 3.hours
+
+/** Версия протокола: свою отдаём в каждом ответе; запрос с другой версией — 426 `unsupported_version`. */
+private val ProtocolVersion = createApplicationPlugin("ProtocolVersion") {
+    onCall { call ->
+        call.response.headers.append(SyncHeaders.PROTOCOL_VERSION, SyncLimits.PROTOCOL_VERSION.toString())
+        val requested = call.request.headers[SyncHeaders.PROTOCOL_VERSION]
+        if (requested != null && requested.trim() != SyncLimits.PROTOCOL_VERSION.toString()) {
+            throw ApiException(HttpStatusCode.UpgradeRequired, ApiErrors.UNSUPPORTED_VERSION, "Supported protocol version: ${SyncLimits.PROTOCOL_VERSION}")
+        }
+    }
+}
