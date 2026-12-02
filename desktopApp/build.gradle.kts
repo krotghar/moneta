@@ -33,7 +33,12 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "moneta"
             packageVersion = "1.0.0"
-            macOS { iconFile.set(project.file("icons/icon.icns")) }
+            macOS {
+                iconFile.set(project.file("icons/icon.icns"))
+                // The plugin writes CFBundleName from the top-level packageName, which also names moneta.app.
+                dockName = "moneta."
+                infoPlist { extraKeysRawXml = "<key>CFBundleName</key><string>moneta.</string>" }
+            }
             windows { iconFile.set(project.file("icons/icon.ico")) }
             linux { iconFile.set(project.file("src/main/resources/icon-512.png")) }
         }
