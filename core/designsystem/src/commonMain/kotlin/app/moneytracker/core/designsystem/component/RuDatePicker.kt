@@ -4,6 +4,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.foundation.layout.padding
@@ -22,7 +23,8 @@ internal expect fun RussianLocale(content: @Composable () -> Unit)
 
 /**
  * Material calendar dialog in Russian (month names, headline, accessibility texts) regardless of the system
- * locale. [confirmLabel] is the confirm button text; the dismiss button is «Отмена».
+ * locale. [confirmLabel] is the confirm button text; the dismiss button is «Отмена». [maxDate] — the last selectable
+ * day, later ones are disabled.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,9 +33,22 @@ fun RuDatePickerDialog(
     onPick: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
     confirmLabel: String = "Готово",
+    maxDate: LocalDate? = null,
 ) {
     RussianLocale {
-        val state = rememberDatePickerState(initialSelectedDateMillis = initial.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds())
+        val selectable = if (maxDate == null) {
+            object : SelectableDates {}
+        } else {
+            val maxMillis = maxDate.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis <= maxMillis
+                override fun isSelectableYear(year: Int): Boolean = year <= maxDate.year
+            }
+        }
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = initial.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds(),
+            selectableDates = selectable,
+        )
         DatePickerDialog(
             onDismissRequest = onDismiss,
             confirmButton = {

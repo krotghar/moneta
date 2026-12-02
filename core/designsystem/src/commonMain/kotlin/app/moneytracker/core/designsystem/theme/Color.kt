@@ -103,6 +103,13 @@ data class ExtendedColors(
     val planned: Color,
     val plannedContainer: Color,
     val onPlannedContainer: Color,
+    /** Data marks on the analytics charts: incomes and expenses. */
+    val chartIncome: Color,
+    val chartExpense: Color,
+    /** Calendar heat steps 1..4 (light to saturated); the maximum day takes [chartExpense]. */
+    val chartHeat: List<Color>,
+    /** Text on [chartHeat] step 4 and on [chartExpense]; steps 1..3 take `onSurface`. */
+    val onChartStrong: Color,
     private val categories: List<Color>,
     private val tags: List<Color>,
 ) {
@@ -121,6 +128,14 @@ internal fun extendedColors(scheme: ColorScheme, dark: Boolean): ExtendedColors 
     planned = scheme.tertiary,
     plannedContainer = scheme.tertiaryContainer,
     onPlannedContainer = scheme.onTertiaryContainer,
+    chartIncome = if (dark) Color(0xFF4AA863) else Color(0xFF1B6E2F),
+    chartExpense = if (dark) Color(0xFF7A88D2) else Color(0xFF4C5FA8),
+    chartHeat = if (dark) {
+        listOf(0xFF2A323E, 0xFF3E4762, 0xFF535E8A, 0xFF6E7BBC)
+    } else {
+        listOf(0xFFCED6E1, 0xFFAFB9D3, 0xFF8C99C4, 0xFF5F70B0)
+    }.map(::Color),
+    onChartStrong = if (dark) Color(0xFF0F1513) else Color(0xFFFFFFFF),
     categories = if (dark) {
         listOf(0xFF264D30, 0xFF22405F, 0xFF53400F, 0xFF5A2633, 0xFF3D3260, 0xFF1D4A4B, 0xFF38434A, 0xFF5C3318)
     } else {

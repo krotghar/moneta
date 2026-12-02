@@ -102,10 +102,24 @@ internal val showcaseSections: List<Pair<String, @Composable ColumnScope.() -> U
     "ToAssign" to { ToAssignSection() },
     "EnvelopeRow" to { EnvelopeSection() },
     "Breakdown" to { BreakdownSection() },
+    "ReportCard" to { ReportCardSection() },
+    "PeriodBar" to { PeriodBarSection() },
+    "PeriodSheet" to { PeriodSheetGridSection() },
+    "PeriodSheetMore" to { PeriodSheetOtherSection() },
+    "SwitchRow" to { SwitchRowSection() },
+    "ShareBarRow" to { ShareBarRowSection() },
+    "PaceProgress" to { PaceProgressSection() },
+    "BudgetMatrix" to { BudgetMatrixSection() },
+    "CalendarHeatmap" to { CalendarSection() },
+    "CalendarYear" to { CalendarYearSection() },
+    "LineChart" to { LineChartSection() },
+    "Sparkline" to { SparklineSection() },
+    "BarChart" to { BarChartSection() },
+    "TrendBars" to { TrendBarsSection() },
 )
 
 /** Full-bleed sections: rows and sheets are drawn edge to edge, like in the design-system previews. */
-internal val fullBleed = setOf("NavigationBar", "OperationRow", "AccountRow", "EnvelopeRow", "Breakdown")
+internal val fullBleed = setOf("NavigationBar", "OperationRow", "AccountRow", "EnvelopeRow", "Breakdown", "ShareBarRow", "BudgetMatrix", "PeriodSheet", "PeriodSheetMore")
 
 @Composable
 fun ShowcaseScreen(dark: Boolean, onDarkChange: (Boolean) -> Unit) {

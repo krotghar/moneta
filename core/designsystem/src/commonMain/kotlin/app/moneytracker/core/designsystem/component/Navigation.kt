@@ -36,7 +36,8 @@ import app.moneytracker.core.designsystem.theme.Spacing
 
 /**
  * Switch of 2–4 mutually exclusive options, e.g. «Расход / Доход / Перевод». 32 high — more compact than
- * the M3 default so it does not take space from the entry. Labels are one word.
+ * the M3 default so it does not take space from the entry. Labels are one word; with longer ones («Среднее 3 мес.»)
+ * [showCheck] = false drops the check mark of the selected option, as the analytics segments on the canvas.
  */
 @Composable
 fun MtSegmentedButton(
@@ -44,6 +45,7 @@ fun MtSegmentedButton(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    showCheck: Boolean = true,
 ) {
     val colors = MoneyTrackerTheme.colors
     Row(
@@ -68,7 +70,7 @@ fun MtSegmentedButton(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val content = if (selected) colors.onSecondaryContainer else colors.onSurface
-                if (selected) MtIcon("check", size = 16.dp, tint = content)
+                if (selected && showCheck) MtIcon("check", size = 16.dp, tint = content)
                 Text(
                     label,
                     style = MoneyTrackerTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp),
