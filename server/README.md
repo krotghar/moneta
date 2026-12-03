@@ -108,3 +108,72 @@ docker compose -f moneta/deploy/compose.yaml exec -T postgres pg_dump -U moneta 
 
 Восстановление: пустая база, `gunzip -c moneta-<дата>.sql.gz | docker compose exec -T postgres psql -U moneta moneta`.
 В бэкапе нет открытых токенов (только хеши); `.env` храните отдельно.
+
+## Обновления приложения (Android)
+
+Приложение подписывается release-ключом и обновляется само: Caddy раздаёт статичный `android.json` и APK из каталога
+`/srv/updates`, который на VPS — `~/moneta/updates` (вне `deploy/`, чтобы `rsync server/deploy/` его не трогал).
+
+### Папка приватных настроек сборки
+
+Подпись и вшитый адрес сервера лежат в папке вне git, по умолчанию `~/.moneta-private/signing`. Другую папку задают
+`moneta.signing.dir` в `local.properties` или переменная окружения `MONETA_SIGNING_DIR`.
+
+1. Ключ (один раз; **не терять** — без него обновление поверх установленного невозможно):
+   ```bash
+   keytool -genkeypair -v -keystore moneta-release.jks -alias moneta -keyalg RSA -keysize 4096 -validity 10000
+   ```
+   Файл `.jks` положите в папку подписи.
+2. `keystore.properties` рядом с ним:
+   ```properties
+   storeFile=moneta-release.jks
+   storePassword=<пароль>
+   keyAlias=moneta
+   keyPassword=<пароль>
+   ```
+   Нет файла — `assembleRelease` соберёт неподписанный `androidApp-release-unsigned.apk`.
+3. `server.properties` (необязателен):
+   ```properties
+   syncServerUrl=https://<домен>
+   ```
+   Адрес вшивается в сборку: подставляется в формы «Создать семью» и «Вступить» и используется для проверки обновлений
+   даже без семьи; сохранённый адрес семьи приоритетнее. Нет файла — адрес вводится руками. В release нужен
+   `https://`, в debug допустим и `http://`.
+
+### Раздача на VPS
+
+Первый раз: `mkdir -p ~/moneta/updates ~/moneta/www`, скопируйте новые `Caddyfile` и `compose.yaml` (`rsync -a server/deploy/ …`) и
+выполните `docker compose up -d`. Каталог обновлений задаёт `MONETA_UPDATES_DIR` в `.env` (по умолчанию `../updates`
+относительно `deploy/`). Второй сайт Caddy (`MONETA_SITE_DOMAIN`, статика из `MONETA_WWW_DIR`) раздаёт те же файлы
+по `/updates/`.
+
+### Публикация
+
+Создайте `~/.moneta-private/publish.env` (в git не попадает):
+
+```bash
+MONETA_PUBLISH_SSH=<пользователь>@<домен>
+MONETA_PUBLISH_DIR=moneta/updates
+MONETA_PUBLISH_URL=https://<домен>
+```
+
+Затем в файле `changes.txt` — по строке на пункт списка изменений — и:
+
+```bash
+scripts/publish-android.sh changes.txt            # собрать, залить, проверить
+scripts/publish-android.sh --dry-run changes.txt  # только собрать в build/publish/
+```
+
+Скрипт собирает подписанный APK, проверяет подпись, кладёт на VPS `moneta-<версия>.apk` и стабильную копию
+`moneta.apk`, затем атомарно подменяет `android.json` и сверяет его с локальным. Версия берётся из
+`androidApp/build.gradle.kts` (`versionCode` должен расти).
+
+### Формат `android.json`
+
+```json
+{"versionCode": 12, "versionName": "0.2.1", "apk": "moneta-0.2.1.apk",
+ "sha256": "<64 hex>", "size": 12345678, "date": "2026-12-03", "changes": ["Строка изменения"]}
+```
+
+`apk` — путь относительно каталога манифеста или абсолютный `http(s)://`. Приложение проверяет манифест раз в сутки при
+старте и по кнопке, сверяет SHA-256 скачанного файла и открывает системный установщик.

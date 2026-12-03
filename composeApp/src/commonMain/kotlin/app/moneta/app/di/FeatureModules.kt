@@ -9,6 +9,7 @@ import app.moneta.feature.currency.di.currencyModule
 import app.moneta.feature.imports.di.importModule
 import app.moneta.feature.operations.di.operationsModule
 import app.moneta.feature.sync.di.syncFeatureModule
+import app.moneta.feature.update.di.updateModule
 import org.koin.core.module.Module
 
 internal val featureModules: List<Module> = listOf(
@@ -21,4 +22,5 @@ internal val featureModules: List<Module> = listOf(
     importModule,
     backupModule,
     syncFeatureModule,
+    updateModule,
 )

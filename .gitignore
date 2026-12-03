@@ -54,3 +54,8 @@ captures/
 
 # Артефакты Playwright MCP
 .playwright-mcp/
+
+# Локальные приватные настройки сборки и проверки обновлений
+keystore.properties
+server.properties
+server/updates/

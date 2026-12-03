@@ -1,6 +1,8 @@
 package app.moneta.feature.backup.di
 
+import app.moneta.core.model.common.AppUpdates
 import app.moneta.core.model.common.FamilyMembership
+import app.moneta.core.model.common.SyncSummary
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.feature.backup.BackupOperations
 import app.moneta.feature.backup.BackupService
@@ -20,5 +22,11 @@ val backupModule: Module = module {
     }
     single<ThemePreference> { FileThemePreference(get()) }
     viewModel { BackupViewModel(get(), getOrNull() ?: FamilyMembership.None) }
-    viewModel { SettingsViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel {
+        SettingsViewModel(
+            get(), get(), get(), get(), get(), get(), get(), get(),
+            getOrNull() ?: AppUpdates.None,
+            getOrNull() ?: SyncSummary.None,
+        )
+    }
 }

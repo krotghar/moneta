@@ -29,3 +29,6 @@ SELECT value FROM local_state WHERE key = :key;
 
 insertLocal:
 INSERT INTO local_state (key, value) VALUES (:key, :value);
+
+upsertLocal:
+INSERT OR REPLACE INTO local_state (key, value) VALUES (:key, :value);

@@ -409,7 +409,7 @@ private fun DeviceRow(device: DeviceUi, now: Instant, timeZone: TimeZone, onRevo
             )
         }
         if (device.canRevoke) {
-            MtButton("Отозвать", { onRevoke(device) }, variant = ButtonVariant.Text, contentColor = colors.error)
+            MtButton("Отозвать", { onRevoke(device) }, variant = ButtonVariant.Text)
         }
     }
 }

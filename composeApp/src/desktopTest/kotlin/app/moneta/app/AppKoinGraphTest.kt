@@ -4,8 +4,12 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.app.di.featureModules
 import app.moneta.core.database.DatabasePlatform
+import app.moneta.core.database.DesktopDatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.model.common.AppUpdates
+import app.moneta.core.model.common.SyncServerAddress
+import app.moneta.core.model.common.SyncSummary
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BankRateRepository
 import app.moneta.core.model.repository.BudgetRepository
@@ -24,13 +28,17 @@ import app.moneta.core.rates.RatesHistoryLoader
 import app.moneta.core.rates.RatesRefresher
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.backup.settings.BackupViewModel
+import app.moneta.feature.update.UpdateController
 import app.moneta.imports.zenmoney.ZenmoneyImporter
 import app.moneta.imports.zenmoney.ZenmoneyTokenStore
 import app.moneta.imports.zenmoney.di.zenmoneyModule
 import app.moneta.imports.zenmoney.rates.HistoricalRatesLoader
+import app.moneta.sync.client.di.syncModule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.koin.dsl.koinApplication
+import java.io.File
 import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -102,6 +110,32 @@ class AppKoinGraphTest {
         // Do
         val actual = application.koin.get<BackupViewModel>()::class
         application.close()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN app modules loaded with sync EXPECT update controller resolves and no address without family`() = runTest {
+        // Prepare
+        val databaseFile = File.createTempFile("moneta-graph", ".db")
+        val platform = DesktopDatabasePlatform(databaseFile)
+        val application = koinApplication {
+            modules(listOf(appModule, databaseModule(platform), ratesModule, syncModule) + featureModules)
+        }
+        val expected = listOf<Any?>(UpdateController::class, null, true, true)
+
+        // Do
+        val controller = application.koin.get<UpdateController>()
+        val address = application.koin.get<SyncServerAddress>()
+        val actual = listOf(
+            controller::class,
+            address.current(),
+            application.koin.get<AppUpdates>() is AppUpdates,
+            application.koin.get<SyncSummary>() is SyncSummary,
+        )
+        application.close()
+        databaseFile.delete()
 
         // Check
         assertEquals(expected, actual)

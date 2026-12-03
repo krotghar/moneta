@@ -2,6 +2,9 @@ package app.moneta.feature.sync
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.model.common.DefaultServerAddress
+import app.moneta.core.model.common.JoinLink
+import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.sync.client.engine.SyncEngine
 import app.moneta.sync.client.engine.SyncStatus
 import kotlinx.coroutines.CancellationException
@@ -9,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -23,7 +27,23 @@ internal data class CreateFamilyInput(
 
 internal data class JoinInput(val server: String, val code: String, val memberName: String, val deviceName: String)
 
-internal class SyncViewModel(private val engine: SyncEngine) : ViewModel() {
+/** Opens the join form prefilled from [link]; a device already in a family ignores the link. */
+internal suspend fun applyJoinLink(
+    link: JoinLink,
+    inFamily: Boolean,
+    state: MutableStateFlow<SyncUiState>,
+    loadServers: suspend () -> Unit,
+) {
+    if (inFamily) return
+    loadServers()
+    state.update { it.copy(form = SyncForm.Join, joinPrefill = link, error = null) }
+}
+
+internal class SyncViewModel(
+    private val engine: SyncEngine,
+    private val defaultAddress: DefaultServerAddress,
+    private val joinLinks: JoinLinkInbox? = null,
+) : ViewModel() {
 
     private val local = MutableStateFlow(SyncUiState())
 
@@ -31,11 +51,29 @@ internal class SyncViewModel(private val engine: SyncEngine) : ViewModel() {
         local.copy(screen = screenState(status, family))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SyncUiState())
 
-    /** Called when the screen opens: prefills the server address and refreshes members of a connected family. */
+    init {
+        val inbox = joinLinks
+        if (inbox != null) {
+            viewModelScope.launch {
+                inbox.pending.filterNotNull().collect { link ->
+                    inbox.consume()
+                    // Asked of the database, not of `status`: the status is NotConnected until the engine has loaded.
+                    applyJoinLink(link, inFamily = runCatching { engine.isActive() }.getOrDefault(false), local, ::loadServers)
+                }
+            }
+        }
+    }
+
+    private suspend fun loadServers() {
+        val saved = runCatching { engine.serverUrl() }.getOrNull()
+        val builtIn = defaultAddress.get()
+        local.update { it.copy(savedServerUrl = saved, builtInServerUrl = builtIn) }
+    }
+
+    /** Called when the screen opens: loads the server addresses and refreshes members of a connected family. */
     fun onOpen() {
         viewModelScope.launch {
-            val url = runCatching { engine.serverUrl() }.getOrNull()
-            if (url != null) local.update { it.copy(serverUrl = url) }
+            loadServers()
             if (engine.status.value is SyncStatus.Connected) {
                 try {
                     engine.refreshFamily()
@@ -50,19 +88,17 @@ internal class SyncViewModel(private val engine: SyncEngine) : ViewModel() {
 
     fun openForm(form: SyncForm) = local.update { it.copy(form = form, error = null) }
 
-    fun closeForm() = local.update { if (it.busy) it else it.copy(form = null, error = null) }
+    fun closeForm() = local.update { if (it.busy) it else it.copy(form = null, error = null, joinPrefill = null) }
 
     fun clearError() = local.update { it.copy(error = null) }
 
     fun dismissInvite() = local.update { it.copy(invite = null) }
 
     fun createFamily(input: CreateFamilyInput) = run(SyncAction.Create, closeForm = true) {
-        local.update { it.copy(serverUrl = input.server.trim()) }
         engine.createFamily(input.server, input.secret, input.familyName.trim(), input.memberName.trim(), input.deviceName.trim())
     }
 
     fun join(input: JoinInput) = run(SyncAction.Join, closeForm = true) {
-        local.update { it.copy(serverUrl = input.server.trim()) }
         engine.join(input.server, normalizeInviteCode(input.code), input.memberName.trim(), input.deviceName.trim())
     }
 
@@ -70,7 +106,8 @@ internal class SyncViewModel(private val engine: SyncEngine) : ViewModel() {
 
     fun createInvite() = run(SyncAction.Invite) {
         val invite = engine.createInvite()
-        val server = engine.serverUrl().orEmpty()
+        // The built-in server is known to the app that opens the link: the address is added only for a custom one.
+        val server = engine.serverUrl()?.takeIf { serverFieldExpanded(it, defaultAddress.get()) }
         local.update { it.copy(invite = InviteUi(invite.code, invite.expiresAt, inviteLink(server, invite.code))) }
     }
 
@@ -86,7 +123,7 @@ internal class SyncViewModel(private val engine: SyncEngine) : ViewModel() {
         viewModelScope.launch {
             try {
                 block()
-                local.update { if (closeForm) it.copy(busy = false, form = null) else it.copy(busy = false) }
+                local.update { if (closeForm) it.copy(busy = false, form = null, joinPrefill = null) else it.copy(busy = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -4,7 +4,10 @@ import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.sync.client.api.SyncApiException
 import app.moneta.sync.client.api.SyncNetworkException
+import app.moneta.core.model.common.RowTone
+import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.sync.client.engine.SyncProblem
+import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.protocol.api.ApiErrors
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -93,9 +96,12 @@ internal fun formatInviteCode(code: String): String =
 internal fun normalizeInviteCode(input: String): String =
     input.filter { it.isLetterOrDigit() }.uppercase()
 
-internal fun inviteLink(server: String, code: String): String = "moneta://join?server=$server&code=$code"
+/** The link a member opens on the phone; [server] is `null` when the app has the address built in. */
+internal fun inviteLink(server: String?, code: String): String =
+    if (server.isNullOrBlank()) "moneta://join?code=$code" else "moneta://join?server=$server&code=$code"
 
-internal fun inviteExpiryText(expiresAt: Long, now: Instant, timeZone: TimeZone): String {
+/** `завтра, 14:05`: when an invitation stops working. */
+private fun expiryMoment(expiresAt: Long, now: Instant, timeZone: TimeZone): String {
     val local = Instant.fromEpochMilliseconds(expiresAt).toLocalDateTime(timeZone)
     val today = now.toLocalDateTime(timeZone).date
     val time = "${local.hour.toString().padStart(2, '0')}:${local.minute.toString().padStart(2, '0')}"
@@ -104,7 +110,52 @@ internal fun inviteExpiryText(expiresAt: Long, now: Instant, timeZone: TimeZone)
         1L -> "завтра"
         else -> RuDates.dayMonth(local.date)
     }
-    return "Действует до $day, $time. Один код — одно устройство"
+    return "$day, $time"
 }
+
+/** `Действует до завтра, 14:05` — without a full stop. */
+internal fun inviteExpiryText(expiresAt: Long, now: Instant, timeZone: TimeZone): String =
+    "Действует до ${expiryMoment(expiresAt, now, timeZone)}"
+
+/** The message the «Поделиться» button sends: the link and the code for typing it by hand. */
+internal fun inviteShareText(code: String, link: String, expiresAt: Long, now: Instant, timeZone: TimeZone): String =
+    "Приглашение в семью moneta. Откройте ссылку на телефоне: $link  " +
+        "Или введите код вручную: ${formatInviteCode(code)}. Действует до ${expiryMoment(expiresAt, now, timeZone)}."
+
+private fun normalizeServer(url: String?): String? = url?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+
+/** The server field starts open when there is no built-in address or this device already uses another one. */
+internal fun serverFieldExpanded(saved: String?, builtIn: String?): Boolean {
+    val savedUrl = normalizeServer(saved)
+    val builtInUrl = normalizeServer(builtIn)
+    return builtInUrl == null || (savedUrl != null && savedUrl != builtInUrl)
+}
+
+/** `sync.example.org`: the address without the scheme and the trailing slash. */
+internal fun serverHost(url: String): String =
+    url.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
+
+/** The sync line of the «Ещё» screen; `null` while the device is not in a family. */
+internal fun settingsLine(status: SyncStatus, now: Instant, timeZone: TimeZone): SyncSummaryLine? = when (status) {
+    SyncStatus.NotConnected -> null
+    SyncStatus.Revoked -> SyncSummaryLine("Устройство отключено от семьи", "link_off", RowTone.Error)
+    SyncStatus.Outdated -> SyncSummaryLine("Обновите приложение", "system_update", RowTone.Error)
+    is SyncStatus.Connected -> {
+        val problem = status.problem
+        when {
+            problem != null -> SyncSummaryLine(problemText(problem), "cloud_off", RowTone.Error)
+            status.running -> SyncSummaryLine(familyLine(status.familyName, "синхронизирую…"), "sync", RowTone.Normal)
+            status.pending > 0 -> SyncSummaryLine(familyLine(status.familyName, "в очереди ${status.pending}"), "cloud_upload", RowTone.Normal)
+            else -> SyncSummaryLine(
+                familyLine(status.familyName, status.lastSyncAt?.let { momentText(it, now, timeZone) } ?: "ещё не синхронизировалось"),
+                "cloud_done",
+                RowTone.Normal,
+            )
+        }
+    }
+}
+
+private fun familyLine(familyName: String?, rest: String): String =
+    if (familyName.isNullOrBlank()) rest.replaceFirstChar { it.uppercase() } else "$familyName · $rest"
 
 private fun Long.toPluralInt(): Int = (this % 100).toInt()

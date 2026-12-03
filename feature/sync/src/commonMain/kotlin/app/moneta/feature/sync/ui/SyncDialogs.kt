@@ -1,5 +1,7 @@
 package app.moneta.feature.sync.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,11 +10,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
@@ -26,6 +29,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -41,6 +47,7 @@ import app.moneta.core.designsystem.component.MtFullScreenDialog
 import app.moneta.core.designsystem.component.TextInputField
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.designsystem.theme.Radius
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.feature.sync.CreateFamilyInput
 import app.moneta.feature.sync.InviteUi
@@ -49,6 +56,10 @@ import app.moneta.feature.sync.SyncUiState
 import app.moneta.feature.sync.defaultDeviceName
 import app.moneta.feature.sync.formatInviteCode
 import app.moneta.feature.sync.inviteExpiryText
+import app.moneta.feature.sync.inviteShareText
+import app.moneta.feature.sync.rememberTextSharer
+import app.moneta.feature.sync.serverFieldExpanded
+import app.moneta.feature.sync.serverHost
 import app.moneta.feature.sync.normalizeInviteCode
 import kotlinx.datetime.TimeZone
 import kotlin.time.Instant
@@ -57,14 +68,16 @@ private const val INVITE_CODE_LENGTH = 8
 
 @Composable
 internal fun CreateFamilyDialog(state: SyncUiState, actions: SyncActions) {
-    var server by rememberSaveable { mutableStateOf(state.serverUrl) }
+    var expanded by rememberSaveable { mutableStateOf(serverFieldExpanded(state.savedServerUrl, state.builtInServerUrl)) }
+    var server by rememberSaveable { mutableStateOf(if (expanded) state.savedServerUrl.orEmpty() else "") }
     // Not rememberSaveable: the secret must not end up in the saved state of the Activity.
     var secret by remember { mutableStateOf("") }
     var familyName by rememberSaveable { mutableStateOf("") }
     var memberName by rememberSaveable { mutableStateOf("") }
     var deviceName by rememberSaveable { mutableStateOf(defaultDeviceName()) }
     var showErrors by rememberSaveable { mutableStateOf(false) }
-    val valid = listOf(server, secret, familyName, memberName, deviceName).all { it.isNotBlank() }
+    val address = if (expanded) server else state.builtInServerUrl.orEmpty()
+    val valid = listOf(address, secret, familyName, memberName, deviceName).all { it.isNotBlank() }
     FormDialog(
         title = "Создать семью",
         intro = "Данные этого устройства станут общими для семьи. Секрет сервера задаёт тот, кто его настроил; " +
@@ -76,12 +89,12 @@ internal fun CreateFamilyDialog(state: SyncUiState, actions: SyncActions) {
         submitIcon = "group_add",
         onSubmit = {
             showErrors = true
-            if (valid) actions.onCreate(CreateFamilyInput(server, secret, familyName, memberName, deviceName))
+            if (valid) actions.onCreate(CreateFamilyInput(address, secret, familyName, memberName, deviceName))
         },
         onClose = actions.onCloseForm,
     ) {
         FieldGroup {
-            ServerField(server, { server = it }, showErrors)
+            if (expanded) ServerField(server, { server = it }, showErrors)
             TextInputField(
                 icon = "key",
                 value = secret,
@@ -95,19 +108,34 @@ internal fun CreateFamilyDialog(state: SyncUiState, actions: SyncActions) {
             NameField("person", "Ваше имя", memberName, { memberName = it }, showErrors)
             NameField("devices", "Имя устройства", deviceName, { deviceName = it }, showErrors)
         }
+        ServerFooter(
+            expanded = expanded,
+            builtIn = state.builtInServerUrl,
+            onExpand = {
+                expanded = true
+                server = ""
+            },
+            onCollapse = {
+                expanded = false
+                server = ""
+            },
+        )
     }
 }
 
 @Composable
 internal fun JoinFamilyDialog(state: SyncUiState, actions: SyncActions) {
-    var server by rememberSaveable { mutableStateOf(state.serverUrl) }
-    var code by rememberSaveable { mutableStateOf("") }
+    val linkedServer = state.joinPrefill?.server ?: state.savedServerUrl
+    var expanded by rememberSaveable { mutableStateOf(serverFieldExpanded(linkedServer, state.builtInServerUrl)) }
+    var server by rememberSaveable { mutableStateOf(if (expanded) linkedServer.orEmpty() else "") }
+    var code by rememberSaveable { mutableStateOf(state.joinPrefill?.code?.let(::formatInviteCode).orEmpty()) }
     var memberName by rememberSaveable { mutableStateOf("") }
     var deviceName by rememberSaveable { mutableStateOf(defaultDeviceName()) }
     var showErrors by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     val codeValid = normalizeInviteCode(code).length == INVITE_CODE_LENGTH
-    val valid = codeValid && listOf(server, memberName, deviceName).all { it.isNotBlank() }
+    val address = if (expanded) server else state.builtInServerUrl.orEmpty()
+    val valid = codeValid && listOf(address, memberName, deviceName).all { it.isNotBlank() }
     FormDialog(
         title = "Вступить по коду",
         intro = "Код из 8 символов даст владелец семьи, он действует сутки. После вступления данные на этом " +
@@ -124,7 +152,7 @@ internal fun JoinFamilyDialog(state: SyncUiState, actions: SyncActions) {
         onClose = actions.onCloseForm,
     ) {
         FieldGroup {
-            ServerField(server, { server = it }, showErrors)
+            if (expanded) ServerField(server, { server = it }, showErrors)
             TextInputField(
                 icon = "pin",
                 value = code,
@@ -140,19 +168,67 @@ internal fun JoinFamilyDialog(state: SyncUiState, actions: SyncActions) {
             NameField("person", "Ваше имя", memberName, { memberName = it }, showErrors)
             NameField("devices", "Имя устройства", deviceName, { deviceName = it }, showErrors)
         }
+        ServerFooter(
+            expanded = expanded,
+            builtIn = state.builtInServerUrl,
+            onExpand = {
+                expanded = true
+                server = ""
+            },
+            onCollapse = {
+                expanded = false
+                server = ""
+            },
+        )
+        val linkServer = state.joinPrefill?.server
+        if (linkServer != null && expanded) {
+            Text(
+                "Ссылка ведёт на сервер ${serverHost(linkServer)}",
+                style = MonetaTheme.typography.bodySmall,
+                color = MonetaTheme.colors.error,
+            )
+        }
     }
     if (confirm) {
         ConfirmDialog(
             title = "Заменить данные?",
             text = "Данные на этом устройстве будут заменены данными семьи. Если они нужны — сначала сохраните " +
-                "резервную копию в «Ещё».",
+                "резервную копию в «Ещё»." + if (expanded) " Сервер: ${serverHost(address)}." else "",
             confirm = "Заменить и вступить",
             onConfirm = {
                 confirm = false
-                actions.onJoin(JoinInput(server, code, memberName, deviceName))
+                actions.onJoin(JoinInput(address, code, memberName, deviceName))
             },
             onCancel = { confirm = false },
         )
+    }
+}
+
+/** Under the fields: the built-in server with «Другой сервер», or a hint for a custom one with a way back. */
+@Composable
+private fun ServerFooter(expanded: Boolean, builtIn: String?, onExpand: () -> Unit, onCollapse: () -> Unit) {
+    val colors = MonetaTheme.colors
+    val typography = MonetaTheme.typography
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        if (expanded) {
+            Text(
+                "Свой сервер — адрес даст тот, кто его настроил",
+                style = typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (builtIn != null) MtButton("Сервер по умолчанию", onCollapse, variant = ButtonVariant.Text)
+        } else if (builtIn != null) {
+            Text(
+                "Сервер: ${serverHost(builtIn)}",
+                style = typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            MtButton("Другой сервер", onExpand, variant = ButtonVariant.Text, icon = "dns")
+        }
     }
 }
 
@@ -232,6 +308,7 @@ internal fun InviteDialog(invite: InviteUi, now: Instant, timeZone: TimeZone, on
     val typography = MonetaTheme.typography
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
+    val sharer = rememberTextSharer()
     var copied by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -239,31 +316,62 @@ internal fun InviteDialog(invite: InviteUi, now: Instant, timeZone: TimeZone, on
         title = { Text("Код приглашения") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.space3)) {
-                SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.space1), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp)
+                            .clip(RoundedCornerShape(Radius.md))
+                            .background(colors.surfaceContainerHighest)
+                            .clickable(role = Role.Button) {
+                                clipboard.setText(AnnotatedString(formatInviteCode(invite.code)))
+                                copied = true
+                            }
+                            .padding(horizontal = Spacing.space4),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            formatInviteCode(invite.code),
+                            style = typography.headlineMedium.copy(letterSpacing = 2.sp),
+                            color = colors.onSurface,
+                        )
+                        MtIcon(
+                            if (copied) "check" else "content_copy",
+                            tint = if (copied) colors.primary else colors.onSurfaceVariant,
+                        )
+                    }
                     Text(
-                        formatInviteCode(invite.code),
-                        style = typography.headlineMedium.copy(letterSpacing = 2.sp),
-                        color = colors.onSurface,
-                        modifier = Modifier.fillMaxWidth(),
+                        if (copied) "Код скопирован" else "Нажмите на код, чтобы скопировать",
+                        style = typography.bodySmall,
+                        color = if (copied) colors.primary else colors.onSurfaceVariant,
                     )
                 }
-                Text(inviteExpiryText(invite.expiresAt, now, timeZone), style = typography.bodyMedium, color = colors.onSurfaceVariant)
-                Text("Ссылка для вступления:", style = typography.labelLarge, color = colors.onSurfaceVariant)
-                SelectionContainer { Text(invite.link, style = typography.bodySmall, color = colors.onSurface) }
-                if (copied) Text("Ссылка скопирована", style = typography.bodySmall, color = colors.primary)
+                Text(
+                    "${inviteExpiryText(invite.expiresAt, now, timeZone)}. Один код — одно устройство. " +
+                        "Отправьте приглашение — по ссылке приложение само откроет вступление.",
+                    style = typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
             }
         },
-        confirmButton = { MtButton("Готово", onDismiss, variant = ButtonVariant.Text) },
-        dismissButton = {
+        confirmButton = {
             MtButton(
-                "Скопировать ссылку",
+                "Поделиться",
                 {
-                    clipboard.setText(AnnotatedString(invite.link))
-                    copied = true
+                    val text = inviteShareText(invite.code, invite.link, invite.expiresAt, now, timeZone)
+                    if (sharer != null) {
+                        sharer(text)
+                    } else {
+                        clipboard.setText(AnnotatedString(text))
+                        copied = true
+                    }
                 },
                 variant = ButtonVariant.Text,
+                icon = "share",
             )
         },
+        dismissButton = { MtButton("Готово", onDismiss, variant = ButtonVariant.Text) },
     )
 }
 

@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +50,10 @@ internal fun SettingsRow(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = { ChevronTrailing() },
+    subtitleIcon: String? = null,
+    subtitleColor: Color? = null,
+    below: (@Composable () -> Unit)? = null,
+    badge: Boolean = false,
 ) {
     val colors = MonetaTheme.colors
     val clickable = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
@@ -65,6 +71,9 @@ internal fun SettingsRow(
             contentAlignment = Alignment.Center,
         ) {
             MtIcon(icon, tint = colors.onSurfaceVariant)
+            if (badge) {
+                Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(colors.error, CircleShape))
+            }
         }
         Column(Modifier.weight(1f)) {
             Text(
@@ -75,14 +84,20 @@ internal fun SettingsRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (subtitle != null) {
-                Text(
-                    withCurrencyGlyphs(subtitle),
-                    style = MonetaTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                val color = subtitleColor ?: colors.onSurfaceVariant
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
+                    if (subtitleIcon != null) MtIcon(subtitleIcon, size = 14.dp, tint = color)
+                    Text(
+                        withCurrencyGlyphs(subtitle),
+                        style = MonetaTheme.typography.bodySmall,
+                        color = color,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
             }
+            below?.invoke()
         }
         trailing?.invoke()
     }

@@ -1,5 +1,6 @@
 package app.moneta.feature.sync
 
+import app.moneta.core.model.common.JoinLink
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.protocol.api.FamilyResponse
 import app.moneta.sync.protocol.api.Role
@@ -8,7 +9,9 @@ internal enum class SyncForm { Create, Join }
 
 internal data class SyncUiState(
     val screen: SyncScreenState = SyncScreenState.NotConnected,
-    val serverUrl: String = "",
+    val savedServerUrl: String? = null,
+    val builtInServerUrl: String? = null,
+    val joinPrefill: JoinLink? = null,
     val form: SyncForm? = null,
     val busy: Boolean = false,
     val error: String? = null,
