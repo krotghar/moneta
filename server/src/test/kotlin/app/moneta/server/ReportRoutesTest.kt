@@ -5,6 +5,16 @@ import app.moneta.server.report.ReportDto
 import app.moneta.server.report.ReportPaths
 import app.moneta.server.report.ReportsResponse
 import app.moneta.server.report.ScreenshotDto
+import app.moneta.server.report.LoginStartResponse
+import app.moneta.server.report.LoginStatusResponse
+import app.moneta.server.report.ReportLinks
+import app.moneta.server.report.ReportLogins
+import app.moneta.server.report.ReportSessions
+import app.moneta.server.report.WhoamiResponse
+import app.moneta.sync.protocol.api.ReportLoginApproveRequest
+import app.moneta.sync.protocol.api.SyncJson
+import app.moneta.sync.protocol.api.ReportLinkResponse
+import app.moneta.sync.protocol.api.SyncPaths
 import app.moneta.sync.protocol.api.SyncHeaders
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -21,6 +31,11 @@ import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import java.util.Base64
 import kotlin.test.Test
+import app.moneta.server.auth.TokenGenerator
+import java.util.UUID
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 
@@ -38,13 +53,44 @@ private suspend fun HttpClient.postReport(code: String, body: String): HttpRespo
     setBody(body)
 }
 
+private suspend fun HttpClient.postLinked(token: String, body: String): HttpResponse = post(ReportPaths.REPORTS) {
+    header(ReportPaths.TOKEN_HEADER, token)
+    contentType(ContentType.Application.Json)
+    setBody(body)
+}
+
+private suspend fun HttpClient.reportLink(deviceToken: String): ReportLinkResponse =
+    post(SyncPaths.REPORT_LINK) { bearer(deviceToken) }.body()
+
+private suspend fun HttpClient.postReport(header: String, value: String, body: String): HttpResponse = post(ReportPaths.REPORTS) {
+    header(header, value)
+    contentType(ContentType.Application.Json)
+    setBody(body)
+}
+
+private suspend fun HttpClient.startLogin(): LoginStartResponse = post(ReportPaths.LOGIN).body()
+
+private suspend fun HttpClient.approveLogin(deviceToken: String, request: ReportLoginApproveRequest): HttpResponse =
+    post(SyncPaths.REPORT_LOGIN_APPROVE) {
+        bearer(deviceToken)
+        contentType(ContentType.Application.Json)
+        setBody(SyncJson.encodeToString(ReportLoginApproveRequest.serializer(), request))
+    }
+
+/** Полный вход на сайт: запрос, подтверждение устройством, забор входа. */
+private suspend fun HttpClient.signIn(deviceToken: String): String {
+    val start = startLogin()
+    approveLogin(deviceToken, ReportLoginApproveRequest(start.code))
+    return get("/v1/reports/login/${start.id}").body<LoginStatusResponse>().session.orEmpty()
+}
+
 private suspend fun HttpClient.listReports(secret: String, since: Long? = null): HttpResponse =
     get(ReportPaths.REPORTS + (since?.let { "?since=$it" } ?: "")) { header(SyncHeaders.BOOTSTRAP_SECRET, secret) }
 
 class ReportRoutesTest {
 
     @Test
-    fun `WHEN report codes are not configured EXPECT 404`() = testApplication {
+    fun `WHEN report codes are not configured EXPECT an empty code is rejected`() = testApplication {
         // Prepare
         val fixture = ServerFixture(reportCode = null)
         application { module(fixture.deps) }
@@ -54,7 +100,7 @@ class ReportRoutesTest {
         val actual = client.postReport("", fullReport).status
 
         // Check
-        assertEquals(HttpStatusCode.NotFound, actual)
+        assertEquals(HttpStatusCode.Forbidden, actual)
     }
 
     @Test
@@ -215,9 +261,9 @@ class ReportRoutesTest {
     }
 
     @Test
-    fun `WHEN report codes are not configured EXPECT reading is 404 too`() = testApplication {
+    fun `WHEN bootstrap secret is not configured EXPECT reading is 404`() = testApplication {
         // Prepare
-        val fixture = ServerFixture(reportCode = null)
+        val fixture = ServerFixture(bootstrapSecret = "")
         application { module(fixture.deps) }
         val client = jsonClient()
 
@@ -308,5 +354,404 @@ class ReportRoutesTest {
 
         // Check
         assertEquals(HttpStatusCode.NotFound, actual)
+    }
+
+    @Test
+    fun `WHEN requesting a report link without a device token EXPECT 401`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+
+        // Do
+        val actual = client.post(SyncPaths.REPORT_LINK).status
+
+        // Check
+        assertEquals(HttpStatusCode.Unauthorized, actual)
+    }
+
+    @Test
+    fun `WHEN asking whoami with a report link EXPECT member and device names`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret, memberName = "Мама").token)
+
+        // Do
+        val actual = client.get(ReportPaths.WHOAMI) { header(ReportPaths.TOKEN_HEADER, link.token) }.body<WhoamiResponse>()
+
+        // Check
+        val expected = WhoamiResponse("Мама (Phone)")
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posting with a report link EXPECT the report is signed by the member and device`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture(reportCode = null)
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret, memberName = "Мама").token)
+        client.postLinked(link.token, fullReport)
+
+        // Do
+        val actual = client.listReports(fixture.bootstrapSecret).body<ReportsResponse>().reports.map { it.reporter }
+
+        // Check
+        val expected = listOf("Мама (Phone)")
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a report link was used once EXPECT the second report is rejected`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret).token)
+        client.postLinked(link.token, """{"what":"first"}""")
+
+        // Do
+        val actual = client.postLinked(link.token, """{"what":"second"}""").status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN a linked report fails validation EXPECT the link still works`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret).token)
+        client.postLinked(link.token, """{"what":"  "}""")
+
+        // Do
+        val actual = client.postLinked(link.token, """{"what":"x"}""").status
+
+        // Check
+        assertEquals(HttpStatusCode.Created, actual)
+    }
+
+    @Test
+    fun `WHEN a report link is older than 30 minutes EXPECT 403`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret).token)
+        fixture.clock.millis += 30 * 60_000L
+
+        // Do
+        val actual = client.get(ReportPaths.WHOAMI) { header(ReportPaths.TOKEN_HEADER, link.token) }.status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN posting with an unknown report link EXPECT 403`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+
+        // Do
+        val actual = client.postLinked("rl_unknown", fullReport).status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN wrong report links exceed the limit EXPECT 429`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture(reportFailedAttemptsPerHour = 1)
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        client.postLinked("rl_wrong", """{"what":"x"}""")
+
+        // Do
+        val actual = client.postLinked("rl_wrong", """{"what":"y"}""").status
+
+        // Check
+        assertEquals(HttpStatusCode.TooManyRequests, actual)
+    }
+
+    @Test
+    fun `WHEN wrong links exhausted the limit EXPECT a valid link still posts`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture(reportFailedAttemptsPerHour = 1)
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret).token)
+        client.postLinked("rl_wrong", """{"what":"x"}""")
+        client.postLinked("rl_wrong", """{"what":"x"}""")
+
+        // Do
+        val actual = client.postLinked(link.token, """{"what":"y"}""").status
+
+        // Check
+        assertEquals(HttpStatusCode.Created, actual)
+    }
+
+    @Test
+    fun `WHEN a device asks for more links than allowed EXPECT the oldest stops working`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val token = client.createFamily(fixture.bootstrapSecret).token
+        val first = client.reportLink(token)
+        repeat(ReportLinks.MAX_PER_DEVICE) {
+            fixture.clock.millis += 1
+            client.reportLink(token)
+        }
+
+        // Do
+        val actual = client.get(ReportPaths.WHOAMI) { header(ReportPaths.TOKEN_HEADER, first.token) }.status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN a sign-in request is not approved yet EXPECT pending`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val start = client.startLogin()
+
+        // Do
+        val actual = client.get("/v1/reports/login/${start.id}").body<LoginStatusResponse>()
+
+        // Check
+        val expected = LoginStatusResponse(LoginStatusResponse.PENDING)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a device approves a sign-in by code EXPECT the site gets the reporter`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val device = client.createFamily(fixture.bootstrapSecret, memberName = "Мама").token
+        val start = client.startLogin()
+        client.approveLogin(device, ReportLoginApproveRequest(start.code.lowercase()))
+
+        // Do
+        val actual = client.get("/v1/reports/login/${start.id}").body<LoginStatusResponse>().reporter
+
+        // Check
+        val expected = "Мама (Phone)"
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the approved sign-in was already taken EXPECT 404`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val device = client.createFamily(fixture.bootstrapSecret).token
+        val start = client.startLogin()
+        client.approveLogin(device, ReportLoginApproveRequest(start.code))
+        client.get("/v1/reports/login/${start.id}")
+
+        // Do
+        val actual = client.get("/v1/reports/login/${start.id}").status
+
+        // Check
+        assertEquals(HttpStatusCode.NotFound, actual)
+    }
+
+    @Test
+    fun `WHEN approving an unknown code EXPECT 404`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val device = client.createFamily(fixture.bootstrapSecret).token
+        client.startLogin()
+
+        // Do
+        val actual = client.approveLogin(device, ReportLoginApproveRequest("ZZZZZZ")).status
+
+        // Check
+        assertEquals(HttpStatusCode.NotFound, actual)
+    }
+
+    @Test
+    fun `WHEN approving without a device token EXPECT 401`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val start = client.startLogin()
+
+        // Do
+        val actual = client.post(SyncPaths.REPORT_LOGIN_APPROVE) {
+            contentType(ContentType.Application.Json)
+            setBody("""{"code":"${start.code}"}""")
+        }.status
+
+        // Check
+        assertEquals(HttpStatusCode.Unauthorized, actual)
+    }
+
+    @Test
+    fun `WHEN a sign-in request is older than 10 minutes EXPECT approval fails`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val device = client.createFamily(fixture.bootstrapSecret).token
+        val start = client.startLogin()
+        fixture.clock.millis += ReportLogins.TTL_MILLIS
+
+        // Do
+        val actual = client.approveLogin(device, ReportLoginApproveRequest(start.code)).status
+
+        // Check
+        assertEquals(HttpStatusCode.NotFound, actual)
+    }
+
+    @Test
+    fun `WHEN posting with a site session EXPECT the report is signed by the device`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture(reportCode = null)
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val session = client.signIn(client.createFamily(fixture.bootstrapSecret, memberName = "Мама").token)
+        client.postReport(ReportPaths.SESSION_HEADER, session, """{"what":"x"}""")
+        client.postReport(ReportPaths.SESSION_HEADER, session, """{"what":"y"}""")
+
+        // Do
+        val actual = client.listReports(fixture.bootstrapSecret).body<ReportsResponse>().reports.map { it.reporter }
+
+        // Check
+        val expected = listOf("Мама (Phone)", "Мама (Phone)")
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the signed-in device is revoked EXPECT the session stops working`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val member = client.joinFamily(client.createInvite(owner.token).code)
+        val session = client.signIn(member.token)
+        client.delete(SyncPaths.device(member.deviceId)) { bearer(owner.token) }
+
+        // Do
+        val actual = client.get(ReportPaths.WHOAMI) { header(ReportPaths.SESSION_HEADER, session) }.status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN a session is tampered with EXPECT 403`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val session = client.signIn(client.createFamily(fixture.bootstrapSecret).token)
+        val tampered = session.dropLast(2) + if (session.endsWith("AA")) "BB" else "AA"
+
+        // Do
+        val actual = client.get(ReportPaths.WHOAMI) { header(ReportPaths.SESSION_HEADER, tampered) }.status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN a session is older than a day EXPECT whoami renews it`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val session = client.signIn(client.createFamily(fixture.bootstrapSecret).token)
+        fixture.clock.millis += ReportSessions.REFRESH_AFTER_MILLIS + 1
+
+        // Do
+        val renewed = client.get(ReportPaths.WHOAMI) { header(ReportPaths.SESSION_HEADER, session) }.body<WhoamiResponse>().session
+        fixture.clock.millis += ReportSessions.TTL_MILLIS - ReportSessions.REFRESH_AFTER_MILLIS
+        val actual = client.get(ReportPaths.WHOAMI) { header(ReportPaths.SESSION_HEADER, renewed.orEmpty()) }.status
+
+        // Check
+        assertEquals(HttpStatusCode.OK, actual)
+    }
+
+    @Test
+    fun `WHEN a session is older than 90 days EXPECT 403`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val session = client.signIn(client.createFamily(fixture.bootstrapSecret).token)
+        fixture.clock.millis += ReportSessions.TTL_MILLIS
+
+        // Do
+        val actual = client.get(ReportPaths.WHOAMI) { header(ReportPaths.SESSION_HEADER, session) }.status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN two reports race with one link EXPECT exactly one accepted`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret).token)
+
+        // Do
+        val actual = coroutineScope {
+            listOf(
+                async { client.postLinked(link.token, """{"what":"first"}""").status },
+                async { client.postLinked(link.token, """{"what":"second"}""").status },
+            ).awaitAll().map { it.value }.sorted()
+        }
+
+        // Check
+        val expected = listOf(HttpStatusCode.Created.value, HttpStatusCode.Forbidden.value)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the server holds the most links EXPECT no new link`() {
+        // Prepare
+        val links = ReportLinks(TestClock(), TokenGenerator(), maxTotal = 1)
+        links.issue("Мама (Phone)", UUID.randomUUID())
+
+        // Do
+        val actual = links.issue("Папа (Tablet)", UUID.randomUUID())
+
+        // Check
+        val expected: ReportLinkResponse? = null
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the server holds the most sign-in requests EXPECT no new request`() {
+        // Prepare
+        val logins = ReportLogins(TestClock(), maxPending = 1)
+        logins.start()
+
+        // Do
+        val actual = logins.start()
+
+        // Check
+        val expected: ReportLogins.Start? = null
+        assertEquals(expected, actual)
     }
 }

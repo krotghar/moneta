@@ -2,13 +2,16 @@ package app.moneta.server.report
 
 import app.moneta.server.ApiException
 import app.moneta.server.ServerDeps
+import app.moneta.server.auth.AUTH_RATE_LIMIT
+import app.moneta.server.auth.DeviceAuth
 import app.moneta.server.auth.checkBootstrapSecret
-import app.moneta.server.auth.secretMatches
 import app.moneta.server.db.query
 import app.moneta.server.db.update
 import app.moneta.server.millis
 import app.moneta.server.ts
 import app.moneta.sync.protocol.api.ApiErrors
+import app.moneta.sync.protocol.api.ReportLoginApproveRequest
+import app.moneta.sync.protocol.api.SyncPaths
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -31,7 +34,12 @@ object ReportPaths {
     const val REPORTS = "/v1/reports"
     const val SCREENSHOT = "/v1/reports/{id}/screenshots/{n}"
     const val REPORT = "/v1/reports/{id}"
+    const val WHOAMI = "/v1/reports/link/whoami"
+    const val LOGIN = "/v1/reports/login"
+    const val LOGIN_STATUS = "/v1/reports/login/{id}"
     const val CODE_HEADER = "X-Report-Code"
+    const val TOKEN_HEADER = "X-Report-Token"
+    const val SESSION_HEADER = "X-Report-Session"
 }
 
 object ReportLimits {
@@ -71,36 +79,86 @@ data class ReportDto(
 @Serializable
 data class ReportsResponse(val reports: List<ReportDto>)
 
-private class Screenshot(val mime: String, val data: ByteArray)
+/** [session] — продлённый вход, если пришёл вход и его пора продлить. */
+@Serializable
+data class WhoamiResponse(val reporter: String, val session: String? = null)
 
-/** Имя владельца кода из заголовка [ReportPaths.CODE_HEADER]; `null` — кода нет или он неверный. */
-fun reporterOf(call: ApplicationCall, codes: Map<String, String>): String? {
-    val given = call.request.headers[ReportPaths.CODE_HEADER] ?: return null
-    // Проверяются все коды, чтобы время ответа не выдавало, какой совпал.
-    return codes.entries.fold(null as String?) { found, (name, code) -> if (secretMatches(given, code)) name else found }
+@Serializable
+data class LoginStartResponse(val id: String, val code: String, val expiresAt: Long)
+
+@Serializable
+data class LoginStatusResponse(val status: String, val session: String? = null, val reporter: String? = null) {
+    companion object {
+        const val PENDING = "pending"
+        const val APPROVED = "approved"
+    }
 }
 
+private class Screenshot(val mime: String, val data: ByteArray)
+
 /**
- * Форма баг-репорта: приём под личным кодом из `MONETA_REPORT_CODES` (по нему же — кто сообщил), чтение и удаление —
- * под секретом бутстрапа. Кодов нет — все пути отвечают 404.
+ * Форма баг-репорта: приём под личным кодом из `MONETA_REPORT_CODES`, одноразовой ссылкой, которую устройство семьи
+ * берёт под своим токеном, или входом на сайт, подтверждённым из приложения (кто сообщил — по коду или «участник
+ * (устройство)»); чтение и удаление — под секретом бутстрапа.
  */
-fun Route.reportRoutes(deps: ServerDeps) {
+fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess) {
     val db = deps.db
     val config = deps.config
 
-    fun requireEnabled() {
-        if (config.reportCodes.isEmpty()) throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
+    suspend fun requireReporter(call: ApplicationCall): String =
+        access.reporterOf(call) ?: throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
+
+    fun requireReader(call: ApplicationCall) = checkBootstrapSecret(call, config.bootstrapSecret)
+
+    fun tooBusy(): Nothing = throw ApiException(HttpStatusCode.ServiceUnavailable, ApiErrors.RATE_LIMITED)
+
+    post(SyncPaths.REPORT_LINK) {
+        val principal = auth.authenticate(call)
+        val reporter = access.deviceReporter(principal.deviceId) ?: throw ApiException(HttpStatusCode.Unauthorized, ApiErrors.UNAUTHORIZED)
+        call.respond(access.links.issue(reporter, principal.deviceId) ?: tooBusy())
     }
 
-    fun requireReader(call: ApplicationCall) {
-        requireEnabled()
-        checkBootstrapSecret(call, config.bootstrapSecret)
+    rateLimit(AUTH_RATE_LIMIT) {
+        post(ReportPaths.LOGIN) {
+            val start = access.logins.start() ?: tooBusy()
+            call.respond(HttpStatusCode.Created, LoginStartResponse(start.id, start.code, start.expiresAt))
+        }
+
+        post(SyncPaths.REPORT_LOGIN_APPROVE) {
+            val principal = auth.authenticate(call)
+            val request = call.receive<ReportLoginApproveRequest>()
+            if (!access.logins.approve(request.code, principal.deviceId)) {
+                throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
+            }
+            call.respond(HttpStatusCode.NoContent)
+        }
+    }
+
+    get(ReportPaths.LOGIN_STATUS) {
+        val id = call.parameters["id"].orEmpty()
+        val response = when (val poll = access.logins.poll(id)) {
+            ReportLogins.Poll.Pending -> LoginStatusResponse(LoginStatusResponse.PENDING)
+            ReportLogins.Poll.Unknown -> throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
+            is ReportLogins.Poll.Approved -> {
+                val reporter = access.deviceReporter(poll.deviceId) ?: throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
+                LoginStatusResponse(LoginStatusResponse.APPROVED, access.sessions.issue(poll.deviceId), reporter)
+            }
+        }
+        call.respond(response)
     }
 
     rateLimit(REPORT_RATE_LIMIT) {
+        get(ReportPaths.WHOAMI) {
+            val reporter = requireReporter(call)
+            val refreshed = call.request.headers[ReportPaths.SESSION_HEADER]
+                ?.let(access.sessions::verify)
+                ?.takeIf(access.sessions::needsRefresh)
+                ?.let { access.sessions.issue(it.deviceId) }
+            call.respond(WhoamiResponse(reporter, refreshed))
+        }
+
         post(ReportPaths.REPORTS) {
-            requireEnabled()
-            val reporter = reporterOf(call, config.reportCodes) ?: throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
+            val known = requireReporter(call)
             val request = call.receive<CreateReportRequest>()
             val what = request.what.trim().take(ReportLimits.MAX_TEXT)
             if (what.isEmpty()) throw ApiException(HttpStatusCode.BadRequest, ApiErrors.BAD_REQUEST, "Empty description")
@@ -108,6 +166,10 @@ fun Route.reportRoutes(deps: ServerDeps) {
                 throw ApiException(HttpStatusCode.BadRequest, ApiErrors.BAD_REQUEST, "Too many screenshots")
             }
             val screenshots = request.screenshots.map(::decodeScreenshot)
+            // Ссылка гасится до записи: из одновременных отправок по одной ссылке проходит одна.
+            val linkToken = call.request.headers[ReportPaths.TOKEN_HEADER]
+            val reporter = if (linkToken != null) access.links.take(linkToken) else known
+            if (reporter == null) throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
             val id = db.inTx { c ->
                 val id = c.query(
                     "insert into bug_report (created_at, what, steps, app_version, reporter) values (?, ?, ?, ?, ?) returning id",

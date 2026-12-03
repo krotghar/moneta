@@ -9,8 +9,8 @@ import app.moneta.server.rates.ratesRoutes
 import app.moneta.server.auth.secretMatches
 import app.moneta.server.report.REPORT_READ_RATE_LIMIT
 import app.moneta.server.report.REPORT_RATE_LIMIT
+import app.moneta.server.report.ReportAccess
 import app.moneta.server.report.reportRoutes
-import app.moneta.server.report.reporterOf
 import app.moneta.server.sync.SyncService
 import app.moneta.server.sync.syncRoutes
 import app.moneta.sync.protocol.api.ApiError
@@ -54,6 +54,7 @@ fun Application.module(deps: ServerDeps) {
     install(ProtocolVersion)
     install(CallLogging)
     install(RequestBodyLimit) { bodyLimit { BODY_LIMIT_BYTES } }
+    val reportAccess = ReportAccess(deps.db, deps.config.reportCodes, deps.config.bootstrapSecret, deps.clock, deps.tokens)
     install(RateLimit) {
         register(AUTH_RATE_LIMIT) {
             rateLimiter(limit = deps.config.authRateLimitPerMinute, refillPeriod = 1.minutes)
@@ -62,8 +63,8 @@ fun Application.module(deps: ServerDeps) {
         register(REPORT_RATE_LIMIT) {
             rateLimiter(limit = deps.config.reportFailedAttemptsPerHour, refillPeriod = 1.hours)
             requestKey { it.request.origin.remoteAddress }
-            // Считаются только попытки с неверным кодом: защита от перебора, а не от частых отчётов.
-            requestWeight { call, _ -> if (reporterOf(call, deps.config.reportCodes) == null) 1 else 0 }
+            // Считаются только попытки с неверным кодом, ссылкой или входом: защита от перебора, а не от частых отчётов.
+            requestWeight { call, _ -> if (reportAccess.reporterOf(call) == null) 1 else 0 }
         }
         register(REPORT_READ_RATE_LIMIT) {
             rateLimiter(limit = deps.config.authRateLimitPerMinute, refillPeriod = 1.minutes)
@@ -98,7 +99,7 @@ fun Application.module(deps: ServerDeps) {
         authRoutes(deps, auth)
         syncRoutes(auth, SyncService(deps.db, deps.clock))
         ratesRoutes(auth, ratesRepository)
-        reportRoutes(deps)
+        reportRoutes(deps, auth, reportAccess)
     }
 
     val sources = deps.rates

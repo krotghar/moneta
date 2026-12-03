@@ -118,3 +118,52 @@ tasks.matching { it.name == "generateReleaseBuildConfig" }.configureEach {
         if (failed) throw GradleException("syncServerUrl в server.properties должен начинаться с https://")
     }
 }
+
+// App Links: https://<корень домена>/join открывает приложение (мессенджеры не делают ссылками moneta://). Корень —
+// адрес синка без «sync.»; манифест с фильтром собирается в build/ только при https-адресе, в git адреса нет.
+val appLinksHost: String? = builtInServerUrl
+    ?.takeIf { it.startsWith("https://") }
+    ?.removePrefix("https://")
+    ?.substringBefore('/')
+    ?.substringBefore(':')
+    ?.takeIf { it.startsWith("sync.") && it.length > "sync.".length }
+    ?.removePrefix("sync.")
+/** Манифест-наложение с intent-filter App Links; выход задачи — кэш конфигурации и `clean` его не теряют. */
+abstract class AppLinksManifestTask : DefaultTask() {
+    @get:Input
+    abstract val host: Property<String>
+
+    @get:OutputFile
+    abstract val manifest: RegularFileProperty
+
+    @TaskAction
+    fun write() {
+        manifest.get().asFile.writeText(
+            """
+            |<?xml version="1.0" encoding="utf-8"?>
+            |<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            |    <application>
+            |        <activity android:name=".MainActivity" android:exported="true">
+            |            <intent-filter android:autoVerify="true">
+            |                <action android:name="android.intent.action.VIEW" />
+            |                <category android:name="android.intent.category.DEFAULT" />
+            |                <category android:name="android.intent.category.BROWSABLE" />
+            |                <data android:scheme="https" android:host="${host.get()}" android:path="/join" />
+            |            </intent-filter>
+            |        </activity>
+            |    </application>
+            |</manifest>
+            |""".trimMargin(),
+        )
+    }
+}
+
+if (appLinksHost != null) {
+    val appLinksManifest = tasks.register<AppLinksManifestTask>("generateAppLinksManifest") {
+        host.set(appLinksHost)
+        manifest.set(layout.buildDirectory.file("generated/appLinks/AndroidManifest.xml"))
+    }
+    androidComponents {
+        onVariants { variant -> variant.sources.manifests.addGeneratedManifestFile(appLinksManifest, AppLinksManifestTask::manifest) }
+    }
+}

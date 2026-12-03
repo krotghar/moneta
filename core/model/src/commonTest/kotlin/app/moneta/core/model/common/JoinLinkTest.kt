@@ -118,4 +118,64 @@ class JoinLinkTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN an https join link is opened EXPECT the code with the built-in server`() {
+        // Prepare
+        val expected = JoinLink(null, "K7QM2XPA")
+
+        // Do
+        val actual = parseJoinLink("https://example.invalid/join?c=k7qm-2xpa")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an https join link carries a server EXPECT it ignored`() {
+        // Prepare
+        val expected = JoinLink(null, "K7QM2XPA")
+
+        // Do
+        val actual = parseJoinLink("https://example.invalid/join?c=K7QM2XPA&server=https://evil.example.invalid")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an https link has another path EXPECT no join link`() {
+        // Prepare
+        val expected: JoinLink? = null
+
+        // Do
+        val actual = parseJoinLink("https://example.invalid/joinus?c=K7QM2XPA")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the server is on the sync subdomain EXPECT the site at the domain root`() {
+        // Prepare
+        val expected = "https://example.invalid"
+
+        // Do
+        val actual = siteAddress("https://sync.example.invalid/")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the server is plain http EXPECT no site`() {
+        // Prepare
+        val expected: String? = null
+
+        // Do
+        val actual = siteAddress("http://sync.example.invalid")
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

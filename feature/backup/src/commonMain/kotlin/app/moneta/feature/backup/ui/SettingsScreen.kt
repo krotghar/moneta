@@ -10,10 +10,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
@@ -58,6 +62,25 @@ internal fun SettingsScreen(navigator: Navigator) {
     val settings by settingsViewModel.state.collectAsState()
     val updateRow by settingsViewModel.updateRow.collectAsState()
     val syncLine by settingsViewModel.syncLine.collectAsState()
+    val reportAvailable by settingsViewModel.reportAvailable.collectAsState()
+    val reportBusy by settingsViewModel.reportBusy.collectAsState()
+    val signInIdentity by settingsViewModel.signInIdentity.collectAsState()
+    val uriHandler = LocalUriHandler.current
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(settingsViewModel) {
+        settingsViewModel.openUrl.collect { url ->
+            if (runCatching { uriHandler.openUri(url) }.isFailure) snackbar.showSnackbar("Не нашлось браузера, чтобы открыть форму")
+        }
+    }
+    var signInVisible by rememberSaveable { mutableStateOf(false) }
+    val identity = signInIdentity
+    if (signInVisible && identity != null) {
+        ReportSignInDialog(
+            identity = identity,
+            approve = settingsViewModel::approveSignIn,
+            onDismiss = { signInVisible = false },
+        )
+    }
     val timeZone = remember { TimeZone.currentSystemDefault() }
     val today = remember { Clock.System.now().toLocalDateTime(timeZone).date }
     SettingsContent(
@@ -65,6 +88,10 @@ internal fun SettingsScreen(navigator: Navigator) {
         updateRow = updateRow,
         syncLine = syncLine,
         onUpdateRowClick = settingsViewModel::onUpdateRowClick,
+        onReportProblem = if (reportAvailable) settingsViewModel::onReportProblem else null,
+        reportBusy = reportBusy,
+        onSignInToSite = if (reportAvailable && signInIdentity != null) ({ signInVisible = true }) else null,
+        snackbar = snackbar,
         timeZone = timeZone,
         today = today,
         onOpenCategories = { navigator.navigateTo(CategoriesRoute) },
@@ -84,6 +111,10 @@ internal fun SettingsContent(
     updateRow: AppUpdateRow?,
     syncLine: SyncSummaryLine?,
     onUpdateRowClick: () -> Unit,
+    onReportProblem: (() -> Unit)?,
+    reportBusy: Boolean,
+    onSignInToSite: (() -> Unit)?,
+    snackbar: SnackbarHostState,
     timeZone: TimeZone,
     today: LocalDate,
     onOpenCategories: () -> Unit,
@@ -101,6 +132,7 @@ internal fun SettingsContent(
     var themeSheetVisible by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         containerColor = colors.surface,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("Ещё", style = MonetaTheme.typography.headlineSmall) },
@@ -165,9 +197,26 @@ internal fun SettingsContent(
                 subtitle = loaded?.let { themeModeLabel(it.themeMode) },
                 onClick = if (loaded != null) ({ themeSheetVisible = true }) else null,
             )
-            if (updateRow != null) {
+            if (updateRow != null || onReportProblem != null) {
                 SectionCaption("Приложение")
-                UpdateRow(updateRow, onUpdateRowClick)
+                if (updateRow != null) UpdateRow(updateRow, onUpdateRowClick)
+                if (onReportProblem != null) {
+                    SettingsRow(
+                        icon = "bug_report",
+                        title = "Сообщить о проблеме",
+                        subtitle = "Откроется форма в браузере",
+                        onClick = if (reportBusy) null else onReportProblem,
+                        trailing = if (reportBusy) ({ CircularProgressIndicator(Modifier.size(24.dp), color = colors.primary) }) else null,
+                    )
+                }
+                if (onSignInToSite != null) {
+                    SettingsRow(
+                        icon = "login",
+                        title = "Войти на сайт",
+                        subtitle = "Отчёты с компьютера — по коду с сайта",
+                        onClick = onSignInToSite,
+                    )
+                }
             }
         }
     }

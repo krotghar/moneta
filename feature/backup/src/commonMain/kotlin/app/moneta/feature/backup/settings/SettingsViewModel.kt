@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.AppUpdateRow
 import app.moneta.core.model.common.AppUpdates
+import app.moneta.core.model.common.ProblemReports
+import app.moneta.core.model.common.SignInResult
 import app.moneta.core.model.common.SyncSummary
 import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.core.model.money.CurrencyCode
@@ -21,6 +23,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -42,6 +49,7 @@ class SettingsViewModel(
     clock: Clock,
     private val appUpdates: AppUpdates = AppUpdates.None,
     syncSummary: SyncSummary = SyncSummary.None,
+    private val problemReports: ProblemReports = ProblemReports.None,
 ) : ViewModel() {
 
     private val ratesUpdatedAt: Flow<Instant?> = tracked.observe().flatMapLatest { currencies ->
@@ -86,6 +94,39 @@ class SettingsViewModel(
         syncSummary.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     fun onUpdateRowClick() = appUpdates.onRowClick()
+
+    /** Whether «Сообщить о проблеме» is shown: there is a form next to the server. */
+    val reportAvailable: StateFlow<Boolean> =
+        flow { emit(problemReports.isAvailable()) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
+    // No replay: an address found after the user left the screen is dropped, not opened on return.
+    private val _openUrl = MutableSharedFlow<String>()
+
+    /** Addresses for the screen to open in the browser. */
+    val openUrl: Flow<String> = _openUrl.asSharedFlow()
+
+    private val _reportBusy = MutableStateFlow(false)
+
+    /** The form address is being prepared (the device asks the server for a signed link). */
+    val reportBusy: StateFlow<Boolean> = _reportBusy.asStateFlow()
+
+    fun onReportProblem() {
+        if (_reportBusy.value) return
+        _reportBusy.value = true
+        viewModelScope.launch {
+            try {
+                problemReports.formUrl()?.let { _openUrl.emit(it) }
+            } finally {
+                _reportBusy.value = false
+            }
+        }
+    }
+
+    /** «Member (device)» for «Войти на сайт»; `null` — the row is hidden (not in a family). */
+    val signInIdentity: StateFlow<String?> =
+        flow { emit(problemReports.identity()) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    suspend fun approveSignIn(code: String): SignInResult = problemReports.approveSignIn(code)
 
     /** Saves the main currency; ignored once it is set. */
     fun setMainCurrency(currency: CurrencyCode) {

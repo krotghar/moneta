@@ -30,24 +30,34 @@
 		file_server
 	}
 
+	# /join — страница приглашения (join.html); /.well-known/assetlinks.json — App Links для приложения.
 	handle {
 		root * /srv/www
+		try_files {path} {path}.html
 		file_server
 	}
 }
 
-# Форма баг-репорта: статика из /srv/issue, из API наружу — только приём отчёта.
+# Форма баг-репорта: статика из /srv/issue, из API наружу — только то, что нужно странице: приём отчёта, «кто
+# отправляет» и вход на сайт через приложение (подтверждает его приложение через основной домен).
 {$MONETA_ISSUE_DOMAIN:issue.localhost} {
 	encode gzip
 	request_body {
 		max_size 8MB
 	}
 
-	@report {
+	@api {
 		method POST
-		path /v1/reports
+		path /v1/reports /v1/reports/login
 	}
-	handle @report {
+	@apiRead {
+		method GET
+		path /v1/reports/link/whoami /v1/reports/login/*
+	}
+	handle @api {
+		reverse_proxy server:8080
+	}
+	handle @apiRead {
 		reverse_proxy server:8080
 	}
 

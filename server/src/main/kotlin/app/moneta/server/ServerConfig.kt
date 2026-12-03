@@ -12,7 +12,7 @@ data class ServerConfig(
     val ratesEnabled: Boolean = true,
     val inviteTtlHours: Long = 24,
     val authRateLimitPerMinute: Int = 10,
-    /** Личные коды формы баг-репорта: имя → код. Пусто — приём и чтение отчётов выключены (404). */
+    /** Личные коды формы баг-репорта: имя → код. Пусто — отправить можно только по ссылке из приложения. */
     val reportCodes: Map<String, String> = emptyMap(),
     /** Попыток с неверным кодом с одного IP в час; с верным кодом отправки не ограничены. */
     val reportFailedAttemptsPerHour: Int = 10,
