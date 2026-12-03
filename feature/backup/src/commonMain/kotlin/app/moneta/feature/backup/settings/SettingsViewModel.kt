@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.AppUpdateRow
 import app.moneta.core.model.common.AppUpdates
+import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.SyncSummary
 import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.core.model.money.CurrencyCode
@@ -16,12 +17,16 @@ import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.rates.RatesCalendar
 import app.moneta.core.rates.TrackedCurrencies
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -42,6 +47,7 @@ class SettingsViewModel(
     clock: Clock,
     private val appUpdates: AppUpdates = AppUpdates.None,
     syncSummary: SyncSummary = SyncSummary.None,
+    private val problemReports: ProblemReports = ProblemReports.None,
 ) : ViewModel() {
 
     private val ratesUpdatedAt: Flow<Instant?> = tracked.observe().flatMapLatest { currencies ->
@@ -86,6 +92,22 @@ class SettingsViewModel(
         syncSummary.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     fun onUpdateRowClick() = appUpdates.onRowClick()
+
+    /** Whether «Сообщить о проблеме» is shown: there is a form next to the server. */
+    val reportAvailable: StateFlow<Boolean> =
+        flow { emit(problemReports.isAvailable()) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
+    private val _openUrl = Channel<String>(Channel.BUFFERED)
+
+    /** Addresses for the screen to open in the browser. */
+    val openUrl: Flow<String> = _openUrl.receiveAsFlow()
+
+    private var reportJob: Job? = null
+
+    fun onReportProblem() {
+        if (reportJob?.isActive == true) return
+        reportJob = viewModelScope.launch { problemReports.formUrl()?.let { _openUrl.send(it) } }
+    }
 
     /** Saves the main currency; ignored once it is set. */
     fun setMainCurrency(currency: CurrencyCode) {

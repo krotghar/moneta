@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
@@ -58,6 +60,11 @@ internal fun SettingsScreen(navigator: Navigator) {
     val settings by settingsViewModel.state.collectAsState()
     val updateRow by settingsViewModel.updateRow.collectAsState()
     val syncLine by settingsViewModel.syncLine.collectAsState()
+    val reportAvailable by settingsViewModel.reportAvailable.collectAsState()
+    val uriHandler = LocalUriHandler.current
+    LaunchedEffect(settingsViewModel) {
+        settingsViewModel.openUrl.collect { url -> runCatching { uriHandler.openUri(url) } }
+    }
     val timeZone = remember { TimeZone.currentSystemDefault() }
     val today = remember { Clock.System.now().toLocalDateTime(timeZone).date }
     SettingsContent(
@@ -65,6 +72,7 @@ internal fun SettingsScreen(navigator: Navigator) {
         updateRow = updateRow,
         syncLine = syncLine,
         onUpdateRowClick = settingsViewModel::onUpdateRowClick,
+        onReportProblem = if (reportAvailable) settingsViewModel::onReportProblem else null,
         timeZone = timeZone,
         today = today,
         onOpenCategories = { navigator.navigateTo(CategoriesRoute) },
@@ -84,6 +92,7 @@ internal fun SettingsContent(
     updateRow: AppUpdateRow?,
     syncLine: SyncSummaryLine?,
     onUpdateRowClick: () -> Unit,
+    onReportProblem: (() -> Unit)?,
     timeZone: TimeZone,
     today: LocalDate,
     onOpenCategories: () -> Unit,
@@ -165,9 +174,17 @@ internal fun SettingsContent(
                 subtitle = loaded?.let { themeModeLabel(it.themeMode) },
                 onClick = if (loaded != null) ({ themeSheetVisible = true }) else null,
             )
-            if (updateRow != null) {
+            if (updateRow != null || onReportProblem != null) {
                 SectionCaption("Приложение")
-                UpdateRow(updateRow, onUpdateRowClick)
+                if (updateRow != null) UpdateRow(updateRow, onUpdateRowClick)
+                if (onReportProblem != null) {
+                    SettingsRow(
+                        icon = "bug_report",
+                        title = "Сообщить о проблеме",
+                        subtitle = "Откроется форма в браузере",
+                        onClick = onReportProblem,
+                    )
+                }
             }
         }
     }

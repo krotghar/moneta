@@ -36,7 +36,7 @@
 	}
 }
 
-# Форма баг-репорта: статика из /srv/issue, из API наружу — только приём отчёта.
+# Форма баг-репорта: статика из /srv/issue, из API наружу — только приём отчёта и «кто отправляет» по ссылке.
 {$MONETA_ISSUE_DOMAIN:issue.localhost} {
 	encode gzip
 	request_body {
@@ -48,6 +48,14 @@
 		path /v1/reports
 	}
 	handle @report {
+		reverse_proxy server:8080
+	}
+
+	@whoami {
+		method GET
+		path /v1/reports/link/whoami
+	}
+	handle @whoami {
 		reverse_proxy server:8080
 	}
 

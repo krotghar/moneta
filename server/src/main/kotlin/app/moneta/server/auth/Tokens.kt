@@ -18,6 +18,12 @@ class TokenGenerator(private val random: Random = SecureRandom()) {
         return "mt_" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 
+    /** `rl_` + base64url(32 случайных байта) — ссылка на форму баг-репорта. */
+    fun reportLinkToken(): String {
+        val bytes = ByteArray(TOKEN_BYTES).also(random::nextBytes)
+        return "rl_" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
     /** 8 символов Crockford base32 (без `I L O U`), показ `XXXX-XXXX`. */
     fun inviteCode(): String {
         val raw = CharArray(CODE_LENGTH) { ALPHABET[random.nextInt(ALPHABET.length)] }

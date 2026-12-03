@@ -2,6 +2,7 @@ package app.moneta.server.report
 
 import app.moneta.server.ApiException
 import app.moneta.server.ServerDeps
+import app.moneta.server.auth.DeviceAuth
 import app.moneta.server.auth.checkBootstrapSecret
 import app.moneta.server.auth.secretMatches
 import app.moneta.server.db.query
@@ -9,6 +10,7 @@ import app.moneta.server.db.update
 import app.moneta.server.millis
 import app.moneta.server.ts
 import app.moneta.sync.protocol.api.ApiErrors
+import app.moneta.sync.protocol.api.SyncPaths
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -31,7 +33,9 @@ object ReportPaths {
     const val REPORTS = "/v1/reports"
     const val SCREENSHOT = "/v1/reports/{id}/screenshots/{n}"
     const val REPORT = "/v1/reports/{id}"
+    const val WHOAMI = "/v1/reports/link/whoami"
     const val CODE_HEADER = "X-Report-Code"
+    const val TOKEN_HEADER = "X-Report-Token"
 }
 
 object ReportLimits {
@@ -71,36 +75,54 @@ data class ReportDto(
 @Serializable
 data class ReportsResponse(val reports: List<ReportDto>)
 
+@Serializable
+data class WhoamiResponse(val reporter: String)
+
 private class Screenshot(val mime: String, val data: ByteArray)
 
-/** Имя владельца кода из заголовка [ReportPaths.CODE_HEADER]; `null` — кода нет или он неверный. */
-fun reporterOf(call: ApplicationCall, codes: Map<String, String>): String? {
+/**
+ * Кто отправляет: владелец личного кода ([ReportPaths.CODE_HEADER]) или устройство семьи по ссылке из приложения
+ * ([ReportPaths.TOKEN_HEADER]); `null` — ни того, ни другого или они неверные.
+ */
+fun reporterOf(call: ApplicationCall, codes: Map<String, String>, links: ReportLinks): String? {
+    call.request.headers[ReportPaths.TOKEN_HEADER]?.let { return links.reporterOf(it) }
     val given = call.request.headers[ReportPaths.CODE_HEADER] ?: return null
     // Проверяются все коды, чтобы время ответа не выдавало, какой совпал.
     return codes.entries.fold(null as String?) { found, (name, code) -> if (secretMatches(given, code)) name else found }
 }
 
 /**
- * Форма баг-репорта: приём под личным кодом из `MONETA_REPORT_CODES` (по нему же — кто сообщил), чтение и удаление —
- * под секретом бутстрапа. Кодов нет — все пути отвечают 404.
+ * Форма баг-репорта: приём под личным кодом из `MONETA_REPORT_CODES` или одноразовой ссылкой, которую устройство семьи
+ * берёт под своим токеном (кто сообщил — по коду или по участнику и устройству); чтение и удаление — под секретом
+ * бутстрапа.
  */
-fun Route.reportRoutes(deps: ServerDeps) {
+fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, links: ReportLinks) {
     val db = deps.db
     val config = deps.config
 
-    fun requireEnabled() {
-        if (config.reportCodes.isEmpty()) throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
-    }
+    fun requireReporter(call: ApplicationCall): String =
+        reporterOf(call, config.reportCodes, links) ?: throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
 
-    fun requireReader(call: ApplicationCall) {
-        requireEnabled()
-        checkBootstrapSecret(call, config.bootstrapSecret)
+    fun requireReader(call: ApplicationCall) = checkBootstrapSecret(call, config.bootstrapSecret)
+
+    post(SyncPaths.REPORT_LINK) {
+        val principal = auth.authenticate(call)
+        val reporter = db.inTx { c ->
+            c.query(
+                "select m.name, d.name from device d join member m on m.id = d.member_id where d.id = ?",
+                principal.deviceId,
+            ) { "${it.getString(1)} (${it.getString(2)})" }.single()
+        }
+        call.respond(links.issue(reporter))
     }
 
     rateLimit(REPORT_RATE_LIMIT) {
+        get(ReportPaths.WHOAMI) {
+            call.respond(WhoamiResponse(requireReporter(call)))
+        }
+
         post(ReportPaths.REPORTS) {
-            requireEnabled()
-            val reporter = reporterOf(call, config.reportCodes) ?: throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
+            val reporter = requireReporter(call)
             val request = call.receive<CreateReportRequest>()
             val what = request.what.trim().take(ReportLimits.MAX_TEXT)
             if (what.isEmpty()) throw ApiException(HttpStatusCode.BadRequest, ApiErrors.BAD_REQUEST, "Empty description")
@@ -122,6 +144,7 @@ fun Route.reportRoutes(deps: ServerDeps) {
                 }
                 id
             }
+            call.request.headers[ReportPaths.TOKEN_HEADER]?.let(links::consume)
             call.respond(HttpStatusCode.Created, CreateReportResponse(id))
         }
     }

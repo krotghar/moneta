@@ -14,6 +14,7 @@ import app.moneta.sync.protocol.api.SyncHeaders
 import app.moneta.sync.protocol.api.SyncJson
 import app.moneta.sync.protocol.api.SyncLimits
 import app.moneta.sync.protocol.api.SyncPaths
+import app.moneta.sync.protocol.api.ReportLinkResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
@@ -49,6 +50,7 @@ interface SyncApi {
     suspend fun push(server: String, token: String, request: PushRequest): PushResponse
     suspend fun pull(server: String, token: String, after: Long, limit: Int): PullResponse
     suspend fun rates(server: String, token: String, after: Long, limit: Int): RatesResponse
+    suspend fun reportLink(server: String, token: String): ReportLinkResponse
 }
 
 class KtorSyncApi(private val http: HttpClient) : SyncApi {
@@ -102,6 +104,10 @@ class KtorSyncApi(private val http: HttpClient) : SyncApi {
             parameter("after", after)
             parameter("limit", limit)
         }
+    }
+
+    override suspend fun reportLink(server: String, token: String) = call(ReportLinkResponse.serializer()) {
+        http.post(server + SyncPaths.REPORT_LINK) { common(token) }
     }
 
     private fun HttpRequestBuilder.common(token: String?) {

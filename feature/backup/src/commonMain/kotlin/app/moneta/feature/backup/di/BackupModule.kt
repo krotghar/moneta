@@ -2,6 +2,7 @@ package app.moneta.feature.backup.di
 
 import app.moneta.core.model.common.AppUpdates
 import app.moneta.core.model.common.FamilyMembership
+import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.SyncSummary
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.feature.backup.BackupOperations
@@ -27,6 +28,7 @@ val backupModule: Module = module {
             get(), get(), get(), get(), get(), get(), get(), get(),
             getOrNull() ?: AppUpdates.None,
             getOrNull() ?: SyncSummary.None,
+            getOrNull() ?: ProblemReports.None,
         )
     }
 }

@@ -5,6 +5,9 @@ import app.moneta.server.report.ReportDto
 import app.moneta.server.report.ReportPaths
 import app.moneta.server.report.ReportsResponse
 import app.moneta.server.report.ScreenshotDto
+import app.moneta.server.report.WhoamiResponse
+import app.moneta.sync.protocol.api.ReportLinkResponse
+import app.moneta.sync.protocol.api.SyncPaths
 import app.moneta.sync.protocol.api.SyncHeaders
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -38,13 +41,22 @@ private suspend fun HttpClient.postReport(code: String, body: String): HttpRespo
     setBody(body)
 }
 
+private suspend fun HttpClient.postLinked(token: String, body: String): HttpResponse = post(ReportPaths.REPORTS) {
+    header(ReportPaths.TOKEN_HEADER, token)
+    contentType(ContentType.Application.Json)
+    setBody(body)
+}
+
+private suspend fun HttpClient.reportLink(deviceToken: String): ReportLinkResponse =
+    post(SyncPaths.REPORT_LINK) { bearer(deviceToken) }.body()
+
 private suspend fun HttpClient.listReports(secret: String, since: Long? = null): HttpResponse =
     get(ReportPaths.REPORTS + (since?.let { "?since=$it" } ?: "")) { header(SyncHeaders.BOOTSTRAP_SECRET, secret) }
 
 class ReportRoutesTest {
 
     @Test
-    fun `WHEN report codes are not configured EXPECT 404`() = testApplication {
+    fun `WHEN report codes are not configured EXPECT an empty code is rejected`() = testApplication {
         // Prepare
         val fixture = ServerFixture(reportCode = null)
         application { module(fixture.deps) }
@@ -54,7 +66,7 @@ class ReportRoutesTest {
         val actual = client.postReport("", fullReport).status
 
         // Check
-        assertEquals(HttpStatusCode.NotFound, actual)
+        assertEquals(HttpStatusCode.Forbidden, actual)
     }
 
     @Test
@@ -215,9 +227,9 @@ class ReportRoutesTest {
     }
 
     @Test
-    fun `WHEN report codes are not configured EXPECT reading is 404 too`() = testApplication {
+    fun `WHEN bootstrap secret is not configured EXPECT reading is 404`() = testApplication {
         // Prepare
-        val fixture = ServerFixture(reportCode = null)
+        val fixture = ServerFixture(bootstrapSecret = "")
         application { module(fixture.deps) }
         val client = jsonClient()
 
@@ -308,5 +320,114 @@ class ReportRoutesTest {
 
         // Check
         assertEquals(HttpStatusCode.NotFound, actual)
+    }
+
+    @Test
+    fun `WHEN requesting a report link without a device token EXPECT 401`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+
+        // Do
+        val actual = client.post(SyncPaths.REPORT_LINK).status
+
+        // Check
+        assertEquals(HttpStatusCode.Unauthorized, actual)
+    }
+
+    @Test
+    fun `WHEN asking whoami with a report link EXPECT member and device names`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret, memberName = "Мама").token)
+
+        // Do
+        val actual = client.get(ReportPaths.WHOAMI) { header(ReportPaths.TOKEN_HEADER, link.token) }.body<WhoamiResponse>()
+
+        // Check
+        val expected = WhoamiResponse("Мама (Phone)")
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posting with a report link EXPECT the report is signed by the member and device`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture(reportCode = null)
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret, memberName = "Мама").token)
+        client.postLinked(link.token, fullReport)
+
+        // Do
+        val actual = client.listReports(fixture.bootstrapSecret).body<ReportsResponse>().reports.map { it.reporter }
+
+        // Check
+        val expected = listOf("Мама (Phone)")
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a report link was used once EXPECT the second report is rejected`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret).token)
+        client.postLinked(link.token, """{"what":"first"}""")
+
+        // Do
+        val actual = client.postLinked(link.token, """{"what":"second"}""").status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN a linked report fails validation EXPECT the link still works`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret).token)
+        client.postLinked(link.token, """{"what":"  "}""")
+
+        // Do
+        val actual = client.postLinked(link.token, """{"what":"x"}""").status
+
+        // Check
+        assertEquals(HttpStatusCode.Created, actual)
+    }
+
+    @Test
+    fun `WHEN a report link is older than 30 minutes EXPECT 403`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret).token)
+        fixture.clock.millis += 30 * 60_000L
+
+        // Do
+        val actual = client.get(ReportPaths.WHOAMI) { header(ReportPaths.TOKEN_HEADER, link.token) }.status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN posting with an unknown report link EXPECT 403`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+
+        // Do
+        val actual = client.postLinked("rl_unknown", fullReport).status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
     }
 }

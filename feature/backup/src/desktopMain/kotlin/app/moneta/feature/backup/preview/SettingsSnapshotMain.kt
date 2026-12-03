@@ -93,6 +93,7 @@ private fun SettingsSample(
         updateRow = updateRow,
         syncLine = syncLine,
         onUpdateRowClick = {},
+        onReportProblem = {},
         timeZone = timeZone,
         today = today,
         onOpenCategories = {},

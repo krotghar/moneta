@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import app.moneta.core.model.common.AppUpdates
+import app.moneta.core.model.common.AppVersion
+import app.moneta.feature.update.UpdatePlatform
 import kotlinx.datetime.TimeZone
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
@@ -45,6 +47,10 @@ val updateModule: Module = module {
             get(),
             get(updateScope),
         )
+    }
+    single<AppVersion> {
+        val platform = get<UpdatePlatform>()
+        AppVersion { platform.currentVersionName() }
     }
     single<AppUpdates> { ControllerAppUpdates(get(), get(), get(), { TimeZone.currentSystemDefault() }) }
 }

@@ -18,6 +18,7 @@ import app.moneta.sync.protocol.api.Role
 import app.moneta.sync.protocol.api.SessionResponse
 import app.moneta.sync.protocol.api.SyncJson
 import app.moneta.sync.protocol.api.SyncLimits
+import app.moneta.sync.protocol.api.ReportLinkResponse
 import app.moneta.sync.protocol.merge.SyncRecord
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -155,6 +156,10 @@ class SyncEngine(
     }
 
     suspend fun createInvite(): CreateInviteResponse = authorized { url, token -> api.createInvite(url, token) }
+
+    /** One-time link to the bug-report form signed by this device; `null` outside a family. */
+    suspend fun reportLink(): ReportLinkResponse? =
+        if (isActive()) authorized { url, token -> api.reportLink(url, token) } else null
 
     /** Owner revokes any device of the family. */
     suspend fun revokeDevice(deviceId: String) {

@@ -13,6 +13,7 @@ import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.ExternalRef
+import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
@@ -178,6 +179,13 @@ class SettingsViewModelTest {
     }
     private val clock = object : Clock {
         override fun now() = Instant.fromEpochMilliseconds(1_700_000_000_000)
+    }
+
+    private val formUrl = "https://issue.example.invalid/#t=rl_test"
+    private val problemReports = object : ProblemReports {
+        override suspend fun isAvailable(): Boolean = true
+
+        override suspend fun formUrl(): String = formUrl
     }
 
     @BeforeTest
@@ -401,5 +409,41 @@ class SettingsViewModelTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN reporting a problem EXPECT the form url to open`() = runTest {
+        // Prepare
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            problemReports = problemReports,
+        )
+        val opened = mutableListOf<String>()
+        backgroundScope.launch { viewModel.openUrl.collect { opened += it } }
+
+        // Do
+        viewModel.onReportProblem()
+        advanceUntilIdle()
+
+        // Check
+        val expected = listOf(formUrl)
+        assertEquals(expected, opened)
+    }
+
+    @Test
+    fun `WHEN a form exists EXPECT the report row available`() = runTest {
+        // Prepare
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            problemReports = problemReports,
+        )
+        backgroundScope.launch { viewModel.reportAvailable.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.reportAvailable.value
+
+        // Check
+        assertEquals(true, actual)
     }
 }
