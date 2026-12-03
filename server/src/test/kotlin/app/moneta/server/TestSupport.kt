@@ -49,6 +49,10 @@ class ServerFixture(
     val rates: RatesSources? = null,
     val bootstrapSecret: String = UUID.randomUUID().toString(),
     rateLimitPerMinute: Int = 1_000,
+    /** `null` — форма баг-репорта выключена. */
+    val reportCode: String? = UUID.randomUUID().toString(),
+    val reporterName: String = "Мама",
+    reportFailedAttemptsPerHour: Int = 1_000,
 ) {
     val clock = TestClock()
     val db = Db(TestDatabase.create())
@@ -59,6 +63,8 @@ class ServerFixture(
         bootstrapSecret = bootstrapSecret,
         ratesEnabled = false,
         authRateLimitPerMinute = rateLimitPerMinute,
+        reportCodes = reportCode?.let { mapOf(reporterName to it) }.orEmpty(),
+        reportFailedAttemptsPerHour = reportFailedAttemptsPerHour,
     )
     val deps = ServerDeps(db, clock, config, rates, TokenGenerator(java.util.Random(1)))
 }

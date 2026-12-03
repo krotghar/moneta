@@ -35,3 +35,24 @@
 		file_server
 	}
 }
+
+# Форма баг-репорта: статика из /srv/issue, из API наружу — только приём отчёта.
+{$MONETA_ISSUE_DOMAIN:issue.localhost} {
+	encode gzip
+	request_body {
+		max_size 8MB
+	}
+
+	@report {
+		method POST
+		path /v1/reports
+	}
+	handle @report {
+		reverse_proxy server:8080
+	}
+
+	handle {
+		root * /srv/issue
+		file_server
+	}
+}

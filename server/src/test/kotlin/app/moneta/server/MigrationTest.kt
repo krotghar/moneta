@@ -12,7 +12,8 @@ class MigrationTest {
         // Prepare
         val db = Db(TestDatabase.create())
         val expected = listOf(
-            "bank_rate", "device", "family", "invite", "member", "official_rate", "sync_change", "sync_clamped", "sync_record",
+            "bank_rate", "bug_report", "bug_report_screenshot", "device", "family", "invite", "member", "official_rate",
+            "sync_change", "sync_clamped", "sync_record",
         )
 
         // Do
@@ -36,7 +37,7 @@ class MigrationTest {
 
         // Check
         val actual = Db(dataSource).tx { c -> c.query("select count(*) from flyway_schema_history") { it.getLong(1) }.single() }
-        val expected = 1L
+        val expected = 2L
         assertEquals(expected, actual)
     }
 }

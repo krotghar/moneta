@@ -12,6 +12,10 @@ data class ServerConfig(
     val ratesEnabled: Boolean = true,
     val inviteTtlHours: Long = 24,
     val authRateLimitPerMinute: Int = 10,
+    /** Личные коды формы баг-репорта: имя → код. Пусто — приём и чтение отчётов выключены (404). */
+    val reportCodes: Map<String, String> = emptyMap(),
+    /** Попыток с неверным кодом с одного IP в час; с верным кодом отправки не ограничены. */
+    val reportFailedAttemptsPerHour: Int = 10,
 ) {
     // Секрет в логи не попадает.
     override fun toString(): String = "ServerConfig(dbUrl=$dbUrl, dbUser=$dbUser, port=$port, ratesEnabled=$ratesEnabled)"
@@ -33,7 +37,25 @@ data class ServerConfig(
                 ratesEnabled = env["MONETA_RATES_ENABLED"]?.lowercase() != "false",
                 inviteTtlHours = number("MONETA_INVITE_TTL_HOURS", 24),
                 authRateLimitPerMinute = number("MONETA_AUTH_RATE_LIMIT_PER_MINUTE", 10).toInt(),
+                reportCodes = parseReportCodes(env["MONETA_REPORT_CODES"].orEmpty()),
+                reportFailedAttemptsPerHour = number("MONETA_REPORT_FAILED_ATTEMPTS_PER_HOUR", 10).toInt(),
             )
         }
     }
+}
+
+private const val MIN_REPORT_CODE_LENGTH = 8
+
+/** `Имя=код,Имя=код`; код не короче [MIN_REPORT_CODE_LENGTH] и не повторяется. */
+internal fun parseReportCodes(text: String): Map<String, String> {
+    val codes = linkedMapOf<String, String>()
+    text.split(',').map(String::trim).filter(String::isNotEmpty).forEach { entry ->
+        val name = entry.substringBefore('=', "").trim()
+        val code = entry.substringAfter('=', "").trim()
+        if (name.isEmpty() || code.length < MIN_REPORT_CODE_LENGTH || name in codes || code in codes.values) {
+            throw ConfigException("MONETA_REPORT_CODES must be 'Name=code,...' with unique names and codes of $MIN_REPORT_CODE_LENGTH+ chars")
+        }
+        codes[name] = code
+    }
+    return codes
 }

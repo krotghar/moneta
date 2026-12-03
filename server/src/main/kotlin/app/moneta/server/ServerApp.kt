@@ -6,6 +6,11 @@ import app.moneta.server.auth.authRoutes
 import app.moneta.server.rates.RatesJob
 import app.moneta.server.rates.RatesRepository
 import app.moneta.server.rates.ratesRoutes
+import app.moneta.server.auth.secretMatches
+import app.moneta.server.report.REPORT_READ_RATE_LIMIT
+import app.moneta.server.report.REPORT_RATE_LIMIT
+import app.moneta.server.report.reportRoutes
+import app.moneta.server.report.reporterOf
 import app.moneta.server.sync.SyncService
 import app.moneta.server.sync.syncRoutes
 import app.moneta.sync.protocol.api.ApiError
@@ -54,6 +59,20 @@ fun Application.module(deps: ServerDeps) {
             rateLimiter(limit = deps.config.authRateLimitPerMinute, refillPeriod = 1.minutes)
             requestKey { it.request.origin.remoteAddress }
         }
+        register(REPORT_RATE_LIMIT) {
+            rateLimiter(limit = deps.config.reportFailedAttemptsPerHour, refillPeriod = 1.hours)
+            requestKey { it.request.origin.remoteAddress }
+            // Считаются только попытки с неверным кодом: защита от перебора, а не от частых отчётов.
+            requestWeight { call, _ -> if (reporterOf(call, deps.config.reportCodes) == null) 1 else 0 }
+        }
+        register(REPORT_READ_RATE_LIMIT) {
+            rateLimiter(limit = deps.config.authRateLimitPerMinute, refillPeriod = 1.minutes)
+            requestKey { it.request.origin.remoteAddress }
+            // Как у формы: считаются только попытки с неверным секретом, скрипт менеджера качает без лимита.
+            requestWeight { call, _ ->
+                if (secretMatches(call.request.headers[SyncHeaders.BOOTSTRAP_SECRET].orEmpty(), deps.config.bootstrapSecret)) 0 else 1
+            }
+        }
     }
     install(StatusPages) {
         status(HttpStatusCode.TooManyRequests) { call, status -> call.respond(status, ApiError(ApiErrors.RATE_LIMITED)) }
@@ -79,6 +98,7 @@ fun Application.module(deps: ServerDeps) {
         authRoutes(deps, auth)
         syncRoutes(auth, SyncService(deps.db, deps.clock))
         ratesRoutes(auth, ratesRepository)
+        reportRoutes(deps)
     }
 
     val sources = deps.rates
