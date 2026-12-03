@@ -36,6 +36,18 @@ val AUTH_RATE_LIMIT = RateLimitName("auth")
 
 private const val MAX_NAME_LENGTH = 200
 
+/** 404, если секрет не задан; 403, если заголовок не совпал. */
+fun checkBootstrapSecret(call: ApplicationCall, configured: String) {
+    if (configured.isEmpty()) throw ApiException(HttpStatusCode.NotFound, ApiErrors.BOOTSTRAP_DISABLED)
+    if (!secretMatches(call.request.headers[SyncHeaders.BOOTSTRAP_SECRET].orEmpty(), configured)) {
+        throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
+    }
+}
+
+// Сравнение хешей: время не зависит от длины секрета.
+fun secretMatches(given: String, configured: String): Boolean =
+    MessageDigest.isEqual(TokenHasher.hash(given), TokenHasher.hash(configured))
+
 fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
     val db = deps.db
     val clock = deps.clock
@@ -45,16 +57,6 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
         val name = value.trim()
         if (name.isEmpty() || name.length > MAX_NAME_LENGTH) throw ApiException(HttpStatusCode.BadRequest, ApiErrors.BAD_REQUEST, "Invalid name")
         return name
-    }
-
-    fun checkBootstrapSecret(call: ApplicationCall) {
-        val configured = deps.config.bootstrapSecret
-        if (configured.isEmpty()) throw ApiException(HttpStatusCode.NotFound, ApiErrors.BOOTSTRAP_DISABLED)
-        val given = call.request.headers[SyncHeaders.BOOTSTRAP_SECRET].orEmpty()
-        // Сравнение хешей: время не зависит от длины секрета.
-        if (!MessageDigest.isEqual(TokenHasher.hash(given), TokenHasher.hash(configured))) {
-            throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
-        }
     }
 
     /** Создаёт устройство участника и возвращает сессию с открытым токеном (в БД — только хеш). */
@@ -83,7 +85,7 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
 
     rateLimit(AUTH_RATE_LIMIT) {
         post(SyncPaths.FAMILIES) {
-            checkBootstrapSecret(call)
+            checkBootstrapSecret(call, deps.config.bootstrapSecret)
             val request = call.receive<CreateFamilyRequest>()
             val familyName = requireName(request.familyName)
             val memberName = requireName(request.memberName)
@@ -150,7 +152,7 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
         }
 
         post(SyncPaths.OWNER_INVITES) {
-            checkBootstrapSecret(call)
+            checkBootstrapSecret(call, deps.config.bootstrapSecret)
             val familyId = parseUuid(call.parameters["familyId"]) ?: throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
             val response = db.inTx { c ->
                 val familyExists = c.query("select 1 from family where id = ?", familyId) { 1 }.isNotEmpty()

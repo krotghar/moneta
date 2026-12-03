@@ -38,6 +38,7 @@ services:
     environment:
       MONETA_DOMAIN: ${MONETA_DOMAIN:-localhost}
       MONETA_SITE_DOMAIN: ${MONETA_SITE_DOMAIN:-site.localhost}
+      MONETA_ISSUE_DOMAIN: ${MONETA_ISSUE_DOMAIN:-issue.localhost}
     ports:
       - "80:80"
       - "443:443"
@@ -47,6 +48,7 @@ services:
       - caddy_config:/config
       - ${MONETA_UPDATES_DIR:-../updates}:/srv/updates:ro
       - ${MONETA_WWW_DIR:-../www}:/srv/www:ro
+      - ${MONETA_ISSUE_DIR:-../issue}:/srv/issue:ro
 
 volumes:
   pgdata:

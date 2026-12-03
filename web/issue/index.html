@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>moneta. — сообщить о проблеме</title>
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='24' fill='%231E6A5A'/%3E%3Cpath d='M32.88 69.84V48.72a7.92 7.92 0 0 1 15.84 0V69.84M48.72 48.72a7.92 7.92 0 0 1 15.84 0V69.84' fill='none' stroke='%23F6FAF7' stroke-width='7.04' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='73.36' cy='39.92' r='5.28' fill='%23FFB68A'/%3E%3C/svg%3E">
+<style>
+@font-face { font-family: Onest; font-weight: 400; font-display: swap; src: url(fonts/onest_regular.ttf) format("truetype"); }
+@font-face { font-family: Onest; font-weight: 600; font-display: swap; src: url(fonts/onest_semibold.ttf) format("truetype"); }
+:root {
+  --primary: #1E6A5A; --on-primary: #FFFFFF;
+  --tertiary: #9A4A12; --error: #BA1A1A;
+  --bg: #F6FAF7; --on-bg: #171D1B; --on-variant: #3F4945;
+  --container: #EBF0ED; --field: #FFFFFF; --outline-variant: #BEC9C4;
+  --icon-bg: #1E6A5A; --icon-fg: #F6FAF7; --icon-dot: #FFB68A;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #86D5C0; --on-primary: #00382E;
+    --tertiary: #FFB68A; --error: #FFB4AB;
+    --bg: #0F1513; --on-bg: #DEE4E0; --on-variant: #BEC9C4;
+    --container: #191F1D; --field: #141A18; --outline-variant: #3F4945;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh;
+  display: flex; justify-content: center;
+  padding: 32px 16px 48px;
+  background: var(--bg); color: var(--on-bg);
+  font: 400 16px/1.5 Onest, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { width: 100%; max-width: 480px; }
+.icon { width: 56px; height: 56px; display: block; margin-bottom: 20px; }
+h1 { margin: 0; font-size: 32px; line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; }
+h1 span { color: var(--tertiary); }
+.lead { margin: 8px 0 28px; color: var(--on-variant); }
+label, .label { display: block; font-weight: 600; font-size: 15px; margin-bottom: 6px; }
+.hint { display: block; font-weight: 400; font-size: 13px; color: var(--on-variant); margin-top: 2px; }
+.field { margin-bottom: 20px; }
+input[type=text], textarea {
+  width: 100%; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid var(--outline-variant); background: var(--field); color: var(--on-bg);
+  font: inherit;
+}
+textarea { min-height: 112px; resize: vertical; }
+input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; border-color: transparent; }
+.shots { display: flex; flex-wrap: wrap; gap: 10px; }
+.shot { position: relative; width: 88px; height: 88px; border-radius: 12px; overflow: hidden; background: var(--container); }
+.shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shot button {
+  position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 50%;
+  border: 0; background: rgba(0,0,0,.6); color: #fff; font-size: 18px; line-height: 28px; cursor: pointer; padding: 0;
+}
+.add {
+  width: 88px; height: 88px; border-radius: 12px; border: 1.5px dashed var(--outline-variant);
+  display: flex; align-items: center; justify-content: center; color: var(--primary); cursor: pointer;
+}
+.add:focus-within { outline: 2px solid var(--primary); }
+.add input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.add svg { width: 28px; height: 28px; }
+.submit {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; min-height: 56px; padding: 14px 24px; margin-top: 8px;
+  border: 0; border-radius: 16px; background: var(--primary); color: var(--on-primary);
+  font-family: inherit; font-weight: 600; font-size: 18px; line-height: 1.2; cursor: pointer;
+}
+.submit:hover { filter: brightness(1.08); }
+.submit:focus-visible { outline: 3px solid var(--tertiary); outline-offset: 3px; }
+.submit:disabled { opacity: .6; cursor: default; filter: none; }
+.saved { margin: 0 0 20px; font-size: 14px; color: var(--on-variant); }
+.link { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; text-decoration: underline; cursor: pointer; }
+.error { margin: 12px 0 0; color: var(--error); font-size: 15px; }
+.done { padding: 24px 20px; border-radius: 16px; background: var(--container); }
+.done h2 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
+.done p { margin: 0 0 20px; color: var(--on-variant); }
+.done .number { color: var(--on-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <svg class="icon" viewBox="0 0 108 108" aria-hidden="true">
+    <rect width="108" height="108" rx="24" fill="var(--icon-bg)"/>
+    <path d="M32.88 69.84V48.72a7.92 7.92 0 0 1 15.84 0V69.84M48.72 48.72a7.92 7.92 0 0 1 15.84 0V69.84" fill="none" stroke="var(--icon-fg)" stroke-width="7.04" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="73.36" cy="39.92" r="5.28" fill="var(--icon-dot)"/>
+  </svg>
+  <h1>Что-то не так в moneta<span>.</span></h1>
+  <p class="lead">Опишите, что случилось, — разберёмся и починим.</p>
+
+  <noscript><p class="error">Для отправки нужен включённый JavaScript.</p></noscript>
+
+  <form id="form" novalidate>
+    <div class="field">
+      <label for="what">Что случилось</label>
+      <textarea id="what" name="what" required maxlength="5000" placeholder="Например: не сохраняется расход, кнопка ничего не делает"></textarea>
+    </div>
+    <div class="field">
+      <label for="steps">Как повторить <span class="hint">Необязательно: что нажимали по шагам</span></label>
+      <textarea id="steps" name="steps" maxlength="5000"></textarea>
+    </div>
+    <div class="field">
+      <label for="appVersion">Версия приложения <span class="hint">«Ещё» → «Версия»</span></label>
+      <input type="text" id="appVersion" name="appVersion" maxlength="200" placeholder="0.2.0" autocomplete="off">
+    </div>
+    <div class="field">
+      <span class="label">Скриншоты <span class="hint">До трёх, по желанию</span></span>
+      <div class="shots" id="shots">
+        <label class="add" id="add" aria-label="Добавить скриншот">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          <input type="file" id="files" accept="image/*" multiple>
+        </label>
+      </div>
+    </div>
+    <div class="field" id="codeField">
+      <label for="code">Код доступа <span class="hint">Ваш личный код — его прислали вместе со ссылкой. Нужен один раз</span></label>
+      <input type="text" id="code" name="code" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <p class="saved" id="codeSaved" hidden>Код доступа сохранён · <button type="button" class="link" id="changeCode">Сменить</button></p>
+    <button class="submit" id="submit" type="submit">Отправить</button>
+    <p class="error" id="error" role="alert" hidden></p>
+  </form>
+
+  <section class="done" id="done" hidden>
+    <h2>Спасибо, принято</h2>
+    <p>Номер отчёта: <span class="number" id="number"></span></p>
+    <button class="submit" id="again" type="button">Сообщить о другом</button>
+  </section>
+</main>
+<script>
+(function () {
+  var MAX_SHOTS = 3, MAX_SIDE = 1600, MAX_BYTES = 1000000;
+  var form = document.getElementById("form");
+  var shotsBox = document.getElementById("shots");
+  var addLabel = document.getElementById("add");
+  var filesInput = document.getElementById("files");
+  var errorBox = document.getElementById("error");
+  var submit = document.getElementById("submit");
+  var shots = [];
+  var pending = 0;
+
+  function el(id) { return document.getElementById(id); }
+  function store(key, value) { try { localStorage.setItem("issue." + key, value); } catch (e) {} }
+  function load(key) { try { return localStorage.getItem("issue." + key) || ""; } catch (e) { return ""; } }
+
+  var savedCode = load("code");
+  el("appVersion").value = load("appVersion");
+  function showCode(saved) { el("codeField").hidden = saved; el("codeSaved").hidden = !saved; }
+  showCode(!!savedCode);
+  el("changeCode").addEventListener("click", function () { showCode(false); el("code").focus(); });
+
+  function updateSubmit() {
+    submit.disabled = pending > 0;
+    submit.textContent = pending > 0 ? "Готовим скриншоты…" : "Отправить";
+  }
+
+  function showError(text) { errorBox.textContent = text; errorBox.hidden = !text; }
+
+  function render() {
+    Array.prototype.slice.call(shotsBox.querySelectorAll(".shot")).forEach(function (n) { n.remove(); });
+    shots.forEach(function (s, i) {
+      var box = document.createElement("div");
+      box.className = "shot";
+      var img = document.createElement("img");
+      img.src = s.url; img.alt = "Скриншот " + (i + 1);
+      var del = document.createElement("button");
+      del.type = "button"; del.textContent = "×"; del.setAttribute("aria-label", "Убрать скриншот " + (i + 1));
+      del.onclick = function () { URL.revokeObjectURL(s.url); shots.splice(i, 1); render(); };
+      box.appendChild(img); box.appendChild(del);
+      shotsBox.insertBefore(box, addLabel);
+    });
+    addLabel.hidden = shots.length >= MAX_SHOTS;
+  }
+
+  function toBlob(canvas, quality) {
+    return new Promise(function (resolve) { canvas.toBlob(resolve, "image/jpeg", quality); });
+  }
+
+  function loadImage(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("image")); };
+      img.src = url;
+    });
+  }
+
+  // Длинная сторона до MAX_SIDE, JPEG; качество и размер снижаются, пока файл больше MAX_BYTES.
+  function compress(file) {
+    return loadImage(file).then(function (img) {
+      var scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+      function attempt(scale, quality) {
+        var canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        var ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        return toBlob(canvas, quality).then(function (blob) {
+          if (!blob) throw new Error("encode");
+          if (blob.size <= MAX_BYTES) return blob;
+          if (quality > 0.55) return attempt(scale, quality - 0.15);
+          if (scale > 0.3) return attempt(scale * 0.75, 0.7);
+          throw new Error("size");
+        });
+      }
+      return attempt(scale, 0.85);
+    });
+  }
+
+  function base64(blob) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(String(r.result).split(",")[1]); };
+      r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+  }
+
+  filesInput.addEventListener("change", function () {
+    var files = Array.prototype.slice.call(filesInput.files || []).slice(0, MAX_SHOTS - shots.length);
+    filesInput.value = "";
+    showError("");
+    pending += files.length;
+    updateSubmit();
+    files.reduce(function (p, file) {
+      return p.then(function () {
+        return compress(file).then(function (blob) {
+          if (shots.length < MAX_SHOTS) shots.push({ blob: blob, url: URL.createObjectURL(blob) });
+          render();
+        }, function () { showError("Не получилось прочитать картинку «" + file.name + "»."); })
+          .then(function () { pending--; updateSubmit(); });
+      });
+    }, Promise.resolve());
+  });
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    showError("");
+    var what = el("what").value.trim();
+    if (!what) { showError("Опишите, что случилось."); el("what").focus(); return; }
+    var code = el("codeField").hidden ? savedCode : el("code").value.trim();
+    if (!code) { showError("Введите код доступа."); el("code").focus(); return; }
+    if (!/^[\x21-\x7e]+$/.test(code)) {
+      showError("В коде только латинские буквы и цифры — переключите раскладку на английскую.");
+      showCode(false); el("code").focus(); return;
+    }
+    store("appVersion", el("appVersion").value);
+    submit.disabled = true; submit.textContent = "Отправляем…";
+    Promise.all(shots.map(function (s) { return base64(s.blob); }))
+      .then(function (encoded) {
+        return fetch("v1/reports", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Report-Code": code },
+          body: JSON.stringify({
+            what: what,
+            steps: el("steps").value,
+            appVersion: el("appVersion").value,
+            screenshots: encoded
+          })
+        });
+      })
+      .then(function (r) {
+        if (r.ok) return r.json();
+        if (r.status === 403) { store("code", ""); savedCode = ""; showCode(false); }
+        var messages = {
+          403: "Код доступа не подошёл — проверьте его.",
+          404: "Приём отчётов сейчас выключен.",
+          413: "Скриншоты слишком большие — уберите один и попробуйте снова.",
+          429: "Слишком много попыток с неверным кодом. Попробуйте через час."
+        };
+        throw { userMessage: messages[r.status] || "Не получилось отправить (" + r.status + "). Попробуйте ещё раз." };
+      })
+      .then(function (j) {
+        store("code", code); savedCode = code; el("code").value = ""; showCode(true);
+        el("number").textContent = "№" + j.id;
+        form.hidden = true; el("done").hidden = false;
+        window.scrollTo(0, 0);
+      })
+      .catch(function (err) {
+        showError(err && err.userMessage || "Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.");
+      })
+      .then(updateSubmit);
+  });
+
+  el("again").addEventListener("click", function () {
+    el("what").value = ""; el("steps").value = "";
+    shots.forEach(function (s) { URL.revokeObjectURL(s.url); });
+    shots = []; render();
+    el("done").hidden = true; form.hidden = false;
+    el("what").focus();
+  });
+})();
+</script>
+</body>
+</html>

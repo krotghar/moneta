@@ -177,3 +177,46 @@ scripts/publish-android.sh --dry-run changes.txt  # только собрать 
 
 `apk` — путь относительно каталога манифеста или абсолютный `http(s)://`. Приложение проверяет манифест раз в сутки при
 старте и по кнопке, сверяет SHA-256 скачанного файла и открывает системный установщик.
+
+## Форма баг-репорта
+
+Страница `web/issue/` на отдельном поддомене: семья отправляет отчёты, сервер хранит их в Postgres (`bug_report`,
+скриншоты — `bug_report_screenshot`), с данными семей они не связаны.
+
+- `POST /v1/reports` — JSON `{what, steps, appVersion, screenshots: [base64]}`, личный код в заголовке `X-Report-Code`.
+  Коды — `MONETA_REPORT_CODES=Имя=код,Имя=код` (код от 8 символов); кто сообщил, сервер берёт по коду. До 3 скриншотов
+  JPEG/PNG/WebP по 1,5 МБ. С верным кодом отправки не ограничены; попыток с неверным кодом с одного IP — не больше
+  `MONETA_REPORT_FAILED_ATTEMPTS_PER_HOUR` (10) в час. Ответ `201 {"id": N}` — номер отчёта.
+- `GET /v1/reports?since=N` (по 100 штук), `GET /v1/reports/{id}/screenshots/{n}`, `DELETE /v1/reports/{id}` — под
+  `X-Bootstrap-Secret`.
+- `MONETA_REPORT_CODES` пуст — все `/v1/reports*` отвечают 404. Новый член семьи — дописать код и
+  `docker compose up -d server`.
+
+На сайте `MONETA_ISSUE_DOMAIN` Caddy пропускает к серверу только `POST /v1/reports`; читать отчёты — через основной
+домен.
+
+### Включение на VPS
+
+1. DNS: A-запись поддомена на адрес VPS (в Cloudflare — DNS only, иначе Let's Encrypt не выдаст сертификат по HTTP).
+2. В `.env`: `MONETA_ISSUE_DOMAIN=<поддомен>`, `MONETA_REPORT_CODES=<Имя>=<код>,…` (код, например,
+   `openssl rand -hex 5`).
+3. `mkdir -p ~/moneta/issue`, обновить `Caddyfile` и `compose.yaml`, пересобрать сервер (`./gradlew :server:installDist`,
+   `rsync`), `docker compose up -d --build`.
+4. Залить страницу — `web/issue/README.md`.
+
+### Как забирать отчёты
+
+`~/.moneta-private/reports.env` (вне git):
+
+```bash
+MONETA_REPORTS_URL=https://<домен сервера>
+MONETA_BOOTSTRAP_SECRET=<секрет из .env>
+```
+
+```bash
+scripts/fetch-reports.sh               # новые отчёты → ~/.moneta-private/reports/<N>/, краткий список
+scripts/fetch-reports.sh --delete 12   # удалить отчёт на сервере и локально
+```
+
+Номер последнего забранного отчёта хранится в `~/.moneta-private/reports/.last-id`. Если базу на сервере пересоздали
+(`down -v`), номера начнутся заново — удалите `.last-id`, иначе скрипт будет считать, что новых отчётов нет.
