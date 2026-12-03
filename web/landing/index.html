@@ -102,9 +102,11 @@ fetch("updates/android.json", { cache: "no-cache" })
       document.getElementById("sha").textContent = j.sha256.toLowerCase();
       document.getElementById("hash").hidden = false;
     }
+    var mb = function (size) { return (size / 1048576).toFixed(1).replace(".", ",") + "\u00a0МБ"; };
+    if (j.size > 0) return show(parts.concat(mb(j.size)));
     return fetch(url, { method: "HEAD" }).then(function (r) {
       var size = Number(r.headers.get("Content-Length"));
-      if (r.ok && size > 0) show(parts.concat((size / 1048576).toFixed(1).replace(".", ",") + "\u00a0МБ"));
+      if (r.ok && size > 0) show(parts.concat(mb(size)));
     });
   })
   .catch(function () {});
