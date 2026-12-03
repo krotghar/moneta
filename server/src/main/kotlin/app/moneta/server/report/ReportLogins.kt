@@ -8,13 +8,15 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 
 /**
- * Вход на сайт отчётов через приложение, как у телевизоров: сайт заводит запрос (id для ссылки в приложение и короткий
- * код для ввода руками), устройство семьи подтверждает его своим токеном, сайт опросом забирает вход. В памяти.
+ * Вход на сайт отчётов через приложение, как у телевизоров: сайт заводит запрос (id для опроса и короткий код), человек
+ * вводит код в приложении на устройстве семьи, сайт опросом забирает вход. Подтверждения по ссылке нет нарочно: им
+ * одним нажатием подтверждался бы вход, начатый кем угодно. В памяти.
  */
 class ReportLogins(
     private val clock: Clock,
     private val random: SecureRandom = SecureRandom(),
     private val ttlMillis: Long = TTL_MILLIS,
+    private val maxPending: Int = MAX_PENDING,
 ) {
     class Start(val id: String, val code: String, val expiresAt: Long)
 
@@ -39,7 +41,7 @@ class ReportLogins(
     fun start(): Start? {
         val now = clock.millis()
         byId.values.filter { it.expiresAt <= now }.forEach(::drop)
-        if (byId.size >= MAX_PENDING) return null
+        if (byId.size >= maxPending) return null
         var code: String
         do {
             code = String(CharArray(CODE_LENGTH) { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] })
@@ -51,9 +53,9 @@ class ReportLogins(
         return Start(id, code, request.expiresAt)
     }
 
-    /** Подтверждение по [id] из ссылки или по [code], набранному руками; `false` — такого живого запроса нет. */
-    fun approve(id: String?, code: String?, deviceId: UUID): Boolean {
-        val requestId = id ?: code?.let { idByCode[normalizeCode(it)] } ?: return false
+    /** Подтверждение по [code], набранному в приложении; `false` — такого живого запроса нет. */
+    fun approve(code: String, deviceId: UUID): Boolean {
+        val requestId = idByCode[normalizeCode(code)] ?: return false
         val request = byId[requestId]?.takeIf { it.expiresAt > clock.millis() } ?: return false
         request.approvedBy = deviceId
         return true

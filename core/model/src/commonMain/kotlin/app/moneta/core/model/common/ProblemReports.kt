@@ -1,9 +1,5 @@
 package app.moneta.core.model.common
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-
 /** «Сообщить о проблеме» in More: the bug-report form next to the family server. */
 interface ProblemReports {
     /** Whether there is a form to open (it is derived from the server address). */
@@ -15,8 +11,8 @@ interface ProblemReports {
     /** Who the report site sees after a sign-in approved here, «Member (device)»; `null` — not in a family. */
     suspend fun identity(): String?
 
-    /** Approves signing in to the report site: [requestId] from a `moneta://report-login` link or a typed [code]. */
-    suspend fun approveSignIn(requestId: String?, code: String?): SignInResult
+    /** Approves signing in to the report site by the [code] the site shows. */
+    suspend fun approveSignIn(code: String): SignInResult
 
     companion object {
         val None: ProblemReports = object : ProblemReports {
@@ -26,41 +22,12 @@ interface ProblemReports {
 
             override suspend fun identity(): String? = null
 
-            override suspend fun approveSignIn(requestId: String?, code: String?) = SignInResult.NotInFamily
+            override suspend fun approveSignIn(code: String) = SignInResult.NotInFamily
         }
     }
 }
 
-enum class SignInResult { Approved, NotFound, NotInFamily, Failed }
-
-private const val REPORT_LOGIN_PREFIX = "moneta://report-login"
-
-/** The sign-in request id of a `moneta://report-login?r=<id>` link; `null` for anything else. */
-fun parseReportLoginLink(raw: String): String? {
-    val text = raw.trim()
-    if (!text.startsWith(REPORT_LOGIN_PREFIX, ignoreCase = true)) return null
-    val query = text.substring(REPORT_LOGIN_PREFIX.length).takeIf { it.startsWith("?") }?.substring(1) ?: return null
-    return query.substringBefore('#').split('&')
-        .firstOrNull { it.startsWith("r=") }
-        ?.substring(2)
-        ?.takeIf { id -> id.isNotEmpty() && id.length <= MAX_REQUEST_ID && id.all { it.isLetterOrDigit() || it == '-' || it == '_' } }
-}
-
-private const val MAX_REQUEST_ID = 64
-
-/** Report-site sign-in requests the app was opened with, waiting for the dialog that confirms them. */
-class ReportLoginInbox {
-    private val mutablePending = MutableStateFlow<String?>(null)
-    val pending: StateFlow<String?> = mutablePending.asStateFlow()
-
-    fun offer(requestId: String) {
-        mutablePending.value = requestId
-    }
-
-    fun consume() {
-        mutablePending.value = null
-    }
-}
+enum class SignInResult { Approved, NotFound, NotInFamily, RateLimited, ServerError, Offline }
 
 /** Version name of the installed app; `null` where there is none (desktop). */
 fun interface AppVersion {

@@ -6,6 +6,7 @@ import app.moneta.core.model.common.SignInResult
 import app.moneta.core.model.common.SyncServerAddress
 import app.moneta.core.model.common.issueFormAddress
 import app.moneta.core.model.common.issueFormUrl
+import app.moneta.sync.client.api.SyncApiException
 import app.moneta.sync.client.engine.SyncEngine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
@@ -31,14 +32,20 @@ class SyncProblemReports(
 
     override suspend fun identity(): String? = quietly { engine.reporterName() }
 
-    override suspend fun approveSignIn(requestId: String?, code: String?): SignInResult {
-        if (!quietly { engine.isActive() }.let { it == true }) return SignInResult.NotInFamily
+    override suspend fun approveSignIn(code: String): SignInResult {
+        if (quietly { engine.isActive() } != true) return SignInResult.NotInFamily
         return try {
-            if (engine.approveReportLogin(requestId, code)) SignInResult.Approved else SignInResult.NotFound
+            if (engine.approveReportLogin(code)) SignInResult.Approved else SignInResult.NotFound
         } catch (e: CancellationException) {
             throw e
+        } catch (e: SyncApiException) {
+            when (e.status) {
+                401 -> SignInResult.NotInFamily
+                429 -> SignInResult.RateLimited
+                else -> SignInResult.ServerError
+            }
         } catch (_: Exception) {
-            SignInResult.Failed
+            SignInResult.Offline
         }
     }
 

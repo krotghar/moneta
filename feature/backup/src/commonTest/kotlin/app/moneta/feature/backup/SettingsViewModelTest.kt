@@ -192,7 +192,7 @@ class SettingsViewModelTest {
 
         override suspend fun identity(): String = "Мама (Pixel)"
 
-        override suspend fun approveSignIn(requestId: String?, code: String?) = SignInResult.Approved
+        override suspend fun approveSignIn(code: String) = SignInResult.Approved
     }
 
     @BeforeTest

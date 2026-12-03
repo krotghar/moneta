@@ -13,9 +13,7 @@ import app.moneta.app.App
 import app.moneta.core.database.AndroidDatabasePlatform
 import app.moneta.core.model.common.DefaultServerAddress
 import app.moneta.core.model.common.JoinLinkInbox
-import app.moneta.core.model.common.ReportLoginInbox
 import app.moneta.core.model.common.parseJoinLink
-import app.moneta.core.model.common.parseReportLoginLink
 import org.koin.dsl.module
 
 class MainActivity : ComponentActivity() {
@@ -32,7 +30,6 @@ class MainActivity : ComponentActivity() {
                     module {
                         single<Context> { appContext }
                         single { joinLinks }
-                        single { reportLogins }
                         single<DefaultServerAddress> { DefaultServerAddress { BuildConfig.DEFAULT_SERVER_URL } }
                     },
                 )
@@ -50,15 +47,13 @@ class MainActivity : ComponentActivity() {
     private fun offerJoinLink(intent: Intent?) {
         // Reopened from the recents: the intent is the old link, which was handled already.
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        val data = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
-        parseJoinLink(data)?.let(joinLinks::offer)
-        parseReportLoginLink(data)?.let(reportLogins::offer)
+        val link = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString?.let(::parseJoinLink) ?: return
+        joinLinks.offer(link)
     }
 
     private companion object {
         // Per process, not per activity: Koin outlives the activity, so a definition must not point at one.
         val joinLinks = JoinLinkInbox()
-        val reportLogins = ReportLoginInbox()
     }
 
     /**

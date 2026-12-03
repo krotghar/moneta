@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -25,69 +26,68 @@ import kotlinx.coroutines.launch
 
 private const val SIGN_IN_CODE_LENGTH = 6
 
-/**
- * Confirms signing in to the bug-report site as [identity]: by [requestId] from a `moneta://report-login` link, or by
- * the code the site shows when [requestId] is `null`.
- */
+/** Signs in to the bug-report site as [identity] by the code the site shows. */
 @Composable
-fun ReportSignInDialog(
+internal fun ReportSignInDialog(
     identity: String,
-    requestId: String?,
-    approve: suspend (requestId: String?, code: String?) -> SignInResult,
+    approve: suspend (code: String) -> SignInResult,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var code by rememberSaveable { mutableStateOf("") }
-    var busy by rememberSaveable { mutableStateOf(false) }
+    // Not saved: a request cut off by recreating the screen must not leave the dialog locked.
+    var busy by remember { mutableStateOf(false) }
     var done by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
-    val byCode = requestId == null
-    val canSubmit = !busy && (!byCode || code.length == SIGN_IN_CODE_LENGTH)
+    val canSubmit = !busy && code.length == SIGN_IN_CODE_LENGTH
 
     fun submit() {
         if (!canSubmit) return
         busy = true
         error = null
         scope.launch {
-            val result = approve(requestId, if (byCode) code else null)
-            busy = false
+            val result = try {
+                approve(code)
+            } finally {
+                busy = false
+            }
             when (result) {
                 SignInResult.Approved -> done = true
-                SignInResult.NotFound -> error = if (byCode) "Код не подошёл или устарел — обновите его на сайте." else "Запрос на вход устарел — начните вход на сайте заново."
+                SignInResult.NotFound -> error = "Код не подошёл или устарел — обновите его на сайте."
                 SignInResult.NotInFamily -> error = "Войти можно только с устройства, которое в семье."
-                SignInResult.Failed -> error = "Нет связи с сервером. Попробуйте ещё раз."
+                SignInResult.RateLimited -> error = "Слишком много попыток. Подождите минуту и попробуйте снова."
+                SignInResult.ServerError -> error = "Сервер не смог подтвердить вход. Попробуйте позже."
+                SignInResult.Offline -> error = "Нет связи с сервером. Проверьте интернет и попробуйте ещё раз."
             }
         }
     }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        icon = { MtIcon(if (done) "check_circle" else "bug_report") },
+        icon = { MtIcon(if (done) "check_circle" else "login") },
         title = { Text(if (done) "Вход подтверждён" else "Вход на сайт отчётов") },
         text = {
             Column {
-                when {
-                    done -> Text("Вернитесь в браузер — страница обновится сама.")
-                    byCode -> {
-                        Text("Введите код с сайта. Отчёты будут подписаны: $identity.")
-                        TextInputField(
-                            icon = "password",
-                            value = code,
-                            onValueChange = { input ->
-                                code = input.uppercase().filter { it.isLetterOrDigit() }.take(SIGN_IN_CODE_LENGTH)
-                                error = null
-                            },
-                            placeholder = "Код с сайта",
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Characters,
-                                autoCorrectEnabled = false,
-                                keyboardType = KeyboardType.Ascii,
-                            ),
-                            isError = error != null,
-                            modifier = Modifier.padding(top = Spacing.space3),
-                        )
-                    }
-                    else -> Text("Войти на сайт отчётов как $identity?")
+                if (done) {
+                    Text("Вернитесь в браузер — страница обновится сама.")
+                } else {
+                    Text("Введите код с сайта. Отчёты будут подписаны: $identity.")
+                    TextInputField(
+                        icon = "password",
+                        value = code,
+                        onValueChange = { input ->
+                            code = input.uppercase().filter { it.isLetterOrDigit() }.take(SIGN_IN_CODE_LENGTH)
+                            error = null
+                        },
+                        placeholder = "Код с сайта",
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Ascii,
+                        ),
+                        isError = error != null,
+                        modifier = Modifier.padding(top = Spacing.space3),
+                    )
                 }
                 error?.let {
                     Text(it, color = MonetaTheme.colors.error, modifier = Modifier.padding(top = Spacing.space2))

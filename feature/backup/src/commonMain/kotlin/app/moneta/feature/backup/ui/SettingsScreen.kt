@@ -77,7 +77,6 @@ internal fun SettingsScreen(navigator: Navigator) {
     if (signInVisible && identity != null) {
         ReportSignInDialog(
             identity = identity,
-            requestId = null,
             approve = settingsViewModel::approveSignIn,
             onDismiss = { signInVisible = false },
         )

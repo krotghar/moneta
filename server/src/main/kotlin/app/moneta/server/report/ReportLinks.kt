@@ -16,12 +16,14 @@ class ReportLinks(
     private val clock: Clock,
     private val tokens: TokenGenerator,
     private val ttlMillis: Long = TTL_MILLIS,
+    private val maxPerDevice: Int = MAX_PER_DEVICE,
+    private val maxTotal: Int = MAX_TOTAL,
 ) {
     private class Grant(val reporter: String, val deviceId: UUID, val issuedAt: Long, val expiresAt: Long)
 
     private val grants = ConcurrentHashMap<String, Grant>()
 
-    /** `null` — ссылок слишком много (сервер не держит больше [MAX_TOTAL]). */
+    /** `null` — ссылок слишком много (сервер не держит больше [maxTotal]). */
     @Synchronized
     fun issue(reporter: String, deviceId: UUID): ReportLinkResponse? {
         val now = clock.millis()
@@ -29,9 +31,9 @@ class ReportLinks(
         // У устройства не больше MAX_PER_DEVICE живых ссылок: лишняя вытесняет самую старую.
         grants.entries.filter { it.value.deviceId == deviceId }
             .sortedBy { it.value.issuedAt }
-            .dropLast(MAX_PER_DEVICE - 1)
+            .dropLast(maxPerDevice - 1)
             .forEach { grants.remove(it.key) }
-        if (grants.size >= MAX_TOTAL) return null
+        if (grants.size >= maxTotal) return null
         val token = tokens.reportLinkToken()
         val expiresAt = now + ttlMillis
         grants[key(token)] = Grant(reporter, deviceId, now, expiresAt)

@@ -157,9 +157,9 @@ data class ApiError(val error: String, val message: String? = null)
 @Serializable
 data class ReportLinkResponse(val token: String, val expiresAt: Long)
 
-/** Подтверждение входа на сайт отчётов: [id] из ссылки `moneta://report-login` или [code], набранный руками. */
+/** Подтверждение входа на сайт отчётов кодом, который показывает сайт. */
 @Serializable
-data class ReportLoginApproveRequest(val id: String? = null, val code: String? = null)
+data class ReportLoginApproveRequest(val code: String)
 
 object ApiErrors {
     const val UNAUTHORIZED = "unauthorized"

@@ -80,7 +80,6 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
 .panel h2 { margin: 0 0 12px; font-size: 22px; font-weight: 600; }
 .panel p { margin: 0 0 12px; color: var(--on-variant); }
 .panel .code { margin: 4px 0 16px; color: var(--on-bg); font-size: 36px; font-weight: 600; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
-.panel .submit { margin: 0 0 16px; text-decoration: none; }
 .done { padding: 24px 20px; border-radius: 16px; background: var(--container); }
 .done h2 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
 .done p { margin: 0 0 20px; color: var(--on-variant); }
@@ -134,8 +133,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
 
   <section class="panel" id="loginPanel" hidden>
     <h2>Вход через приложение</h2>
-    <a class="submit" id="loginApp" hidden>Открыть moneta.</a>
-    <p id="loginCodeHint">В приложении на телефоне: «Ещё» → «Войти на сайт» и введите код:</p>
+    <p>В приложении на устройстве, которое в семье: «Ещё» → «Войти на сайт» и введите код:</p>
     <p class="code" id="loginCode"></p>
     <p id="loginState">Ждём подтверждения…</p>
     <button type="button" class="link" id="loginCancel">Отмена</button>
@@ -144,7 +142,6 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
   <section class="done" id="done" hidden>
     <h2>Спасибо, принято</h2>
     <p>Номер отчёта: <span class="number" id="number"></span></p>
-    <p id="againHint" hidden>Чтобы сообщить о чём-то ещё, снова откройте в приложении «Ещё» → «Сообщить о проблеме».</p>
     <button class="submit" id="again" type="button">Сообщить о другом</button>
   </section>
 </main>
@@ -269,12 +266,6 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
         loginId = j.id;
         el("loginCode").textContent = j.code;
         el("loginState").textContent = "Ждём подтверждения…";
-        var app = el("loginApp");
-        app.hidden = !/Android/i.test(navigator.userAgent);
-        app.href = "moneta://report-login?r=" + encodeURIComponent(j.id);
-        el("loginCodeHint").textContent = app.hidden
-          ? "В приложении на телефоне: «Ещё» → «Войти на сайт» и введите код:"
-          : "Или в приложении: «Ещё» → «Войти на сайт» и введите код:";
         form.hidden = true; el("loginPanel").hidden = false;
         window.scrollTo(0, 0);
         pollLogin(j.id);
@@ -426,9 +417,6 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
         } else if (used === "code") {
           store("code", code); savedCode = code; el("code").value = ""; renderAuth();
         }
-        var stuck = mode() === "code" && !savedCode;
-        el("againHint").hidden = !(used === "link" && stuck);
-        el("again").hidden = used === "link" && stuck;
         el("number").textContent = "№" + j.id;
         form.hidden = true; el("done").hidden = false;
         window.scrollTo(0, 0);

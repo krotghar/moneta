@@ -12,6 +12,11 @@ import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.runBlocking
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -92,7 +97,7 @@ class SyncProblemReportsTest {
         // Prepare
         client.engine.createFamily(server.url, server.secret, "Family", "Мама", "Pixel")
         val start = startSignIn()
-        reports.approveSignIn(null, start.code)
+        reports.approveSignIn(start.code)
 
         // Do
         val status = http.get(server.url + "/v1/reports/login/" + start.id).bodyAsText()
@@ -110,7 +115,7 @@ class SyncProblemReportsTest {
         startSignIn()
 
         // Do
-        val actual = reports.approveSignIn(null, "ZZZZZZ")
+        val actual = reports.approveSignIn("ZZZZZZ")
 
         // Check
         assertEquals(SignInResult.NotFound, actual)
@@ -122,9 +127,34 @@ class SyncProblemReportsTest {
         val start = startSignIn()
 
         // Do
-        val actual = reports.approveSignIn(start.id, null)
+        val actual = reports.approveSignIn(start.code)
 
         // Check
         assertEquals(SignInResult.NotInFamily, actual)
+    }
+
+    @Test
+    fun `WHEN the server accepts but never answers EXPECT the form opens without a link in time`() = runBlocking {
+        // Prepare
+        client.engine.createFamily(server.url, server.secret, "Family", "Мама", "Pixel")
+        val port = server.url.substringAfterLast(':').toInt()
+        server.close()
+        val silent = ServerSocket()
+        silent.reuseAddress = true
+        silent.bind(InetSocketAddress("127.0.0.1", port))
+        val held = mutableListOf<Socket>()
+        val acceptor = thread(isDaemon = true) { runCatching { while (true) held += silent.accept() } }
+        val quick = SyncProblemReports(client.engine, SyncServerAddress { server.url }, AppVersion { "0.2.1" }, linkTimeout = 300.milliseconds)
+
+        // Do
+        val started = System.nanoTime()
+        val url = quick.formUrl()
+        val tookMillis = (System.nanoTime() - started) / 1_000_000
+        silent.close()
+        acceptor.join(1_000)
+
+        // Check
+        val expected = "http://issue.localhost/#v=0.2.1" to true
+        assertEquals(expected, url to (tookMillis < 3_000))
     }
 }

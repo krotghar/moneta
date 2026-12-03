@@ -126,7 +126,7 @@ class SettingsViewModel(
     val signInIdentity: StateFlow<String?> =
         flow { emit(problemReports.identity()) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
-    suspend fun approveSignIn(requestId: String?, code: String?): SignInResult = problemReports.approveSignIn(requestId, code)
+    suspend fun approveSignIn(code: String): SignInResult = problemReports.approveSignIn(code)
 
     /** Saves the main currency; ignored once it is set. */
     fun setMainCurrency(currency: CurrencyCode) {

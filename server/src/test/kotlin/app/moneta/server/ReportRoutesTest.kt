@@ -31,6 +31,11 @@ import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import java.util.Base64
 import kotlin.test.Test
+import app.moneta.server.auth.TokenGenerator
+import java.util.UUID
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 
@@ -75,7 +80,7 @@ private suspend fun HttpClient.approveLogin(deviceToken: String, request: Report
 /** Полный вход на сайт: запрос, подтверждение устройством, забор входа. */
 private suspend fun HttpClient.signIn(deviceToken: String): String {
     val start = startLogin()
-    approveLogin(deviceToken, ReportLoginApproveRequest(id = start.id))
+    approveLogin(deviceToken, ReportLoginApproveRequest(start.code))
     return get("/v1/reports/login/${start.id}").body<LoginStatusResponse>().session.orEmpty()
 }
 
@@ -536,7 +541,7 @@ class ReportRoutesTest {
         val client = jsonClient()
         val device = client.createFamily(fixture.bootstrapSecret, memberName = "Мама").token
         val start = client.startLogin()
-        client.approveLogin(device, ReportLoginApproveRequest(code = start.code.lowercase()))
+        client.approveLogin(device, ReportLoginApproveRequest(start.code.lowercase()))
 
         // Do
         val actual = client.get("/v1/reports/login/${start.id}").body<LoginStatusResponse>().reporter
@@ -554,7 +559,7 @@ class ReportRoutesTest {
         val client = jsonClient()
         val device = client.createFamily(fixture.bootstrapSecret).token
         val start = client.startLogin()
-        client.approveLogin(device, ReportLoginApproveRequest(id = start.id))
+        client.approveLogin(device, ReportLoginApproveRequest(start.code))
         client.get("/v1/reports/login/${start.id}")
 
         // Do
@@ -574,7 +579,7 @@ class ReportRoutesTest {
         client.startLogin()
 
         // Do
-        val actual = client.approveLogin(device, ReportLoginApproveRequest(code = "ZZZZZZ")).status
+        val actual = client.approveLogin(device, ReportLoginApproveRequest("ZZZZZZ")).status
 
         // Check
         assertEquals(HttpStatusCode.NotFound, actual)
@@ -591,7 +596,7 @@ class ReportRoutesTest {
         // Do
         val actual = client.post(SyncPaths.REPORT_LOGIN_APPROVE) {
             contentType(ContentType.Application.Json)
-            setBody("""{"id":"${start.id}"}""")
+            setBody("""{"code":"${start.code}"}""")
         }.status
 
         // Check
@@ -609,7 +614,7 @@ class ReportRoutesTest {
         fixture.clock.millis += ReportLogins.TTL_MILLIS
 
         // Do
-        val actual = client.approveLogin(device, ReportLoginApproveRequest(id = start.id)).status
+        val actual = client.approveLogin(device, ReportLoginApproveRequest(start.code)).status
 
         // Check
         assertEquals(HttpStatusCode.NotFound, actual)
@@ -699,5 +704,54 @@ class ReportRoutesTest {
 
         // Check
         assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN two reports race with one link EXPECT exactly one accepted`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret).token)
+
+        // Do
+        val actual = coroutineScope {
+            listOf(
+                async { client.postLinked(link.token, """{"what":"first"}""").status },
+                async { client.postLinked(link.token, """{"what":"second"}""").status },
+            ).awaitAll().map { it.value }.sorted()
+        }
+
+        // Check
+        val expected = listOf(HttpStatusCode.Created.value, HttpStatusCode.Forbidden.value)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the server holds the most links EXPECT no new link`() {
+        // Prepare
+        val links = ReportLinks(TestClock(), TokenGenerator(), maxTotal = 1)
+        links.issue("Мама (Phone)", UUID.randomUUID())
+
+        // Do
+        val actual = links.issue("Папа (Tablet)", UUID.randomUUID())
+
+        // Check
+        val expected: ReportLinkResponse? = null
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the server holds the most sign-in requests EXPECT no new request`() {
+        // Prepare
+        val logins = ReportLogins(TestClock(), maxPending = 1)
+        logins.start()
+
+        // Do
+        val actual = logins.start()
+
+        // Check
+        val expected: ReportLogins.Start? = null
+        assertEquals(expected, actual)
     }
 }

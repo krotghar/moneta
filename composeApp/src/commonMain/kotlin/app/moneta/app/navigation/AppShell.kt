@@ -19,12 +19,9 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -55,15 +52,11 @@ import app.moneta.core.navigation.SettingsRoute
 import app.moneta.core.navigation.SyncRoute
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
-import app.moneta.core.model.common.ProblemReports
-import app.moneta.core.model.common.ReportLoginInbox
-import app.moneta.feature.backup.ui.ReportSignInDialog
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.sync.client.engine.SyncEngine
 import app.moneta.feature.update.UpdateController
 import app.moneta.feature.update.ui.UpdateSheetHost
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.filterNotNull
 import org.koin.compose.getKoin
 import org.koin.compose.koinInject
@@ -140,35 +133,6 @@ internal fun AppShell() {
             return@LaunchedEffect
         }
         if (stacks.selected != settingsTab) stacks.onTabTap(settingsTab) else navigator.navigateTo(SyncRoute)
-    }
-
-    // A report-site sign-in link (`moneta://report-login`) asks to confirm signing in as this device's member.
-    val reportLogins = remember { koin.getOrNull<ReportLoginInbox>() }
-    val shellScope = rememberCoroutineScope()
-    val pendingSignIn by (reportLogins?.pending ?: remember { MutableStateFlow<String?>(null) }).collectAsState()
-    val problemReports = remember { koin.getOrNull<ProblemReports>() ?: ProblemReports.None }
-    var signInIdentity by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(pendingSignIn) {
-        if (pendingSignIn == null) return@LaunchedEffect
-        signInIdentity = problemReports.identity()
-        if (signInIdentity == null) {
-            // Not in this effect: consuming the link changes its key and would cancel the snackbar.
-            shellScope.launch { shellSnackbar.showSnackbar("Войти на сайт отчётов можно только с устройства, которое в семье") }
-            reportLogins?.consume()
-        }
-    }
-    val signInRequest = pendingSignIn
-    val signInAs = signInIdentity
-    if (signInRequest != null && signInAs != null) {
-        ReportSignInDialog(
-            identity = signInAs,
-            requestId = signInRequest,
-            approve = problemReports::approveSignIn,
-            onDismiss = {
-                reportLogins?.consume()
-                signInIdentity = null
-            },
-        )
     }
 
     NavigationBackHandler(

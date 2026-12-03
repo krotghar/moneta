@@ -127,7 +127,7 @@ fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess)
         post(SyncPaths.REPORT_LOGIN_APPROVE) {
             val principal = auth.authenticate(call)
             val request = call.receive<ReportLoginApproveRequest>()
-            if (!access.logins.approve(request.id, request.code, principal.deviceId)) {
+            if (!access.logins.approve(request.code, principal.deviceId)) {
                 throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
             }
             call.respond(HttpStatusCode.NoContent)
@@ -158,7 +158,7 @@ fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess)
         }
 
         post(ReportPaths.REPORTS) {
-            requireReporter(call)
+            val known = requireReporter(call)
             val request = call.receive<CreateReportRequest>()
             val what = request.what.trim().take(ReportLimits.MAX_TEXT)
             if (what.isEmpty()) throw ApiException(HttpStatusCode.BadRequest, ApiErrors.BAD_REQUEST, "Empty description")
@@ -168,7 +168,7 @@ fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess)
             val screenshots = request.screenshots.map(::decodeScreenshot)
             // Ссылка гасится до записи: из одновременных отправок по одной ссылке проходит одна.
             val linkToken = call.request.headers[ReportPaths.TOKEN_HEADER]
-            val reporter = if (linkToken != null) access.links.take(linkToken) else access.reporterOf(call)
+            val reporter = if (linkToken != null) access.links.take(linkToken) else known
             if (reporter == null) throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
             val id = db.inTx { c ->
                 val id = c.query(

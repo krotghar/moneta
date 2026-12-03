@@ -162,9 +162,9 @@ class SyncEngine(
     suspend fun reportLink(): ReportLinkResponse? =
         if (isActive()) authorized { url, token -> api.reportLink(url, token) } else null
 
-    /** Confirms a sign-in to the bug-report site; `false` — no such live request. */
-    suspend fun approveReportLogin(id: String?, code: String?): Boolean = try {
-        authorized { url, token -> api.approveReportLogin(url, token, ReportLoginApproveRequest(id, code)) }
+    /** Confirms a sign-in to the bug-report site by the code it shows; `false` — no such live request. */
+    suspend fun approveReportLogin(code: String): Boolean = try {
+        authorized { url, token -> api.approveReportLogin(url, token, ReportLoginApproveRequest(code)) }
         true
     } catch (e: SyncApiException) {
         if (e.status != 404) throw e
