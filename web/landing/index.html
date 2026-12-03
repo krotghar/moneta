@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>moneta.</title>
+<meta name="description" content="Семейный бюджет-конверты. Работает офлайн, синхронизируется в семье.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='24' fill='%231E6A5A'/%3E%3Cpath d='M32.88 69.84V48.72a7.92 7.92 0 0 1 15.84 0V69.84M48.72 48.72a7.92 7.92 0 0 1 15.84 0V69.84' fill='none' stroke='%23F6FAF7' stroke-width='7.04' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='73.36' cy='39.92' r='5.28' fill='%23FFB68A'/%3E%3C/svg%3E">
+<style>
+@font-face { font-family: Onest; font-weight: 400; font-display: swap; src: url(fonts/onest_regular.ttf) format("truetype"); }
+@font-face { font-family: Onest; font-weight: 600; font-display: swap; src: url(fonts/onest_semibold.ttf) format("truetype"); }
+:root {
+  --primary: #1E6A5A; --on-primary: #FFFFFF;
+  --tertiary: #9A4A12;
+  --bg: #F6FAF7; --on-bg: #171D1B; --on-variant: #3F4945;
+  --container: #EBF0ED; --outline-variant: #BEC9C4;
+  --icon-bg: #1E6A5A; --icon-fg: #F6FAF7; --icon-dot: #FFB68A;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #86D5C0; --on-primary: #00382E;
+    --tertiary: #FFB68A;
+    --bg: #0F1513; --on-bg: #DEE4E0; --on-variant: #BEC9C4;
+    --container: #191F1D; --outline-variant: #3F4945;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh;
+  display: flex; align-items: center; justify-content: center;
+  padding: 32px 16px;
+  background: var(--bg); color: var(--on-bg);
+  font: 400 16px/1.5 Onest, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { width: 100%; max-width: 440px; }
+.icon { width: 72px; height: 72px; display: block; margin-bottom: 24px; }
+h1 { margin: 0; font-size: 48px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; }
+h1 span { color: var(--tertiary); }
+.lead { margin: 12px 0 32px; font-size: 18px; color: var(--on-variant); }
+.download {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  width: 100%; min-height: 56px; padding: 14px 24px;
+  border-radius: 16px; background: var(--primary); color: var(--on-primary);
+  font-weight: 600; font-size: 18px; text-decoration: none;
+}
+.download:hover { filter: brightness(1.08); }
+.download:focus-visible { outline: 3px solid var(--tertiary); outline-offset: 3px; }
+.download svg { width: 22px; height: 22px; flex: none; }
+.meta { margin: 10px 0 0; text-align: center; font-size: 14px; color: var(--on-variant); font-variant-numeric: tabular-nums; }
+.howto {
+  margin-top: 32px; padding: 20px 20px 20px 16px;
+  border-radius: 16px; background: var(--container);
+}
+.howto h2 { margin: 0 0 8px 4px; font-size: 16px; font-weight: 600; }
+.howto ol { margin: 0; padding-left: 26px; color: var(--on-variant); font-size: 15px; }
+.howto li + li { margin-top: 6px; }
+.hash { margin: 24px 0 0; font-size: 12px; color: var(--on-variant); overflow-wrap: anywhere; }
+.hash code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <svg class="icon" viewBox="0 0 108 108" aria-hidden="true">
+    <rect width="108" height="108" rx="24" fill="var(--icon-bg)"/>
+    <path d="M32.88 69.84V48.72a7.92 7.92 0 0 1 15.84 0V69.84M48.72 48.72a7.92 7.92 0 0 1 15.84 0V69.84" fill="none" stroke="var(--icon-fg)" stroke-width="7.04" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="73.36" cy="39.92" r="5.28" fill="var(--icon-dot)"/>
+  </svg>
+  <h1>moneta<span>.</span></h1>
+  <p class="lead">Семейный бюджет-конверты. Работает без интернета и синхронизируется между телефонами семьи.</p>
+
+  <a class="download" id="download" href="updates/moneta.apk">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Скачать для Android
+  </a>
+  <p class="meta" id="meta">APK · последняя версия</p>
+
+  <section class="howto">
+    <h2>Как установить</h2>
+    <ol>
+      <li>Скачайте файл и откройте его из уведомления или папки «Загрузки».</li>
+      <li>Если телефон спросит — разрешите браузеру установку неизвестных приложений: «Настройки» → «Установка неизвестных приложений».</li>
+      <li>Нажмите «Установить». Дальше приложение обновляется само.</li>
+    </ol>
+  </section>
+
+  <p class="hash" id="hash" hidden>SHA-256: <code id="sha"></code></p>
+</main>
+<script>
+var link = document.getElementById("download");
+function show(parts) { document.getElementById("meta").textContent = parts.join(" · "); }
+fetch("updates/android.json", { cache: "no-cache" })
+  .then(function (r) { if (!r.ok) throw r; return r.json(); })
+  .then(function (j) {
+    var url = j.apk ? new URL(j.apk, new URL("updates/android.json", location.href)).href : link.href;
+    link.href = url;
+    var parts = ["APK"];
+    if (j.versionName) parts.push("версия " + j.versionName);
+    show(parts);
+    if (j.sha256) {
+      document.getElementById("sha").textContent = j.sha256.toLowerCase();
+      document.getElementById("hash").hidden = false;
+    }
+    var mb = function (size) { return (size / 1048576).toFixed(1).replace(".", ",") + "\u00a0МБ"; };
+    if (j.size > 0) return show(parts.concat(mb(j.size)));
+    return fetch(url, { method: "HEAD" }).then(function (r) {
+      var size = Number(r.headers.get("Content-Length"));
+      if (r.ok && size > 0) show(parts.concat(mb(size)));
+    });
+  })
+  .catch(function () {});
+</script>
+</body>
+</html>
