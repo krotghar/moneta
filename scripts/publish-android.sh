@@ -7,11 +7,12 @@
 # <файл-изменений> — текстовый файл, одна строка = один пункт списка изменений.
 # --dry-run — собрать APK и android.json в build/publish/, ничего не загружая (без ssh/rsync/curl).
 #
-# Настройки — файл ${MONETA_PUBLISH_ENV:-$HOME/.moneta-private/publish.env} (вне git), переменные:
+# Настройки — переменные окружения или файл ${MONETA_PUBLISH_ENV:-$HOME/.moneta-private/publish.env} (вне git):
 #   MONETA_PUBLISH_SSH  — ssh-хост или алиас VPS;
-#   MONETA_PUBLISH_DIR  — каталог обновлений на VPS (например, moneta/updates);
+#   MONETA_PUBLISH_DIR  — каталог обновлений на VPS (например, moneta/updates), должен существовать;
 #   MONETA_PUBLISH_URL  — базовый https-адрес, по которому раздаётся каталог.
-# Ключ подписи (keystore.properties) скрипт не читает: его подхватывает Gradle.
+# Ключ подписи (keystore.properties) скрипт не читает: его подхватывает Gradle. Сертификат APK сверяется с
+# отпечатком в web/landing/.well-known/assetlinks.json. На VPS — только rsync (работает и под rrsync).
 set -euo pipefail
 
 usage() {
@@ -39,15 +40,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 ENV_FILE="${MONETA_PUBLISH_ENV:-$HOME/.moneta-private/publish.env}"
-if [[ ! -f "$ENV_FILE" ]]; then
-    echo "Нет файла настроек публикации (MONETA_PUBLISH_ENV или ~/.moneta-private/publish.env)" >&2
-    exit 1
+if [[ -f "$ENV_FILE" ]]; then
+    # shellcheck disable=SC1090
+    source "$ENV_FILE"
 fi
-# shellcheck disable=SC1090
-source "$ENV_FILE"
 for var in MONETA_PUBLISH_SSH MONETA_PUBLISH_DIR MONETA_PUBLISH_URL; do
     if [[ -z "${!var:-}" ]]; then
-        echo "В файле настроек не задана переменная $var" >&2
+        echo "Не задана переменная $var (окружение или файл MONETA_PUBLISH_ENV / ~/.moneta-private/publish.env)" >&2
         exit 1
     fi
 done
@@ -84,7 +83,17 @@ if [[ -z "$BUILD_TOOLS" || ! -x "$BUILD_TOOLS/apksigner" ]]; then
     echo "apksigner не найден: задайте ANDROID_HOME или sdk.dir" >&2
     exit 1
 fi
-"$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
+# Вывод --print-certs (DN сертификата) в лог не попадает: сверяется только SHA-256 с assetlinks.json.
+CERTS="$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK")"
+python3 -c '
+import json, re, sys
+with open(sys.argv[2], encoding="utf-8") as f:
+    expected = {fp.replace(":", "").lower() for entry in json.load(f) for fp in entry["target"]["sha256_cert_fingerprints"]}
+actual = set(re.findall(r"certificate SHA-256 digest: ([0-9a-f]{64})", sys.argv[1]))
+if not actual or not actual <= expected:
+    sys.exit("Сертификат APK не совпадает с отпечатком в web/landing/.well-known/assetlinks.json")
+' "$CERTS" web/landing/.well-known/assetlinks.json
+echo "Подпись проверена: сертификат совпадает с assetlinks.json"
 
 OUT="build/publish"
 rm -rf "$OUT"
@@ -92,7 +101,11 @@ mkdir -p "$OUT"
 APK_NAME="moneta-$VERSION_NAME.apk"
 cp "$APK" "$OUT/$APK_NAME"
 cp "$APK" "$OUT/moneta.apk"
-SHA256="$(shasum -a 256 "$APK" | cut -d ' ' -f 1)"
+if command -v sha256sum > /dev/null; then
+    SHA256="$(sha256sum "$APK" | cut -d ' ' -f 1)"
+else
+    SHA256="$(shasum -a 256 "$APK" | cut -d ' ' -f 1)"
+fi
 SIZE="$(wc -c < "$APK" | tr -d ' ')"
 
 python3 -c '
@@ -112,10 +125,9 @@ if [[ "$DRY_RUN" == 1 ]]; then
     exit 0
 fi
 
-ssh "$MONETA_PUBLISH_SSH" "mkdir -p '$MONETA_PUBLISH_DIR'"
+# Сначала APK, потом JSON. rsync пишет во временный файл и переименовывает его — подмена android.json атомарна.
 rsync "$OUT/$APK_NAME" "$OUT/moneta.apk" "$MONETA_PUBLISH_SSH:$MONETA_PUBLISH_DIR/"
-rsync "$OUT/android.json" "$MONETA_PUBLISH_SSH:$MONETA_PUBLISH_DIR/android.json.tmp"
-ssh "$MONETA_PUBLISH_SSH" "mv '$MONETA_PUBLISH_DIR/android.json.tmp' '$MONETA_PUBLISH_DIR/android.json'"
+rsync "$OUT/android.json" "$MONETA_PUBLISH_SSH:$MONETA_PUBLISH_DIR/"
 
 REMOTE_JSON="$(curl -fsS "$BASE_URL/updates/android.json")"
 python3 -c '
