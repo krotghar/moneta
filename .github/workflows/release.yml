@@ -134,8 +134,8 @@ jobs:
           mkdir -p "$SITE/issue"
           rsync -a --exclude README.md web/issue/ "$SITE/issue/"
           rsync -a web/landing/fonts/ "$SITE/issue/fonts/"
-          rsync -rlt --delete --exclude README.md web/landing/ moneta-vps:www/
-          rsync -rlt --delete "$SITE/issue/" moneta-vps:issue/
+          rsync -rlt -O --delete --exclude README.md web/landing/ moneta-vps:www/
+          rsync -rlt -O --delete "$SITE/issue/" moneta-vps:issue/
 
       - name: GitHub Release
         if: env.DRY_RUN != 'true'
