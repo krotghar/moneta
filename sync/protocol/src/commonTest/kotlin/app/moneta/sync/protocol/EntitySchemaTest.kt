@@ -52,6 +52,12 @@ private val debtValues: Map<String, JsonElement> = mapOf(
     "outcomeAmount" to JsonPrimitive(100L),
     "payeeId" to JsonPrimitive(UUID_2),
 )
+private val receivedDebtValues: Map<String, JsonElement> = mapOf(
+    "kind" to JsonPrimitive("DEBT"),
+    "incomeAccountId" to JsonPrimitive(UUID_1),
+    "incomeAmount" to JsonPrimitive(100L),
+    "payeeId" to JsonPrimitive(UUID_2),
+)
 
 private val account = EntitySchemas.of(EntityType.ACCOUNT)
 
@@ -363,9 +369,22 @@ class EntitySchemaTest {
     }
 
     @Test
-    fun `WHEN debt has a category EXPECT inconsistent`() {
+    fun `WHEN given debt has a category EXPECT consistent`() {
         // Prepare
         val values = debtValues + ("categoryId" to JsonPrimitive(UUID_2))
+        val expected = true
+
+        // Do
+        val actual = operation.isShapeConsistent(values)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN received debt has a category EXPECT inconsistent`() {
+        // Prepare
+        val values = receivedDebtValues + ("categoryId" to JsonPrimitive(UUID_2))
         val expected = false
 
         // Do

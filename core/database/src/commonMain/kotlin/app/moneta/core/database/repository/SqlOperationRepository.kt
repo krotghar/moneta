@@ -44,6 +44,7 @@ internal class SqlOperationRepository(
             payeeId = filter.payeeId?.value?.toString(),
             fromDate = filter.from?.toDbDate(),
             toDate = filter.to?.toDbDate(),
+            kind = filter.kind?.name,
             tagId = filter.tagId?.value?.toString(),
         ).asFlow().mapToList(dispatcher)
         val tags = queries.selectAllTags().asFlow().mapToList(dispatcher)

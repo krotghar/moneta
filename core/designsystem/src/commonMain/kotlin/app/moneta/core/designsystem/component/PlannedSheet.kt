@@ -102,7 +102,7 @@ fun PlannedSheetContent(
             horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
             verticalArrangement = Arrangement.spacedBy(Spacing.space2),
         ) {
-            if (ui.postable) MtButton("Провести сейчас", onPost, variant = ButtonVariant.Planned, icon = "check")
+            MtButton("Провести сейчас", onPost, variant = ButtonVariant.Planned, icon = "check")
             MtButton("Пропустить этот раз", onSkip, variant = ButtonVariant.Outlined)
         }
     }

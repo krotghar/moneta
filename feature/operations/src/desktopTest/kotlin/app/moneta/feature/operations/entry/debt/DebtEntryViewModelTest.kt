@@ -1,0 +1,263 @@
+package app.moneta.feature.operations.entry.debt
+
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.core.database.DatabasePlatform
+import app.moneta.core.database.MonetaDatabase
+import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.component.KeypadKey
+import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.feature.operations.deletion.RepositoryOperationDeletion
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
+import org.koin.dsl.koinApplication
+import java.util.Properties
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+private val AMD = CurrencyCode("AMD")
+private val today = LocalDate(2026, 11, 30)
+private val planDate = LocalDate(2026, 11, 28)
+private val cardInput = AccountInput("Card", AccountType.CARD, AMD, true, false, 0, today, null)
+private val monthly = RecurrenceRule(LocalDate(2026, 10, 28), null, PeriodUnit.MONTH, 1)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DebtEntryViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val platform = object : DatabasePlatform {
+        override val dispatcher: CoroutineDispatcher = this@DebtEntryViewModelTest.dispatcher
+        override fun createDriver(): SqlDriver = JdbcSqliteDriver(
+            JdbcSqliteDriver.IN_MEMORY,
+            Properties().apply { put("foreign_keys", "true") },
+            MonetaDatabase.Schema,
+        )
+    }
+    private val application = koinApplication { modules(databaseModule(platform)) }
+    private val accounts = application.koin.get<AccountRepository>()
+    private val categories = application.koin.get<CategoryRepository>()
+    private val operations = application.koin.get<OperationRepository>()
+    private val recurring = application.koin.get<RecurringOperationRepository>()
+    private val payees = application.koin.get<PayeeRepository>()
+    private val deletion = RepositoryOperationDeletion(operations, CoroutineScope(SupervisorJob() + dispatcher))
+
+    private fun viewModel(target: DebtEntryTarget) =
+        DebtEntryViewModel(target, operations, recurring, accounts, categories, payees, { flowOf(today) }, deletion)
+
+    private fun DebtEntryViewModel.type(vararg digits: Int) = digits.forEach { onKey(KeypadKey.Digit(it)) }
+
+    private suspend fun debts() = operations.observeOperations().first().map { it.details as OperationDetails.Debt }
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+        application.close()
+    }
+
+    @Test
+    fun `WHEN the user owes and return is saved EXPECT a given debt`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        operations.create(OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.RETURN))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = OperationDetails.Debt(card, 2_000, DebtDirection.GIVEN, person)
+
+        // Do
+        viewModel.type(2, 0)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single { it.amountMinor == 2_000L }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the only debt is edited and switched to return EXPECT its own amount not counted in the saldo`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = DebtDirection.RECEIVED
+
+        // Do
+        viewModel.setSegment(DebtEntryKind.RETURN.ordinal)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single().direction
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new person has the name of an existing one EXPECT the existing person selected and no payee added`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New())
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = OperationDetails.Debt(card, 1_000, DebtDirection.GIVEN, person) to 1
+
+        // Do
+        viewModel.addPerson(" арам ")
+        advanceUntilIdle()
+        viewModel.type(1, 0)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single() to payees.observePayees().first().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new person has an unknown name EXPECT the person created and used`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = viewModel(DebtEntryTarget.New())
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf("Карен")
+
+        // Do
+        viewModel.addPerson("Карен")
+        advanceUntilIdle()
+        viewModel.type(1, 0)
+        viewModel.save()
+        advanceUntilIdle()
+        val names = payees.observePayees().first().associate { it.id to it.name }
+        val actual = debts().map { names[it.counterpartyId] }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private suspend fun postTarget(amountMinor: Long): Pair<DebtEntryTarget.Post, app.moneta.core.model.payee.PayeeId> {
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val rule = recurring.create(RecurringOperationInput(OperationDetails.Debt(card, amountMinor, DebtDirection.GIVEN, person), null, monthly))
+        return DebtEntryTarget.Post(rule, planDate) to person
+    }
+
+    private suspend fun ruleAmount(target: DebtEntryTarget.Post) =
+        (recurring.observeRecurringOperation(target.recurringId).first()?.details as OperationDetails.Debt).amountMinor
+
+    @Test
+    fun `WHEN different amount posted with the switch on EXPECT operation and rule both take it`() = runTest(dispatcher) {
+        // Prepare
+        val (target, _) = postTarget(1_000_000)
+        val viewModel = viewModel(target)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = 500_000L to 500_000L
+
+        // Do
+        viewModel.clearAmount()
+        viewModel.type(5, 0, 0, 0)
+        viewModel.setRememberAmount(true)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single().amountMinor to ruleAmount(target)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN different amount posted with the switch off EXPECT the rule keeps its amount`() = runTest(dispatcher) {
+        // Prepare
+        val (target, _) = postTarget(1_000_000)
+        val viewModel = viewModel(target)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = 500_000L to 1_000_000L
+
+        // Do
+        viewModel.clearAmount()
+        viewModel.type(5, 0, 0, 0)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single().amountMinor to ruleAmount(target)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule amount posted with the switch on EXPECT the rule keeps its amount`() = runTest(dispatcher) {
+        // Prepare
+        val (target, _) = postTarget(1_000_000)
+        val viewModel = viewModel(target)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = 1_000_000L to 1_000_000L
+
+        // Do
+        viewModel.setRememberAmount(true)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single().amountMinor to ruleAmount(target)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence was posted meanwhile EXPECT already posted message and one operation`() = runTest(dispatcher) {
+        // Prepare
+        val (target, person) = postTarget(1_000_000)
+        val viewModel = viewModel(target)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val card = accounts.observeAccounts().first().single().id
+        recurring.post(target.recurringId, planDate, OperationInput(today, OperationDetails.Debt(card, 1_000_000, DebtDirection.GIVEN, person), null, emptySet()))
+        val expected = "Уже проведена" to 1
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = viewModel.messages.first() to operations.observeOperations().first().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

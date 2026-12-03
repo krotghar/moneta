@@ -115,7 +115,7 @@ internal object FlowExtractor {
                     val given = details.direction == DebtDirection.GIVEN
                     add(
                         operation, if (given) FlowType.EXPENSE else FlowType.INCOME, details.accountId,
-                        details.amountMinor, null, payeeId = details.counterpartyId,
+                        details.amountMinor, details.categoryId, payeeId = details.counterpartyId,
                     )
                 }
                 is OperationDetails.Transfer -> {

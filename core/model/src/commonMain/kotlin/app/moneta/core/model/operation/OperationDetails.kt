@@ -89,11 +89,15 @@ sealed interface OperationDetails {
         val amountMinor: Long,
         val direction: DebtDirection,
         val counterpartyId: PayeeId,
+        val categoryId: CategoryId? = null,
     ) : OperationDetails {
         override val kind: OperationKind get() = OperationKind.DEBT
 
         init {
             requirePositive(amountMinor)
+            if (direction == DebtDirection.RECEIVED && categoryId != null) {
+                throw DomainException.InvalidInput("Received debt has no category")
+            }
         }
     }
 }

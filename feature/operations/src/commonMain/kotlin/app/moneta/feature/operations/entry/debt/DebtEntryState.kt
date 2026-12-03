@@ -1,0 +1,70 @@
+package app.moneta.feature.operations.entry.debt
+
+import app.moneta.core.designsystem.component.CategoryPickerItem
+import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.feature.operations.entry.AccountChipUi
+import app.moneta.feature.operations.entry.AmountFieldUi
+import kotlinx.datetime.LocalDate
+
+/** What the debt screen works on. */
+internal sealed interface DebtEntryTarget {
+    /** A new debt operation; [payeeId] and [kind] come from the card of a person. */
+    data class New(val payeeId: PayeeId? = null, val kind: DebtEntryKind? = null) : DebtEntryTarget
+
+    /** Editing, and deleting, an existing debt operation. */
+    data class Edit(val id: OperationId) : DebtEntryTarget
+
+    /** «Провести»: the occurrence of a debt rule planned for [occurrenceDate]. */
+    data class Post(val recurringId: RecurringOperationId, val occurrenceDate: LocalDate) : DebtEntryTarget
+}
+
+/** What «Провести» adds to the debt screen. */
+internal data class DebtPostUi(
+    /** «по плану 28 ноября, не проведена». */
+    val planText: String,
+    /** The switch «Новая сумма для следующих» is shown only while the typed amount differs from the rule's. */
+    val switchVisible: Boolean,
+    val switchOn: Boolean,
+    val switchSubtitle: String,
+)
+
+internal data class PersonChipUi(val id: PayeeId, val name: String, val selected: Boolean)
+
+/** «Из какого конверта» of a given debt on a budget account. */
+internal data class DebtEnvelopeUi(
+    val items: List<CategoryPickerItem>,
+    val selectedKey: String,
+    val selectedId: CategoryId?,
+)
+
+internal sealed interface DebtEntryUiState {
+    data object Loading : DebtEntryUiState
+
+    data object NotFound : DebtEntryUiState
+
+    data class Ready(
+        val isEdit: Boolean,
+        val date: LocalDate,
+        val dateChip: String,
+        val segments: List<String>,
+        val segmentIndex: Int,
+        val people: List<PersonChipUi>,
+        /** The name typed in the «Новый» dialog; it is the selected person while set. */
+        val newPerson: String?,
+        val amount: AmountFieldUi,
+        /** The saldo the typed amount leads to. */
+        val hint: String?,
+        val accounts: List<AccountChipUi>,
+        val showMoreAccounts: Boolean,
+        /** `null` — the debt does not touch an envelope (a received one, or an off-budget account). */
+        val envelope: DebtEnvelopeUi?,
+        /** «Придёт в «Свободные для распределения»» for a received debt on a budget account. */
+        val freeNote: String?,
+        val keypadVisible: Boolean,
+        /** «Провести» mode; `null` otherwise. The person, the direction and the account are the rule's own. */
+        val post: DebtPostUi? = null,
+    ) : DebtEntryUiState
+}

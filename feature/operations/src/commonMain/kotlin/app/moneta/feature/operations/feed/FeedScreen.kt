@@ -275,7 +275,7 @@ private fun FeedList(
                             amount = row.amount,
                             onClick = { openedKey = item.key },
                             onSkip = if (row.actionable) ({ onSkip(row.key) }) else null,
-                            onPost = if (row.actionable && row.postable) ({ onPost(row.key) }) else null,
+                            onPost = if (row.actionable) ({ onPost(row.key) }) else null,
                             amountKind = row.amountKind,
                         )
                     }

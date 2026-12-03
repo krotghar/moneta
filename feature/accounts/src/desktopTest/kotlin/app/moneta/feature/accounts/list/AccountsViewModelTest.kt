@@ -13,6 +13,7 @@ import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.money.FixedDecimal
 import app.moneta.core.model.rate.ExchangeRateInput
@@ -61,7 +62,10 @@ class AccountsViewModelTest {
     private val settings = application.koin.get<SettingsRepository>()
     private val operations = application.koin.get<OperationRepository>()
     private val exchangeRates = application.koin.get<ExchangeRateRepository>()
-    private fun viewModel() = AccountsViewModel(accounts, settings, exchangeRates, application.koin.get<RateConverter>(), { flowOf(today) })
+    private fun viewModel() = AccountsViewModel(
+        accounts, settings, exchangeRates, application.koin.get<RateConverter>(), { flowOf(today) }, operations,
+        application.koin.get<PayeeRepository>(),
+    )
 
     @BeforeTest
     fun setUp() {

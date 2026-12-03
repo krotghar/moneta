@@ -1,0 +1,179 @@
+package app.moneta.feature.operations.entry.debt
+
+import app.moneta.core.designsystem.component.AmountFieldKind
+import app.moneta.core.designsystem.component.CategoryPickerItem
+import app.moneta.core.designsystem.component.iconName
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.mapping.categoryVisualOf
+import app.moneta.core.designsystem.theme.CategoryColor
+import app.moneta.core.model.account.Account
+import app.moneta.core.model.category.Category
+import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.debt.DebtLedger
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.CurrencyMinorUnits
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.payee.Payee
+import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.feature.operations.entry.AccountChipUi
+import app.moneta.feature.operations.entry.AmountFieldUi
+import app.moneta.feature.operations.entry.EntryUiMapper
+import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.AmountResult
+import app.moneta.feature.operations.entry.logic.EntryDefaults
+import app.moneta.feature.operations.entry.logic.debtAmountDiffers
+import kotlinx.datetime.LocalDate
+
+/** Everything the debt screen reads from the repositories. */
+internal data class DebtEntryData(
+    val accounts: List<Account>,
+    val operations: List<Operation>,
+    val categories: List<Category>,
+    val payees: List<Payee>,
+)
+
+/** The rule being posted, its planned date and the state of the switch «Новая сумма для следующих». */
+internal data class DebtPostContext(val rule: RecurringOperation, val occurrenceDate: LocalDate, val rememberAmount: Boolean)
+
+internal object DebtEntryMapper {
+
+    private const val ENVELOPE_SLOTS = 2
+    private const val NO_CATEGORY_NAME = "Без категории"
+    private const val NO_CATEGORY_ICON = "block"
+    const val FREE_NOTE = "Придёт в «Свободные для распределения»"
+
+    /** The saldo of [personId] in [currency] over the debts of [data] except the operation [except] (the one being edited). */
+    fun saldo(data: DebtEntryData, personId: PayeeId?, currency: CurrencyCode?, today: LocalDate, except: OperationId?): Long {
+        if (personId == null || currency == null) return 0
+        val debts = data.operations.filter { it.id != except }
+        val currencies = data.accounts.associate { it.id to it.currency }
+        val person = DebtLedger.people(debts, currencies, data.payees, today).firstOrNull { it.payeeId == personId }
+        return person?.balances?.firstOrNull { it.currency == currency }?.saldoMinor ?: 0
+    }
+
+    fun ready(
+        draft: DebtDraft,
+        data: DebtEntryData,
+        isEdit: Boolean,
+        editId: OperationId?,
+        firstPerson: PayeeId?,
+        today: LocalDate,
+        keypadVisible: Boolean,
+        accountsExpanded: Boolean,
+        post: DebtPostContext? = null,
+    ): DebtEntryUiState.Ready {
+        val account = data.accounts.firstOrNull { it.id == draft.accountId }
+        val currency = account?.currency
+        val saldo = saldo(data, draft.personId, currency, today, editId)
+        val iOwe = saldo < 0
+        val direction = draft.kind.direction(iOwe)
+        val digits = currency?.let { CurrencyMinorUnits.of(it) } ?: 2
+        val typed = (draft.amount.evaluate(digits) as? AmountResult.Value)?.minor ?: 0
+        val current = if (editId != null) saldo(data, draft.personId, currency, today, except = null) else saldo
+        val field = amountField(draft, account, direction, iOwe, current)
+        val hint = when {
+            currency == null || draft.personId == null -> null
+            editId != null -> if (typed > 0) DebtEntryTexts.editHint(saldo + if (direction == DebtDirection.GIVEN) typed else -typed, currency) else null
+            else -> DebtEntryTexts.hint(draft.kind, saldo, typed, currency)
+        }
+        val budget = account?.inBudget == true
+        val (chips, more) = accountChips(draft, data, accountsExpanded)
+        return DebtEntryUiState.Ready(
+            isEdit = isEdit,
+            date = draft.date,
+            dateChip = RuDates.dateChip(draft.date, today),
+            segments = listOf("Дал", "Взял", DebtEntryTexts.returnSegment(iOwe)),
+            segmentIndex = draft.kind.ordinal,
+            people = personChips(draft, data, firstPerson, today).let { chips -> if (post != null) chips.filter { it.selected } else chips },
+            newPerson = draft.newPersonName?.takeIf { it.isNotBlank() },
+            amount = field,
+            hint = hint,
+            accounts = if (post != null) chips.filter { it.selected } else chips,
+            showMoreAccounts = more && post == null,
+            envelope = if (budget && direction == DebtDirection.GIVEN) envelope(draft, data) else null,
+            freeNote = if (budget && direction == DebtDirection.RECEIVED) FREE_NOTE else null,
+            keypadVisible = keypadVisible,
+            post = post?.let { postUi(it, typed, currency) },
+        )
+    }
+
+    private fun postUi(post: DebtPostContext, typedMinor: Long, currency: CurrencyCode?): DebtPostUi {
+        val debt = post.rule.details as OperationDetails.Debt
+        val ruleCurrency = currency ?: return DebtPostUi("по плану ${RuDates.dayMonth(post.occurrenceDate)}, не проведена", false, post.rememberAmount, "")
+        val differs = debtAmountDiffers(post.rule, typedMinor)
+        val subtitle = if (post.rememberAmount && typedMinor > 0) {
+            "вкл. — следующие будут на ${money(typedMinor, ruleCurrency)}"
+        } else {
+            "выкл. — правило остаётся с ${money(debt.amountMinor, ruleCurrency)}"
+        }
+        return DebtPostUi("по плану ${RuDates.dayMonth(post.occurrenceDate)}, не проведена", differs, post.rememberAmount, subtitle)
+    }
+
+    private fun money(minor: Long, currency: CurrencyCode): String = formatAmount(Money(minor, currency), AmountSign.None)
+
+    private fun amountField(draft: DebtDraft, account: Account?, direction: DebtDirection, iOwe: Boolean, saldo: Long): AmountFieldUi {
+        val display = draft.amount.display
+        val given = direction == DebtDirection.GIVEN
+        return AmountFieldUi(
+            label = DebtEntryTexts.fieldLabel(draft.kind, iOwe),
+            labelEnd = account?.let { DebtEntryTexts.meta(saldo, it.currency) },
+            value = if (!given && draft.amount != AmountExpression()) "+$display" else display,
+            currency = account?.let(EntryUiMapper::currencyLabel).orEmpty(),
+            kind = if (given) AmountFieldKind.Expense else AmountFieldKind.Income,
+        )
+    }
+
+    private fun personChips(draft: DebtDraft, data: DebtEntryData, firstPerson: PayeeId?, today: LocalDate): List<PersonChipUi> {
+        val currencies = data.accounts.associate { it.id to it.currency }
+        val known = DebtLedger.people(data.operations, currencies, data.payees, today).map { it.payeeId to it.name }
+        val names = data.payees.associate { it.id to it.name }
+        val extra = listOfNotNull(firstPerson, draft.personId)
+            .distinct()
+            .filter { id -> known.none { it.first == id } }
+            .mapNotNull { id -> names[id]?.let { id to it } }
+        val ordered = (extra + known).sortedByDescending { it.first == firstPerson }
+        return ordered.map { (id, name) -> PersonChipUi(id, name, selected = id == draft.personId) }
+    }
+
+    private fun accountChips(draft: DebtDraft, data: DebtEntryData, expanded: Boolean): Pair<List<AccountChipUi>, Boolean> {
+        val ordered = EntryDefaults.orderedAccounts(data.accounts, data.operations, setOfNotNull(draft.accountId))
+        val budgetOnly = !expanded && ordered.any { it.inBudget } && ordered.any { !it.inBudget }
+        val row = if (budgetOnly) ordered.filter { it.inBudget || it.id == draft.accountId } else ordered.sortedBy { !it.inBudget }
+        val more = budgetOnly && ordered.any { !it.inBudget && it.id != draft.accountId }
+        return row.map { AccountChipUi(it.id, it.name, it.type.iconName(), it.id == draft.accountId) } to more
+    }
+
+    private fun envelope(draft: DebtDraft, data: DebtEntryData): DebtEnvelopeUi {
+        val byId = data.categories.associateBy { it.id }
+        val debtUsage = data.operations
+            .mapNotNull { (it.details as? OperationDetails.Debt)?.takeIf { debt -> debt.direction == DebtDirection.GIVEN }?.categoryId }
+            .groupingBy { it }.eachCount()
+        val expenseUsage = data.operations
+            .mapNotNull { (it.details as? OperationDetails.Expense)?.categoryId }
+            .groupingBy { it }.eachCount()
+        val kinds = setOf(CategoryKind.EXPENSE, CategoryKind.BOTH)
+        val top = data.categories
+            .filter { !it.isSystem && !it.archived && it.kind in kinds }
+            .sortedWith(
+                compareByDescending<Category> { debtUsage[it.id] ?: 0 }
+                    .thenByDescending { expenseUsage[it.id] ?: 0 }
+                    .thenBy { it.name.lowercase() },
+            )
+            .take(ENVELOPE_SLOTS)
+        val selected = draft.categoryId?.let(byId::get)
+        val shown = if (selected != null && top.none { it.id == selected.id }) listOf(selected) + top.take(ENVELOPE_SLOTS - 1) else top
+        val items = listOf(CategoryPickerItem(EntryUiMapper.NO_CATEGORY_KEY, NO_CATEGORY_NAME, NO_CATEGORY_ICON, CategoryColor.Graphite)) +
+            shown.map { category ->
+                val visual = categoryVisualOf(category, byId)
+                CategoryPickerItem(category.id.value.toString(), category.name, visual.icon, visual.color)
+            }
+        return DebtEnvelopeUi(items, draft.categoryId?.value?.toString() ?: EntryUiMapper.NO_CATEGORY_KEY, draft.categoryId)
+    }
+}

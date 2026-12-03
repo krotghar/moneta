@@ -45,6 +45,8 @@ import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.navigation.AccountsRoute
 import app.moneta.core.navigation.AnalyticsRoute
 import app.moneta.core.navigation.BudgetRoute
+import app.moneta.core.navigation.DebtPersonRoute
+import app.moneta.core.navigation.DebtsRoute
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.OperationsRoute
 import app.moneta.core.navigation.Route
@@ -83,6 +85,9 @@ private val tabs = listOf(
 
 private val fabRoutes = listOf(OperationsRoute::class)
 
+/** Screens with a FAB of their own: the shell snackbar stands above it, not over it. */
+private val ownFabRoutes = listOf(DebtsRoute::class, DebtPersonRoute::class)
+
 /**
  * Bottom navigation of the five sections, each with its own back stack, the «new operation» FAB on the
  * «Операции» root and the «Операция удалена» snackbar with «Вернуть» above the content.
@@ -97,6 +102,7 @@ internal fun AppShell() {
     val screens = stacks.current.currentBackStack.collectAsState().value.screens
     val destination = screens.lastOrNull()?.destination
     val showFab = destination?.let { current -> fabRoutes.any { route -> current.hierarchy.any { it.hasRoute(route) } } } == true
+    val liftSnackbar = destination?.let { current -> ownFabRoutes.any { route -> current.hierarchy.any { it.hasRoute(route) } } } == true
     val tabStates = rememberSaveableStateHolder()
     val deletion = koinInject<OperationDeletion>()
     viewModel<DeletionExitGuard>(factory = viewModelFactory { initializer { DeletionExitGuard(deletion) } })
@@ -169,7 +175,7 @@ internal fun AppShell() {
                 SnackbarHost(shellSnackbar) {
                     Snackbar(
                         it,
-                        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
+                        Modifier.padding(start = 12.dp, end = 12.dp, bottom = if (liftSnackbar) 88.dp else 16.dp),
                         shape = MtShapes.xs,
                         containerColor = MonetaTheme.colors.inverseSurface,
                         contentColor = MonetaTheme.colors.inverseOnSurface,

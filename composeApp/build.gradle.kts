@@ -15,6 +15,7 @@ kotlin {
 
             implementation(projects.feature.operations)
             implementation(projects.feature.accounts)
+            implementation(projects.feature.debts)
             implementation(projects.feature.categories)
             implementation(projects.feature.currency)
             implementation(projects.feature.budget)

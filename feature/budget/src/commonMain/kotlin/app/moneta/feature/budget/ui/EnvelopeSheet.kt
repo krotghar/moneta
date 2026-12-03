@@ -256,7 +256,7 @@ private fun ExpectedRecurringBlock(
             icon = envelope.visual.icon,
             badge = RuDates.shortDate(line.date),
             amount = line.original,
-            onClick = onPost?.takeIf { line.recurringOperationId !in state.names.debtRules }?.let { post ->
+            onClick = onPost?.let { post ->
                 { post(line.recurringOperationId, line.date) }
             },
             onSkip = null,

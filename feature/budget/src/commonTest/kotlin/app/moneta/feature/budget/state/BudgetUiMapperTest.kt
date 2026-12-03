@@ -613,39 +613,4 @@ class BudgetUiMapperTest {
         // Check
         assertEquals(expected, actual)
     }
-
-    @Test
-    fun `WHEN debt received by a rule is expected EXPECT its row cannot be posted by a tap`() {
-        // Prepare
-        val inflow = ExpectedInflow(
-            InflowSource.FromRecurring(debtRule, expectedDay),
-            BreakdownLine.ExpectedRecurringLine(debtRule.id, expectedDay, Money(5_000, AMD), null, Money(5_000, AMD)),
-        )
-        val expected = false to true
-
-        // Do
-        val state = BudgetUiMapper.budget(
-            BudgetSnapshot.Ready(overspentOctober, ExpectedIncome(listOf(inflow), Money(5_000, AMD))),
-            categoryList, accountList, emptyList(), listOf(employerPayee),
-        ) as BudgetUiState.Ready
-        val actual = state.expected?.rows?.single()?.postable to (state.expected?.rows?.single()?.recurringId == debtRule.id)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN envelope is mapped with a debt rule EXPECT the rule among the debt rules`() {
-        // Prepare
-        val expected = setOf(debtRule.id)
-
-        // Do
-        val state = BudgetUiMapper.envelope(
-            BudgetSnapshot.Ready(activeOctober), rent, categoryList, accountList, emptyList(), emptyList(), listOf(rentRule, debtRule),
-        ) as EnvelopeUiState.Ready
-        val actual = state.names.debtRules
-
-        // Check
-        assertEquals(expected, actual)
-    }
 }

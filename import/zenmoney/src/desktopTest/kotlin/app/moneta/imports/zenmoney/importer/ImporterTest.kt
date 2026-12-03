@@ -355,6 +355,35 @@ class ImporterTest {
     }
 
     @Test
+    fun `WHEN given debt with envelope changed in Zenmoney later EXPECT amount updated and envelope kept`() = runTest {
+        // Prepare
+        runImport()
+        now = importTime + 1.hours
+        val food = assertNotNull(categories.findByExternalRef(zenRef("cat-food"))).id
+        val ours = assertNotNull(operations.findByExternalRef(zenRef("op-debt")))
+        val debt = ours.details as OperationDetails.Debt
+        operations.update(ours.id, OperationInput(ours.date, debt.copy(categoryId = food), ours.comment, ours.tagIds))
+        now = importTime + 2.hours
+        mapped = baseImport.copy(
+            operations = listOf(
+                debtOperation.copy(
+                    details = MappedDetails.Debt("acc-cash", 6_000, DebtDirection.GIVEN, PayeeRef.Merchant("m-shop")),
+                    zenChanged = importTime + 90.minutes,
+                ),
+            ),
+        )
+        val expected = 6_000L to food
+
+        // Do
+        runImport()
+        val updated = assertNotNull(operations.findByExternalRef(zenRef("op-debt"))).details as OperationDetails.Debt
+        val actual = updated.amountMinor to updated.categoryId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN operation edited here after Zenmoney change EXPECT our edit kept`() = runTest {
         // Prepare
         runImport()
@@ -854,6 +883,24 @@ class ImporterTest {
         // Prepare
         payees.create("employer")
         val expected = 2
+
+        // Do
+        runImport()
+        val actual = payees.observePayees().first().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN debt counterparty name matches merchant name EXPECT one payee for both`() = runTest {
+        // Prepare
+        val debtByName = debtOperation.copy(
+            zenId = "op-debt-by-name",
+            details = MappedDetails.Debt("acc-cash", 5_000, DebtDirection.GIVEN, PayeeRef.Name("shop")),
+        )
+        mapped = baseImport.copy(operations = listOf(debtOperation, debtByName), allocations = emptyList())
+        val expected = 1
 
         // Do
         runImport()

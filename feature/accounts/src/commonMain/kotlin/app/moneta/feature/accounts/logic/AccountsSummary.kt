@@ -5,6 +5,7 @@ import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatRate
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.debt.DebtPerson
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.rate.ExchangeRate
@@ -12,6 +13,7 @@ import app.moneta.core.model.rate.RateSource
 import app.moneta.core.rates.Conversion
 import app.moneta.core.rates.RateTable
 import kotlinx.datetime.LocalDate
+import kotlin.math.abs
 
 data class AccountItem(
     val id: AccountId,
@@ -26,6 +28,20 @@ data class AccountItem(
 
 data class AccountGroup(val total: Money, val items: List<AccountItem>)
 
+/**
+ * Debts in the main currency over the open balances of people (those the user owes count in [iOwe]); [net] is
+ * [owedToMe] − [iOwe]. The names are up to three, then «и ещё N». [allSettled]: there are debt operations, but every
+ * person is settled. A balance without a rate stays out of the sums, its currency lands in `missingRates`.
+ */
+data class DebtsGroup(
+    val owedToMe: Money,
+    val iOwe: Money,
+    val net: Money,
+    val namesOwedToMe: String,
+    val namesIOwe: String,
+    val allSettled: Boolean,
+)
+
 data class AccountsSummary(
     val total: Money,
     val inBudget: AccountGroup,
@@ -33,6 +49,8 @@ data class AccountsSummary(
     val hidden: List<AccountItem>,
     val missingRates: Set<CurrencyCode>,
     val ratesCaption: String?,
+    /** `null` while there are no debt operations. */
+    val debts: DebtsGroup? = null,
 )
 
 internal object AccountsSummaryBuilder {
@@ -47,6 +65,7 @@ internal object AccountsSummaryBuilder {
         main: CurrencyCode,
         rates: RateTable,
         today: LocalDate,
+        debts: List<DebtPerson> = emptyList(),
     ): AccountsSummary {
         val usedRates = linkedMapOf<CurrencyCode, ExchangeRate>()
         val missing = linkedSetOf<CurrencyCode>()
@@ -91,6 +110,7 @@ internal object AccountsSummaryBuilder {
                 }
             }
         }
+        val debtsGroup = debtsGroup(debts, main, rates, today, usedRates, missing)
         return AccountsSummary(
             total = inBudgetTotal + offBudgetTotal,
             inBudget = AccountGroup(inBudgetTotal, inBudget),
@@ -98,8 +118,60 @@ internal object AccountsSummaryBuilder {
             hidden = hidden,
             missingRates = missing,
             ratesCaption = ratesCaption(usedRates.values.sortedBy { it.base.value }, today),
+            debts = debtsGroup,
         )
     }
+
+    private fun debtsGroup(
+        people: List<DebtPerson>,
+        main: CurrencyCode,
+        rates: RateTable,
+        today: LocalDate,
+        usedRates: MutableMap<CurrencyCode, ExchangeRate>,
+        missing: MutableSet<CurrencyCode>,
+    ): DebtsGroup? {
+        if (people.isEmpty()) return null
+        var owed = Money.zero(main)
+        var owe = Money.zero(main)
+        val owedNames = mutableListOf<String>()
+        val oweNames = mutableListOf<String>()
+        for (person in people) {
+            for (balance in person.balances.filter { it.saldoMinor != 0L }) {
+                val amount = Money(abs(balance.saldoMinor), balance.currency)
+                val inMain = if (balance.currency == main) {
+                    amount
+                } else {
+                    when (val conversion = rates.convert(amount, main, today)) {
+                        is Conversion.Converted -> {
+                            conversion.rates.forEach { usedRates[it.base] = it }
+                            conversion.result
+                        }
+                        is Conversion.MissingRate -> {
+                            missing += conversion.currency
+                            null
+                        }
+                    }
+                }
+                val names = if (balance.saldoMinor > 0) owedNames else oweNames
+                if (person.name !in names) names += person.name
+                if (inMain != null) if (balance.saldoMinor > 0) owed += inMain else owe += inMain
+            }
+        }
+        return DebtsGroup(
+            owedToMe = owed,
+            iOwe = owe,
+            net = owed - owe,
+            namesOwedToMe = namesLine(owedNames),
+            namesIOwe = namesLine(oweNames),
+            allSettled = owedNames.isEmpty() && oweNames.isEmpty(),
+        )
+    }
+
+    /** Up to three names, the rest as «и ещё N». */
+    internal fun namesLine(names: List<String>): String =
+        if (names.size <= MAX_NAMES) names.joinToString(", ") else names.take(MAX_NAMES).joinToString(", ") + " и ещё ${names.size - MAX_NAMES}"
+
+    private const val MAX_NAMES = 3
 
     private fun ratesCaption(used: List<ExchangeRate>, today: LocalDate): String? {
         if (used.isEmpty()) return null

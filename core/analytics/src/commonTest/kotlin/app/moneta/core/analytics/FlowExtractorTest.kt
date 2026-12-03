@@ -25,6 +25,7 @@ private val bonusIncome = cardExpense.copy(details = OperationDetails.Income(car
 private val uncategorizedIncome = cardExpense.copy(details = OperationDetails.Income(card, 10_000, null, null))
 private val foodRefund = cardExpense.copy(details = OperationDetails.Income(card, 500, food, null))
 private val debtGiven = cardExpense.copy(details = OperationDetails.Debt(card, 3_000, DebtDirection.GIVEN, counterparty))
+private val debtGivenFromFood = cardExpense.copy(details = OperationDetails.Debt(card, 3_000, DebtDirection.GIVEN, counterparty, food))
 private val debtReceived = cardExpense.copy(details = OperationDetails.Debt(card, 3_000, DebtDirection.RECEIVED, counterparty))
 private val cardToCash = cardExpense.copy(details = OperationDetails.Transfer(card, 4_000, cash, 4_000, null))
 private val cardToDeposit = cardExpense.copy(details = OperationDetails.Transfer(card, 4_000, deposit, 4_000, null))
@@ -49,6 +50,18 @@ class FlowExtractorTest {
 
         // Do
         val actual = shapes(cardExpense)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN given debt with category extracted EXPECT expense flow in that category`() {
+        // Prepare
+        val expected = listOf(Triple(FlowType.EXPENSE, food, 3_000L))
+
+        // Do
+        val actual = shapes(debtGivenFromFood)
 
         // Check
         assertEquals(expected, actual)

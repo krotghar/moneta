@@ -5,9 +5,16 @@ import androidx.lifecycle.viewModelScope
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountBalance
 import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.debt.DebtLedger
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.operation.OperationKind
+import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
+import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesCalendar
@@ -43,6 +50,8 @@ class AccountsViewModel(
     private val exchangeRates: ExchangeRateRepository,
     private val rateConverter: RateConverter,
     today: TodaySource,
+    operations: OperationRepository,
+    payees: PayeeRepository,
 ) : ViewModel() {
 
     private data class Input(
@@ -50,21 +59,27 @@ class AccountsViewModel(
         val balances: List<AccountBalance>,
         val day: LocalDate,
         val mainCurrency: CurrencyCode?,
+        val debtOperations: List<Operation>,
+        val payees: List<Payee>,
     )
 
     val state: StateFlow<AccountsUiState> = combine(
         accounts.observeAccounts(includeArchived = true),
         today.observeToday().flatMapLatest { day -> accounts.observeBalances(asOf = day).map { day to it } },
         settings.observeBudgetSettings(),
+        combine(operations.observeOperations(OperationFilter(kind = OperationKind.DEBT)), payees.observePayees()) { debts, people -> debts to people },
         rateWrites(),
-    ) { accountList, (day, balanceList), budgetSettings, _ -> Input(accountList, balanceList, day, budgetSettings.mainCurrency) }
-        .mapLatest { (accountList, balanceList, day, chosenMain) ->
+    ) { accountList, (day, balanceList), budgetSettings, (debtList, payeeList), _ ->
+        Input(accountList, balanceList, day, budgetSettings.mainCurrency, debtList, payeeList)
+    }
+        .mapLatest { (accountList, balanceList, day, chosenMain, debtList, payeeList) ->
             val main = chosenMain ?: RatesCalendar.AMD
-            val foreign = accountList.filter { !it.archived }.map { it.currency }.toSet() + main
+            val people = DebtLedger.people(debtList, accountList.associate { it.id to it.currency }, payeeList, day)
+            val foreign = (accountList.filter { !it.archived }.map { it.currency } + people.flatMap { person -> person.balances.map { it.currency } }).toSet() + main
             val rates = rateConverter.table(foreign, day)
             val balances = balanceList.associate { it.accountId to it.balance }
             AccountsUiState.Content(
-                summary = AccountsSummaryBuilder.compute(accountList, balances, main, rates, day),
+                summary = AccountsSummaryBuilder.compute(accountList, balances, main, rates, day, people),
                 mainCurrency = main,
                 mainCurrencyChosen = chosenMain != null,
             ) as AccountsUiState

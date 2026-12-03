@@ -2,14 +2,38 @@ package app.moneta.feature.operations.entry.logic
 
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.feature.operations.entry.debt.DebtDraft
+import app.moneta.feature.operations.entry.debt.DebtEntryKind
 import kotlinx.datetime.LocalDate
 
 /** Draft of «Провести»: what the rule says, dated [today]; `null` for a rule over a debt. */
 internal fun postDraft(rule: RecurringOperation, today: LocalDate, accounts: List<Account>): EntryDraft? =
     EntryDraft.fromDetails(rule.details, today, rule.comment, emptySet(), accounts)?.copy(categoryTouched = true)
+
+/** Draft of «Провести» of a debt rule, dated [today]; `null` for a rule over anything but a debt. */
+internal fun debtPostDraft(rule: RecurringOperation, today: LocalDate, accounts: List<Account>): DebtDraft? {
+    val debt = rule.details as? OperationDetails.Debt ?: return null
+    val digits = accounts.firstOrNull { it.id == debt.accountId }?.let { CurrencyMinorUnits.of(it.currency) } ?: 2
+    return DebtDraft(
+        kind = if (debt.direction == DebtDirection.GIVEN) DebtEntryKind.GIVE else DebtEntryKind.TAKE,
+        personId = debt.counterpartyId,
+        newPersonName = null,
+        accountId = debt.accountId,
+        amount = AmountExpression.ofMinor(debt.amountMinor, digits),
+        date = today,
+        categoryId = debt.categoryId,
+        comment = rule.comment,
+    )
+}
+
+/** The typed amount of «Провести» of a debt differs from the rule's: the switch «Новая сумма для следующих» appears. */
+internal fun debtAmountDiffers(rule: RecurringOperation, typedMinor: Long): Boolean =
+    typedMinor > 0 && typedMinor != (rule.details as OperationDetails.Debt).amountMinor
 
 /** How the amount typed on «Провести» stands against the rule. */
 internal sealed interface PostChange {
@@ -52,6 +76,7 @@ internal fun OperationDetails.withAmountsOf(typed: OperationDetails): OperationD
     this is OperationDetails.Income && typed is OperationDetails.Income -> copy(amountMinor = typed.amountMinor)
     this is OperationDetails.Transfer && typed is OperationDetails.Transfer ->
         copy(fromAmountMinor = typed.fromAmountMinor, toAmountMinor = typed.toAmountMinor)
+    this is OperationDetails.Debt && typed is OperationDetails.Debt -> copy(amountMinor = typed.amountMinor)
     else -> this
 }
 
@@ -73,5 +98,5 @@ internal fun categoryOf(details: OperationDetails): CategoryId? = when (details)
     is OperationDetails.Expense -> details.categoryId
     is OperationDetails.Income -> details.categoryId
     is OperationDetails.Transfer -> details.categoryId
-    is OperationDetails.Debt -> null
+    is OperationDetails.Debt -> details.categoryId
 }

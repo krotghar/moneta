@@ -41,7 +41,8 @@ internal fun OperationDetails.toColumns(): OperationColumns = when (this) {
     )
     is OperationDetails.Debt -> when (direction) {
         DebtDirection.GIVEN -> OperationColumns(
-            kind.name, accountId.value.toString(), amountMinor, null, null, null, counterpartyId.value.toString(),
+            kind.name, accountId.value.toString(), amountMinor, null, null,
+            categoryId?.value?.toString(), counterpartyId.value.toString(),
         )
         DebtDirection.RECEIVED -> OperationColumns(
             kind.name, null, null, accountId.value.toString(), amountMinor, null, counterpartyId.value.toString(),
@@ -77,7 +78,7 @@ internal fun detailsFromColumns(
             AccountId(incomeAccountId!!.toUuid()), incomeAmount!!, category,
         )
         OperationKind.DEBT -> if (outcomeAccountId != null) {
-            OperationDetails.Debt(AccountId(outcomeAccountId.toUuid()), outcomeAmount!!, DebtDirection.GIVEN, payee!!)
+            OperationDetails.Debt(AccountId(outcomeAccountId.toUuid()), outcomeAmount!!, DebtDirection.GIVEN, payee!!, category)
         } else {
             OperationDetails.Debt(AccountId(incomeAccountId!!.toUuid()), incomeAmount!!, DebtDirection.RECEIVED, payee!!)
         }
