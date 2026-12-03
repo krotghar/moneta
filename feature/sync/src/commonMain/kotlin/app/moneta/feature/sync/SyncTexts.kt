@@ -1,5 +1,7 @@
 package app.moneta.feature.sync
 
+import app.moneta.core.model.common.httpsJoinLink
+import app.moneta.core.model.common.siteAddress
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.sync.client.api.SyncApiException
@@ -96,9 +98,18 @@ internal fun formatInviteCode(code: String): String =
 internal fun normalizeInviteCode(input: String): String =
     input.filter { it.isLetterOrDigit() }.uppercase()
 
-/** The link a member opens on the phone; [server] is `null` when the app has the address built in. */
-internal fun inviteLink(server: String?, code: String): String =
-    if (server.isNullOrBlank()) "moneta://join?code=$code" else "moneta://join?server=$server&code=$code"
+/**
+ * The link a member opens on the phone; [server] is `null` when the app has the address built in. With the built-in
+ * server on `sync.<domain>` ([builtIn]) — an https link to the site, which messengers recognise and App Links open.
+ */
+internal fun inviteLink(server: String?, code: String, builtIn: String? = null): String {
+    val site = builtIn?.let(::siteAddress)
+    return when {
+        !server.isNullOrBlank() -> "moneta://join?server=$server&code=$code"
+        site != null -> httpsJoinLink(site, code)
+        else -> "moneta://join?code=$code"
+    }
+}
 
 /** `завтра, 14:05`: when an invitation stops working. */
 private fun expiryMoment(expiresAt: Long, now: Instant, timeZone: TimeZone): String {

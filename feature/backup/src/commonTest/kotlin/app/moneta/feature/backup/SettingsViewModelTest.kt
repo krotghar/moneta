@@ -14,6 +14,7 @@ import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.ProblemReports
+import app.moneta.core.model.common.SignInResult
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
@@ -36,6 +37,7 @@ import app.moneta.feature.backup.settings.SettingsUiState
 import app.moneta.feature.backup.settings.SettingsViewModel
 import app.moneta.feature.backup.settings.ThemeMode
 import app.moneta.feature.backup.settings.ThemePreference
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -186,6 +189,10 @@ class SettingsViewModelTest {
         override suspend fun isAvailable(): Boolean = true
 
         override suspend fun formUrl(): String = formUrl
+
+        override suspend fun identity(): String = "Мама (Pixel)"
+
+        override suspend fun approveSignIn(requestId: String?, code: String?) = SignInResult.Approved
     }
 
     @BeforeTest
@@ -419,7 +426,7 @@ class SettingsViewModelTest {
             problemReports = problemReports,
         )
         val opened = mutableListOf<String>()
-        backgroundScope.launch { viewModel.openUrl.collect { opened += it } }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.openUrl.collect { opened += it } }
 
         // Do
         viewModel.onReportProblem()
@@ -445,5 +452,58 @@ class SettingsViewModelTest {
 
         // Check
         assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN tapping report twice while the link is prepared EXPECT one form opened`() = runTest {
+        // Prepare
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val slowReports = object : ProblemReports by problemReports {
+            override suspend fun formUrl(): String {
+                calls++
+                gate.await()
+                return formUrl
+            }
+        }
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            problemReports = slowReports,
+        )
+        val opened = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.openUrl.collect { opened += it } }
+
+        // Do
+        viewModel.onReportProblem()
+        advanceUntilIdle()
+        viewModel.onReportProblem()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        // Check
+        val expected = listOf(formUrl) to 1
+        assertEquals(expected, opened to calls)
+    }
+
+    @Test
+    fun `WHEN there is no form EXPECT nothing opened`() = runTest {
+        // Prepare
+        val noForm = object : ProblemReports by problemReports {
+            override suspend fun formUrl(): String? = null
+        }
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            problemReports = noForm,
+        )
+        val opened = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.openUrl.collect { opened += it } }
+
+        // Do
+        viewModel.onReportProblem()
+        advanceUntilIdle()
+
+        // Check
+        val expected = emptyList<String>()
+        assertEquals(expected, opened)
     }
 }

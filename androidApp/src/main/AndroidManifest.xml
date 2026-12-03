@@ -24,6 +24,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="moneta" android:host="join" />
+                <data android:scheme="moneta" android:host="report-login" />
             </intent-filter>
         </activity>
 

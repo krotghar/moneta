@@ -15,6 +15,7 @@ import app.moneta.sync.protocol.api.SyncJson
 import app.moneta.sync.protocol.api.SyncLimits
 import app.moneta.sync.protocol.api.SyncPaths
 import app.moneta.sync.protocol.api.ReportLinkResponse
+import app.moneta.sync.protocol.api.ReportLoginApproveRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
@@ -51,6 +52,7 @@ interface SyncApi {
     suspend fun pull(server: String, token: String, after: Long, limit: Int): PullResponse
     suspend fun rates(server: String, token: String, after: Long, limit: Int): RatesResponse
     suspend fun reportLink(server: String, token: String): ReportLinkResponse
+    suspend fun approveReportLogin(server: String, token: String, request: ReportLoginApproveRequest)
 }
 
 class KtorSyncApi(private val http: HttpClient) : SyncApi {
@@ -108,6 +110,15 @@ class KtorSyncApi(private val http: HttpClient) : SyncApi {
 
     override suspend fun reportLink(server: String, token: String) = call(ReportLinkResponse.serializer()) {
         http.post(server + SyncPaths.REPORT_LINK) { common(token) }
+    }
+
+    override suspend fun approveReportLogin(server: String, token: String, request: ReportLoginApproveRequest) {
+        call<Unit>(null) {
+            http.post(server + SyncPaths.REPORT_LOGIN_APPROVE) {
+                common(token)
+                json(SyncJson.encodeToString(ReportLoginApproveRequest.serializer(), request))
+            }
+        }
     }
 
     private fun HttpRequestBuilder.common(token: String?) {

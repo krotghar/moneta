@@ -108,7 +108,7 @@ internal class SyncViewModel(
         val invite = engine.createInvite()
         // The built-in server is known to the app that opens the link: the address is added only for a custom one.
         val server = engine.serverUrl()?.takeIf { serverFieldExpanded(it, defaultAddress.get()) }
-        local.update { it.copy(invite = InviteUi(invite.code, invite.expiresAt, inviteLink(server, invite.code))) }
+        local.update { it.copy(invite = InviteUi(invite.code, invite.expiresAt, inviteLink(server, invite.code, defaultAddress.get()))) }
     }
 
     fun revoke(deviceId: String) = run(SyncAction.Revoke) { engine.revokeDevice(deviceId) }

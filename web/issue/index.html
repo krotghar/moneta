@@ -76,6 +76,11 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
 .saved { margin: 0 0 20px; font-size: 14px; color: var(--on-variant); }
 .link { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; text-decoration: underline; cursor: pointer; }
 .error { margin: 12px 0 0; color: var(--error); font-size: 15px; }
+.panel { margin-top: 8px; padding: 24px 20px; border-radius: 16px; background: var(--container); }
+.panel h2 { margin: 0 0 12px; font-size: 22px; font-weight: 600; }
+.panel p { margin: 0 0 12px; color: var(--on-variant); }
+.panel .code { margin: 4px 0 16px; color: var(--on-bg); font-size: 36px; font-weight: 600; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
+.panel .submit { margin: 0 0 16px; text-decoration: none; }
 .done { padding: 24px 20px; border-radius: 16px; background: var(--container); }
 .done h2 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
 .done p { margin: 0 0 20px; color: var(--on-variant); }
@@ -116,15 +121,25 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
         </label>
       </div>
     </div>
-    <div class="field" id="codeField">
+    <div class="field" id="codeField" hidden>
       <label for="code">Код доступа <span class="hint">Ваш личный код — его прислали вместе со ссылкой. Нужен один раз</span></label>
       <input type="text" id="code" name="code" autocomplete="off" autocapitalize="off" spellcheck="false">
     </div>
     <p class="saved" id="codeSaved" hidden>Код доступа сохранён · <button type="button" class="link" id="changeCode">Сменить</button></p>
-    <p class="saved" id="sender" hidden></p>
+    <p class="saved" id="sender" hidden><span id="senderText"></span><span id="logoutWrap" hidden> · <button type="button" class="link" id="logout">Выйти</button></span></p>
+    <p class="saved" id="loginOffer" hidden>Есть moneta. в семье? <button type="button" class="link" id="loginStart">Войти через приложение</button> — тогда код не нужен.</p>
     <button class="submit" id="submit" type="submit">Отправить</button>
     <p class="error" id="error" role="alert" hidden></p>
   </form>
+
+  <section class="panel" id="loginPanel" hidden>
+    <h2>Вход через приложение</h2>
+    <a class="submit" id="loginApp" hidden>Открыть moneta.</a>
+    <p id="loginCodeHint">В приложении на телефоне: «Ещё» → «Войти на сайт» и введите код:</p>
+    <p class="code" id="loginCode"></p>
+    <p id="loginState">Ждём подтверждения…</p>
+    <button type="button" class="link" id="loginCancel">Отмена</button>
+  </section>
 
   <section class="done" id="done" hidden>
     <h2>Спасибо, принято</h2>
@@ -151,42 +166,122 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
 
   var savedCode = load("code");
   el("appVersion").value = load("appVersion");
-  function showCode(saved) {
-    el("sender").hidden = true;
-    el("codeField").hidden = saved; el("codeSaved").hidden = !saved;
+  var session = load("session");
+  var link = "";
+  var reporter = "";
+  var LINK_EXPIRED = "Ссылка из приложения устарела — откройте форму из приложения снова.";
+  var SESSION_EXPIRED = "Вход на сайт больше не действует — войдите через приложение снова.";
+
+  function linkStore(value) {
+    try { if (value) sessionStorage.setItem("issue.link", value); else sessionStorage.removeItem("issue.link"); } catch (e) {}
+  }
+  function linkLoad() { try { return sessionStorage.getItem("issue.link") || ""; } catch (e) { return ""; } }
+
+  // Кто отправляет: ссылка из приложения (одноразовая), вход через приложение (хранится в браузере) или личный код.
+  function mode() { return link ? "link" : session ? "session" : "code"; }
+
+  function renderAuth() {
+    var m = mode();
+    el("sender").hidden = m === "code";
+    el("senderText").textContent = reporter ? "Отправляет: " + reporter : (m === "link" ? "Отправка из приложения" : "Вход через приложение");
+    el("logoutWrap").hidden = m !== "session";
+    el("codeField").hidden = m !== "code" || !!savedCode;
+    el("codeSaved").hidden = m !== "code" || !savedCode;
+    el("loginOffer").hidden = m !== "code";
   }
 
-  // Ссылка из приложения: #t=<одноразовый токен>&v=<версия>. Из адресной строки убираем сразу.
-  var params = {};
-  location.hash.replace(/^#/, "").split("&").forEach(function (kv) {
-    var i = kv.indexOf("=");
-    if (i > 0) { try { params[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) {} }
-  });
-  if (location.hash) { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
-  var link = /^[\x21-\x7e]+$/.test(params.t || "") ? params.t : "";
-  if (params.v) el("appVersion").value = params.v.slice(0, 200);
+  function dropLink() { link = ""; reporter = ""; linkStore(""); renderAuth(); }
+  function dropSession() { session = ""; reporter = ""; store("session", ""); renderAuth(); }
 
-  function dropLink(message) {
-    link = "";
-    showCode(!!savedCode);
-    if (message) showError(message);
-  }
-  var LINK_EXPIRED = "Ссылка из приложения устарела — откройте форму из приложения снова или введите код доступа.";
-
-  if (link) {
-    el("codeField").hidden = true; el("codeSaved").hidden = true;
-    el("sender").hidden = false; el("sender").textContent = "Отправка из приложения";
-    fetch("v1/reports/link/whoami", { headers: { "X-Report-Token": link } })
+  function whoami() {
+    var m = mode();
+    if (m === "code") return;
+    var headers = m === "link" ? { "X-Report-Token": link } : { "X-Report-Session": session };
+    fetch("v1/reports/link/whoami", { headers: headers })
       .then(function (r) {
-        if (r.status === 403) return dropLink(LINK_EXPIRED);
+        if (mode() !== m) return;
+        if (r.status === 403) {
+          if (m === "link") { dropLink(); showError(LINK_EXPIRED); whoami(); } else { dropSession(); showError(SESSION_EXPIRED); }
+          return;
+        }
         if (!r.ok) return;
-        return r.json().then(function (j) { if (link && j.reporter) el("sender").textContent = "Отправляет: " + j.reporter; });
+        return r.json().then(function (j) {
+          if (mode() !== m) return;
+          reporter = j.reporter || "";
+          if (j.session) { session = j.session; store("session", session); }
+          renderAuth();
+        });
       })
       .catch(function () {});
-  } else {
-    showCode(!!savedCode);
   }
-  el("changeCode").addEventListener("click", function () { showCode(false); el("code").focus(); });
+
+  // Ссылка из приложения: #t=<одноразовый токен>&v=<версия>. Из адреса убираем сразу, токен держим во вкладке —
+  // он переживает перезагрузку страницы, пока не отправлен отчёт.
+  function readHash() {
+    if (!location.hash) return;
+    var params = {};
+    location.hash.replace(/^#/, "").split("&").forEach(function (kv) {
+      var i = kv.indexOf("=");
+      if (i > 0) { try { params[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) {} }
+    });
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+    if (/^[\x21-\x7e]+$/.test(params.t || "")) { link = params.t; reporter = ""; linkStore(link); showError(""); }
+    if (params.v) { el("appVersion").value = params.v.slice(0, 200); store("appVersion", el("appVersion").value); }
+  }
+
+  link = linkLoad();
+  readHash();
+  renderAuth();
+  whoami();
+  window.addEventListener("hashchange", function () { readHash(); renderAuth(); whoami(); });
+  el("changeCode").addEventListener("click", function () { el("codeField").hidden = false; el("codeSaved").hidden = true; el("code").focus(); });
+  el("logout").addEventListener("click", function () { dropSession(); showError(""); });
+
+  // Вход через приложение: сайт заводит запрос, приложение подтверждает его по ссылке или коду, сайт опрашивает статус.
+  var loginTimer = 0;
+  var loginId = "";
+  function stopLogin() {
+    clearTimeout(loginTimer); loginTimer = 0; loginId = "";
+    el("loginPanel").hidden = true; form.hidden = false;
+  }
+  function pollLogin(id) {
+    loginTimer = setTimeout(function () {
+      fetch("v1/reports/login/" + encodeURIComponent(id))
+        .then(function (r) {
+          if (id !== loginId) return;
+          if (r.status === 404) { el("loginState").textContent = "Время на вход вышло. Нажмите «Отмена» и попробуйте ещё раз."; return; }
+          if (!r.ok) return pollLogin(id);
+          return r.json().then(function (j) {
+            if (id !== loginId) return;
+            if (j.status !== "approved" || !j.session) return pollLogin(id);
+            session = j.session; reporter = j.reporter || ""; store("session", session);
+            stopLogin(); showError(""); renderAuth();
+          });
+        })
+        .catch(function () { if (id === loginId) pollLogin(id); });
+    }, 2000);
+  }
+  el("loginStart").addEventListener("click", function () {
+    showError("");
+    fetch("v1/reports/login", { method: "POST" })
+      .then(function (r) { if (!r.ok) throw { userMessage: "Не получилось начать вход (" + r.status + "). Попробуйте позже." }; return r.json(); })
+      .then(function (j) {
+        loginId = j.id;
+        el("loginCode").textContent = j.code;
+        el("loginState").textContent = "Ждём подтверждения…";
+        var app = el("loginApp");
+        app.hidden = !/Android/i.test(navigator.userAgent);
+        app.href = "moneta://report-login?r=" + encodeURIComponent(j.id);
+        el("loginCodeHint").textContent = app.hidden
+          ? "В приложении на телефоне: «Ещё» → «Войти на сайт» и введите код:"
+          : "Или в приложении: «Ещё» → «Войти на сайт» и введите код:";
+        form.hidden = true; el("loginPanel").hidden = false;
+        window.scrollTo(0, 0);
+        pollLogin(j.id);
+      })
+      .catch(function (err) { showError(err && err.userMessage || "Нет связи с сервером. Проверьте интернет и попробуйте ещё раз."); });
+  });
+  el("loginCancel").addEventListener("click", stopLogin);
 
   function updateSubmit() {
     submit.disabled = pending > 0;
@@ -279,18 +374,22 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
     showError("");
     var what = el("what").value.trim();
     if (!what) { showError("Опишите, что случилось."); el("what").focus(); return; }
-    var usedLink = link;
+    var used = mode();
     var code = "";
-    if (!usedLink) {
+    var headers = { "Content-Type": "application/json" };
+    if (used === "link") {
+      headers["X-Report-Token"] = link;
+    } else if (used === "session") {
+      headers["X-Report-Session"] = session;
+    } else {
       code = el("codeField").hidden ? savedCode : el("code").value.trim();
-      if (!code) { showError("Введите код доступа."); el("code").focus(); return; }
+      if (!code) { showError("Введите код доступа или войдите через приложение."); el("codeField").hidden = false; el("code").focus(); return; }
       if (!/^[\x21-\x7e]+$/.test(code)) {
         showError("В коде только латинские буквы и цифры — переключите раскладку на английскую.");
-        showCode(false); el("code").focus(); return;
+        el("codeField").hidden = false; el("codeSaved").hidden = true; el("code").focus(); return;
       }
+      headers["X-Report-Code"] = code;
     }
-    var headers = { "Content-Type": "application/json" };
-    if (usedLink) headers["X-Report-Token"] = usedLink; else headers["X-Report-Code"] = code;
     store("appVersion", el("appVersion").value);
     submit.disabled = true; submit.textContent = "Отправляем…";
     Promise.all(shots.map(function (s) { return base64(s.blob); }))
@@ -308,27 +407,28 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
       })
       .then(function (r) {
         if (r.ok) return r.json();
-        if (r.status === 403 && usedLink) {
-          dropLink("");
-          throw { userMessage: LINK_EXPIRED };
+        if (r.status === 403) {
+          if (used === "link") { dropLink(); whoami(); throw { userMessage: LINK_EXPIRED }; }
+          if (used === "session") { dropSession(); throw { userMessage: SESSION_EXPIRED }; }
+          store("code", ""); savedCode = ""; renderAuth();
+          throw { userMessage: "Код доступа не подошёл — проверьте его." };
         }
-        if (r.status === 403) { store("code", ""); savedCode = ""; showCode(false); }
         var messages = {
-          403: "Код доступа не подошёл — проверьте его.",
-          404: "Приём отчётов сейчас выключен.",
           413: "Скриншоты слишком большие — уберите один и попробуйте снова.",
-          429: "Слишком много попыток с неверным кодом. Попробуйте через час."
+          429: used === "code" ? "Слишком много попыток с неверным кодом. Попробуйте через час." : "Слишком много попыток. Попробуйте через час."
         };
         throw { userMessage: messages[r.status] || "Не получилось отправить (" + r.status + "). Попробуйте ещё раз." };
       })
       .then(function (j) {
-        if (usedLink) {
-          dropLink("");
-        } else {
-          store("code", code); savedCode = code; el("code").value = ""; showCode(true);
+        if (used === "link") {
+          dropLink();
+          whoami();
+        } else if (used === "code") {
+          store("code", code); savedCode = code; el("code").value = ""; renderAuth();
         }
-        el("againHint").hidden = !usedLink || !!savedCode;
-        el("again").hidden = !!usedLink && !savedCode;
+        var stuck = mode() === "code" && !savedCode;
+        el("againHint").hidden = !(used === "link" && stuck);
+        el("again").hidden = used === "link" && stuck;
         el("number").textContent = "№" + j.id;
         form.hidden = true; el("done").hidden = false;
         window.scrollTo(0, 0);

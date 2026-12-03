@@ -19,6 +19,7 @@ import app.moneta.sync.protocol.api.SessionResponse
 import app.moneta.sync.protocol.api.SyncJson
 import app.moneta.sync.protocol.api.SyncLimits
 import app.moneta.sync.protocol.api.ReportLinkResponse
+import app.moneta.sync.protocol.api.ReportLoginApproveRequest
 import app.moneta.sync.protocol.merge.SyncRecord
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -160,6 +161,27 @@ class SyncEngine(
     /** One-time link to the bug-report form signed by this device; `null` outside a family. */
     suspend fun reportLink(): ReportLinkResponse? =
         if (isActive()) authorized { url, token -> api.reportLink(url, token) } else null
+
+    /** Confirms a sign-in to the bug-report site; `false` — no such live request. */
+    suspend fun approveReportLogin(id: String?, code: String?): Boolean = try {
+        authorized { url, token -> api.approveReportLogin(url, token, ReportLoginApproveRequest(id, code)) }
+        true
+    } catch (e: SyncApiException) {
+        if (e.status != 404) throw e
+        false
+    }
+
+    /** «Member (device)» as the server signs reports of this device; `null` outside a family. */
+    suspend fun reporterName(): String? {
+        if (!isActive()) return null
+        val family = _family.value ?: run {
+            refreshFamily()
+            _family.value
+        } ?: return null
+        val device = family.devices.firstOrNull { it.id == family.currentDeviceId } ?: return null
+        val member = family.members.firstOrNull { it.id == device.memberId } ?: return null
+        return "${member.name} (${device.name})"
+    }
 
     /** Owner revokes any device of the family. */
     suspend fun revokeDevice(deviceId: String) {

@@ -353,6 +353,15 @@ class SyncUiMappingTest {
     }
 
     @Test
+    fun `WHEN invite link built for a built-in sync subdomain EXPECT an https link to the site`() {
+        // Prepare / Do
+        val actual = inviteLink(null, "K7QM2XPA", "https://sync.example.invalid")
+
+        // Check
+        assertEquals("https://example.invalid/join?c=K7QM2XPA", actual)
+    }
+
+    @Test
     fun `WHEN invite link built for custom server EXPECT server and code`() {
         // Prepare / Do
         val actual = inviteLink("https://own.example.invalid", "K7QM2XPA")

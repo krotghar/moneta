@@ -4,6 +4,7 @@ import app.moneta.server.auth.TokenGenerator
 import app.moneta.server.auth.TokenHasher
 import app.moneta.server.millis
 import app.moneta.sync.protocol.api.ReportLinkResponse
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 
@@ -16,16 +17,24 @@ class ReportLinks(
     private val tokens: TokenGenerator,
     private val ttlMillis: Long = TTL_MILLIS,
 ) {
-    private class Grant(val reporter: String, val expiresAt: Long)
+    private class Grant(val reporter: String, val deviceId: UUID, val issuedAt: Long, val expiresAt: Long)
 
     private val grants = ConcurrentHashMap<String, Grant>()
 
-    fun issue(reporter: String): ReportLinkResponse {
+    /** `null` — ссылок слишком много (сервер не держит больше [MAX_TOTAL]). */
+    @Synchronized
+    fun issue(reporter: String, deviceId: UUID): ReportLinkResponse? {
         val now = clock.millis()
         grants.entries.removeIf { it.value.expiresAt <= now }
+        // У устройства не больше MAX_PER_DEVICE живых ссылок: лишняя вытесняет самую старую.
+        grants.entries.filter { it.value.deviceId == deviceId }
+            .sortedBy { it.value.issuedAt }
+            .dropLast(MAX_PER_DEVICE - 1)
+            .forEach { grants.remove(it.key) }
+        if (grants.size >= MAX_TOTAL) return null
         val token = tokens.reportLinkToken()
         val expiresAt = now + ttlMillis
-        grants[key(token)] = Grant(reporter, expiresAt)
+        grants[key(token)] = Grant(reporter, deviceId, now, expiresAt)
         return ReportLinkResponse(token, expiresAt)
     }
 
@@ -35,13 +44,17 @@ class ReportLinks(
         return grant.reporter.takeIf { grant.expiresAt > clock.millis() }
     }
 
-    fun consume(token: String) {
-        grants.remove(key(token))
+    /** Гасит ссылку и возвращает отправителя; из одновременных запросов с одной ссылкой успешен только один. */
+    fun take(token: String): String? {
+        val grant = grants.remove(key(token)) ?: return null
+        return grant.reporter.takeIf { grant.expiresAt > clock.millis() }
     }
 
     private fun key(token: String): String = TokenHasher.hash(token).joinToString("") { "%02x".format(it) }
 
     companion object {
         const val TTL_MILLIS = 30 * 60_000L
+        const val MAX_PER_DEVICE = 5
+        const val MAX_TOTAL = 10_000
     }
 }

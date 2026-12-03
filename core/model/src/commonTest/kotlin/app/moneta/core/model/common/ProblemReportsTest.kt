@@ -76,4 +76,40 @@ class ProblemReportsTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN reading a report sign-in link EXPECT the request id`() {
+        // Prepare
+        val expected = "abc_DEF-123"
+
+        // Do
+        val actual = parseReportLoginLink("moneta://report-login?r=abc_DEF-123")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a sign-in link has an odd request id EXPECT no request`() {
+        // Prepare
+        val expected: String? = null
+
+        // Do
+        val actual = parseReportLoginLink("moneta://report-login?r=abc%2F..")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN reading a join link as a sign-in link EXPECT no request`() {
+        // Prepare
+        val expected: String? = null
+
+        // Do
+        val actual = parseReportLoginLink("moneta://join?code=ABCD2345")
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

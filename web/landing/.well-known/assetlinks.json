@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.moneta",
+      "sha256_cert_fingerprints": [
+        "43:93:E3:AA:42:3E:A5:97:50:8A:7D:CC:47:0D:D1:29:5C:C0:77:8C:CE:98:99:B4:23:A5:96:AE:35:99:C2:BB"
+      ]
+    }
+  }
+]

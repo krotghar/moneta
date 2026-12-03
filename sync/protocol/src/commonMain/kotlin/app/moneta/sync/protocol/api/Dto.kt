@@ -157,6 +157,10 @@ data class ApiError(val error: String, val message: String? = null)
 @Serializable
 data class ReportLinkResponse(val token: String, val expiresAt: Long)
 
+/** Подтверждение входа на сайт отчётов: [id] из ссылки `moneta://report-login` или [code], набранный руками. */
+@Serializable
+data class ReportLoginApproveRequest(val id: String? = null, val code: String? = null)
+
 object ApiErrors {
     const val UNAUTHORIZED = "unauthorized"
     const val DEVICE_REVOKED = "device_revoked"
@@ -185,6 +189,9 @@ object SyncPaths {
 
     /** `POST` под токеном устройства — [ReportLinkResponse]. */
     const val REPORT_LINK = "/v1/reports/link"
+
+    /** `POST` под токеном устройства, тело [ReportLoginApproveRequest]; 204 — вход подтверждён, 404 — запроса нет. */
+    const val REPORT_LOGIN_APPROVE = "/v1/reports/login/approve"
 
     /** `POST`, заголовок [SyncHeaders.BOOTSTRAP_SECRET]; восстановление владельца. */
     const val OWNER_INVITES = "/v1/families/{familyId}/owner-invites"
