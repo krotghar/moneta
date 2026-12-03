@@ -4,4 +4,16 @@ package app.moneta.core.database
 object LocalStateKeys {
     /** Author id of this device's records; becomes the member id after joining a family. */
     const val AUTHOR_ID = "author_id"
+
+    /** Epoch millis of the last answered app-update check. */
+    const val UPDATE_LAST_CHECK_AT = "update.last_check_at"
+
+    /** JSON of the newest found app version that is not installed yet; empty when none. */
+    const val UPDATE_AVAILABLE = "update.available"
+
+    /** `<versionCode>:<epochMillis>` of the last reminder snackbar (or "later") for that version. */
+    const val UPDATE_NUDGE = "update.nudge"
+
+    /** versionCode of a downloaded file that waits for the install permission. */
+    const val UPDATE_AWAITING_PERMISSION = "update.awaiting_permission"
 }

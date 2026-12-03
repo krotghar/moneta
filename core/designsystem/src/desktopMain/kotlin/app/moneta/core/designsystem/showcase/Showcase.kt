@@ -244,7 +244,7 @@ private fun NavigationSection() {
             NavItem("Операции", "receipt_long"),
             NavItem("Счета", "account_balance_wallet"),
             NavItem("Бюджет", "donut_large"),
-            NavItem("Ещё", "menu"),
+            NavItem("Ещё", "menu", badge = true),
         ),
         selectedIndex = selected,
         onSelect = { selected = it },

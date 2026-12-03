@@ -3,6 +3,10 @@ package app.moneta.feature.backup.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.common.AppUpdateRow
+import app.moneta.core.model.common.AppUpdates
+import app.moneta.core.model.common.SyncSummary
+import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
@@ -36,6 +40,8 @@ class SettingsViewModel(
     tracked: TrackedCurrencies,
     rates: ExchangeRateRepository,
     clock: Clock,
+    private val appUpdates: AppUpdates = AppUpdates.None,
+    syncSummary: SyncSummary = SyncSummary.None,
 ) : ViewModel() {
 
     private val ratesUpdatedAt: Flow<Instant?> = tracked.observe().flatMapLatest { currencies ->
@@ -70,6 +76,16 @@ class SettingsViewModel(
             themeMode = themeMode,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SettingsUiState.Loading)
+
+    /** The app-update row; `null` when there is no in-app updating (the section is hidden). */
+    val updateRow: StateFlow<AppUpdateRow?> =
+        appUpdates.observeRow().stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    /** The sync line of the «Синхронизация» row; `null` — not connected. */
+    val syncLine: StateFlow<SyncSummaryLine?> =
+        syncSummary.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    fun onUpdateRowClick() = appUpdates.onRowClick()
 
     /** Saves the main currency; ignored once it is set. */
     fun setMainCurrency(currency: CurrencyCode) {

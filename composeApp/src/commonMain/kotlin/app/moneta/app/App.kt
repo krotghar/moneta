@@ -19,6 +19,7 @@ import app.moneta.core.rates.RatesRefresher
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.backup.settings.ThemeMode
 import app.moneta.feature.backup.settings.ThemePreference
+import app.moneta.feature.update.UpdateController
 import app.moneta.imports.zenmoney.di.zenmoneyModule
 import app.moneta.sync.client.SyncScheduler
 import app.moneta.sync.client.di.syncModule
@@ -43,6 +44,8 @@ fun App(
         LaunchedEffect(ratesRefresher) { ratesRefresher.refreshIfStale() }
         val syncScheduler = koinInject<SyncScheduler>()
         LaunchedEffect(syncScheduler) { syncScheduler.run() }
+        val updates = koinInject<UpdateController>()
+        LaunchedEffect(updates) { updates.checkOnStart() }
         val themePreference = koinInject<ThemePreference>()
         val themeMode by remember(themePreference) { themePreference.observe() }
             .collectAsState(themePreference.cached())

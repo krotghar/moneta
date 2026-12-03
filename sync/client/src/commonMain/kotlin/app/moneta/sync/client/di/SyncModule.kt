@@ -3,6 +3,9 @@ package app.moneta.sync.client.di
 import app.cash.sqldelight.db.SqlDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.model.common.AuthorDirectory
+import app.moneta.core.model.common.DefaultServerAddress
+import app.moneta.core.model.common.SyncServerAddress
+import app.moneta.core.model.common.resolveServerAddress
 import app.moneta.core.model.common.FamilyMembership
 import app.moneta.sync.client.engine.SyncStatus
 import kotlinx.coroutines.flow.map
@@ -41,6 +44,11 @@ val syncModule: Module = module {
     single<FamilyMembership> {
         val engine = get<SyncEngine>()
         FamilyMembership { engine.status.map { it is SyncStatus.Connected || it is SyncStatus.Outdated } }
+    }
+    single<SyncServerAddress> {
+        val engine = get<SyncEngine>()
+        val builtIn = getOrNull<DefaultServerAddress>() ?: DefaultServerAddress.None
+        SyncServerAddress { resolveServerAddress(engine.serverUrl(), builtIn.get()) }
     }
 }
 

@@ -52,6 +52,7 @@ include(":feature:analytics")
 include(":feature:import")
 include(":feature:backup")
 include(":feature:sync")
+include(":feature:update")
 
 include(":import:zenmoney")
 

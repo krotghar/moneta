@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -83,8 +85,11 @@ fun MtSegmentedButton(
     }
 }
 
-/** Item of [MtNavigationBar]: label and a Material Symbols icon name (filled when selected). */
-data class NavItem(val label: String, val icon: String)
+/**
+ * Item of [MtNavigationBar]: label and a Material Symbols icon name (filled when selected). [badge] puts a red dot
+ * at the top right of the icon: something here waits for the user.
+ */
+data class NavItem(val label: String, val icon: String, val badge: Boolean = false)
 
 /** Bottom navigation of the four sections; the active one gets a 64×32 indicator and a filled icon. */
 @Composable
@@ -132,6 +137,16 @@ private fun RowScope.NavBarItem(item: NavItem, selected: Boolean, onClick: () ->
                 filled = selected,
                 tint = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
             )
+            if (item.badge) {
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .offset(x = 8.dp, y = (-8).dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(colors.error),
+                )
+            }
         }
         Text(
             item.label,

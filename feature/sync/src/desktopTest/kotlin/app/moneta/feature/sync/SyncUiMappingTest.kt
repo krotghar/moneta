@@ -1,5 +1,8 @@
 package app.moneta.feature.sync
 
+import app.moneta.core.model.common.JoinLink
+import app.moneta.core.model.common.RowTone
+import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.sync.client.api.SyncApiException
 import app.moneta.sync.client.api.SyncNetworkException
 import app.moneta.sync.client.engine.SyncProblem
@@ -11,6 +14,8 @@ import app.moneta.sync.protocol.api.MemberDto
 import app.moneta.sync.protocol.api.Role
 import kotlinx.datetime.TimeZone
 import java.io.IOException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -176,5 +181,214 @@ class SyncUiMappingTest {
 
         // Check
         assertEquals("ABCD-2345" to "ABCD2345", actual)
+    }
+
+    @Test
+    fun `WHEN built-in server is saved EXPECT server field collapsed`() {
+        // Prepare / Do
+        val actual = serverFieldExpanded("https://sync.example.invalid/", " https://sync.example.invalid ")
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN no server saved but built-in exists EXPECT server field collapsed`() {
+        // Prepare / Do
+        val actual = serverFieldExpanded(null, "https://sync.example.invalid")
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN saved server differs from built-in EXPECT server field expanded`() {
+        // Prepare / Do
+        val actual = serverFieldExpanded("https://other.example.invalid", "https://sync.example.invalid")
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN there is no built-in server EXPECT server field expanded`() {
+        // Prepare / Do
+        val actual = serverFieldExpanded(null, null)
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN server url shown EXPECT host without scheme and slash`() {
+        // Prepare / Do
+        val actual = serverHost("https://sync.example.invalid/")
+
+        // Check
+        assertEquals("sync.example.invalid", actual)
+    }
+
+    @Test
+    fun `WHEN invite expires tomorrow EXPECT text without trailing sentence`() {
+        // Prepare
+        val expiresAt = Instant.parse("2026-12-03T10:05:00Z").toEpochMilliseconds()
+
+        // Do
+        val actual = inviteExpiryText(expiresAt, now, zone)
+
+        // Check
+        assertEquals("Действует до завтра, 14:05", actual)
+    }
+
+    @Test
+    fun `WHEN invite shared EXPECT link and code with expiry`() {
+        // Prepare
+        val expiresAt = Instant.parse("2026-12-03T10:05:00Z").toEpochMilliseconds()
+        val expected = "Приглашение в семью moneta. Откройте ссылку на телефоне: moneta://join?code=K7QM2XPA  " +
+            "Или введите код вручную: K7QM-2XPA. Действует до завтра, 14:05."
+
+        // Do
+        val actual = inviteShareText("K7QM2XPA", "moneta://join?code=K7QM2XPA", expiresAt, now, zone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN not connected EXPECT no settings line`() {
+        // Prepare / Do
+        val actual = settingsLine(SyncStatus.NotConnected, now, zone)
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN device revoked or app outdated EXPECT error lines`() {
+        // Prepare
+        val expected = listOf(
+            SyncSummaryLine("Устройство отключено от семьи", "link_off", RowTone.Error),
+            SyncSummaryLine("Обновите приложение", "system_update", RowTone.Error),
+        )
+
+        // Do
+        val actual = listOf(settingsLine(SyncStatus.Revoked, now, zone), settingsLine(SyncStatus.Outdated, now, zone))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN synced 5 minutes ago EXPECT cloud done with family name and time`() {
+        // Prepare
+        val status = connected(Role.OWNER).copy(lastSyncAt = now.toEpochMilliseconds() - 5 * 60_000)
+        val expected = SyncSummaryLine("Леоновы · 5 мин назад", "cloud_done", RowTone.Normal)
+
+        // Do
+        val actual = settingsLine(status, now, zone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sync is running EXPECT sync line`() {
+        // Prepare
+        val status = connected(Role.OWNER).copy(running = true)
+        val expected = SyncSummaryLine("Леоновы · синхронизирую…", "sync", RowTone.Normal)
+
+        // Do
+        val actual = settingsLine(status, now, zone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN changes wait in queue without problems EXPECT upload line`() {
+        // Prepare
+        val status = connected(Role.OWNER).copy(pending = 3)
+        val expected = SyncSummaryLine("Леоновы · в очереди 3", "cloud_upload", RowTone.Normal)
+
+        // Do
+        val actual = settingsLine(status, now, zone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN network problem EXPECT error line even with a queue`() {
+        // Prepare
+        val status = connected(Role.OWNER, problem = SyncProblem.Network(null)).copy(pending = 3)
+        val expected = SyncSummaryLine("Нет связи с сервером — повторю позже", "cloud_off", RowTone.Error)
+
+        // Do
+        val actual = settingsLine(status, now, zone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN never synced and family unnamed EXPECT capitalised text without name`() {
+        // Prepare
+        val status = connected(Role.OWNER).copy(familyName = null)
+        val expected = SyncSummaryLine("Ещё не синхронизировалось", "cloud_done", RowTone.Normal)
+
+        // Do
+        val actual = settingsLine(status, now, zone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN invite link built for built-in server EXPECT code only`() {
+        // Prepare / Do
+        val actual = inviteLink(null, "K7QM2XPA")
+
+        // Check
+        assertEquals("moneta://join?code=K7QM2XPA", actual)
+    }
+
+    @Test
+    fun `WHEN invite link built for custom server EXPECT server and code`() {
+        // Prepare / Do
+        val actual = inviteLink("https://own.example.invalid", "K7QM2XPA")
+
+        // Check
+        assertEquals("moneta://join?server=https://own.example.invalid&code=K7QM2XPA", actual)
+    }
+
+    @Test
+    fun `WHEN join link opened on a device outside a family EXPECT join form with prefill and servers loaded`() = runBlocking {
+        // Prepare
+        val link = JoinLink("https://own.example.invalid", "ABCD2345")
+        val state = MutableStateFlow(SyncUiState())
+        var loaded = 0
+        val expected = listOf<Any?>(SyncForm.Join, link, 1)
+
+        // Do
+        applyJoinLink(link, inFamily = false, state) { loaded++ }
+        val actual = listOf(state.value.form, state.value.joinPrefill, loaded)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN join link opened on a device in a family EXPECT state untouched`() = runBlocking {
+        // Prepare
+        val state = MutableStateFlow(SyncUiState())
+        var loaded = 0
+        val expected = listOf<Any?>(SyncUiState(), 0)
+
+        // Do
+        applyJoinLink(JoinLink(null, "ABCD2345"), inFamily = true, state) { loaded++ }
+        val actual = listOf(state.value, loaded)
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

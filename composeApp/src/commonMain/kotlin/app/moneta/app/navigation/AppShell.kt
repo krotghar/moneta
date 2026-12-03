@@ -49,7 +49,16 @@ import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.OperationsRoute
 import app.moneta.core.navigation.Route
 import app.moneta.core.navigation.SettingsRoute
+import app.moneta.core.navigation.SyncRoute
+import app.moneta.core.model.common.JoinLink
+import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.feature.operations.deletion.OperationDeletion
+import app.moneta.sync.client.engine.SyncEngine
+import app.moneta.feature.update.UpdateController
+import app.moneta.feature.update.ui.UpdateSheetHost
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 
 /**
@@ -92,13 +101,39 @@ internal fun AppShell() {
     val deletion = koinInject<OperationDeletion>()
     viewModel<DeletionExitGuard>(factory = viewModelFactory { initializer { DeletionExitGuard(deletion) } })
     val pending by deletion.pending.collectAsState()
-    val deletionSnackbar = remember { SnackbarHostState() }
+    val shellSnackbar = remember { SnackbarHostState() }
     LaunchedEffect(pending) {
         val id = pending ?: return@LaunchedEffect
-        val result = deletionSnackbar.showSnackbar("Операция удалена", actionLabel = "Вернуть", duration = SnackbarDuration.Short)
+        val result = shellSnackbar.showSnackbar("Операция удалена", actionLabel = "Вернуть", duration = SnackbarDuration.Short)
         if (result == SnackbarResult.ActionPerformed) deletion.undo(id) else deletion.settle(id)
     }
-    LaunchedEffect(deletion) { deletion.messages.collect { deletionSnackbar.showSnackbar(it) } }
+    LaunchedEffect(deletion) { deletion.messages.collect { shellSnackbar.showSnackbar(it) } }
+    val updates = koinInject<UpdateController>()
+    val hasUpdate by updates.hasUpdate.collectAsState()
+    // One long-lived collector: resetting `nudge` in `onNudgeShown` must not restart (and cancel) the snackbar being shown.
+    LaunchedEffect(updates) {
+        updates.nudge.filterNotNull().collect { info ->
+            updates.onNudgeShown(info)
+            val result = shellSnackbar.showSnackbar("Доступна версия ${info.versionName}", actionLabel = "Подробнее", duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) updates.openSheet()
+        }
+    }
+    // An invitation link the app was opened with leads to «Ещё» → «Синхронизация», which opens the join form.
+    val koin = getKoin()
+    val joinLinks = remember { koin.getOrNull<JoinLinkInbox>() }
+    val pendingJoin by (joinLinks?.pending ?: remember { MutableStateFlow<JoinLink?>(null) }).collectAsState()
+    val settingsTab = tabs.indexOfFirst { it.route == SettingsRoute }
+    val onSyncScreen = destination?.hasRoute(SyncRoute::class) == true
+    val syncEngine = remember { koin.getOrNull<SyncEngine>() }
+    LaunchedEffect(pendingJoin, stacks.selected, onSyncScreen) {
+        if (pendingJoin == null || onSyncScreen) return@LaunchedEffect
+        // A device already in a family ignores the link: no reason to lead the user to the sync screen.
+        if (syncEngine != null && runCatching { syncEngine.isActive() }.getOrDefault(false)) {
+            joinLinks?.consume()
+            return@LaunchedEffect
+        }
+        if (stacks.selected != settingsTab) stacks.onTabTap(settingsTab) else navigator.navigateTo(SyncRoute)
+    }
 
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
@@ -109,7 +144,7 @@ internal fun AppShell() {
         bottomBar = {
             if (screens.showsNavigationBar()) {
                 MtNavigationBar(
-                    items = tabs.map { it.item },
+                    items = tabs.map { if (it.route == SettingsRoute) it.item.copy(badge = hasUpdate) else it.item },
                     selectedIndex = stacks.selected,
                     onSelect = stacks::onTabTap,
                 )
@@ -131,7 +166,7 @@ internal fun AppShell() {
                         modifier = Modifier.padding(end = 16.dp, bottom = 16.dp),
                     )
                 }
-                SnackbarHost(deletionSnackbar) {
+                SnackbarHost(shellSnackbar) {
                     Snackbar(
                         it,
                         Modifier.padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
@@ -144,4 +179,5 @@ internal fun AppShell() {
             }
         }
     }
+    UpdateSheetHost()
 }

@@ -9,6 +9,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.use
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.model.common.AppUpdateRow
+import app.moneta.core.model.common.RowTone
+import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.feature.backup.model.BackupError
 import app.moneta.feature.backup.model.BackupInfo
@@ -50,6 +53,18 @@ private val sampleSettings = SettingsUiState.Loaded(
     themeMode = ThemeMode.System,
 )
 
+private val availableRow = AppUpdateRow(
+    title = "Версия 0.1.9",
+    subtitle = "Доступна версия 0.2.0",
+    subtitleIcon = "new_releases",
+    tone = RowTone.Primary,
+    action = "Подробнее",
+    busy = false,
+    progress = null,
+    badge = true,
+    clickable = true,
+)
+
 @Composable
 private fun BackupSectionSample(state: BackupUiState, lastExport: LastExport = LastExport.At(lastExportAt)) {
     BackupSectionContent(
@@ -70,9 +85,14 @@ private fun SettingsSample(
     settings: SettingsUiState = sampleSettings,
     state: BackupUiState = BackupUiState.Idle,
     lastExport: LastExport = LastExport.At(lastExportAt),
+    updateRow: AppUpdateRow? = availableRow,
+    syncLine: SyncSummaryLine? = SyncSummaryLine("Семья · 5 мин назад", "cloud_done", RowTone.Normal),
 ) {
     SettingsContent(
         settings = settings,
+        updateRow = updateRow,
+        syncLine = syncLine,
+        onUpdateRowClick = {},
         timeZone = timeZone,
         today = today,
         onOpenCategories = {},

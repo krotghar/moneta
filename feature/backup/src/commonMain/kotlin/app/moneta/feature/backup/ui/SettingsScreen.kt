@@ -1,10 +1,14 @@
 package app.moneta.feature.backup.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -17,8 +21,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
+import app.moneta.core.model.common.AppUpdateRow
+import app.moneta.core.model.common.RowProgress
+import app.moneta.core.model.common.RowTone
+import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.navigation.CategoriesRoute
 import app.moneta.core.navigation.CurrenciesRoute
@@ -46,10 +56,15 @@ internal fun SettingsScreen(navigator: Navigator) {
     val settingsViewModel = koinViewModel<SettingsViewModel>()
     val backup = koinViewModel<BackupViewModel>()
     val settings by settingsViewModel.state.collectAsState()
+    val updateRow by settingsViewModel.updateRow.collectAsState()
+    val syncLine by settingsViewModel.syncLine.collectAsState()
     val timeZone = remember { TimeZone.currentSystemDefault() }
     val today = remember { Clock.System.now().toLocalDateTime(timeZone).date }
     SettingsContent(
         settings = settings,
+        updateRow = updateRow,
+        syncLine = syncLine,
+        onUpdateRowClick = settingsViewModel::onUpdateRowClick,
         timeZone = timeZone,
         today = today,
         onOpenCategories = { navigator.navigateTo(CategoriesRoute) },
@@ -66,6 +81,9 @@ internal fun SettingsScreen(navigator: Navigator) {
 @Composable
 internal fun SettingsContent(
     settings: SettingsUiState,
+    updateRow: AppUpdateRow?,
+    syncLine: SyncSummaryLine?,
+    onUpdateRowClick: () -> Unit,
     timeZone: TimeZone,
     today: LocalDate,
     onOpenCategories: () -> Unit,
@@ -133,7 +151,9 @@ internal fun SettingsContent(
             SettingsRow(
                 icon = "group",
                 title = "Синхронизация",
-                subtitle = "Общий бюджет с семьёй",
+                subtitle = syncLine?.text ?: "Не подключено · общий бюджет с семьёй",
+                subtitleIcon = syncLine?.icon,
+                subtitleColor = syncLine?.tone?.color(),
                 onClick = onOpenSync,
             )
             SectionCaption("Резервная копия")
@@ -145,6 +165,10 @@ internal fun SettingsContent(
                 subtitle = loaded?.let { themeModeLabel(it.themeMode) },
                 onClick = if (loaded != null) ({ themeSheetVisible = true }) else null,
             )
+            if (updateRow != null) {
+                SectionCaption("Приложение")
+                UpdateRow(updateRow, onUpdateRowClick)
+            }
         }
     }
     if (loaded != null && currencySheetVisible) {
@@ -172,4 +196,49 @@ internal fun SettingsContent(
             onDismiss = { themeSheetVisible = false },
         )
     }
+}
+
+@Composable
+private fun RowTone.color(): Color = when (this) {
+    RowTone.Normal -> MonetaTheme.colors.onSurfaceVariant
+    RowTone.Primary -> MonetaTheme.colors.primary
+    RowTone.Error -> MonetaTheme.colors.error
+}
+
+@Composable
+private fun UpdateRow(row: AppUpdateRow, onClick: () -> Unit) {
+    val colors = MonetaTheme.colors
+    val action = row.action
+    SettingsRow(
+        icon = "system_update",
+        title = row.title,
+        subtitle = row.subtitle,
+        subtitleIcon = row.subtitleIcon,
+        subtitleColor = row.tone.color(),
+        badge = row.badge,
+        onClick = if (row.clickable) onClick else null,
+        trailing = when {
+            row.busy -> ({ CircularProgressIndicator(Modifier.size(24.dp), color = colors.primary) })
+            action != null -> ({ CurrencyTrailing(action) })
+            else -> null
+        },
+        below = row.progress?.let { progress ->
+            {
+                val bar = Modifier.fillMaxWidth().padding(top = Spacing.space2)
+                when (progress) {
+                    is RowProgress.Determinate -> LinearProgressIndicator(
+                        progress = { progress.fraction },
+                        modifier = bar,
+                        color = colors.primary,
+                        trackColor = colors.surfaceContainerHighest,
+                    )
+                    RowProgress.Indeterminate -> LinearProgressIndicator(
+                        modifier = bar,
+                        color = colors.primary,
+                        trackColor = colors.surfaceContainerHighest,
+                    )
+                }
+            }
+        },
+    )
 }
