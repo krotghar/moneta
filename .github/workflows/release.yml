@@ -1,8 +1,9 @@
 name: Release
 
+# Релиз — мерж ветки спринта (sprintNN) в main. Версию и release-notes/<версия>.txt поднимают в спринте.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -49,7 +50,12 @@ jobs:
             TAG="v$VERSION"
             REMOTE_SHA="$(git ls-remote origin "refs/tags/$TAG^{}" "refs/tags/$TAG" | head -n 1 | cut -f 1)"
             if [[ "$DRY_RUN" != true && -n "$REMOTE_SHA" ]]; then
-              echo "::error::Тег $TAG уже есть — выпускайте релиз пушем тега или поднимите versionName"
+              if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+                echo "::warning::Версия $VERSION уже выпущена (тег $TAG) — релиз пропущен. Для релиза поднимите versionName в спринте."
+                echo "SKIP_RELEASE=true" >> "$GITHUB_ENV"
+                exit 0
+              fi
+              echo "::error::Тег $TAG уже есть — поднимите versionName"
               exit 1
             fi
           fi
@@ -58,6 +64,7 @@ jobs:
           echo "Версия $VERSION, тег $TAG, dry-run: $DRY_RUN"
 
       - name: Список изменений
+        if: env.SKIP_RELEASE != 'true'
         run: |
           CHANGES="$RUNNER_TEMP/changes.txt"
           if [[ -f "release-notes/$VERSION.txt" ]]; then
@@ -70,6 +77,7 @@ jobs:
           cat "$CHANGES"
 
       - name: Папка подписи
+        if: env.SKIP_RELEASE != 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           KEYSTORE_PROPERTIES: ${{ secrets.SIGNING_KEYSTORE_PROPERTIES }}
@@ -98,7 +106,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Доступ к VPS
-        if: env.DRY_RUN != 'true'
+        if: env.DRY_RUN != 'true' && env.SKIP_RELEASE != 'true'
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
@@ -119,6 +127,7 @@ jobs:
           EOF
 
       - name: Сборка, подпись и публикация APK
+        if: env.SKIP_RELEASE != 'true'
         run: |
           if [[ "$DRY_RUN" == true ]]; then
             scripts/publish-android.sh --dry-run "$CHANGES"
@@ -128,7 +137,7 @@ jobs:
           sha256sum "build/publish/moneta-$VERSION.apk"
 
       - name: Лендинг и форма баг-репорта
-        if: env.DRY_RUN != 'true'
+        if: env.DRY_RUN != 'true' && env.SKIP_RELEASE != 'true'
         run: |
           SITE="$RUNNER_TEMP/site"
           mkdir -p "$SITE/issue"
@@ -138,7 +147,7 @@ jobs:
           rsync -rlt -O --delete "$SITE/issue/" moneta-vps:issue/
 
       - name: GitHub Release
-        if: env.DRY_RUN != 'true'
+        if: env.DRY_RUN != 'true' && env.SKIP_RELEASE != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

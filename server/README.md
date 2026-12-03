@@ -172,14 +172,17 @@ scripts/publish-android.sh --dry-run changes.txt  # только собрать 
 
 ### Релиз через GitHub Actions
 
-`.github/workflows/release.yml` запускается пушем тега `v<versionName>` или вручную (Actions → Release → Run workflow,
-флаг `dry_run` по умолчанию включён: сборка и проверка подписи без публикации). Ручной запуск без `dry_run` сам
-создаёт тег `v<versionName>` на выбранном коммите. Проверка CI — `.github/workflows/ci.yml` на push в main и на PR.
+Ветки: задачи спринта сливаются в ветку `sprintNN` (от main), в конце спринта в ней поднимают `versionName`/`versionCode`
+и кладут `release-notes/<versionName>.txt`; **мерж `sprintNN` в main запускает релиз** — `.github/workflows/release.yml`
+на push в main. Если тег `v<versionName>` уже есть (версию не подняли — например, правка CI прямо в main), релиз
+пропускается с предупреждением. Вручную: Actions → Release → Run workflow (флаг `dry_run` по умолчанию включён: сборка
+и проверка подписи без публикации; без `dry_run` создаёт тег `v<versionName>` на выбранном коммите). Проверка CI —
+`.github/workflows/ci.yml` на push в main и `sprint*` и на PR.
 
 Список изменений — файл `release-notes/<versionName>.txt` (по строке на пункт, пустые строки пропускаются, как в
-`changes.txt`). Если файла нет, берётся тело аннотированного тега (`git tag -a v0.2.2`, строка = пункт).
+`changes.txt`), без него релиз падает. Тег `v<versionName>` и GitHub Release создаёт сам релиз.
 
-Релиз проверяет, что тег совпадает с `versionName`. Затем собирает и подписывает APK, публикует его
+Релиз собирает и подписывает APK, публикует его
 `scripts/publish-android.sh` и выкатывает `web/landing/` → `~/moneta/www` и `web/issue/` (+ шрифты лендинга) →
 `~/moneta/issue`. В конце прикрепляет APK к GitHub Release. Сервер синка CI не деплоит.
 
