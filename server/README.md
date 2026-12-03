@@ -164,9 +164,30 @@ scripts/publish-android.sh changes.txt            # собрать, залить
 scripts/publish-android.sh --dry-run changes.txt  # только собрать в build/publish/
 ```
 
-Скрипт собирает подписанный APK, проверяет подпись, кладёт на VPS `moneta-<версия>.apk` и стабильную копию
-`moneta.apk`, затем атомарно подменяет `android.json` и сверяет его с локальным. Версия берётся из
-`androidApp/build.gradle.kts` (`versionCode` должен расти).
+Скрипт собирает подписанный APK и сверяет сертификат с отпечатком в `web/landing/.well-known/assetlinks.json`.
+Потом кладёт на VPS `moneta-<версия>.apk` и стабильную копию `moneta.apk`, затем через rsync атомарно подменяет
+`android.json` и сверяет его с локальным. Версия берётся из `androidApp/build.gradle.kts` (`versionCode` должен
+расти). Переменные `MONETA_PUBLISH_*` можно задать и окружением, без файла. На VPS скрипт работает только через rsync
+(в том числе под `rrsync`), каталог `MONETA_PUBLISH_DIR` должен существовать.
+
+### Релиз через GitHub Actions
+
+`.github/workflows/release.yml` запускается пушем тега `v<versionName>` или вручную (Actions → Release → Run workflow,
+флаг `dry_run` по умолчанию включён: сборка и проверка подписи без публикации). Ручной запуск без `dry_run` сам
+создаёт тег `v<versionName>` на выбранном коммите. Проверка CI — `.github/workflows/ci.yml` на push в main и на PR.
+
+Список изменений — файл `release-notes/<versionName>.txt` (по строке на пункт, пустые строки пропускаются, как в
+`changes.txt`). Если файла нет, берётся тело аннотированного тега (`git tag -a v0.2.2`, строка = пункт).
+
+Релиз проверяет, что тег совпадает с `versionName`. Затем собирает и подписывает APK, публикует его
+`scripts/publish-android.sh` и выкатывает `web/landing/` → `~/moneta/www` и `web/issue/` (+ шрифты лендинга) →
+`~/moneta/issue`. В конце прикрепляет APK к GitHub Release. Сервер синка CI не деплоит.
+
+Секреты лежат в environment `release` репозитория: `SIGNING_KEYSTORE_BASE64`, `SIGNING_KEYSTORE_PROPERTIES`
+(`storeFile` — имя файла без пути), `SERVER_PROPERTIES`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_HOST`.
+Адрес публикации берётся из `syncServerUrl`. Его хост и корень домена маскируются в логах. На VPS CI заходит
+пользователем `moneta-ci`: его ключ ограничен `rrsync -wo ~deploy/moneta`, а писать он может только в `updates`,
+`www` и `issue`.
 
 ### Формат `android.json`
 
