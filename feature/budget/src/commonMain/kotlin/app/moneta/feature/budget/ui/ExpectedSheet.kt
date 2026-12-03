@@ -52,7 +52,7 @@ internal fun ExpectedSheet(
                     val recurringId = row.recurringId
                     val operationId = row.operationId
                     if (recurringId != null) {
-                        if (row.postable) onPostRecurring(recurringId, row.date)
+                        onPostRecurring(recurringId, row.date)
                     } else if (operationId != null) {
                         onOpenOperation(operationId)
                     }

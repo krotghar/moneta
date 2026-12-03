@@ -285,39 +285,12 @@ class PlannedOccurrenceUiTest {
     }
 
     @Test
-    fun `WHEN rule is a debt and overdue EXPECT row has actions but no post`() {
+    fun `WHEN rule is a debt EXPECT sheet hint without the manual posting remark`() {
         // Prepare
-        val expected = true to false
+        val expected = "Пока не проведена, баланс счёта и бюджет не меняются."
 
         // Do
-        val row = PlannedOccurrenceUi.row(PlannedOccurrence(debtRule, november28), today, lookup)!!
-        val actual = row.actionable to row.postable
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN rule is an expense EXPECT row and sheet can be posted`() {
-        // Prepare
-        val expected = true to true
-
-        // Do
-        val occurrence = PlannedOccurrence(rentRule, november28)
-        val actual = PlannedOccurrenceUi.row(occurrence, today, lookup)!!.postable to PlannedOccurrenceUi.sheet(occurrence, lookup)!!.postable
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN rule is a debt EXPECT sheet without post and with the manual hint`() {
-        // Prepare
-        val expected = false to "Пока не проведена, баланс счёта и бюджет не меняются. Долг проведите вручную через ввод операции."
-
-        // Do
-        val sheet = PlannedOccurrenceUi.sheet(PlannedOccurrence(debtRule, november28), lookup)!!
-        val actual = sheet.postable to sheet.hint
+        val actual = PlannedOccurrenceUi.sheet(PlannedOccurrence(debtRule, november28), lookup)!!.hint
 
         // Check
         assertEquals(expected, actual)

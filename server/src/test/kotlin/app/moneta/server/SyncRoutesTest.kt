@@ -453,6 +453,51 @@ class SyncRoutesTest {
     }
 
     @Test
+    fun `WHEN debts with a category are pushed EXPECT the given one accepted and the received one rejected`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val common = mapOf(
+            "kind" to FieldValue(JsonPrimitive("DEBT"), stamp),
+            "categoryId" to FieldValue(JsonPrimitive(payeeId(21)), stamp),
+            "payeeId" to FieldValue(JsonPrimitive(payeeId(22)), stamp),
+            "date" to FieldValue(JsonPrimitive("2030-05-17"), stamp),
+            "originalAmount" to FieldValue(JsonNull, stamp),
+            "originalCurrency" to FieldValue(JsonNull, stamp),
+            "conversionSource" to FieldValue(JsonNull, stamp),
+        )
+        val given = SyncRecord(
+            EntityType.OPERATION, payeeId(23),
+            common + mapOf(
+                "outcomeAccountId" to FieldValue(JsonPrimitive(payeeId(20)), stamp),
+                "outcomeAmount" to FieldValue(JsonPrimitive(100L), stamp),
+                "incomeAccountId" to FieldValue(JsonNull, stamp),
+                "incomeAmount" to FieldValue(JsonNull, stamp),
+            ),
+            createdAt = 10, authorId = "author",
+        )
+        val received = given.copy(
+            id = payeeId(24),
+            fields = common + mapOf(
+                "outcomeAccountId" to FieldValue(JsonNull, stamp),
+                "outcomeAmount" to FieldValue(JsonNull, stamp),
+                "incomeAccountId" to FieldValue(JsonPrimitive(payeeId(20)), stamp),
+                "incomeAmount" to FieldValue(JsonPrimitive(100L), stamp),
+            ),
+        )
+        val expected = Triple(1, listOf(payeeId(24)), listOf(RejectReason.INVALID_VALUE))
+
+        // Do
+        val response = client.push(owner.token, given, received).body<PushResponse>()
+        val actual = Triple(response.accepted, response.rejected.map { it.id }, response.rejected.map { it.reason })
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN an allocation field does not match its key EXPECT INVALID_ID`() = testApplication {
         // Prepare
         val fixture = ServerFixture()

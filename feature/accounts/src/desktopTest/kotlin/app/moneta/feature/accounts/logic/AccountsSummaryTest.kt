@@ -5,8 +5,11 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.model.debt.DebtBalance
+import app.moneta.core.model.debt.DebtPerson
 import app.moneta.core.model.money.FixedDecimal
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.rate.ExchangeRateInput
 import app.moneta.core.model.rate.RateSource
 import app.moneta.core.model.repository.ExchangeRateRepository
@@ -29,6 +32,7 @@ import kotlin.test.AfterTest
 import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
 
 private val balances = mapOf(
     cashAmd.id to Money(500_000, AMD),
@@ -48,6 +52,15 @@ private val depositItem = AccountItem(
 private val archivedItem = AccountItem(
     archivedCashAmd.id, "Старый кошелёк", "Наличные · AMD", "payments", Money(99_900, AMD), null, false,
 )
+
+private fun payeeOf(n: Long) = PayeeId(Uuid.fromLongs(0, n))
+private val aramOwes = DebtPerson(payeeOf(1), "Арам", listOf(DebtBalance(AMD, 50_000, today, 50_000, 0)), today)
+private val karenIsOwed = DebtPerson(payeeOf(2), "Карен", listOf(DebtBalance(AMD, -20_000, today, 20_000, 0)), today)
+private val lianaOwes = DebtPerson(payeeOf(3), "Лиана", listOf(DebtBalance(AMD, 1_000, today, 1_000, 0)), today)
+private val davitOwes = DebtPerson(payeeOf(4), "Давит", listOf(DebtBalance(AMD, 1_000, today, 1_000, 0)), today)
+private val eleneOwes = DebtPerson(payeeOf(5), "Элен", listOf(DebtBalance(AMD, 1_000, today, 1_000, 0)), today)
+private val settledPerson = DebtPerson(payeeOf(6), "Норайр", listOf(DebtBalance(AMD, 0, null, 0, 0)), today)
+private val dollarDebtor = DebtPerson(payeeOf(7), "Сурен", listOf(DebtBalance(USD, 100, today, 100, 0)), today)
 
 class AccountsSummaryTest {
     private val platform = object : DatabasePlatform {
@@ -157,6 +170,87 @@ class AccountsSummaryTest {
 
         // Do
         val actual = AccountsSummaryBuilder.compute(listOf(cashAmd), balances, AMD, rates, today).ratesCaption
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN people owe both ways EXPECT debts group with sums, net and names`() = runTest {
+        // Prepare
+        val rates = converter.table(emptySet(), today)
+        val expected = DebtsGroup(Money(50_000, AMD), Money(20_000, AMD), Money(30_000, AMD), "Арам", "Карен", false)
+
+        // Do
+        val actual = AccountsSummaryBuilder.compute(listOf(cashAmd), balances, AMD, rates, today, listOf(aramOwes, karenIsOwed)).debts
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN more than three people owe EXPECT first three names and the rest counted`() = runTest {
+        // Prepare
+        val rates = converter.table(emptySet(), today)
+        val expected = "Арам, Лиана, Давит и ещё 1"
+
+        // Do
+        val actual = AccountsSummaryBuilder.compute(
+            listOf(cashAmd), balances, AMD, rates, today, listOf(aramOwes, lianaOwes, davitOwes, eleneOwes),
+        ).debts?.namesOwedToMe
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN every person is settled EXPECT debts group marked all settled`() = runTest {
+        // Prepare
+        val rates = converter.table(emptySet(), today)
+        val expected = DebtsGroup(Money(0, AMD), Money(0, AMD), Money(0, AMD), "", "", true)
+
+        // Do
+        val actual = AccountsSummaryBuilder.compute(listOf(cashAmd), balances, AMD, rates, today, listOf(settledPerson)).debts
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN no debt operations exist EXPECT no debts group`() = runTest {
+        // Prepare
+        val rates = converter.table(emptySet(), today)
+        val expected: DebtsGroup? = null
+
+        // Do
+        val actual = AccountsSummaryBuilder.compute(listOf(cashAmd), balances, AMD, rates, today).debts
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN debt currency has no rate EXPECT it out of sums and currency reported`() = runTest {
+        // Prepare
+        val rates = converter.table(setOf(USD), today)
+        val expected = DebtsGroup(Money(0, AMD), Money(0, AMD), Money(0, AMD), "Сурен", "", false) to setOf(USD)
+
+        // Do
+        val summary = AccountsSummaryBuilder.compute(emptyList(), emptyMap(), AMD, rates, today, listOf(dollarDebtor))
+        val actual = summary.debts to summary.missingRates
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN debt currency has a rate EXPECT it converted to main currency`() = runTest {
+        // Prepare
+        val rates = table(RateSource.CBA)
+        val expected = Money(40_000, AMD)
+
+        // Do
+        val actual = AccountsSummaryBuilder.compute(emptyList(), emptyMap(), AMD, rates, today, listOf(dollarDebtor)).debts?.owedToMe
 
         // Check
         assertEquals(expected, actual)

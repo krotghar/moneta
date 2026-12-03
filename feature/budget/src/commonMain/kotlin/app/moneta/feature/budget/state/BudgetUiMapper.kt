@@ -96,7 +96,6 @@ internal object BudgetUiMapper {
                         (item.line as BreakdownLine.ExpectedRecurringLine).original,
                         note(details, source.rule.comment, payeeNames),
                         operationId = null, recurringId = source.rule.id, overdue = item.due,
-                        postable = details !is OperationDetails.Debt,
                     )
                 }
             }
@@ -116,7 +115,6 @@ internal object BudgetUiMapper {
         operationId: OperationId?,
         recurringId: RecurringOperationId?,
         overdue: Boolean,
-        postable: Boolean = true,
     ): ExpectedRowUi {
         val title = titleOf(kind, categoryId, note, names, incoming = true)
         val payee = note?.payee
@@ -138,7 +136,6 @@ internal object BudgetUiMapper {
             titleIsPhrase = kind != OperationKind.INCOME || category != null || (payee == null && note?.comment == null),
             recurringId = recurringId,
             overdue = overdue,
-            postable = postable,
         )
     }
 
@@ -146,7 +143,7 @@ internal object BudgetUiMapper {
         is OperationDetails.Expense -> details.categoryId
         is OperationDetails.Income -> details.categoryId
         is OperationDetails.Transfer -> details.categoryId
-        is OperationDetails.Debt -> null
+        is OperationDetails.Debt -> details.categoryId
     }
 
     /** The budget account an inflow lands on. */
@@ -288,7 +285,6 @@ internal object BudgetUiMapper {
             recurring = rules.associate { rule ->
                 rule.id to note(rule.details, rule.comment, payeeNames).copy(accountId = outflowAccountOf(rule.details))
             },
-            debtRules = rules.filter { it.details is OperationDetails.Debt }.mapTo(mutableSetOf()) { it.id },
         )
     }
 

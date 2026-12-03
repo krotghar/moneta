@@ -43,15 +43,25 @@ import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.Money
 import app.moneta.core.navigation.AccountEditorRoute
+import app.moneta.core.navigation.DebtEntryRoute
+import app.moneta.core.navigation.DebtsRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.feature.accounts.logic.AccountGroup
 import app.moneta.feature.accounts.logic.AccountItem
 import app.moneta.feature.accounts.logic.AccountsSummary
+import app.moneta.feature.accounts.logic.DebtsGroup
 import org.koin.compose.viewmodel.koinViewModel
 
 internal const val OFF_BUDGET_LABEL = "вне бюджета"
+internal const val OWED_TO_ME_TITLE = "Мне должны"
+internal const val I_OWE_TITLE = "Я должен"
+internal const val ALL_SETTLED_TITLE = "Все рассчитались"
+internal const val TOTAL_TITLE = "Всего в основной валюте"
+internal const val TOTAL_WITH_DEBTS_TITLE = "Всего, с долгами"
 
 @Composable
 fun AccountsScreen(navigator: Navigator) {
@@ -68,12 +78,14 @@ fun AccountsScreen(navigator: Navigator) {
             state = state,
             onAdd = { navigator.navigateTo(AccountEditorRoute()) },
             onOpen = { navigator.navigateTo(AccountEditorRoute(it.value.toString())) },
+            onOpenDebts = { navigator.navigateTo(DebtsRoute) },
         )
         MtFabMenu(
             expanded = menuExpanded,
             onExpandedChange = { menuExpanded = it },
             items = listOf(
                 FabMenuItem("Операция", "receipt_long") { navigator.navigateTo(OperationEditorRoute()) },
+                FabMenuItem("Долг", "handshake") { navigator.navigateTo(DebtEntryRoute()) },
                 FabMenuItem("Счёт", "account_balance_wallet") { navigator.navigateTo(AccountEditorRoute()) },
             ),
         )
@@ -81,7 +93,7 @@ fun AccountsScreen(navigator: Navigator) {
 }
 
 @Composable
-private fun AccountsContent(state: AccountsUiState, onAdd: () -> Unit, onOpen: (AccountId) -> Unit) {
+private fun AccountsContent(state: AccountsUiState, onAdd: () -> Unit, onOpen: (AccountId) -> Unit, onOpenDebts: () -> Unit) {
     val colors = MonetaTheme.colors
     Column(Modifier.fillMaxSize().background(colors.surface)) {
         Row(
@@ -92,13 +104,13 @@ private fun AccountsContent(state: AccountsUiState, onAdd: () -> Unit, onOpen: (
         }
         when (state) {
             AccountsUiState.Loading -> Unit
-            is AccountsUiState.Content -> AccountsList(state, onAdd, onOpen)
+            is AccountsUiState.Content -> AccountsList(state, onAdd, onOpen, onOpenDebts)
         }
     }
 }
 
 @Composable
-private fun AccountsList(state: AccountsUiState.Content, onAdd: () -> Unit, onOpen: (AccountId) -> Unit) {
+private fun AccountsList(state: AccountsUiState.Content, onAdd: () -> Unit, onOpen: (AccountId) -> Unit, onOpenDebts: () -> Unit) {
     val summary = state.summary
     var hiddenExpanded by rememberSaveable { mutableStateOf(false) }
     val isEmpty = summary.inBudget.items.isEmpty() && summary.offBudget.items.isEmpty() && summary.hidden.isEmpty()
@@ -118,6 +130,7 @@ private fun AccountsList(state: AccountsUiState.Content, onAdd: () -> Unit, onOp
         }
         group(summary.inBudget, "В бюджете", "donut_large", true, onOpen)
         group(summary.offBudget, "Вне бюджета", "visibility", false, onOpen)
+        summary.debts?.let { debts -> debtsGroup(debts, state.mainCurrency, onOpenDebts) }
         if (summary.hidden.isNotEmpty()) {
             item {
                 MtButton(
@@ -153,6 +166,28 @@ private fun androidx.compose.foundation.lazy.LazyListScope.group(
     rows(group.items, onOpen)
 }
 
+private fun androidx.compose.foundation.lazy.LazyListScope.debtsGroup(debts: DebtsGroup, main: CurrencyCode, onOpen: () -> Unit) {
+    item {
+        ListHeader(title = "Долги", icon = "handshake", trailing = formatAmount(debts.net, AmountSign.Auto))
+    }
+    if (debts.allSettled) {
+        item {
+            AccountRow(name = ALL_SETTLED_TITLE, subtitle = "", icon = "done_all", balance = Money.zero(main), onClick = onOpen)
+        }
+        return
+    }
+    if (debts.owedToMe.amountMinor != 0L || debts.namesOwedToMe.isNotEmpty()) {
+        item {
+            AccountRow(OWED_TO_ME_TITLE, debts.namesOwedToMe, "call_made", debts.owedToMe, onOpen)
+        }
+    }
+    if (debts.iOwe.amountMinor != 0L || debts.namesIOwe.isNotEmpty()) {
+        item {
+            AccountRow(I_OWE_TITLE, debts.namesIOwe, "call_received", -debts.iOwe, onOpen)
+        }
+    }
+}
+
 private fun androidx.compose.foundation.lazy.LazyListScope.rows(items: List<AccountItem>, onOpen: (AccountId) -> Unit) {
     items(items, key = { it.id.value.toString() }) { item ->
         AccountRow(
@@ -180,13 +215,17 @@ private fun TotalCard(state: AccountsUiState.Content) {
             .padding(Spacing.space4),
         verticalArrangement = Arrangement.spacedBy(Spacing.space1),
     ) {
-        Text("Всего в основной валюте", style = MonetaTheme.typography.labelMedium, color = colors.onPrimaryContainer)
+        val debts = summary.debts?.takeUnless { it.allSettled }
+        Text(if (debts != null) TOTAL_WITH_DEBTS_TITLE else TOTAL_TITLE, style = MonetaTheme.typography.labelMedium, color = colors.onPrimaryContainer)
         Amount(
-            money = summary.total,
+            money = if (debts != null) summary.total + debts.net else summary.total,
             kind = AmountKind.Balance,
             style = MonetaTheme.amountTypography.large,
             color = colors.onPrimaryContainer,
         )
+        if (debts != null) {
+            CardCaption("счета ${formatAmount(summary.total, AmountSign.Auto)} · долги ${formatAmount(debts.net, AmountSign.Explicit)}", null)
+        }
         if (!state.mainCurrencyChosen) {
             CardCaption("Основная валюта не выбрана — итог в ${currencySymbol(state.mainCurrency)}", null)
         }

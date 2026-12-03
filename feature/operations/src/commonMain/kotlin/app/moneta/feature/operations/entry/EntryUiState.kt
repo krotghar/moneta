@@ -5,6 +5,7 @@ import app.moneta.core.designsystem.component.CategoryPickerItem
 import app.moneta.core.designsystem.component.TagLabel
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
+import app.moneta.feature.operations.entry.debt.DebtEntryTarget
 import app.moneta.core.model.tag.TagId
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryMode
@@ -57,8 +58,8 @@ internal sealed interface EntryUiState {
 
     data object NotFound : EntryUiState
 
-    /** A debt: the screen can only delete it. */
-    data object Unsupported : EntryUiState
+    /** A debt: it has its own screen, [DebtEntryScreen]. */
+    data class Debt(val target: DebtEntryTarget) : EntryUiState
 
     data class Ready(
         val isEdit: Boolean,

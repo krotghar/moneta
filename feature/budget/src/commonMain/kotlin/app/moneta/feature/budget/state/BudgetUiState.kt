@@ -19,8 +19,6 @@ data class BudgetNames(
     val operations: Map<OperationId, OperationNote> = emptyMap(),
     /** Recurring rules by id: the names of their expected lines. */
     val recurring: Map<RecurringOperationId, OperationNote> = emptyMap(),
-    /** Debt rules: they are posted by hand through the entry of an operation, never by a tap on an expected line. */
-    val debtRules: Set<RecurringOperationId> = emptySet(),
 )
 
 /** What a breakdown line of an operation is titled with: payee, comment, both accounts of a transfer; and its original amount. */
@@ -92,8 +90,6 @@ data class ExpectedRowUi(
     val recurringId: RecurringOperationId? = null,
     /** An occurrence dated today or earlier that is not posted yet: «просрочена». */
     val overdue: Boolean = false,
-    /** `false` for a debt rule: a tap on the row does not open «Провести». */
-    val postable: Boolean = true,
 )
 
 sealed interface ExpectedVerdict {

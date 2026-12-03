@@ -33,8 +33,6 @@ data class PlannedRowUi(
     val badge: String,
     /** «Пропустить» and «Провести» are on the row: the date has come or is overdue. */
     val actionable: Boolean,
-    /** «Провести» is on the row: `false` for a debt, which is posted by hand through the entry of an operation. */
-    val postable: Boolean = true,
 )
 
 /** A line of the planned sheet: icon, [label] with an optional small [caption] and the [value] on the right. */
@@ -50,8 +48,6 @@ data class PlannedSheetUi(
     /** The link line: `каждый месяц, 10-го · без окончания`. */
     val ruleText: String,
     val hint: String,
-    /** «Провести сейчас» is in the sheet: `false` for a debt rule. */
-    val postable: Boolean = true,
 )
 
 /** Names the mapping needs; accounts and categories are looked up by id. */
@@ -73,7 +69,6 @@ class PlannedLookup(
 object PlannedOccurrenceUi {
     private const val NO_CATEGORY = "Без категории"
     private const val SEPARATOR = " · "
-    private const val DEBT_MANUAL_HINT = "Долг проведите вручную через ввод операции."
     private val HANDSHAKE = OperationAvatar.Category("handshake", CategoryColor.Graphite)
 
     /**
@@ -99,7 +94,6 @@ object PlannedOccurrenceUi {
                 else -> RecurrenceText.frequencyBadge(rule.rule)
             },
             actionable = due,
-            postable = rule.details !is OperationDetails.Debt,
         )
     }
 
@@ -137,7 +131,6 @@ object PlannedOccurrenceUi {
             lines = lines,
             ruleText = "${RecurrenceText.describe(rule.rule)}$SEPARATOR${RecurrenceText.ending(rule.rule)}",
             hint = hint(details, lookup),
-            postable = details !is OperationDetails.Debt,
         )
     }
 
@@ -208,7 +201,6 @@ object PlannedOccurrenceUi {
     /** The second sentence only for an expense with a category on a budget account: the envelope shows it. */
     private fun hint(details: OperationDetails, lookup: PlannedLookup): String {
         val base = "Пока не проведена, баланс счёта и бюджет не меняются."
-        if (details is OperationDetails.Debt) return "$base $DEBT_MANUAL_HINT"
         if (details !is OperationDetails.Expense) return base
         val account = lookup.accounts[details.accountId] ?: return base
         val category = details.categoryId?.let(lookup.categories::get) ?: return base

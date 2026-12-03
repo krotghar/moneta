@@ -2,6 +2,9 @@ package app.moneta.imports.zenmoney.localrun
 
 import app.moneta.core.database.DesktopDatabasePlatform
 import app.moneta.core.database.databaseModule
+import app.moneta.core.model.debt.DebtLedger
+import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.recurring.RecurringPlan
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BudgetRepository
@@ -25,6 +28,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import org.koin.core.Koin
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import java.io.File
@@ -96,6 +100,7 @@ class ZenmoneyLocalRun {
                 val time = measureTime { report = importer.import(diff, allRules) {} }
                 print(run, report, time.inWholeMilliseconds)
                 printRecurring(run, koin.get<RecurringOperationRepository>(), clock.now())
+                printDebts(run, koin, clock.now())
                 if (run == 2) {
                     val createdOnRepeat = report.entities.values.sumOf { it.created }
                     println("LOCALRUN repeat createdTotal=$createdOnRepeat")
@@ -114,6 +119,18 @@ class ZenmoneyLocalRun {
         println(
             "LOCALRUN run=$run recurring rules=${rules.size} trackFrom=${rules.count { it.trackFrom != null }} " +
                 "expectedOverdue=${expected.count { it.date < today }}",
+        )
+    }
+
+    private suspend fun printDebts(run: Int, koin: Koin, now: Instant) {
+        val today = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val operations = koin.get<OperationRepository>().observeOperations(OperationFilter(kind = OperationKind.DEBT)).first()
+        val currencies = koin.get<AccountRepository>().observeAccounts().first().associate { it.id to it.currency }
+        val payees = koin.get<PayeeRepository>().observePayees().first()
+        val people = DebtLedger.people(operations, currencies, payees, today)
+        println(
+            "LOCALRUN run=$run debts operations=${operations.size} people=${people.size} " +
+                "open=${people.count { !it.settled }} settled=${people.count { it.settled }}",
         )
     }
 

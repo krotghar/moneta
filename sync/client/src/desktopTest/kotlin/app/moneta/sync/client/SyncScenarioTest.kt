@@ -7,6 +7,7 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
@@ -228,6 +229,59 @@ class SyncScenarioTest {
         assertIs<SyncStatus.Revoked>(member.engine.status.value)
         assertTrue(member.operations.observeOperation(operation).first() != null)
         assertNull(member.tokens.read())
+    }
+
+    @Test
+    fun `WHEN owner creates a person with a given debt and a return EXPECT member sees person, both operations and the category`() = runBlocking {
+        // Prepare
+        val (account, _) = ownerWithFamily()
+        memberJoined()
+        val envelope = owner.category("Loans")
+        owner.advance(1)
+        val person = owner.payees.create("Aram")
+        val given = owner.operations.create(
+            OperationInput(day, OperationDetails.Debt(account, 80_000, DebtDirection.GIVEN, person, envelope), null, emptySet()),
+        )
+        val returned = owner.operations.create(
+            OperationInput(day, OperationDetails.Debt(account, 30_000, DebtDirection.RECEIVED, person), null, emptySet()),
+        )
+        val expected = Triple(
+            "Aram",
+            OperationDetails.Debt(account, 80_000, DebtDirection.GIVEN, person, envelope),
+            OperationDetails.Debt(account, 30_000, DebtDirection.RECEIVED, person),
+        )
+
+        // Do
+        owner.engine.sync()
+        member.engine.sync()
+
+        // Check
+        val actual = Triple(
+            member.payees.observePayees().first().single { it.id == person }.name,
+            member.operations.observeOperation(given).first()?.details,
+            member.operations.observeOperation(returned).first()?.details,
+        )
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN member renames a person EXPECT owner sees the new name`() = runBlocking {
+        // Prepare
+        ownerWithFamily()
+        val person = owner.payees.create("Aram")
+        owner.engine.sync()
+        memberJoined()
+
+        // Do
+        member.advance(1)
+        member.payees.rename(person, "Aram G.")
+        member.engine.sync()
+        owner.engine.sync()
+
+        // Check
+        val expected = "Aram G."
+        val actual = owner.payees.observePayees().first().single { it.id == person }.name
+        assertEquals(expected, actual)
     }
 
     @Test

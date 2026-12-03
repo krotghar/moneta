@@ -62,7 +62,7 @@ internal fun OperationDetails.categoryId(): CategoryId? = when (this) {
     is OperationDetails.Expense -> categoryId
     is OperationDetails.Income -> categoryId
     is OperationDetails.Transfer -> categoryId
-    is OperationDetails.Debt -> null
+    is OperationDetails.Debt -> categoryId
 }
 
 internal fun OperationDetails.accountIds(): List<AccountId> = when (this) {

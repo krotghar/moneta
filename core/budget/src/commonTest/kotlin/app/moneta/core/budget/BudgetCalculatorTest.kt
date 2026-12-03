@@ -119,6 +119,10 @@ private val octoberDebtGiven = Operation(
     OperationId(Uuid.parse("00000000-0000-0000-0000-000000000110")), LocalDate(2026, 10, 14),
     OperationDetails.Debt(card, 25_000, DebtDirection.GIVEN, counterparty), null, emptySet(), null, null, null, meta,
 )
+private val octoberDebtGivenFromFood = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000150")), LocalDate(2026, 10, 14),
+    OperationDetails.Debt(card, 25_000, DebtDirection.GIVEN, counterparty, food), null, emptySet(), null, null, null, meta,
+)
 private val octoberDebtReceived = Operation(
     OperationId(Uuid.parse("00000000-0000-0000-0000-000000000111")), LocalDate(2026, 10, 15),
     OperationDetails.Debt(card, 9_000, DebtDirection.RECEIVED, counterparty), null, emptySet(), null, null, null, meta,
@@ -666,6 +670,28 @@ class BudgetCalculatorTest {
         // Do
         val month = BudgetCalculator.calculate(input, october).month(october) as BudgetMonth.Active
         val actual = month.envelopes.first { it.categoryId == uncategorized }.activity
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN given debt has category EXPECT it is spending of that envelope`() {
+        // Prepare
+        val input = baseInput.copy(operations = listOf(octoberDebtGivenFromFood))
+        val expected = Figure(
+            Money(-25_000, AMD),
+            listOf(
+                BreakdownLine.OperationLine(
+                    octoberDebtGivenFromFood.id, octoberDebtGivenFromFood.date, OperationKind.DEBT, card, food,
+                    Money(25_000, AMD), null, Money(-25_000, AMD),
+                ),
+            ),
+        )
+
+        // Do
+        val month = BudgetCalculator.calculate(input, october).month(october) as BudgetMonth.Active
+        val actual = month.envelopes.first { it.categoryId == food }.activity
 
         // Check
         assertEquals(expected, actual)

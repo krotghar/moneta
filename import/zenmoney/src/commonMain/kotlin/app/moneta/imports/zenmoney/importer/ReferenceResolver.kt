@@ -11,6 +11,7 @@ import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.ExternalSource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.ConversionSource
+import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.RecurringOperationId
@@ -308,7 +309,10 @@ internal class ReferenceResolver(
                 when (val counterparty = requiredCounterparty(details.counterparty, (current as? OperationDetails.Debt)?.counterpartyId, current == null)) {
                     is Counterparty.Missing -> DetailsResolution.Skipped(counterparty.reason)
                     is Counterparty.Found -> DetailsResolution.Resolved(
-                        OperationDetails.Debt(account.value!!.id, details.amountMinor, details.direction, counterparty.id),
+                        OperationDetails.Debt(
+                            account.value!!.id, details.amountMinor, details.direction, counterparty.id,
+                            (current as? OperationDetails.Debt)?.categoryId?.takeIf { details.direction == DebtDirection.GIVEN },
+                        ),
                         categoryDeletedLocally = false,
                     )
                 }

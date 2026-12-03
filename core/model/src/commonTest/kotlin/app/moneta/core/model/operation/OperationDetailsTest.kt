@@ -1,9 +1,11 @@
 package app.moneta.core.model.operation
 
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.payee.PayeeId
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.uuid.Uuid
@@ -50,6 +52,14 @@ class OperationDetailsTest {
         // Prepare / Do / Check
         assertFailsWith<DomainException.InvalidInput> {
             OperationDetails.Expense(account, 906_250, null, null, Money(0, CurrencyCode("USD")), ConversionSource.MANUAL)
+        }
+    }
+
+    @Test
+    fun `WHEN received debt has category EXPECT InvalidInput`() {
+        // Prepare / Do / Check
+        assertFailsWith<DomainException.InvalidInput> {
+            OperationDetails.Debt(account, 20_000, DebtDirection.RECEIVED, PayeeId(Uuid.parse("00000000-0000-0000-0000-0000000000b1")), CategoryId(Uuid.parse("00000000-0000-0000-0000-0000000000c1")))
         }
     }
 }

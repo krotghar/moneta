@@ -14,6 +14,7 @@ import app.moneta.feature.backup.navigation.backupGraph
 import app.moneta.feature.budget.navigation.budgetGraph
 import app.moneta.feature.categories.navigation.categoriesGraph
 import app.moneta.feature.currency.navigation.currencyGraph
+import app.moneta.feature.debts.navigation.debtsGraph
 import app.moneta.feature.imports.navigation.importGraph
 import app.moneta.feature.operations.navigation.operationsGraph
 import app.moneta.feature.sync.navigation.syncGraph
@@ -24,6 +25,7 @@ internal fun AppNavHost(navController: NavHostController, navigator: Navigator, 
         composable<HomeRoute> { HomeScreen(navigator) }
         operationsGraph(navigator)
         accountsGraph(navigator)
+        debtsGraph(navigator)
         categoriesGraph(navigator)
         currencyGraph(navigator)
         budgetGraph(navigator)

@@ -38,6 +38,10 @@ private val octoberDebtGiven = septemberSalary.copy(
     id = OperationId(Uuid.fromLongs(0, 705)), date = LocalDate(2026, 10, 4),
     details = OperationDetails.Debt(card, 1_000, DebtDirection.GIVEN, counterparty),
 )
+private val octoberDebtGivenFromFood = septemberSalary.copy(
+    id = OperationId(Uuid.fromLongs(0, 715)), date = LocalDate(2026, 10, 7),
+    details = OperationDetails.Debt(card, 1_200, DebtDirection.GIVEN, counterparty, food),
+)
 private val octoberDebtReceived = septemberSalary.copy(
     id = OperationId(Uuid.fromLongs(0, 706)), date = LocalDate(2026, 10, 5),
     details = OperationDetails.Debt(card, 700, DebtDirection.RECEIVED, counterparty),
@@ -73,7 +77,7 @@ private val novemberFutureExpense = septemberSalary.copy(
 )
 
 private val paritySample = listOf(
-    septemberSalary, septemberCafe, septemberRefund, octoberTaxi, octoberDebtGiven, octoberDebtReceived, octoberToDeposit,
+    septemberSalary, septemberCafe, septemberRefund, octoberTaxi, octoberDebtGiven, octoberDebtGivenFromFood, octoberDebtReceived, octoberToDeposit,
     octoberFromDeposit, octoberToLoan, octoberFromLoan, octoberToCash, novemberDollarExpense, novemberDollarIncome,
     novemberFutureExpense,
 )

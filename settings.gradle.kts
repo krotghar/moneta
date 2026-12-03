@@ -45,6 +45,7 @@ include(":core:analytics")
 
 include(":feature:operations")
 include(":feature:accounts")
+include(":feature:debts")
 include(":feature:categories")
 include(":feature:currency")
 include(":feature:budget")

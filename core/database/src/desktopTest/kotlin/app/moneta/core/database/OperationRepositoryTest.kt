@@ -26,7 +26,9 @@ import app.moneta.core.model.operation.NewOperation
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.model.tag.TagInput
@@ -95,6 +97,12 @@ private val debtInput = OperationInput(
     details = OperationDetails.Debt(amdAccount, 20_000, DebtDirection.GIVEN, payee),
     comment = "loan",
     tagIds = emptySet(),
+)
+private val givenDebtWithCategory = debtInput.copy(
+    details = OperationDetails.Debt(amdAccount, 20_000, DebtDirection.GIVEN, payee, category),
+)
+private val givenDebtWithSystemCategory = debtInput.copy(
+    details = OperationDetails.Debt(amdAccount, 20_000, DebtDirection.GIVEN, payee, CategoryId.UNCATEGORIZED),
 )
 private val expenseWithOtherTag = expenseInput.copy(tagIds = setOf(tag2))
 private val sameCurrencyTransferWithDifferentAmounts = OperationInput(
@@ -273,6 +281,39 @@ class OperationRepositoryTest {
         // Do
         val id = repository.create(debtInput)
         val actual = repository.observeOperation(id).first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN given debt with category created EXPECT category observed`() = runTest(dispatcher) {
+        // Prepare
+        val expected = givenDebtWithCategory.details
+
+        // Do
+        val id = repository.create(givenDebtWithCategory)
+        val actual = repository.observeOperation(id).first()?.details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN given debt uses system category EXPECT InvalidInput`() = runTest(dispatcher) {
+        // Prepare / Do / Check
+        assertFailsWith<DomainException.InvalidInput> { repository.create(givenDebtWithSystemCategory) }
+    }
+
+    @Test
+    fun `WHEN filtered by debt kind EXPECT only debts`() = runTest(dispatcher) {
+        // Prepare
+        repository.create(expenseInput)
+        val debtId = repository.create(debtInput)
+        val expected = listOf(debtId)
+
+        // Do
+        val actual = repository.observeOperations(OperationFilter(kind = OperationKind.DEBT)).first().map { it.id }
 
         // Check
         assertEquals(expected, actual)

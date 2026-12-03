@@ -3,6 +3,7 @@ package app.moneta.feature.operations.navigation
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import app.moneta.core.navigation.DebtEntryRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.OperationsRoute
@@ -10,6 +11,7 @@ import app.moneta.core.navigation.RecurringFormRoute
 import app.moneta.core.navigation.RecurringRoute
 import app.moneta.feature.operations.entry.EntryRoute
 import app.moneta.feature.operations.entry.RecurringPostRoute
+import app.moneta.feature.operations.entry.debt.DebtEntryHost
 import app.moneta.feature.operations.feed.FeedRoute
 import app.moneta.feature.operations.recurring.RecurringFormRoute
 import app.moneta.feature.operations.recurring.RecurringListRoute
@@ -26,6 +28,10 @@ fun NavGraphBuilder.operationsGraph(navigator: Navigator) {
         } else {
             EntryRoute(navigator, route.operationId)
         }
+    }
+    composable<DebtEntryRoute> { entry ->
+        val route = entry.toRoute<DebtEntryRoute>()
+        DebtEntryHost(navigator, route.payeeId, route.kind)
     }
     composable<RecurringRoute> {
         RecurringListRoute(navigator)

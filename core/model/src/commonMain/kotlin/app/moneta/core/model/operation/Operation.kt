@@ -51,4 +51,5 @@ data class OperationFilter(
     val tagId: TagId? = null,
     val from: LocalDate? = null,
     val to: LocalDate? = null,
+    val kind: OperationKind? = null,
 )

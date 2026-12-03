@@ -35,6 +35,7 @@ import app.moneta.core.rates.PrefillResult
 import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.operations.deletion.OperationDeletion
+import app.moneta.feature.operations.entry.debt.DebtEntryTarget
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
@@ -105,7 +106,7 @@ internal class EntryViewModel(
         data object Loading : Load
         data object Ready : Load
         data object NotFound : Load
-        data object Unsupported : Load
+        data object Debt : Load
     }
 
     private data class ConversionKey(val amount: Money, val target: CurrencyCode, val date: LocalDate)
@@ -125,6 +126,9 @@ internal class EntryViewModel(
 
     /** The rule being posted, once loaded. */
     private var rule: RecurringOperation? = null
+
+    /** Set with [Load.Debt]: the debt screen takes over with this target. */
+    private var debtTarget: DebtEntryTarget? = null
     private val rememberAmount = MutableStateFlow(false)
 
     private val messageChannel = Channel<String>(Channel.BUFFERED)
@@ -182,7 +186,7 @@ internal class EntryViewModel(
         when (loadState) {
             Load.Loading -> EntryUiState.Loading
             Load.NotFound -> EntryUiState.NotFound
-            Load.Unsupported -> EntryUiState.Unsupported
+            Load.Debt -> EntryUiState.Debt(requireNotNull(debtTarget))
             Load.Ready ->
                 if (current == null || loaded == null) {
                     EntryUiState.Loading
@@ -211,6 +215,11 @@ internal class EntryViewModel(
         val loaded = data.filterNotNull().first()
         if (post != null) {
             val posted = recurring.observeRecurringOperation(post.recurringId).first()
+            if (posted?.details is OperationDetails.Debt) {
+                debtTarget = DebtEntryTarget.Post(post.recurringId, post.occurrenceDate)
+                load.value = Load.Debt
+                return
+            }
             val fromRule = posted?.let { postDraft(it, today(), loaded.accounts) }
             if (posted == null || fromRule == null) {
                 load.value = Load.NotFound
@@ -233,10 +242,15 @@ internal class EntryViewModel(
             load.value = Load.NotFound
             return
         }
+        if (operation.details is OperationDetails.Debt) {
+            debtTarget = DebtEntryTarget.Edit(editId)
+            load.value = Load.Debt
+            return
+        }
         authorId.value = operation.meta.authorId
         val existing = EntryDraft.fromOperation(operation, loaded.accounts)
         if (existing == null) {
-            load.value = Load.Unsupported
+            load.value = Load.NotFound
         } else {
             loadedIncomePayee = existing.payeeId.takeIf { existing.kind == EntryKind.Income }
             draft.value = existing

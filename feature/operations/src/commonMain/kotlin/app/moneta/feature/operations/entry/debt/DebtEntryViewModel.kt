@@ -1,0 +1,275 @@
+package app.moneta.feature.operations.entry.debt
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.moneta.core.designsystem.component.KeypadKey
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.common.DomainException
+import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.money.CurrencyMinorUnits
+import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.toInput
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.feature.operations.entry.logic.debtAmountDiffers
+import app.moneta.feature.operations.entry.logic.debtPostDraft
+import app.moneta.feature.operations.entry.logic.withAmountsOf
+import app.moneta.feature.operations.deletion.OperationDeletion
+import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.EntryDefaults
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+
+private const val STOP_TIMEOUT_MILLIS = 5_000L
+
+private const val ALREADY_POSTED_MESSAGE = "Уже проведена"
+
+/** Quick entry, editing and deleting of one debt operation, by [target]. */
+internal class DebtEntryViewModel(
+    private val target: DebtEntryTarget,
+    private val operations: OperationRepository,
+    private val recurring: RecurringOperationRepository,
+    accounts: AccountRepository,
+    categories: CategoryRepository,
+    private val payees: PayeeRepository,
+    private val todaySource: TodaySource,
+    private val deletion: OperationDeletion,
+) : ViewModel() {
+
+    private sealed interface Load {
+        data object Loading : Load
+        data object Ready : Load
+        data object NotFound : Load
+    }
+
+    private val editId = (target as? DebtEntryTarget.Edit)?.id
+    private val post = target as? DebtEntryTarget.Post
+    private var rule: RecurringOperation? = null
+    private val rememberAmount = MutableStateFlow(false)
+    private val firstPerson = (target as? DebtEntryTarget.New)?.payeeId
+
+    private val load = MutableStateFlow<Load>(Load.Loading)
+    private val draft = MutableStateFlow<DebtDraft?>(null)
+    private val keypad = MutableStateFlow(editId == null)
+    private val accountsExpanded = MutableStateFlow(false)
+    private val today = MutableStateFlow<LocalDate?>(null)
+    private val messageChannel = Channel<String>(Channel.BUFFERED)
+    private val closedChannel = Channel<Unit>(Channel.BUFFERED)
+    private var busy = false
+
+    private val data: StateFlow<DebtEntryData?> = combine(
+        accounts.observeAccounts(includeArchived = true),
+        operations.observeOperations(),
+        categories.observeCategories(includeArchived = true),
+        payees.observePayees(),
+    ) { accountList, operationList, categoryList, payeeList ->
+        DebtEntryData(accountList, operationList, categoryList, payeeList)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val state: StateFlow<DebtEntryUiState> = combine(
+        combine(load, draft, data, today) { loadState, current, loaded, day -> arrayOf(loadState, current, loaded, day) },
+        keypad,
+        accountsExpanded,
+        rememberAmount,
+    ) { parts, keypadVisible, expanded, remember ->
+        val current = parts[1] as DebtDraft?
+        val loaded = parts[2] as DebtEntryData?
+        val day = parts[3] as LocalDate?
+        when (parts[0] as Load) {
+            Load.Loading -> DebtEntryUiState.Loading
+            Load.NotFound -> DebtEntryUiState.NotFound
+            Load.Ready ->
+                if (current == null || loaded == null || day == null) {
+                    DebtEntryUiState.Loading
+                } else {
+                    DebtEntryMapper.ready(
+                        current, loaded, editId != null, editId, firstPerson, day, keypadVisible, expanded,
+                        post = rule?.let { DebtPostContext(it, requireNotNull(post).occurrenceDate, remember) },
+                    )
+                }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), DebtEntryUiState.Loading)
+
+    val messages: Flow<String> = messageChannel.receiveAsFlow()
+
+    /** The screen is done (saved or deleted) and goes back. */
+    val closed: Flow<Unit> = closedChannel.receiveAsFlow()
+
+    init {
+        viewModelScope.launch { initialize() }
+    }
+
+    private suspend fun initialize() {
+        val loaded = data.filterNotNull().first()
+        val day = todaySource.observeToday().first()
+        today.value = day
+        if (post != null) {
+            val posted = recurring.observeRecurringOperation(post.recurringId).first()
+            val fromRule = posted?.let { debtPostDraft(it, day, loaded.accounts) }
+            if (posted == null || fromRule == null) {
+                load.value = Load.NotFound
+            } else {
+                rule = posted
+                draft.value = fromRule
+                load.value = Load.Ready
+            }
+            return
+        }
+        if (editId == null) {
+            val account = EntryDefaults.defaultAccount(loaded.accounts, loaded.operations)
+            val kind = (target as DebtEntryTarget.New).kind ?: DebtEntryKind.GIVE
+            draft.value = DebtDraft(kind, firstPerson, null, account?.id, AmountExpression(), day, null)
+            load.value = Load.Ready
+            return
+        }
+        val operation = operations.observeOperation(editId).first()
+        val details = operation?.details as? OperationDetails.Debt
+        if (operation == null || details == null) {
+            load.value = Load.NotFound
+            return
+        }
+        val account = loaded.accounts.firstOrNull { it.id == details.accountId }
+        val digits = account?.let { CurrencyMinorUnits.of(it.currency) } ?: 2
+        draft.value = DebtDraft(
+            kind = if (details.direction == DebtDirection.GIVEN) DebtEntryKind.GIVE else DebtEntryKind.TAKE,
+            personId = details.counterpartyId,
+            newPersonName = null,
+            accountId = details.accountId,
+            amount = AmountExpression.ofMinor(details.amountMinor, digits),
+            date = operation.date,
+            categoryId = details.categoryId,
+            comment = operation.comment,
+            tagIds = operation.tagIds,
+        )
+        load.value = Load.Ready
+    }
+
+    fun setSegment(index: Int) = change { it.withKind(DebtEntryKind.entries[index]) }
+
+    fun selectPerson(id: PayeeId) = change { it.copy(personId = id, newPersonName = null) }
+
+    /** The name from the «Новый» dialog: the person is created on save, or an existing one with this name is taken. */
+    fun addPerson(name: String) {
+        val trimmed = name.trim()
+        viewModelScope.launch {
+            val existing = payees.findByName(trimmed)
+            change { if (existing != null) it.copy(personId = existing, newPersonName = null) else it.copy(personId = null, newPersonName = trimmed) }
+        }
+    }
+
+    fun selectAccount(id: AccountId) = change { old ->
+        val digits = data.value?.accounts?.firstOrNull { it.id == id }?.let { CurrencyMinorUnits.of(it.currency) } ?: 2
+        old.copy(accountId = id, amount = old.amount.truncated(digits))
+    }
+
+    /** The switch «Новая сумма для следующих». */
+    fun setRememberAmount(on: Boolean) {
+        rememberAmount.value = on
+    }
+
+    fun expandAccounts() {
+        accountsExpanded.value = true
+    }
+
+    fun selectCategory(id: CategoryId?) = change { it.copy(categoryId = id) }
+
+    fun setDate(date: LocalDate) = change { if (it.date == date) it else it.copy(date = date) }
+
+    fun onKey(key: KeypadKey) = change { old -> old.copy(amount = old.amount.apply(key, minorDigits(old))) }
+
+    fun clearAmount() = change { it.copy(amount = it.amount.cleared()) }
+
+    fun openKeypad() {
+        keypad.value = true
+    }
+
+    fun closeKeypad() {
+        keypad.value = false
+    }
+
+    fun save() {
+        val current = draft.value ?: return
+        val loaded = data.value ?: return
+        val day = today.value ?: return
+        if (busy) return
+        val error = current.validate(loaded.accounts)
+        if (error != null) {
+            viewModelScope.launch { messageChannel.send(error.text) }
+            return
+        }
+        busy = true
+        viewModelScope.launch {
+            try {
+                val person = current.personId ?: resolvePerson(requireNotNull(current.newPersonName))
+                val currency = loaded.accounts.first { it.id == current.accountId }.currency
+                val iOwe = DebtEntryMapper.saldo(loaded, person, currency, day, editId) < 0
+                val input = current.toInput(loaded.accounts, person, iOwe)
+                when {
+                    post != null -> recurring.post(post.recurringId, post.occurrenceDate, input, ruleUpdate(input))
+                    editId == null -> operations.create(input)
+                    else -> operations.update(editId, input)
+                }
+                closedChannel.send(Unit)
+            } catch (error: DomainException) {
+                if (error is DomainException.Conflict && post != null) {
+                    messageChannel.send(ALREADY_POSTED_MESSAGE)
+                    closedChannel.send(Unit)
+                    return@launch
+                }
+                busy = false
+                messageChannel.send(saveErrorText(error))
+            }
+        }
+    }
+
+    fun delete() {
+        val id = editId ?: return
+        if (busy) return
+        busy = true
+        deletion.delete(id)
+        viewModelScope.launch { closedChannel.send(Unit) }
+    }
+
+    /** The rule with the typed amount, only while the switch is on and the amount really differs from the rule's. */
+    private fun ruleUpdate(input: OperationInput): RecurringOperationInput? {
+        val posted = rule ?: return null
+        if (!rememberAmount.value) return null
+        if (!debtAmountDiffers(posted, (input.details as OperationDetails.Debt).amountMinor)) return null
+        return posted.toInput().let { it.copy(details = it.details.withAmountsOf(input.details)) }
+    }
+
+    private suspend fun resolvePerson(name: String): PayeeId = payees.findByName(name) ?: payees.create(name)
+
+    private fun saveErrorText(error: DomainException): String = when (error) {
+        is DomainException.NotFound -> "Счёт, категория или человек были удалены — выберите заново"
+        is DomainException.InvalidInput -> "Проверьте данные долга"
+        is DomainException.Conflict -> "Не удалось сохранить долг"
+    }
+
+    private fun minorDigits(current: DebtDraft): Int =
+        data.value?.accounts?.firstOrNull { it.id == current.accountId }?.let { CurrencyMinorUnits.of(it.currency) } ?: 2
+
+    private fun change(transform: (DebtDraft) -> DebtDraft) {
+        draft.update { old -> if (old == null) null else transform(old) }
+    }
+}

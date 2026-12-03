@@ -81,7 +81,7 @@ internal class BudgetFlowRules(
             if (isBudget(details.accountId)) BudgetFlow(details.accountId, details.amountMinor, details.categoryId, null) else null
         is OperationDetails.Debt ->
             if (isBudget(details.accountId) && details.direction == DebtDirection.GIVEN) {
-                BudgetFlow(details.accountId, details.amountMinor, null, null)
+                BudgetFlow(details.accountId, details.amountMinor, details.categoryId, null)
             } else {
                 null
             }

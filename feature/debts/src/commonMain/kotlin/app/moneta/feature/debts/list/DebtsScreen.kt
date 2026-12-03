@@ -1,0 +1,173 @@
+package app.moneta.feature.debts.list
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.component.ButtonVariant
+import app.moneta.core.designsystem.component.ListHeader
+import app.moneta.core.designsystem.component.MtButton
+import app.moneta.core.designsystem.component.MtFab
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.designsystem.theme.MtShapes
+import app.moneta.core.designsystem.theme.Spacing
+import app.moneta.core.designsystem.theme.withCurrencyGlyphs
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.navigation.DebtEntryRoute
+import app.moneta.core.navigation.DebtPersonRoute
+import app.moneta.core.navigation.Navigator
+import app.moneta.feature.debts.DebtPersonRow
+import app.moneta.feature.debts.HeaderIconButton
+import app.moneta.feature.debts.InfoPlate
+import app.moneta.feature.debts.logic.DebtGroupUi
+import app.moneta.feature.debts.logic.DebtRowUi
+import org.koin.compose.viewmodel.koinViewModel
+
+internal const val NEW_DEBT_DESCRIPTION = "Новая долговая операция"
+internal const val HELP_TEXT = "Сальдо — сумма долговых операций с человеком: дал, взял, вернули. Долг в другой валюте показывается в ней."
+
+@Composable
+fun DebtsScreen(navigator: Navigator) {
+    val viewModel = koinViewModel<DebtsViewModel>()
+    val state by viewModel.state.collectAsState()
+    Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
+                HeaderIconButton("arrow_back", "Назад", navigator::navigateBack)
+                Text("Долги", style = MonetaTheme.typography.titleLarge, color = MonetaTheme.colors.onSurface, modifier = Modifier.weight(1f))
+            }
+            when (val current = state) {
+                DebtsUiState.Loading -> Unit
+                is DebtsUiState.Content ->
+                    if (current.hasDebts) {
+                        DebtsList(current, onOpen = { navigator.navigateTo(DebtPersonRoute(it.value.toString())) })
+                    } else {
+                        EmptyDebts(onAdd = { navigator.navigateTo(DebtEntryRoute()) })
+                    }
+            }
+        }
+        if ((state as? DebtsUiState.Content)?.hasDebts == true) {
+            MtFab(
+                onClick = { navigator.navigateTo(DebtEntryRoute()) },
+                contentDescription = NEW_DEBT_DESCRIPTION,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.space4),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyDebts(onAdd: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(Spacing.space6),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.space3, Alignment.CenterVertically),
+    ) {
+        MtIcon("handshake", size = 48.dp, tint = MonetaTheme.colors.onSurfaceVariant)
+        Text("Долгов нет", style = MonetaTheme.typography.titleMedium, color = MonetaTheme.colors.onSurface)
+        Text(
+            "Когда дадите или возьмёте в долг, здесь появится человек и сальдо.",
+            style = MonetaTheme.typography.bodyMedium,
+            color = MonetaTheme.colors.onSurfaceVariant,
+        )
+        MtButton("Записать долг", onAdd, icon = "add")
+    }
+}
+
+@Composable
+private fun DebtsList(state: DebtsUiState.Content, onOpen: (PayeeId) -> Unit) {
+    val content = state.content
+    var settledExpanded by rememberSaveable { mutableStateOf(false) }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.space4),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+            ) {
+                Tile("Мне должны", content.owedToMe.total, Modifier.weight(1f))
+                Tile("Я должен", content.iOwe.total, Modifier.weight(1f))
+            }
+        }
+        group(content.owedToMe, "Мне должны", onOpen)
+        group(content.iOwe, "Я должен", onOpen)
+        if (content.missingRates.isNotEmpty()) {
+            item {
+                val codes = content.missingRates.joinToString(", ") { it.value }
+                Text(
+                    "Нет курса $codes — сумма не вошла в итог",
+                    style = MonetaTheme.typography.bodySmall,
+                    color = MonetaTheme.extendedColors.budgetWarn,
+                    modifier = Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space2),
+                )
+            }
+        }
+        if (content.settled.isNotEmpty()) {
+            item {
+                MtButton(
+                    "Рассчитались · ${content.settled.size}",
+                    { settledExpanded = !settledExpanded },
+                    modifier = Modifier.padding(horizontal = Spacing.space2, vertical = Spacing.space2),
+                    variant = ButtonVariant.Text,
+                    icon = "done_all",
+                )
+            }
+            if (settledExpanded) rows(content.settled, onOpen)
+        }
+        item { InfoPlate(HELP_TEXT, Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space4)) }
+        item { Spacer(Modifier.height(88.dp)) }
+    }
+}
+
+private fun LazyListScope.group(group: DebtGroupUi, title: String, onOpen: (PayeeId) -> Unit) {
+    if (group.rows.isEmpty()) return
+    item { ListHeader(title = title, trailing = formatAmount(group.total, AmountSign.None)) }
+    rows(group.rows, onOpen)
+}
+
+private fun LazyListScope.rows(rows: List<DebtRowUi>, onOpen: (PayeeId) -> Unit) {
+    items(rows, key = { it.payeeId.value.toString() + (it.amount?.currency?.value ?: "") }) { row ->
+        DebtPersonRow(row, onClick = { onOpen(row.payeeId) })
+    }
+}
+
+@Composable
+private fun Tile(title: String, total: Money, modifier: Modifier) {
+    val colors = MonetaTheme.colors
+    Column(
+        modifier.clip(MtShapes.lg).background(colors.surfaceContainerLow).padding(Spacing.space3),
+        verticalArrangement = Arrangement.spacedBy(Spacing.space1),
+    ) {
+        Text(title, style = MonetaTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        Text(
+            withCurrencyGlyphs(formatAmount(total, AmountSign.None)),
+            style = MonetaTheme.amountTypography.medium,
+            color = colors.onSurface,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}

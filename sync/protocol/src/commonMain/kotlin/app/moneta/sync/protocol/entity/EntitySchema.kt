@@ -324,7 +324,8 @@ private fun keyMatches(id: String, values: Map<String, JsonElement>, names: List
 /**
  * Инвариант формы без межсущностных проверок, не мягче `detailsFromColumns` и `OperationDetails.init` клиента:
  * суммы положительны, пары «счёт-сумма» целы; EXPENSE/INCOME — одна сторона; TRANSFER — обе стороны, разные счета,
- * без получателя и оригинала; DEBT — одна сторона, получатель обязателен, без категории и оригинала.
+ * без получателя и оригинала; DEBT — одна сторона, получатель обязателен, категория только у выданного,
+ * без оригинала.
  * Оригинал (сумма, валюта, источник) — все три или ни одного. У регулярного правила полей оригинала нет.
  */
 private fun shapeConsistent(f: Map<String, JsonElement>): Boolean {
@@ -343,7 +344,7 @@ private fun shapeConsistent(f: Map<String, JsonElement>): Boolean {
         "EXPENSE" -> outcome && !income
         "INCOME" -> income && !outcome
         "TRANSFER" -> outcome && income && outcomeAccount != incomeAccount && payee == null && !hasOriginal
-        "DEBT" -> outcome != income && value("categoryId") == null && payee != null && !hasOriginal
+        "DEBT" -> outcome != income && (value("categoryId") == null || outcome) && payee != null && !hasOriginal
         else -> false
     }
 }

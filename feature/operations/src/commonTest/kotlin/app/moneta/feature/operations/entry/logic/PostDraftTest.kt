@@ -15,6 +15,8 @@ import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.feature.operations.entry.debt.DebtDraft
+import app.moneta.feature.operations.entry.debt.DebtEntryKind
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -168,6 +170,107 @@ class PostDraftTest {
 
         // Do
         val actual = transferRule.details.withAmountsOf(typed)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN debt draft made from given debt rule EXPECT give with person account amount envelope and comment dated today`() {
+        // Prepare
+        val rule = expenseRule.copy(details = OperationDetails.Debt(cardId, 1_000, DebtDirection.GIVEN, landlordId, utilitiesId))
+        val expected = DebtDraft(
+            kind = DebtEntryKind.GIVE,
+            personId = landlordId,
+            newPersonName = null,
+            accountId = cardId,
+            amount = AmountExpression.ofMinor(1_000, 2),
+            date = today,
+            categoryId = utilitiesId,
+            comment = "Коммунальные",
+        )
+
+        // Do
+        val actual = debtPostDraft(rule, today, accounts)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN debt draft made from received debt rule EXPECT take without envelope`() {
+        // Prepare
+        val rule = expenseRule.copy(details = OperationDetails.Debt(cardId, 1_000, DebtDirection.RECEIVED, landlordId))
+        val expected = DebtEntryKind.TAKE to null
+
+        // Do
+        val draft = debtPostDraft(rule, today, accounts)!!
+        val actual = draft.kind to draft.categoryId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN debt draft made from expense rule EXPECT none`() {
+        // Prepare
+        val expected: DebtDraft? = null
+
+        // Do
+        val actual = debtPostDraft(expenseRule, today, accounts)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule takes typed amount of a debt EXPECT only the amount replaced`() {
+        // Prepare
+        val rule = OperationDetails.Debt(cardId, 1_000, DebtDirection.GIVEN, landlordId, utilitiesId)
+        val typed = OperationDetails.Debt(cardId, 2_500, DebtDirection.GIVEN, landlordId, null)
+        val expected = OperationDetails.Debt(cardId, 2_500, DebtDirection.GIVEN, landlordId, utilitiesId)
+
+        // Do
+        val actual = rule.withAmountsOf(typed)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN typed debt amount differs from the rule EXPECT it differs`() {
+        // Prepare
+        val rule = expenseRule.copy(details = OperationDetails.Debt(cardId, 1_000, DebtDirection.GIVEN, landlordId))
+        val expected = true
+
+        // Do
+        val actual = debtAmountDiffers(rule, 2_500)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN typed debt amount equals the rule EXPECT it does not differ`() {
+        // Prepare
+        val rule = expenseRule.copy(details = OperationDetails.Debt(cardId, 1_000, DebtDirection.GIVEN, landlordId))
+        val expected = false
+
+        // Do
+        val actual = debtAmountDiffers(rule, 1_000)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN no debt amount typed EXPECT it does not differ`() {
+        // Prepare
+        val rule = expenseRule.copy(details = OperationDetails.Debt(cardId, 1_000, DebtDirection.GIVEN, landlordId))
+        val expected = false
+
+        // Do
+        val actual = debtAmountDiffers(rule, 0)
 
         // Check
         assertEquals(expected, actual)

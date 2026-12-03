@@ -19,6 +19,21 @@ data class OperationEditorRoute(
     val occurrenceDate: String? = null,
 ) : Route
 
+/** The list of people with debts («Долги»), opened from «Счета». */
+@Serializable
+data object DebtsRoute : Route
+
+/** The card of a person with debts; [payeeId] is a UUID string. */
+@Serializable
+data class DebtPersonRoute(val payeeId: String) : Route
+
+/**
+ * A new debt operation. [payeeId] preselects the person (UUID string), [kind] is a `DebtEntryKind` name (`GIVE`, `TAKE`,
+ * `RETURN`); without it the screen starts on «Дал».
+ */
+@Serializable
+data class DebtEntryRoute(val payeeId: String? = null, val kind: String? = null) : Route
+
 /** The list of recurring rules («Регулярные»), opened from the «Операции» header. */
 @Serializable
 data object RecurringRoute : Route

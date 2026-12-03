@@ -77,6 +77,7 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.navigation.CategoriesRoute
 import app.moneta.core.navigation.Navigator
+import app.moneta.feature.operations.entry.debt.DebtEntryScreen
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.EntryKind
@@ -109,6 +110,10 @@ internal fun EntryRoute(navigator: Navigator, operationId: String?) {
 internal fun EntryScreen(navigator: Navigator, target: EntryTarget) {
     val viewModel = koinViewModel<EntryViewModel> { parametersOf(target) }
     val state by viewModel.state.collectAsState()
+    (state as? EntryUiState.Debt)?.let { debt ->
+        DebtEntryScreen(navigator, debt.target)
+        return
+    }
     var page by rememberSaveable { mutableStateOf(EntryPage.Main) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
@@ -191,12 +196,7 @@ private fun EntryMain(
                 EntryHeader(if (isPost) "Провести" else "Изменить операцию", onClose = navigator::navigateBack)
                 EntryMessage(if (isPost) "Регулярная операция не найдена" else "Операция не найдена")
             }
-            EntryUiState.Unsupported -> {
-                EntryHeader("Изменить операцию", onClose = navigator::navigateBack)
-                EntryMessage("Долги пока нельзя редактировать — их можно только удалить")
-                Spacer(Modifier.weight(1f))
-                EntryBottomRow(onDelete = viewModel::delete, onSave = null)
-            }
+            is EntryUiState.Debt -> Unit
             is EntryUiState.Ready -> ReadyContent(state, viewModel, snackbar, navigator, onOpenPage)
         }
         if (state !is EntryUiState.Ready) SnackbarHost(snackbar)
@@ -204,7 +204,7 @@ private fun EntryMain(
 }
 
 @Composable
-private fun DeleteOperationButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun DeleteOperationButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     MtButton(
         "Удалить операцию",
         onClick,
@@ -217,7 +217,7 @@ private fun DeleteOperationButton(onClick: () -> Unit, modifier: Modifier = Modi
 
 /** Without the keypad: «Удалить операцию» on the left, the FAB «Сохранить» on the right. */
 @Composable
-private fun EntryBottomRow(onDelete: (() -> Unit)?, onSave: (() -> Unit)?, saveText: String = "Сохранить") {
+internal fun EntryBottomRow(onDelete: (() -> Unit)?, onSave: (() -> Unit)?, saveText: String = "Сохранить") {
     Row(
         Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -235,7 +235,7 @@ private fun EntryBottomRow(onDelete: (() -> Unit)?, onSave: (() -> Unit)?, saveT
 }
 
 @Composable
-private fun EntryMessage(text: String) {
+internal fun EntryMessage(text: String) {
     Text(
         text,
         style = MonetaTheme.typography.bodyLarge,
@@ -447,7 +447,7 @@ internal fun AccountChips(
 }
 
 @Composable
-private fun EntryHeader(
+internal fun EntryHeader(
     title: String,
     onClose: () -> Unit,
     dateChip: String? = null,

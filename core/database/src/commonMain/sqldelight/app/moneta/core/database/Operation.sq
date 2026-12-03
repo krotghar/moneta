@@ -87,6 +87,7 @@ WHERE deleted_at IS NULL
   AND (:payeeId IS NULL OR payee_id = :payeeId)
   AND (:fromDate IS NULL OR date >= :fromDate)
   AND (:toDate IS NULL OR date <= :toDate)
+  AND (:kind IS NULL OR kind = :kind)
   AND (:tagId IS NULL OR EXISTS (SELECT 1 FROM operation_tag t WHERE t.operation_id = operation.id AND t.tag_id = :tagId))
 ORDER BY date DESC, created_at DESC, id DESC;
 
