@@ -153,11 +153,11 @@ fun PlannedOperationRow(
     Column(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = Spacing.space3, vertical = Spacing.space1)
+            .padding(horizontal = Spacing.space2, vertical = Spacing.space1)
             .clip(MtShapes.md)
             .dashedBorder(1.5.dp, planned, MtShapes.md)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(start = Spacing.space1, end = Spacing.space3, top = verticalPadding, bottom = verticalPadding),
+            .padding(horizontal = Spacing.space2, vertical = verticalPadding),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space3), verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -180,6 +180,7 @@ fun PlannedOperationRow(
             Row(
                 Modifier.fillMaxWidth().padding(top = Spacing.space1),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.space2, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onSkip != null) MtButton(skipLabel, onSkip, variant = ButtonVariant.Text)
                 if (onPost != null) MtButton(postLabel, onPost, variant = ButtonVariant.Planned, icon = "check")
