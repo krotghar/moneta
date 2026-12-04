@@ -7,8 +7,11 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.common.DomainException
+import app.moneta.core.model.common.EnvelopeRelease
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
@@ -66,6 +69,16 @@ class CategoryViewModelsTest {
     private val operations = application.koin.get<OperationRepository>()
     private val recurring = application.koin.get<RecurringOperationRepository>()
     private val budget = application.koin.get<BudgetRepository>()
+
+    /** Whether the category was already archived at each `releaseToFree` call. */
+    private val archivedAtRelease = mutableListOf<Boolean>()
+    private var releaseFails = false
+    private val release = object : EnvelopeRelease {
+        override suspend fun releaseToFree(categoryId: CategoryId) {
+            if (releaseFails) throw DomainException.Conflict("release failed")
+            archivedAtRelease += categories.observeCategory(categoryId).first()?.archived ?: false
+        }
+    }
 
     @BeforeTest
     fun setUp() {
@@ -591,6 +604,145 @@ class CategoryViewModelsTest {
 
         // Do
         val actual = (viewModel.state.value as CategoryEditorState.Ready).canOfferDelete
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category archived by the switch and saved EXPECT envelope released once before the update`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null, release)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setArchived(true)
+        val expected = listOf(false)
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = archivedAtRelease.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category archived by the archive action EXPECT envelope released once before the update`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null, release)
+        val expected = listOf(false)
+
+        // Do
+        viewModel.archive()
+        advanceUntilIdle()
+        val actual = archivedAtRelease.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category unarchived or saved without the flag changed EXPECT envelope not released`() = runTest(dispatcher) {
+        // Prepare
+        val old = categories.create(CategoryInput(null, "Old", CategoryKind.EXPENSE, true, null, null))
+        val food = categories.create(foodInput)
+        val unarchive = CategoryEditorViewModel(categories, operations, recurring, old, null, null, release)
+        val rename = CategoryEditorViewModel(categories, operations, recurring, food, null, null, release)
+        backgroundScope.launch { unarchive.state.collect {} }
+        backgroundScope.launch { rename.state.collect {} }
+        advanceUntilIdle()
+        unarchive.setArchived(false)
+        rename.setName("Groceries")
+
+        val expected = emptyList<Boolean>()
+
+        // Do
+        unarchive.save()
+        rename.save()
+        advanceUntilIdle()
+        val actual = archivedAtRelease.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN release fails on archiving EXPECT category not archived and failure message`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        releaseFails = true
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null, release)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setArchived(true)
+        val expected = false to "Не удалось вернуть остаток в Свободные"
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = categories.observeCategory(food).first()!!.archived to viewModel.messages.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category has recurring operations EXPECT their count in the state`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val transport = categories.create(transportInput)
+        val account = accounts.create(AccountInput("Cash", AccountType.CASH, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null))
+        val rule = RecurrenceRule(LocalDate(2026, 11, 1), null, PeriodUnit.MONTH, 1)
+        recurring.create(RecurringOperationInput(OperationDetails.Expense(account, 100, food, null), null, rule))
+        recurring.create(RecurringOperationInput(OperationDetails.Expense(account, 200, food, null), null, rule))
+        recurring.create(RecurringOperationInput(OperationDetails.Expense(account, 300, transport, null), null, rule))
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        backgroundScope.launch { viewModel.state.collect {} }
+
+        val expected = 2
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as CategoryEditorState.Ready).recurringCount
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN already archived category renamed and saved EXPECT envelope not released`() = runTest(dispatcher) {
+        // Prepare
+        val old = categories.create(CategoryInput(null, "Old", CategoryKind.EXPENSE, true, null, null))
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, old, null, null, release)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setName("Older")
+        val expected = emptyList<Boolean>()
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = archivedAtRelease.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN release fails on the archive action EXPECT category not archived and failure message`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        releaseFails = true
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null, release)
+        val expected = false to "Не удалось вернуть остаток в Свободные"
+
+        // Do
+        viewModel.archive()
+        advanceUntilIdle()
+        val actual = categories.observeCategory(food).first()!!.archived to viewModel.messages.first()
 
         // Check
         assertEquals(expected, actual)

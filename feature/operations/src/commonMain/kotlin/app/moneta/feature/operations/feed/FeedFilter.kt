@@ -6,8 +6,9 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.Operation
-import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.operation.accountIds
+import app.moneta.core.model.operation.categoryId
 import app.moneta.core.model.recurring.PlannedOccurrence
 import app.moneta.core.model.tag.Tag
 import app.moneta.core.model.tag.TagId
@@ -57,20 +58,6 @@ internal data class FeedFilter(
 }
 
 internal fun Operation.categoryId(): CategoryId? = details.categoryId()
-
-internal fun OperationDetails.categoryId(): CategoryId? = when (this) {
-    is OperationDetails.Expense -> categoryId
-    is OperationDetails.Income -> categoryId
-    is OperationDetails.Transfer -> categoryId
-    is OperationDetails.Debt -> categoryId
-}
-
-internal fun OperationDetails.accountIds(): List<AccountId> = when (this) {
-    is OperationDetails.Expense -> listOf(accountId)
-    is OperationDetails.Income -> listOf(accountId)
-    is OperationDetails.Transfer -> listOf(fromAccountId, toAccountId)
-    is OperationDetails.Debt -> listOf(accountId)
-}
 
 /**
  * The first [limit] of [operations] (newest first) rounded up to whole days, so a day is never cut in two

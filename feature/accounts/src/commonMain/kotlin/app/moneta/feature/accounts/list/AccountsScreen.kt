@@ -169,7 +169,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.group(
 
 private fun androidx.compose.foundation.lazy.LazyListScope.debtsGroup(debts: DebtsGroup, main: CurrencyCode, onOpen: () -> Unit) {
     item {
-        ListHeader(title = "Долги", icon = "handshake", trailing = formatAmount(debts.net, AmountSign.Auto))
+        ListHeader(title = "Долги", icon = "handshake", trailing = formatAmount(debts.net, AmountSign.Explicit))
     }
     if (debts.allSettled) {
         item {

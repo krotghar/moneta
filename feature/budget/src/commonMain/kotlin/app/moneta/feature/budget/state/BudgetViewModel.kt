@@ -88,6 +88,10 @@ class BudgetViewModel(
     fun setAllocated(categoryId: CategoryId, amount: Money, onDone: () -> Unit = {}) =
         act(onDone) { service.setAllocated(categoryId, it, amount) }
 
+    /** Returns the money of an archived envelope to «Свободные»; [onDone] runs only when it went through. */
+    fun releaseToFree(categoryId: CategoryId, onDone: () -> Unit = {}) =
+        act(onDone) { service.releaseToFree(categoryId) }
+
     /** [onDone] runs only when the action was accepted. */
     private fun act(onDone: () -> Unit, action: suspend (YearMonth) -> Unit) {
         val selected = month.value

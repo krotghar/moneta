@@ -4,6 +4,7 @@ import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.ExpectedRecurringSource
 import app.moneta.core.budget.PlannerExpectedRecurring
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.common.EnvelopeRelease
 import app.moneta.feature.budget.state.AllocateViewModel
 import app.moneta.feature.budget.state.BudgetViewModel
 import app.moneta.feature.budget.state.EnvelopeViewModel
@@ -11,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.datetime.YearMonth
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.bind
 import org.koin.dsl.module
 
 val budgetModule: Module = module {
@@ -28,7 +30,7 @@ val budgetModule: Module = module {
             today = get(),
             computeDispatcher = Dispatchers.Default,
         )
-    }
+    } bind EnvelopeRelease::class
     viewModel { (month: YearMonth) -> BudgetViewModel(get(), get(), get(), get(), get(), get(), get(), month) }
     viewModel { (month: YearMonth) -> AllocateViewModel(get(), get(), month) }
     viewModel { (categoryId: CategoryId, month: YearMonth) -> EnvelopeViewModel(get(), get(), get(), get(), get(), get(), categoryId, month) }

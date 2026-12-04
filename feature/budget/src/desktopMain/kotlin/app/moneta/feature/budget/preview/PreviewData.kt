@@ -63,7 +63,7 @@ internal enum class PreviewScenario(val argument: String) {
 }
 
 /** The categories the screens of the snapshot open. */
-internal class PreviewCategories(val cafe: CategoryId, val subscriptions: CategoryId)
+internal class PreviewCategories(val cafe: CategoryId, val subscriptions: CategoryId, val archivedWithRemainder: CategoryId? = null)
 
 private const val OVER_DRAMS = 11_190L
 
@@ -196,8 +196,20 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
     // steps on every reading, so no two rows share a creation time.
     val employer = payees.create("ООО «Арарат Софт»")
     val payday = LocalDate(2026, 11, 30)
+    var archivedWithRemainder: CategoryId? = null
     when (scenario) {
         PreviewScenario.Plain -> {
+            // «Химчистка» has nothing in November; «Старый абонемент» was allocated in October, then archived with its remainder (directly, so the remainder stays: the main list shows it).
+            category("Химчистка", daily, "local_laundry_service", 3)
+            val gym = category("Старый абонемент", daily, "fitness_center", 4)
+            budget.setAllocations(listOf(AllocationChange(gym, PREVIEW_START, Money(amd(15_000), AMD))))
+            archivedWithRemainder = gym
+            categories.update(gym, CategoryInput(daily, "Старый абонемент", CategoryKind.EXPENSE, true, 4, "fitness_center"))
+            // «Разовый курс»: allocated and spent to zero in November, then archived — the budget does not show it.
+            val course = category("Разовый курс", daily, "school", 2)
+            budget.setAllocations(listOf(AllocationChange(course, PREVIEW_MONTH, Money(amd(500), AMD))))
+            expense(LocalDate(2026, 11, 14), card, amd(500), course)
+            categories.update(course, CategoryInput(daily, "Разовый курс", CategoryKind.EXPENSE, true, 2, "school"))
             operations.create(
                 OperationInput(payday, OperationDetails.Transfer(savings, amd(20_000), card, amd(20_000), null), null, emptySet()),
             )
@@ -235,6 +247,6 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
             listOf(AllocationChange(vacation, PREVIEW_MONTH, Money(VACATION_ALLOCATED + free + amd(OVER_DRAMS), AMD))),
         )
     }
-    return PreviewCategories(cafe, subscriptions)
+    return PreviewCategories(cafe, subscriptions, archivedWithRemainder)
 }
 

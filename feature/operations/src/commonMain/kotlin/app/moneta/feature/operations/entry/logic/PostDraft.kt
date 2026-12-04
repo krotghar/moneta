@@ -1,10 +1,10 @@
 package app.moneta.feature.operations.entry.logic
 
 import app.moneta.core.model.account.Account
-import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.primaryAccountId
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.feature.operations.entry.debt.DebtDraft
@@ -80,23 +80,12 @@ internal fun OperationDetails.withAmountsOf(typed: OperationDetails): OperationD
     else -> this
 }
 
-internal fun payingAccount(details: OperationDetails) = when (details) {
-    is OperationDetails.Expense -> details.accountId
-    is OperationDetails.Income -> details.accountId
-    is OperationDetails.Transfer -> details.fromAccountId
-    is OperationDetails.Debt -> null
-}
+internal fun payingAccount(details: OperationDetails) =
+    if (details is OperationDetails.Debt) null else details.primaryAccountId()
 
 internal fun fromMinor(details: OperationDetails): Long? = when (details) {
     is OperationDetails.Expense -> details.amountMinor
     is OperationDetails.Income -> details.amountMinor
     is OperationDetails.Transfer -> details.fromAmountMinor
     is OperationDetails.Debt -> null
-}
-
-internal fun categoryOf(details: OperationDetails): CategoryId? = when (details) {
-    is OperationDetails.Expense -> details.categoryId
-    is OperationDetails.Income -> details.categoryId
-    is OperationDetails.Transfer -> details.categoryId
-    is OperationDetails.Debt -> details.categoryId
 }

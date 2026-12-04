@@ -8,7 +8,9 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.DomainException
+import app.moneta.core.model.common.EnvelopeRelease
 import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.operation.categoryId
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
@@ -16,13 +18,13 @@ import app.moneta.feature.categories.logic.CategoryForm
 import app.moneta.feature.categories.logic.CategoryFormResult
 import app.moneta.feature.categories.logic.CategoryMessages
 import app.moneta.feature.categories.logic.PLACEHOLDER_ICON
-import app.moneta.feature.categories.logic.categoryId
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -49,6 +51,8 @@ sealed interface CategoryEditorState {
          * archived yet (the dialog then offers the archive). An archived category that cannot be deleted has nothing to offer.
          */
         val canOfferDelete: Boolean,
+        /** Recurring operations of the edited category; they stay in the budget as expected after it is archived. */
+        val recurringCount: Int,
     ) : CategoryEditorState
 }
 
@@ -63,6 +67,8 @@ class CategoryEditorViewModel(
     private val categoryId: CategoryId?,
     presetParent: CategoryId?,
     presetKind: CategoryKind?,
+    /** Gives the envelope money back to «Свободные» when the category gets archived. */
+    private val release: EnvelopeRelease = EnvelopeRelease.None,
 ) : ViewModel() {
     private val form = MutableStateFlow<CategoryForm?>(null)
     private val notFound = MutableStateFlow(false)
@@ -70,14 +76,17 @@ class CategoryEditorViewModel(
     private var originalKind: CategoryKind? = null
     private var originalArchived = false
     private val deleteRefused = MutableStateFlow(false)
-    private val referenced: Flow<Boolean> = if (categoryId == null) {
-        flowOf(false)
+    private val recurringCount: Flow<Int> = if (categoryId == null) {
+        flowOf(0)
     } else {
-        combine(
-            operations.observeOperations(OperationFilter(categoryId = categoryId)),
-            recurring.observeRecurringOperations(),
-        ) { operationList, recurringList ->
-            operationList.isNotEmpty() || recurringList.any { it.details.categoryId() == categoryId }
+        recurring.observeRecurringOperations().map { list -> list.count { it.details.categoryId() == categoryId } }
+    }
+    /** Whether anything refers to the category, and how many recurring operations of it there are. */
+    private val usage: Flow<Pair<Boolean, Int>> = if (categoryId == null) {
+        flowOf(false to 0)
+    } else {
+        combine(operations.observeOperations(OperationFilter(categoryId = categoryId)), recurringCount) { operationList, count ->
+            (operationList.isNotEmpty() || count > 0) to count
         }
     }
 
@@ -117,9 +126,9 @@ class CategoryEditorViewModel(
         form,
         notFound,
         categories.observeCategories(includeArchived = true),
-        referenced,
+        usage,
         deleteRefused,
-    ) { current, missing, all, isReferenced, refused ->
+    ) { current, missing, all, (isReferenced, recurringRules), refused ->
         when {
             missing -> CategoryEditorState.NotFound
             current == null -> CategoryEditorState.Loading
@@ -133,6 +142,7 @@ class CategoryEditorViewModel(
                     hasChildren = hasChildren,
                     canDelete = canDelete,
                     canOfferDelete = categoryId != null && (canDelete || !originalArchived),
+                    recurringCount = recurringRules,
                 )
             }
         }
@@ -170,6 +180,10 @@ class CategoryEditorViewModel(
                     messageChannel.send(result.error.text)
                 }
                 is CategoryFormResult.Valid -> try {
+                    if (categoryId != null && !originalArchived && result.input.archived && !releaseEnvelope(categoryId)) {
+                        saving = false
+                        return@launch
+                    }
                     if (categoryId == null) categories.create(result.input) else categories.update(categoryId, result.input)
                     closedChannel.send(Unit)
                 } catch (error: DomainException) {
@@ -208,6 +222,10 @@ class CategoryEditorViewModel(
                 return@launch
             }
             try {
+                if (!category.archived && !releaseEnvelope(id)) {
+                    saving = false
+                    return@launch
+                }
                 categories.update(id, CategoryInput(category.parentId, category.name, category.kind, true, category.color, category.icon))
                 closedChannel.send(Unit)
             } catch (error: DomainException) {
@@ -215,6 +233,15 @@ class CategoryEditorViewModel(
                 messageChannel.send(CategoryMessages.saveCategory(error, hasParent = category.parentId != null))
             }
         }
+    }
+
+    /** `false` (with a message) when the money could not be returned: the category is then not archived. */
+    private suspend fun releaseEnvelope(id: CategoryId): Boolean = try {
+        release.releaseToFree(id)
+        true
+    } catch (error: DomainException) {
+        messageChannel.send(CategoryMessages.RELEASE_FAILED)
+        false
     }
 
     /** The parent the category already has is exempt from the kind check only while the kind stays the original one. */
