@@ -66,7 +66,7 @@ internal object PreviewNavigator : Navigator {
     override fun navigateBack() = println("Preview: navigate back")
 }
 
-private fun allPreviews(): List<PreviewScreen> = feedPreviews() + postPreviews() + recurringPreviews()
+private fun allPreviews(): List<PreviewScreen> = feedPreviews() + postPreviews() + recurringPreviews() + entryPreviews()
 
 /**
  * The «Операции» screens and recurring rules on synthetic data in an in-memory database (the real `~/.moneta` is never

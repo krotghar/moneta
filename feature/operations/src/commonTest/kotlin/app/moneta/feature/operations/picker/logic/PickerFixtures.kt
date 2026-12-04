@@ -72,6 +72,23 @@ internal val bakeryExpenseNoCategory = Operation(
     OperationDetails.Expense(accountId, 100, null, bakeryId),
     null, emptySet(), null, null, null, metaEarly,
 )
+internal val bakeryCafeExpense = Operation(
+    OperationId(Uuid.fromLongs(4, 8)), LocalDate(2026, 11, 5),
+    OperationDetails.Expense(accountId, 100, cafeId, bakeryId),
+    null, emptySet(), null, null, null, metaEarly,
+)
+internal val pizzaCafeExpenseSecond = Operation(
+    OperationId(Uuid.fromLongs(4, 9)), LocalDate(2026, 11, 6),
+    OperationDetails.Expense(accountId, 100, cafeId, pizzaId),
+    null, emptySet(), null, null, null, metaEarly,
+)
+internal val bakeryTransportExpenses = List(3) {
+    Operation(
+        OperationId(Uuid.fromLongs(4, 10L + it)), LocalDate(2026, 11, 7 + it),
+        OperationDetails.Expense(accountId, 100, transportId, bakeryId),
+        null, emptySet(), null, null, null, metaEarly,
+    )
+}
 
 internal val holidayTagId = TagId(Uuid.fromLongs(5, 1))
 internal val workTagId = TagId(Uuid.fromLongs(5, 2))
