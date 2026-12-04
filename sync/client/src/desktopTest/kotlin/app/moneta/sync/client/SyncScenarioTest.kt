@@ -179,6 +179,24 @@ class SyncScenarioTest {
     }
 
     @Test
+    fun `WHEN owner marks operation reconciled EXPECT member sees it reconciled`() = runBlocking {
+        // Prepare
+        val (_, operation) = ownerWithFamily()
+        memberJoined()
+        owner.advance(1)
+        owner.operations.markReconciled(setOf(operation))
+
+        // Do
+        owner.engine.sync()
+        member.engine.sync()
+        val actual = member.operations.observeOperation(operation).first()?.reconciled
+
+        // Check
+        val expected = true
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN operation restored after delete EXPECT alive on the other device`() = runBlocking {
         // Prepare
         val (_, operation) = ownerWithFamily()

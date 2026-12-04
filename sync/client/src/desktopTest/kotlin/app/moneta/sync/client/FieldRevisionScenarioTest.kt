@@ -6,6 +6,9 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.operation.OperationInput
 import app.moneta.sync.client.api.SyncApi
 import app.moneta.sync.client.api.SyncNetworkException
 import app.moneta.sync.client.engine.FieldRevisions
@@ -75,6 +78,29 @@ class FieldRevisionScenarioTest {
             local.set(SyncLocal.FIELDS_REVISION, null)
             local.pullScope = local.pullScope!!.removeSuffix(":f${FieldRevisions.CURRENT}")
         }
+    }
+
+    /** The member as it was before the update, for the operation flag: the column is empty and no revision is applied. */
+    private fun TestClient.becomeOldClientWithoutReconciled() {
+        get<SqlDriver>().execute(null, "UPDATE operation SET reconciled = 0", 0)
+        database.transaction {
+            val local = local()
+            local.set(SyncLocal.FIELDS_REVISION, null)
+            local.pullScope = local.pullScope!!.removeSuffix(":f${FieldRevisions.CURRENT}")
+        }
+    }
+
+    private suspend fun TestClient.reconciled(id: OperationId): Boolean? = operations.observeOperation(id).first()?.reconciled
+
+    private suspend fun TestClient.comment(id: OperationId): String? = operations.observeOperation(id).first()?.comment
+
+    private suspend fun familyWithReconciledOperation(): OperationId {
+        val account = owner.accounts.create(card)
+        val operation = owner.operations.create(OperationInput(day, OperationDetails.Expense(account, 1_000, null, null), "lunch", emptySet()))
+        owner.operations.markReconciled(setOf(operation))
+        owner.engine.createFamily(server.url, server.secret, "Family", "Owner", "Phone")
+        member.engine.join(server.url, owner.engine.createInvite().code, "Member", "Tablet")
+        return operation
     }
 
     private suspend fun familyWithGoal(): AccountId {
@@ -260,6 +286,45 @@ class FieldRevisionScenarioTest {
         // Do
         member.engine.sync()
         val actual = member.appliedRevision()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN updated device edits the operation before re-pull EXPECT reconciled kept on both devices and edit delivered`() = runBlocking {
+        // Prepare
+        val id = familyWithReconciledOperation()
+        member.becomeOldClientWithoutReconciled()
+        member.advance(1)
+        val current = member.operations.observeOperation(id).first()!!
+        member.operations.update(id, OperationInput(current.date, current.details, "dinner", current.tagIds))
+        val expected = Triple(true to true, "dinner", "dinner")
+
+        // Do
+        member.engine.sync()
+        owner.engine.sync()
+        val actual = Triple(owner.reconciled(id) to member.reconciled(id), owner.comment(id), member.comment(id))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN updated device re-pulls and then edits the operation EXPECT reconciled kept on both devices`() = runBlocking {
+        // Prepare
+        val id = familyWithReconciledOperation()
+        member.becomeOldClientWithoutReconciled()
+        member.engine.sync()
+        member.advance(1)
+        val current = member.operations.observeOperation(id).first()!!
+        member.operations.update(id, OperationInput(current.date, current.details, "dinner", current.tagIds))
+        val expected = true to true
+
+        // Do
+        member.engine.sync()
+        owner.engine.sync()
+        val actual = owner.reconciled(id) to member.reconciled(id)
 
         // Check
         assertEquals(expected, actual)

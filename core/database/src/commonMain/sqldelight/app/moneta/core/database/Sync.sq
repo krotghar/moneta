@@ -214,7 +214,8 @@ UPDATE operation SET kind = :kind, date = :date, outcome_account_id = :outcomeAc
     category_id = :categoryId, payee_id = :payeeId, comment = :comment, recurring_operation_id = :recurringOperationId,
     original_payee = :originalPayee, external_source = :externalSource, external_id = :externalId,
     created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt, author_id = :authorId,
-    original_amount = :originalAmount, original_currency = :originalCurrency, conversion_source = :conversionSource
+    original_amount = :originalAmount, original_currency = :originalCurrency, conversion_source = :conversionSource,
+    reconciled = :reconciled
 WHERE id = :id;
 insertOperationRow:
 INSERT INTO operation VALUES ?;

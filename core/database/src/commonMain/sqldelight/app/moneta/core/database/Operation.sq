@@ -20,6 +20,7 @@ CREATE TABLE operation (
     original_amount INTEGER,
     original_currency TEXT,
     conversion_source TEXT,
+    reconciled INTEGER NOT NULL DEFAULT 0,
     CHECK ((outcome_account_id IS NULL) = (outcome_amount IS NULL)),
     CHECK ((income_account_id IS NULL) = (income_amount IS NULL)),
     CHECK (outcome_account_id IS NOT NULL OR income_account_id IS NOT NULL),
@@ -59,8 +60,13 @@ UPDATE operation SET
     original_amount = :originalAmount,
     original_currency = :originalCurrency,
     conversion_source = :conversionSource,
+    reconciled = :reconciled,
     updated_at = :updatedAt
 WHERE id = :id;
+
+markReconciled:
+UPDATE operation SET reconciled = 1, updated_at = :updatedAt
+WHERE id = :id AND deleted_at IS NULL AND reconciled = 0;
 
 softDelete:
 UPDATE operation SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;

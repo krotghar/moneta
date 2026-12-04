@@ -11,12 +11,24 @@ data object OperationsRoute : Route
 /**
  * The operation editor. With [recurringId] it is the «Провести» mode of a recurring rule: [occurrenceDate] (ISO) is
  * the planned date of the occurrence and [operationId] is not used. Ids are UUID strings.
+ *
+ * The `prefill*` fields open a new operation filled from a bank statement row; the mode is on when
+ * [prefillAmountMinor] is set. [prefillKind] is `EXPENSE` or `INCOME`, [prefillAmountMinor] is in the account
+ * currency, [prefillDate] is ISO. [prefillOriginalAmountMinor] with [prefillOriginalCurrency] is the amount of a
+ * purchase in a foreign currency.
  */
 @Serializable
 data class OperationEditorRoute(
     val operationId: String? = null,
     val recurringId: String? = null,
     val occurrenceDate: String? = null,
+    val prefillAccountId: String? = null,
+    val prefillKind: String? = null,
+    val prefillAmountMinor: Long? = null,
+    val prefillDate: String? = null,
+    val prefillComment: String? = null,
+    val prefillOriginalAmountMinor: Long? = null,
+    val prefillOriginalCurrency: String? = null,
 ) : Route
 
 /** The list of people with debts («Долги»), opened from «Счета». */
@@ -159,6 +171,10 @@ data object AnalyticsRecurringRoute : Route
 
 @Serializable
 data object ImportRoute : Route
+
+/** Reconciliation of an account with a bank statement; [accountId] (UUID string) preselects the account. */
+@Serializable
+data class ReconcileRoute(val accountId: String? = null) : Route
 
 @Serializable
 data object BackupRoute : Route

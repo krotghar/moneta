@@ -21,6 +21,7 @@ kotlin {
             implementation(projects.feature.budget)
             implementation(projects.feature.analytics)
             implementation(projects.feature.import)
+            implementation(projects.feature.reconcile)
             implementation(projects.feature.backup)
             implementation(projects.feature.sync)
             implementation(projects.feature.update)

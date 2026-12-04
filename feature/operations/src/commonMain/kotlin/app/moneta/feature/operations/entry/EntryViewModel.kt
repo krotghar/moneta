@@ -124,6 +124,7 @@ internal class EntryViewModel(
 
     private val editId: OperationId? = (target as? EntryTarget.Edit)?.id
     private val post: EntryTarget.Post? = target as? EntryTarget.Post
+    private val prefilled: EntryTarget.Prefilled? = target as? EntryTarget.Prefilled
 
     /** The rule being posted, once loaded. */
     private var rule: RecurringOperation? = null
@@ -231,6 +232,16 @@ internal class EntryViewModel(
             }
             return
         }
+        if (prefilled != null) {
+            val fromRow = prefilledDraft(prefilled, loaded)
+            if (fromRow == null) {
+                load.value = Load.NotFound
+            } else {
+                draft.value = fromRow
+                load.value = Load.Ready
+            }
+            return
+        }
         if (editId == null) {
             val account = EntryDefaults.defaultAccount(loaded.accounts, loaded.operations)
             val category = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, CategoryMode.Expense)
@@ -257,6 +268,28 @@ internal class EntryViewModel(
             draft.value = existing
             load.value = Load.Ready
         }
+    }
+
+    /**
+     * The draft of a bank statement row: the account, the kind, the amounts and the date come from the row; the category
+     * is the default one and follows the amount like in a new entry. `null` when the account is gone or archived.
+     */
+    private fun prefilledDraft(target: EntryTarget.Prefilled, loaded: EntryData): EntryDraft? {
+        if (loaded.accounts.none { it.id == target.accountId && !it.archived }) return null
+        val source = if (target.original != null) ConversionSource.BANK_CARD else null
+        val details = when (target.kind) {
+            EntryKind.Expense -> OperationDetails.Expense(target.accountId, target.amountMinor, null, null, target.original, source)
+            EntryKind.Income -> OperationDetails.Income(target.accountId, target.amountMinor, null, null, target.original, source)
+            EntryKind.Transfer -> return null
+        }
+        val fromDetails = EntryDraft.fromDetails(details, target.date, target.comment, emptySet(), loaded.accounts) ?: return null
+        val mode = if (target.kind == EntryKind.Income) CategoryMode.Income else CategoryMode.Expense
+        val untouched = fromDetails.copy(
+            categoryId = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, mode),
+            categoryTouched = false,
+        )
+        // The suggestion by amount works as after typing it: the draft «before» has no amount.
+        return untouched.withSuggestedCategory(untouched.copy(amount = AmountExpression()), loaded)
     }
 
     fun setKind(kind: EntryKind) = change { old, loaded ->
@@ -403,7 +436,7 @@ internal class EntryViewModel(
             is EntryResult.Invalid -> viewModelScope.launch { messageChannel.send(result.error.text) }
             is EntryResult.Valid -> run(failure = ::saveErrorText) {
                 when (target) {
-                    EntryTarget.New -> operations.create(result.input)
+                    EntryTarget.New, is EntryTarget.Prefilled -> operations.create(result.input)
                     is EntryTarget.Edit -> operations.update(target.id, result.input)
                     is EntryTarget.Post -> recurring.post(
                         target.recurringId,

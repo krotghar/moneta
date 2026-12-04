@@ -10,6 +10,8 @@ import app.moneta.core.navigation.OperationsRoute
 import app.moneta.core.navigation.RecurringFormRoute
 import app.moneta.core.navigation.RecurringRoute
 import app.moneta.feature.operations.entry.EntryRoute
+import app.moneta.feature.operations.entry.EntryScreen
+import app.moneta.feature.operations.entry.prefilledTarget
 import app.moneta.feature.operations.entry.RecurringPostRoute
 import app.moneta.feature.operations.entry.debt.DebtEntryHost
 import app.moneta.feature.operations.feed.FeedRoute
@@ -23,8 +25,11 @@ fun NavGraphBuilder.operationsGraph(navigator: Navigator) {
     composable<OperationEditorRoute> { entry ->
         val route = entry.toRoute<OperationEditorRoute>()
         val recurringId = route.recurringId
+        val prefilled = if (route.prefillAmountMinor != null) prefilledTarget(route) else null
         if (recurringId != null) {
             RecurringPostRoute(navigator, recurringId, route.occurrenceDate)
+        } else if (prefilled != null) {
+            EntryScreen(navigator, prefilled)
         } else {
             EntryRoute(navigator, route.operationId)
         }

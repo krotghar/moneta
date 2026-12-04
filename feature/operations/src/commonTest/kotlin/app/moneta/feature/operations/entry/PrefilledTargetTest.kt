@@ -1,0 +1,76 @@
+package app.moneta.feature.operations.entry
+
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.Money
+import app.moneta.core.navigation.OperationEditorRoute
+import app.moneta.feature.operations.entry.logic.EntryKind
+import kotlinx.datetime.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.uuid.Uuid
+
+private val accountUuid = Uuid.parse("00000000-0000-0000-0000-0000000000c1")
+private val prefillRoute = OperationEditorRoute(
+    prefillAccountId = accountUuid.toString(),
+    prefillKind = "INCOME",
+    prefillAmountMinor = 5_000_000,
+    prefillDate = "2026-11-25",
+    prefillComment = "SALARY",
+    prefillOriginalAmountMinor = 799,
+    prefillOriginalCurrency = "USD",
+)
+
+class PrefilledTargetTest {
+
+    @Test
+    fun `WHEN route has all prefill fields EXPECT the target with the original amount`() {
+        // Prepare
+        val expected = EntryTarget.Prefilled(
+            AccountId(accountUuid), EntryKind.Income, 5_000_000, LocalDate(2026, 11, 25), "SALARY", Money(799, CurrencyCode("USD")),
+        )
+
+        // Do
+        val actual = prefilledTarget(prefillRoute)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the kind is not known EXPECT no target`() {
+        // Prepare
+        val route = prefillRoute.copy(prefillKind = "TRANSFER")
+
+        // Do
+        val actual = prefilledTarget(route)
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN the date does not parse EXPECT no target`() {
+        // Prepare
+        val route = prefillRoute.copy(prefillDate = "25.11.2026")
+
+        // Do
+        val actual = prefilledTarget(route)
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN the amount is not positive EXPECT no target`() {
+        // Prepare
+        val route = prefillRoute.copy(prefillAmountMinor = 0)
+
+        // Do
+        val actual = prefilledTarget(route)
+
+        // Check
+        assertNull(actual)
+    }
+}

@@ -12,6 +12,7 @@ import app.moneta.core.navigation.DebtEntryRoute
 import app.moneta.core.navigation.ImportRoute
 import app.moneta.core.navigation.LoanScheduleRoute
 import app.moneta.core.navigation.OperationEditorRoute
+import app.moneta.core.navigation.ReconcileRoute
 import app.moneta.core.navigation.RecurringFormRoute
 
 internal const val FIRST_TAB = 0
@@ -20,6 +21,7 @@ private val barlessRoutes = listOf(
     OperationEditorRoute::class,
     DebtEntryRoute::class,
     ImportRoute::class,
+    ReconcileRoute::class,
     CurrencyCalculatorRoute::class,
     RecurringFormRoute::class,
     LoanScheduleRoute::class,

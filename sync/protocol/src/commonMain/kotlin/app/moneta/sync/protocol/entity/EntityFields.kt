@@ -88,6 +88,7 @@ data class OperationFields(
     val tagIds: List<String>? = null,
     val externalSource: String? = null,
     val externalId: String? = null,
+    val reconciled: Boolean? = null,
     val deletedAt: Long? = null,
 )
 

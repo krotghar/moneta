@@ -33,6 +33,7 @@ internal fun WriteScope.insertOperationRow(key: String, item: NewOperation) {
             original_amount = columns.originalAmount,
             original_currency = columns.originalCurrency,
             conversion_source = columns.conversionSource,
+            reconciled = 0,
         ),
     )
     input.tagIds.forEach { database.operationQueries.insertTag(key, it.value.toString()) }
