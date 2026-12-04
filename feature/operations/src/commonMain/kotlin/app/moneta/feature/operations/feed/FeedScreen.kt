@@ -64,6 +64,7 @@ import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.common.SyncButtonState
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurringOperationId
@@ -72,6 +73,7 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.RecurringFormRoute
 import app.moneta.core.navigation.RecurringRoute
+import app.moneta.core.navigation.SyncRoute
 import kotlinx.coroutines.launch
 import kotlinx.datetime.YearMonth
 import org.koin.compose.viewmodel.koinViewModel
@@ -88,7 +90,22 @@ internal data class FeedStart(val atTop: Boolean = false, val sheetOfRule: Recur
 internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
     val viewModel = koinViewModel<OperationsFeedViewModel>()
     val state by viewModel.state.collectAsState()
+    val syncViewModel = koinViewModel<SyncButtonViewModel>()
+    val syncState by syncViewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(syncViewModel) {
+        syncViewModel.events.collect { event ->
+            when (event) {
+                // A snackbar suspends until it closes; the host queues them, so the collector must not wait.
+                is SyncButtonEvent.Received -> launch { snackbar.showSnackbar(receivedText(event.count)) }
+                is SyncButtonEvent.Failed -> launch {
+                    val result = snackbar.showSnackbar(event.message, actionLabel = "Подробнее", duration = SnackbarDuration.Long)
+                    if (result == SnackbarResult.ActionPerformed) navigator.navigateTo(SyncRoute)
+                }
+                SyncButtonEvent.OpenSync -> navigator.navigateTo(SyncRoute)
+            }
+        }
+    }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -104,6 +121,8 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
         FeedScreen(
             state = state,
             start = start,
+            sync = syncState,
+            onSync = syncViewModel::onTap,
             onOpen = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
             onMonth = viewModel::setMonth,
             onAccount = viewModel::setAccount,
@@ -138,6 +157,8 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
 private fun FeedScreen(
     state: FeedUiState,
     start: FeedStart,
+    sync: SyncButtonState?,
+    onSync: () -> Unit,
     onOpen: (OperationId) -> Unit,
     onMonth: (YearMonth?) -> Unit,
     onAccount: (AccountId?) -> Unit,
@@ -164,6 +185,7 @@ private fun FeedScreen(
             IconButton(onClick = onRecurringList, modifier = Modifier.semantics { contentDescription = "Регулярные операции" }) {
                 MtIcon("event_repeat", tint = MonetaTheme.colors.onSurfaceVariant)
             }
+            if (sync != null) SyncButton(sync, onSync)
         }
         when (state) {
             FeedUiState.Loading -> Unit

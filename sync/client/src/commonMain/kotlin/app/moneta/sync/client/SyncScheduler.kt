@@ -4,6 +4,7 @@ import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToOne
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.sync.client.engine.SyncEngine
+import app.moneta.sync.client.engine.SyncResult
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.coroutineScope
@@ -16,7 +17,8 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Sync while the app runs: at start, every [period], and shortly after local edits. The Android background
- * (WorkManager) is set up by [PlatformSync]; the manual «Синхронизировать» calls [SyncEngine.sync] directly.
+ * (WorkManager) is set up by [PlatformSync]; the manual «Синхронизировать» calls [SyncEngine.sync] directly, the
+ * toolbar button of the feed — [syncNow]. Both go through the same process lock.
  */
 class SyncScheduler(
     private val engine: SyncEngine,
@@ -26,6 +28,9 @@ class SyncScheduler(
     private val periodMillis: Long = 5 * 60_000L,
     private val afterEditMillis: Long = 3_000L,
 ) {
+    /** One cycle right now (the toolbar button): the same engine and lock as the timer, no second path. */
+    suspend fun syncNow(): SyncResult = engine.syncOnce()
+
     /** Suspends while the app is open. */
     @OptIn(FlowPreview::class)
     suspend fun run() = coroutineScope {

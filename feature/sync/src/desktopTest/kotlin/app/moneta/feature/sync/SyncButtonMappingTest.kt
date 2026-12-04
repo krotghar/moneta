@@ -1,0 +1,244 @@
+package app.moneta.feature.sync
+
+import app.moneta.core.model.common.SyncButtonKind
+import app.moneta.core.model.common.SyncButtonState
+import app.moneta.core.model.common.SyncNowResult
+import app.moneta.sync.client.engine.SyncResult
+import app.moneta.sync.client.engine.SyncProblem
+import app.moneta.sync.client.engine.SyncStatus
+import app.moneta.sync.protocol.api.Role
+import kotlinx.datetime.TimeZone
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Instant
+
+private val buttonZone = TimeZone.of("Asia/Yerevan")
+private val buttonNow = Instant.parse("2026-12-02T10:00:00Z")
+private val fiveMinutesAgo = buttonNow.toEpochMilliseconds() - 5 * 60_000
+
+private val idle = SyncStatus.Connected(
+    familyName = "Семья",
+    role = Role.OWNER,
+    deviceId = "d1",
+    lastSyncAt = fiveMinutesAgo,
+    pending = 0,
+    running = false,
+    problem = null,
+    rejected = 0,
+)
+
+class SyncButtonMappingTest {
+
+    @Test
+    fun `WHEN not connected EXPECT no button`() {
+        // Prepare / Do
+        val actual = toolbarButton(SyncStatus.NotConnected, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN device revoked EXPECT attention with link off`() {
+        // Prepare
+        val expected = SyncButtonState(
+            SyncButtonKind.Attention, "link_off", null,
+            "Устройство отключено от семьи", "Устройство отключено от семьи. Открыть синхронизацию",
+        )
+
+        // Do
+        val actual = toolbarButton(SyncStatus.Revoked, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN app outdated EXPECT attention with system update`() {
+        // Prepare
+        val expected = SyncButtonState(
+            SyncButtonKind.Attention, "system_update", null,
+            "Обновите приложение", "Обновите приложение. Открыть синхронизацию",
+        )
+
+        // Do
+        val actual = toolbarButton(SyncStatus.Outdated, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sync running with a problem EXPECT running before error`() {
+        // Prepare
+        val status = idle.copy(running = true, problem = SyncProblem.Network("timeout"))
+        val expected = SyncButtonState(SyncButtonKind.Running, "sync", null, "Синхронизирую…", "Идёт синхронизация")
+
+        // Do
+        val actual = toolbarButton(status, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN network problem EXPECT error with canvas texts`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Network("timeout"))
+        val expected = SyncButtonState(
+            SyncButtonKind.Error, "cloud_off", null,
+            "Нет связи с сервером · последний раз 5 мин назад", "Нет связи с сервером. Повторить",
+        )
+
+        // Do
+        val actual = toolbarButton(status, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN server problem EXPECT error with problem text`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Server(500, null))
+        val expected = SyncButtonState(
+            SyncButtonKind.Error, "cloud_off", null,
+            "Ошибка сервера (500) · последний раз 5 мин назад", "Ошибка сервера (500). Повторить",
+        )
+
+        // Do
+        val actual = toolbarButton(status, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN skipped records remain EXPECT error with problem text`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Skipped(2, "ACCOUNT a: broken"))
+        val expected = SyncButtonState(
+            SyncButtonKind.Error, "cloud_off", null,
+            "Не удалось применить 2 записи с сервера · последний раз 5 мин назад",
+            "Не удалось применить 2 записи с сервера. Повторить",
+        )
+
+        // Do
+        val actual = toolbarButton(status, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two changes wait EXPECT pending with badge and plural`() {
+        // Prepare
+        val status = idle.copy(pending = 2)
+        val expected = SyncButtonState(
+            SyncButtonKind.Pending, "cloud_upload", "2",
+            "В очереди 2 изменения · синхронизировано 5 мин назад", "Синхронизировать. В очереди 2 изменения",
+        )
+
+        // Do
+        val actual = toolbarButton(status, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN 150 changes wait EXPECT badge 99 plus`() {
+        // Prepare
+        val status = idle.copy(pending = 150)
+        val expected = "99+"
+
+        // Do
+        val actual = toolbarButton(status, buttonNow, buttonZone)?.badge
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN synced 5 minutes ago EXPECT done with time`() {
+        // Prepare
+        val expected = SyncButtonState(
+            SyncButtonKind.Done, "cloud_done", null,
+            "Синхронизировано 5 мин назад", "Синхронизировать. Синхронизировано 5 мин назад",
+        )
+
+        // Do
+        val actual = toolbarButton(idle, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN never synced EXPECT done without time`() {
+        // Prepare
+        val status = idle.copy(lastSyncAt = null)
+        val expected = SyncButtonState(
+            SyncButtonKind.Done, "cloud_done", null,
+            "Ещё не синхронизировалось", "Синхронизировать. Ещё не синхронизировалось",
+        )
+
+        // Do
+        val actual = toolbarButton(status, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sync failed on network problem EXPECT canvas text`() {
+        // Prepare
+        val expected = SyncNowResult.Failed("Нет связи с сервером. Изменения сохранены и уйдут позже")
+
+        // Do
+        val actual = syncNowResult(SyncResult(ok = false, received = 0), idle.copy(problem = SyncProblem.Network("timeout")))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sync failed on server problem EXPECT problem text`() {
+        // Prepare
+        val expected = SyncNowResult.Failed("Ошибка сервера (500)")
+
+        // Do
+        val actual = syncNowResult(SyncResult(ok = false, received = 0), idle.copy(problem = SyncProblem.Server(500, null)))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sync failed because device revoked or outdated EXPECT their texts`() {
+        // Prepare
+        val expected = listOf(
+            SyncNowResult.Failed("Устройство отключено от семьи"),
+            SyncNowResult.Failed("Обновите приложение"),
+        )
+        val failed = SyncResult(ok = false, received = 0)
+
+        // Do
+        val actual = listOf(syncNowResult(failed, SyncStatus.Revoked), syncNowResult(failed, SyncStatus.Outdated))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sync succeeded with 3 records EXPECT synced with count`() {
+        // Prepare
+        val expected = SyncNowResult.Synced(3)
+
+        // Do
+        val actual = syncNowResult(SyncResult(ok = true, received = 3), idle)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}
