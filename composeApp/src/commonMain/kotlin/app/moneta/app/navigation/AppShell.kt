@@ -37,8 +37,11 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import app.moneta.core.budget.BudgetHealth
+import app.moneta.core.budget.BudgetService
 import app.moneta.core.designsystem.component.MtFab
 import app.moneta.core.designsystem.component.MtNavigationBar
+import app.moneta.core.designsystem.component.NavBadge
 import app.moneta.core.designsystem.component.NavItem
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
@@ -59,6 +62,7 @@ import app.moneta.sync.client.engine.SyncEngine
 import app.moneta.feature.update.UpdateController
 import app.moneta.feature.update.ui.UpdateSheetHost
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterNotNull
 import org.koin.compose.getKoin
 import org.koin.compose.koinInject
@@ -74,6 +78,14 @@ private class DeletionExitGuard(private val deletion: OperationDeletion) : ViewM
 }
 
 private class Tab(val item: NavItem, val route: Route)
+
+private fun NavItem.withHealth(health: BudgetHealth): NavItem = when (health) {
+    BudgetHealth.NotStarted -> this
+    is BudgetHealth.Tracked -> when (health.status) {
+        BudgetHealth.Status.Ok -> copy(badge = NavBadge.Positive, badgeDescription = "всё в порядке")
+        BudgetHealth.Status.Short -> copy(badge = NavBadge.Error, badgeDescription = "денег не хватает")
+    }
+}
 
 private val tabs = listOf(
     Tab(NavItem("Операции", "receipt_long"), OperationsRoute),
@@ -116,6 +128,8 @@ internal fun AppShell(quickEntries: QuickEntryInbox?) {
     LaunchedEffect(deletion) { deletion.messages.collect { shellSnackbar.showSnackbar(it) } }
     val updates = koinInject<UpdateController>()
     val hasUpdate by updates.hasUpdate.collectAsState()
+    val budgetService = koinInject<BudgetService>()
+    val health by remember(budgetService) { budgetService.observeHealth().catch { emit(BudgetHealth.NotStarted) } }.collectAsState(BudgetHealth.NotStarted)
     // One long-lived collector: resetting `nudge` in `onNudgeShown` must not restart (and cancel) the snackbar being shown.
     LaunchedEffect(updates) {
         updates.nudge.filterNotNull().collect { info ->
@@ -163,7 +177,13 @@ internal fun AppShell(quickEntries: QuickEntryInbox?) {
         bottomBar = {
             if (screens.showsNavigationBar()) {
                 MtNavigationBar(
-                    items = tabs.map { if (it.route == SettingsRoute) it.item.copy(badge = hasUpdate) else it.item },
+                    items = tabs.map {
+                        when {
+                            it.route == SettingsRoute -> it.item.copy(badge = if (hasUpdate) NavBadge.Error else NavBadge.None)
+                            it.route is BudgetRoute -> it.item.withHealth(health)
+                            else -> it.item
+                        }
+                    },
                     selectedIndex = stacks.selected,
                     onSelect = stacks::onTabTap,
                 )

@@ -54,6 +54,7 @@ import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.MtNavigationBar
 import app.moneta.core.designsystem.component.MtSegmentedButton
 import app.moneta.core.designsystem.component.MtTagChip
+import app.moneta.core.designsystem.component.NavBadge
 import app.moneta.core.designsystem.component.NavItem
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.OperationRow
@@ -243,8 +244,8 @@ private fun NavigationSection() {
         items = listOf(
             NavItem("Операции", "receipt_long"),
             NavItem("Счета", "account_balance_wallet"),
-            NavItem("Бюджет", "donut_large"),
-            NavItem("Ещё", "menu", badge = true),
+            NavItem("Бюджет", "donut_large", badge = NavBadge.Positive),
+            NavItem("Ещё", "menu", badge = NavBadge.Error),
         ),
         selectedIndex = selected,
         onSelect = { selected = it },
