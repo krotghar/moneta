@@ -15,7 +15,11 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationId
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
@@ -80,6 +84,9 @@ private val planDate = LocalDate(2026, 11, 28)
 private val ruleDraft = EntryDraft.empty(date, cardId, foodId).copy(amount = AmountExpression.ofMinor(1_200_000, 2), categoryTouched = true)
 private val higherDraft = ruleDraft.copy(amount = AmountExpression.ofMinor(1_345_000, 2))
 private val lowerDraft = ruleDraft.copy(amount = AmountExpression.ofMinor(1_000_000, 2))
+private val cardBalanceData = data.copy(balances = mapOf(cardId to Money(41_285_000, AMD)))
+private val usdCardId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000014"))
+private val usdCard = Account(usdCardId, "Card USD", AccountType.CARD, USD, true, false, Money(0, USD), date, null, null, meta)
 private val incomeDraft = EntryDraft.empty(date, cardId, null).copy(kind = EntryKind.Income)
 
 class EntryUiMapperTest {
@@ -250,11 +257,17 @@ class EntryUiMapperTest {
         // Prepare
         val expected = listOf(
             AmountFieldUi("Сумма в чеке", "на чеке, в валюте покупки", "25", "$ USD", AmountFieldKind.Expense),
-            AmountFieldUi("Спишется со счёта", "сверьте с SMS банка", "9\u2009\u2060725", "֏ AMD", AmountFieldKind.Neutral),
+            AmountFieldUi(
+                "Спишется со счёта",
+                "баланс ${formatAmount(Money(40_312_500, AMD), AmountSign.Auto)}",
+                "9\u2009\u2060725",
+                "֏ AMD",
+                AmountFieldKind.Neutral,
+            ),
         )
 
         // Do
-        val foreign = requireNotNull(EntryUiMapper.ready(foreignExpenseDraft, data, false, null, date, true).foreign)
+        val foreign = requireNotNull(EntryUiMapper.ready(foreignExpenseDraft, cardBalanceData, false, null, date, true).foreign)
         val actual = listOf(foreign.original, foreign.account)
 
         // Check
@@ -265,10 +278,10 @@ class EntryUiMapperTest {
     fun `WHEN card income is in dollars EXPECT income captions`() {
         // Prepare
         val draft = foreignExpenseDraft.copy(kind = EntryKind.Income)
-        val expected = listOf("Сумма дохода", null, "Придёт на счёт", "сверьте с выпиской")
+        val expected = listOf("Сумма дохода", null, "Придёт на счёт", "баланс ${formatAmount(Money(42_257_500, AMD), AmountSign.Auto)}")
 
         // Do
-        val foreign = requireNotNull(EntryUiMapper.ready(draft, data, false, null, date, true).foreign)
+        val foreign = requireNotNull(EntryUiMapper.ready(draft, cardBalanceData, false, null, date, true).foreign)
         val actual = listOf(foreign.original.label, foreign.original.labelEnd, foreign.account.label, foreign.account.labelEnd)
 
         // Check
@@ -398,6 +411,130 @@ class EntryUiMapperTest {
         // Do
         val ready = EntryUiMapper.ready(ruleDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false))
         val actual = Triple(ready.title, ready.from.labelEnd, requireNotNull(ready.post).planText)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense typed EXPECT amount field shows balance after it`() {
+        // Prepare
+        val draft = EntryDraft.empty(date, cardId, null).copy(amount = AmountExpression.ofMinor(1_840_000, 2))
+        val expected = AmountFieldUi(
+            "Сумма расхода",
+            "баланс ${formatAmount(Money(39_445_000, AMD), AmountSign.Auto)}",
+            "18\u2009\u2060400",
+            "֏ AMD",
+            AmountFieldKind.Expense,
+        )
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, cardBalanceData, false, null, date, true).from
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense exceeds balance EXPECT negative balance label`() {
+        // Prepare
+        val balanceData = data.copy(balances = mapOf(cardId to Money(1_000_000, AMD)))
+        val draft = EntryDraft.empty(date, cardId, null).copy(amount = AmountExpression.ofMinor(1_840_000, 2))
+        val expected = "баланс ${formatAmount(Money(-840_000, AMD), AmountSign.Auto)}" to true
+
+        // Do
+        val from = EntryUiMapper.ready(draft, balanceData, false, null, date, true).from
+        val actual = from.labelEnd to from.labelEndNegative
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN editing operation EXPECT balance changed by the difference`() {
+        // Prepare
+        val stored = Operation(
+            OperationId(Uuid.parse("00000000-0000-0000-0000-000000000031")), date,
+            OperationDetails.Expense(cardId, 630_000, null, null),
+            null, emptySet(), null, null, null, meta,
+        )
+        val draft = EntryDraft.empty(date, cardId, null).copy(amount = AmountExpression.ofMinor(1_840_000, 2))
+        val expected = "баланс ${formatAmount(Money(40_075_000, AMD), AmountSign.Auto)}"
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, cardBalanceData, true, null, date, true, stored = stored).from.labelEnd
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN transfer in one currency typed EXPECT balances of both accounts after it`() {
+        // Prepare
+        val balanceData = cashData.copy(balances = mapOf(cardId to Money(41_285_000, AMD), cashId to Money(-5_000_000, AMD)))
+        val draft = EntryDraft.empty(date, cardId, null).copy(
+            kind = EntryKind.Transfer,
+            toAccountId = cashId,
+            amount = AmountExpression.ofMinor(1_840_000, 2),
+        )
+        val expected = BalanceUi("баланс ${formatAmount(Money(39_445_000, AMD), AmountSign.Auto)}", false) to
+            BalanceUi("баланс ${formatAmount(Money(-3_160_000, AMD), AmountSign.Auto)}", true)
+
+        // Do
+        val ready = EntryUiMapper.ready(draft, balanceData, false, null, date, true)
+        val actual = ready.fromBalance to ready.toBalance
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN transfer between currencies typed EXPECT credited account field shows its balance after it`() {
+        // Prepare
+        val balanceData = data.copy(
+            accounts = listOf(card, usdCard),
+            balances = mapOf(cardId to Money(41_285_000, AMD), usdCardId to Money(124_015, USD)),
+        )
+        val draft = EntryDraft.empty(date, cardId, null).copy(
+            kind = EntryKind.Transfer,
+            toAccountId = usdCardId,
+            amount = AmountExpression.ofMinor(1_840_000, 2),
+            toAmount = AmountExpression.ofMinor(4_700, 2),
+        )
+        val expected = "баланс ${formatAmount(Money(128_715, USD), AmountSign.Auto)}"
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, balanceData, false, null, date, true).to?.labelEnd
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posting a rule from an account below zero EXPECT rule amount label not negative`() {
+        // Prepare
+        val balanceData = data.copy(balances = mapOf(cardId to Money(-500_000, AMD)))
+        val expected = "по правилу 12\u2009\u2060000\u00A0֏" to false
+
+        // Do
+        val from = EntryUiMapper.ready(ruleDraft, balanceData, false, null, date, true, post = PostContext(postRule, planDate, false)).from
+        val actual = from.labelEnd to from.labelEndNegative
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posting a transfer rule EXPECT no balances at account rows`() {
+        // Prepare
+        val balanceData = cashData.copy(balances = mapOf(cardId to Money(41_285_000, AMD), cashId to Money(5_000_000, AMD)))
+        val rule = postRule.copy(details = OperationDetails.Transfer(cardId, 1_200_000, cashId, 1_200_000, null))
+        val draft = ruleDraft.copy(kind = EntryKind.Transfer, toAccountId = cashId, categoryId = null)
+        val expected = null to null
+
+        // Do
+        val ready = EntryUiMapper.ready(draft, balanceData, false, null, date, true, post = PostContext(rule, planDate, false))
+        val actual = ready.fromBalance to ready.toBalance
 
         // Check
         assertEquals(expected, actual)

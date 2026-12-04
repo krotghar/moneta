@@ -196,6 +196,7 @@ internal class EntryViewModel(
                     EntryUiMapper.ready(
                         current, loaded, editId != null, converted, today(), keypadVisible, prefill, expanded,
                         post = rule?.let { PostContext(it, requireNotNull(post).occurrenceDate, remember) },
+                        stored = editId?.let { id -> loaded.operations.firstOrNull { it.id == id } },
                     )
                 }
         }

@@ -35,6 +35,7 @@ import app.moneta.feature.operations.entry.logic.ConversionText
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
+import app.moneta.feature.operations.entry.logic.LiveBalance
 import app.moneta.feature.operations.entry.logic.PrefillKey
 import app.moneta.feature.operations.entry.logic.PrefillState
 import app.moneta.feature.operations.entry.logic.SourceLine
@@ -77,6 +78,7 @@ internal object EntryUiMapper {
         prefill: PrefillState = PrefillState.Idle,
         accountsExpanded: Boolean = false,
         post: PostContext? = null,
+        stored: Operation? = null,
     ): EntryUiState.Ready {
         val from = data.accounts.firstOrNull { it.id == draft.accountId }
         val to = if (draft.kind == EntryKind.Transfer) data.accounts.firstOrNull { it.id == draft.toAccountId } else null
@@ -95,8 +97,11 @@ internal object EntryUiMapper {
         val toMinorDigits = to?.let { CurrencyMinorUnits.of(it.currency) } ?: 0
         val toMoney = to?.let { (draft.toAmount.evaluate(toMinorDigits) as? AmountResult.Value)?.let { v -> Money(v.minor, to.currency) } }
         val fromMoney = from?.let { (draft.amount.evaluate(fromMinorDigits) as? AmountResult.Value)?.let { v -> Money(v.minor, from.currency) } }
+        val balance = { account: Account ->
+            if (post == null) LiveBalance.of(account.id, draft, data.accounts, data.balances, stored, today) else null
+        }
         val foreignCurrency = PrefillKey.foreignCurrency(draft, from)
-        val foreign = if (from != null && foreignCurrency != null) foreignAmount(draft, from, foreignCurrency, prefill, today) else null
+        val foreign = if (from != null && foreignCurrency != null) foreignAmount(draft, from, foreignCurrency, prefill, today, balance(from)) else null
         val hasChip = from != null && from.type == AccountType.CARD && draft.kind != EntryKind.Transfer
 
         return EntryUiState.Ready(
@@ -111,16 +116,18 @@ internal object EntryUiMapper {
             kind = draft.kind,
             kindIndex = draft.kind.ordinal,
             isFx = isFx,
-            from = foreign?.original ?: fromField(draft, from, isFx, data.balances).let { field ->
+            from = foreign?.original ?: fromField(draft, from, isFx, from?.let(balance)).let { field ->
                 if (post == null) field else withRule(field, draft, data, post.rule, showHint = !isFx)
             },
-            to = to?.takeIf { isFx }?.let { toField(draft.toAmount, it) },
+            to = to?.takeIf { isFx }?.let { toField(draft.toAmount, it, balance(it)) },
             focused = if (isFx || foreign != null) draft.focusedField else AmountSlot.From,
             keypadVisible = keypadVisible,
             fromAccounts = rowAccounts.map { chip(it, it.id == draft.accountId) },
             toAccounts = ordered.map { chip(it, it.id == draft.toAccountId) },
             fromAccountName = from?.name.orEmpty(),
             toAccountName = to?.name.orEmpty(),
+            fromBalance = from?.takeIf { draft.kind == EntryKind.Transfer && !isFx }?.let(balance)?.let(::balanceUi),
+            toBalance = to?.takeIf { !isFx }?.let(balance)?.let(::balanceUi),
             rateText = if (isFx && fromMoney != null && toMoney != null) TransferRate.text(fromMoney, toMoney)?.plus(TransferRate.SUFFIX) else null,
             dayHint = if (isFx) TransferRate.dayHint(toMoney, dayConverted) else null,
             categoryMode = mode,
@@ -188,7 +195,14 @@ internal object EntryUiMapper {
         )
     }
 
-    private fun foreignAmount(draft: EntryDraft, account: Account, currency: CurrencyCode, prefill: PrefillState, today: LocalDate): ForeignAmountUi {
+    private fun foreignAmount(
+        draft: EntryDraft,
+        account: Account,
+        currency: CurrencyCode,
+        prefill: PrefillState,
+        today: LocalDate,
+        balance: Money?,
+    ): ForeignAmountUi {
         val income = draft.kind == EntryKind.Income
         val originalDisplay = draft.amount.display
         val original = if (income) {
@@ -204,10 +218,11 @@ internal object EntryUiMapper {
         }
         val accountField = AmountFieldUi(
             if (income) "Придёт на счёт" else "Спишется со счёта",
-            if (income) "сверьте с выпиской" else "сверьте с SMS банка",
+            balance?.let(::balanceText) ?: if (income) "сверьте с выпиской" else "сверьте с SMS банка",
             if (draft.toAmount == AmountExpression()) "" else draft.toAmount.display,
             currencyLabel(account.currency),
             AmountFieldKind.Neutral,
+            balance.isNegative(),
         )
         return ForeignAmountUi(original, accountField, sourceLine(draft, account, currency, prefill, today))
     }
@@ -249,26 +264,34 @@ internal object EntryUiMapper {
     private fun chip(account: Account, selected: Boolean) =
         AccountChipUi(account.id, account.name, account.type.iconName(), selected)
 
-    private fun fromField(draft: EntryDraft, from: Account?, isFx: Boolean, balances: Map<AccountId, Money>): AmountFieldUi {
-        val balance = from?.let { balances[it.id] }?.let { "баланс ${formatAmount(it, AmountSign.Auto)}" }
+    private fun balanceText(balance: Money): String = "баланс ${formatAmount(balance, AmountSign.Auto)}"
+
+    private fun Money?.isNegative(): Boolean = this != null && amountMinor < 0
+
+    private fun balanceUi(balance: Money) = BalanceUi(balanceText(balance), balance.isNegative())
+
+    private fun fromField(draft: EntryDraft, from: Account?, isFx: Boolean, balance: Money?): AmountFieldUi {
+        val text = balance?.let(::balanceText)
+        val negative = balance.isNegative()
         val currency = from?.let(::currencyLabel).orEmpty()
         val display = draft.amount.display
         return when {
-            isFx -> AmountFieldUi("Списать с", balance, display, currency, AmountFieldKind.Neutral)
-            draft.kind == EntryKind.Expense -> AmountFieldUi("Сумма расхода", balance, display, currency, AmountFieldKind.Expense)
+            isFx -> AmountFieldUi("Списать с", text, display, currency, AmountFieldKind.Neutral, negative)
+            draft.kind == EntryKind.Expense -> AmountFieldUi("Сумма расхода", text, display, currency, AmountFieldKind.Expense, negative)
             draft.kind == EntryKind.Income -> AmountFieldUi(
                 "Сумма дохода",
-                balance,
+                text,
                 if (draft.amount == AmountExpression()) display else "+$display",
                 currency,
                 AmountFieldKind.Income,
+                negative,
             )
             else -> AmountFieldUi("Сумма перевода", "одна валюта — одна сумма", display, currency, AmountFieldKind.Neutral)
         }
     }
 
-    private fun toField(amount: AmountExpression, to: Account) =
-        AmountFieldUi("Зачислить на", to.currency.value, amount.display, currencyLabel(to), AmountFieldKind.Neutral)
+    private fun toField(amount: AmountExpression, to: Account, balance: Money?) =
+        AmountFieldUi("Зачислить на", balance?.let(::balanceText) ?: to.currency.value, amount.display, currencyLabel(to), AmountFieldKind.Neutral, balance.isNegative())
 
     private fun selectedKey(draft: EntryDraft, mode: CategoryMode): String? = when {
         mode == CategoryMode.None -> null

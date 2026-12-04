@@ -16,6 +16,8 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.recurring.OccurrenceKey
@@ -681,6 +683,26 @@ class EntryViewModelTest {
 
         // Check
         assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN existing operation edited and amount changed EXPECT balance changed by the difference`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 5_000_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = "баланс ${formatAmount(Money(-150_000, AMD), AmountSign.Auto)}"
+
+        // Do
+        viewModel.clearAmount()
+        listOf(1, 5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.labelEnd
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test
