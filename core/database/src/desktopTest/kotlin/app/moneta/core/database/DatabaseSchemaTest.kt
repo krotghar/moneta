@@ -44,9 +44,9 @@ class DatabaseSchemaTest {
     }
 
     @Test
-    fun `WHEN schema created EXPECT user_version equals schema version 5`() {
+    fun `WHEN schema created EXPECT user_version equals schema version 6`() {
         // Prepare
-        val expected = 5L
+        val expected = 6L
 
         // Do
         val actual = driver.executeQuery(

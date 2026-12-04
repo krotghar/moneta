@@ -14,6 +14,7 @@ import app.moneta.feature.accounts.cardUsd
 import app.moneta.feature.accounts.cashAmd
 import app.moneta.feature.accounts.depositAmdOffBudget
 import app.moneta.feature.accounts.savingsAmdOffBudget
+import app.moneta.feature.accounts.today
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -87,7 +88,7 @@ class AccountTextsTest {
     @Test
     fun `WHEN deposit has terms EXPECT interest rate instead of currency`() {
         // Prepare
-        val expected = "Вклад · 9 %"
+        val expected = "Вклад · AMD · 9 %"
 
         // Do
         val actual = accountSubtitle(depositAmdOffBudget)
@@ -121,12 +122,12 @@ class AccountTextsTest {
     }
 
     @Test
-    fun `WHEN deposit has rate and period EXPECT card subtitle with end month`() {
+    fun `WHEN deposit has rate and period EXPECT card subtitle with terms and end date`() {
         // Prepare
-        val expected = "Вклад · AMD · 9 % годовых · до декабря 2027"
+        val expected = "9 % годовых · проценты в конце срока · до 1 декабря 2027"
 
         // Do
-        val actual = cardSubtitle(depositAmdOffBudget)
+        val actual = cardSubtitle(depositAmdOffBudget, today)
 
         // Check
         assertEquals(expected, actual)
@@ -138,7 +139,7 @@ class AccountTextsTest {
         val expected = "Карта · USD"
 
         // Do
-        val actual = cardSubtitle(cardUsd)
+        val actual = cardSubtitle(cardUsd, today)
 
         // Check
         assertEquals(expected, actual)

@@ -41,6 +41,7 @@ data object RecurringRoute : Route
 /**
  * The form of a recurring rule. [recurringId] — edit the rule, otherwise a new one. [fromOperationId] with [unit]
  * (a `PeriodUnit` name) and [step] prefills it from an operation («Сделать регулярной» in the analytics).
+ * [loanAccountId] prefills a transfer to the loan account from its schedule.
  */
 @Serializable
 data class RecurringFormRoute(
@@ -48,10 +49,14 @@ data class RecurringFormRoute(
     val fromOperationId: String? = null,
     val unit: String? = null,
     val step: Int? = null,
+    val loanAccountId: String? = null,
 ) : Route
 
 @Serializable
 data object AccountsRoute : Route
+
+@Serializable
+data class LoanScheduleRoute(val accountId: String) : Route
 
 @Serializable
 data class AccountEditorRoute(val accountId: String? = null) : Route

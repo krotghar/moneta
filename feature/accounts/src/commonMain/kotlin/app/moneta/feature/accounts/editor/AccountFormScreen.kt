@@ -30,6 +30,7 @@ fun AccountFormScreen(navigator: Navigator) {
             is AccountEditorUiState.Ready -> AccountFormContent(
                 title = "Новый счёт",
                 initial = current.initial,
+                today = current.today,
                 onSave = viewModel::save,
                 onBack = navigator::navigateBack,
             )

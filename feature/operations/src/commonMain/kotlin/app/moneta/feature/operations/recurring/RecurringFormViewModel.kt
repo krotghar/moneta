@@ -5,6 +5,12 @@ import androidx.lifecycle.viewModelScope
 import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.LoanPaymentKind
+import app.moneta.core.model.account.LoanPlan
+import app.moneta.core.model.account.plan.LoanSchedule
+import app.moneta.core.model.account.plan.loanPrincipalMinor
+import app.moneta.core.model.account.plan.nextIndex
+import app.moneta.core.model.account.plan.schedule
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
@@ -145,6 +151,12 @@ internal class RecurringFormViewModel(
             load.value = Load.Ready(true, RecurringListMapper.title(rule, loaded.refs), today)
             return
         }
+        val loanForm = route.loanAccountId?.let { loanForm(it, loaded.accounts, today) }
+        if (loanForm != null) {
+            form.value = loanForm
+            load.value = Load.Ready(false, NEW_RULE_TITLE, today)
+            return
+        }
         val operation = route.fromOperationId?.let(::parseUuid)?.let { operations.observeOperation(OperationId(it)).first() }
         if (operation != null) {
             val unit = route.unit?.let { name -> PeriodUnit.entries.firstOrNull { it.name == name } } ?: PeriodUnit.MONTH
@@ -156,6 +168,16 @@ internal class RecurringFormViewModel(
         form.value = RecurringFormState.new(today, account?.id)
         keypad.value = true
         load.value = Load.Ready(false, NEW_RULE_TITLE, today)
+    }
+
+    private fun loanForm(loanAccountId: String, accounts: List<Account>, today: LocalDate): RecurringFormState? {
+        val loan = parseUuid(loanAccountId)?.let { id -> accounts.firstOrNull { it.id.value == id } } ?: return null
+        val terms = loan.loanTerms ?: return null
+        val plan = loan.loanPlan ?: loanPrincipalMinor(loan)?.let { LoanPlan(it, LoanPaymentKind.ANNUITY, null) } ?: return null
+        val rows = (schedule(terms, plan) as? LoanSchedule.Rows)?.rows ?: return null
+        val row = rows.nextIndex(today)?.let(rows::get) ?: return null
+        val source = EntryDefaults.defaultAccount(accounts.filter { it.inBudget && it.id != loan.id }, emptyList())
+        return RecurringFormState.forLoan(loan, source, row.paymentMinor, row.date, terms.startDate.day)
     }
 
     private fun parseUuid(text: String): Uuid? = try {

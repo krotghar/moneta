@@ -8,8 +8,11 @@ import app.moneta.core.database.internal.toDbDate
 import app.moneta.core.database.internal.toLocalDate
 import app.moneta.core.database.internal.toUuid
 import app.moneta.core.model.account.Account
+import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.account.LoanPaymentKind
+import app.moneta.core.model.account.LoanPlan
 import app.moneta.core.model.account.LoanTerms
 import app.moneta.core.model.account.PaymentSystem
 import app.moneta.core.model.common.PeriodUnit
@@ -46,6 +49,10 @@ internal fun AccountRow.toDomain(): Account {
         rateBank = rate_bank?.let(Bank::valueOf),
         paymentSystem = payment_system?.let(PaymentSystem::valueOf),
         countInSavings = count_in_savings.toBool(),
+        goal = goal_amount?.let { AccountGoal(it, goal_date?.toLocalDate()) },
+        loanPlan = loan_amount?.let {
+            LoanPlan(it, loan_payment_kind?.let(LoanPaymentKind::valueOf) ?: LoanPaymentKind.ANNUITY, loan_payment)
+        },
     )
 }
 

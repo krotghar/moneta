@@ -35,6 +35,7 @@ internal class Replica(
     private val driver: SqlDriver,
     private val store: SyncStore,
     private val hlc: Stamps,
+    private val appliedRevision: Int,
     private val newId: () -> String,
 ) {
 
@@ -69,10 +70,37 @@ internal class Replica(
         val known = store.shadow(local.type, local.id).orEmpty()
         val out = store.outbox(local.type, local.id)
         val effective = known.mapValues { it.value.v } + out?.fields.orEmpty().mapValues { it.value.v }
-        val changed = local.fields.filter { (name, value) -> effective[name] != value }
+        val changed = local.fields.filter { (name, value) ->
+            effective[name] != value && !FieldRevisions.isPending(local.type, name, appliedRevision)
+        }
         if (changed.isEmpty()) return
         val t = hlc.stampAt(changedAt)
         store.setOutbox(local.type, local.id, out?.fields.orEmpty() + changed.mapValues { FieldValue(it.value, t) })
+    }
+
+    /**
+     * After a re-pull that lifts the applied revision from [fromRevision]: local values of the fields that were pending
+     * and differ from what the server is known to have (edits made in the window) are stamped now, so they reach the family.
+     */
+    fun restagePending(fromRevision: Int) {
+        for (codec in Codecs.all) {
+            if (!FieldRevisions.hasFields(codec.type)) continue
+            for (record in codec.readAll(q)) {
+                val names = record.fields.keys.filter { FieldRevisions.isPending(record.type, it, fromRevision) }
+                if (names.isEmpty()) continue
+                val known = store.shadow(record.type, record.id).orEmpty()
+                val out = store.outbox(record.type, record.id)
+                val effective = known.mapValues { it.value.v } + out?.fields.orEmpty().mapValues { it.value.v }
+                val changed = names.filter { name ->
+                    val value = record.fields.getValue(name)
+                    val seen = effective[name]
+                    if (seen == null) value !is JsonNull else seen != value
+                }
+                if (changed.isEmpty()) continue
+                val t = hlc.now()
+                store.setOutbox(record.type, record.id, out?.fields.orEmpty() + changed.associateWith { FieldValue(record.fields.getValue(it), t) })
+            }
+        }
     }
 
     /** First upload (S6): every synced row with all its fields, stamped `(updated_at, 0, device)`. */
@@ -188,7 +216,7 @@ internal class Replica(
         val maxT = fields.values.maxOf { it.t }
         val result = fields.toMutableMap()
         for (name in touched.flatten()) {
-            if (name in result) continue
+            if (name in result || FieldRevisions.isPending(type, name, appliedRevision)) continue
             result[name] = shadow[name] ?: FieldValue(local?.fields?.get(name) ?: codec.defaults[name] ?: NULL, maxT)
         }
         return result

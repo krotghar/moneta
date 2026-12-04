@@ -47,7 +47,10 @@ internal object AccountCodec : EntityCodec(EntityType.ACCOUNT) {
         "termsPayoffStep" to V.long(r.terms_payoff_step), "termsPayoffUnit" to V.str(r.terms_payoff_unit),
         "externalSource" to V.str(r.external_source), "externalId" to V.str(r.external_id),
         "rateBank" to V.str(r.rate_bank), "paymentSystem" to V.str(r.payment_system),
-        "countInSavings" to V.bool(r.count_in_savings), deleted(r.deleted_at),
+        "countInSavings" to V.bool(r.count_in_savings), "goalAmount" to V.long(r.goal_amount),
+        "goalDate" to V.date(r.goal_date), "loanAmount" to V.long(r.loan_amount),
+        "loanPaymentKind" to V.str(r.loan_payment_kind), "loanPayment" to V.long(r.loan_payment),
+        deleted(r.deleted_at),
     )
 
     override fun write(q: SyncQueries, id: String, fields: Fields, meta: RowMeta, newId: () -> String) {
@@ -62,6 +65,9 @@ internal object AccountCodec : EntityCodec(EntityType.ACCOUNT) {
             external_id = fields.str("externalId"), created_at = meta.createdAt, updated_at = meta.updatedAt,
             deleted_at = fields.long("deletedAt"), author_id = meta.authorId, rate_bank = fields.str("rateBank"),
             payment_system = fields.str("paymentSystem"), count_in_savings = fields.bool("countInSavings") ?: 1,
+            goal_amount = fields.long("goalAmount"), goal_date = fields.date("goalDate"),
+            loan_amount = fields.long("loanAmount"), loan_payment_kind = fields.str("loanPaymentKind"),
+            loan_payment = fields.long("loanPayment"),
         )
         if (q.accountById(id).executeAsOneOrNull() == null) {
             q.insertAccountRow(row)
@@ -71,7 +77,8 @@ internal object AccountCodec : EntityCodec(EntityType.ACCOUNT) {
                 row.terms_interest_rate, row.terms_start_date, row.terms_period_count, row.terms_period_unit,
                 row.terms_capitalization, row.terms_payoff_step, row.terms_payoff_unit, row.external_source,
                 row.external_id, row.created_at, row.updated_at, row.deleted_at, row.author_id, row.rate_bank,
-                row.payment_system, row.count_in_savings, row.id,
+                row.payment_system, row.count_in_savings, row.goal_amount, row.goal_date, row.loan_amount,
+                row.loan_payment_kind, row.loan_payment, row.id,
             )
         }
     }

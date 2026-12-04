@@ -22,7 +22,12 @@ CREATE TABLE account (
     author_id TEXT NOT NULL,
     rate_bank TEXT,
     payment_system TEXT,
-    count_in_savings INTEGER NOT NULL DEFAULT 1
+    count_in_savings INTEGER NOT NULL DEFAULT 1,
+    goal_amount INTEGER,
+    goal_date INTEGER,
+    loan_amount INTEGER,
+    loan_payment_kind TEXT,
+    loan_payment INTEGER
 );
 
 CREATE UNIQUE INDEX account_external ON account(external_source, external_id) WHERE external_id IS NOT NULL;
@@ -54,6 +59,16 @@ UPDATE account SET rate_bank = :rateBank, payment_system = :paymentSystem, updat
 
 updateCountInSavings:
 UPDATE account SET count_in_savings = :value, updated_at = :updatedAt WHERE id = :id;
+
+updatePlanning:
+UPDATE account SET
+    goal_amount = :goalAmount,
+    goal_date = :goalDate,
+    loan_amount = :loanAmount,
+    loan_payment_kind = :loanPaymentKind,
+    loan_payment = :loanPayment,
+    updated_at = :updatedAt
+WHERE id = :id;
 
 softDelete:
 UPDATE account SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;

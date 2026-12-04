@@ -129,10 +129,12 @@ private fun account() = EntitySchema(
         "termsPeriodUnit" to Enums.periodUnit, "termsCapitalization" to Rules.bool,
         "termsPayoffStep" to Rules.anyInt, "termsPayoffUnit" to Enums.periodUnit,
         "rateBank" to Enums.bank, "paymentSystem" to Enums.paymentSystem, "countInSavings" to Rules.bool,
+        "goalAmount" to Rules.positiveLong, "goalDate" to Rules.date, "loanAmount" to Rules.positiveLong,
+        "loanPaymentKind" to Enums.loanPaymentKind, "loanPayment" to Rules.positiveLong,
     ) + externalRules + deletedRule,
     nonNull = setOf("name", "type", "currency", "inBudget", "archived", "startBalance", "startDate", "countInSavings"),
     requiredOnCreate = setOf("name", "type", "currency", "inBudget", "startBalance", "startDate") + loanTermsFields,
-    groups = listOf(externalGroup, loanTermsGroup),
+    groups = listOf(externalGroup, loanTermsGroup, goalGroup, loanPlanGroup),
     isValidId = ::isUuid,
 )
 
@@ -148,6 +150,15 @@ private val loanTermsGroup = FieldGroup(loanTermsFields) { v ->
     } else {
         !v["termsStartDate"].isNullish()
     }
+}
+
+private val goalGroup = FieldGroup(setOf("goalAmount", "goalDate")) { v ->
+    v["goalDate"].isNullish() || !v["goalAmount"].isNullish()
+}
+
+private val loanPlanFields = setOf("loanAmount", "loanPaymentKind", "loanPayment")
+private val loanPlanGroup = FieldGroup(loanPlanFields) { v ->
+    if (v["loanAmount"].isNullish()) loanPlanFields.all { v[it].isNullish() } else !v["loanPaymentKind"].isNullish()
 }
 
 private fun category() = EntitySchema(

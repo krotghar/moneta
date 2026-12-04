@@ -131,7 +131,8 @@ class SyncEngine(
                 adopt(url, session)
                 if (author != null && author != session.memberId) reassignAuthor(author, session.memberId)
                 val s = stamps()
-                Replica(q, driver, store, s, newId).stageEverything(session.deviceId)
+                replica(s).stageEverything(session.deviceId)
+                local.appliedFieldsRevision = FieldRevisions.CURRENT
                 saveHlc(s)
             }
             problem = null
@@ -152,6 +153,7 @@ class SyncEngine(
             db {
                 wipe()
                 adopt(url, session)
+                local.appliedFieldsRevision = FieldRevisions.CURRENT
             }
             problem = null
             publish()
@@ -223,7 +225,7 @@ class SyncEngine(
         if (!db { local.familyId != null && local.state == null }) return@withLock
         db {
             val s = stamps()
-            Replica(q, driver, store, s, newId).capture()
+            replica(s).capture()
             saveHlc(s)
         }
         publish()
@@ -246,7 +248,7 @@ class SyncEngine(
             // Edits not captured yet get stamps near their time, before this cycle's server time enters the clock.
             db {
                 val s = stamps()
-                Replica(q, driver, store, s, newId).capture()
+                replica(s).capture()
                 saveHlc(s)
             }
             var received = pullAndApply(url, token)
@@ -304,6 +306,8 @@ class SyncEngine(
         }
     }
 
+    private fun replica(stamps: Stamps) = Replica(q, driver, store, stamps, local.appliedFieldsRevision, newId)
+
     private suspend fun pullAndApply(url: String, token: String): Int {
         var after = db {
             // Protocol §6.9: records of types this version skipped earlier are only seen again from the start.
@@ -324,7 +328,12 @@ class SyncEngine(
         } while (page.hasMore)
         val result = db {
             val s = stamps()
-            val applied = Replica(q, driver, store, s, newId).applyInbox(local.memberId.orEmpty(), clock.now().toEpochMilliseconds())
+            val applied = replica(s).applyInbox(local.memberId.orEmpty(), clock.now().toEpochMilliseconds())
+            val revision = local.appliedFieldsRevision
+            if (revision < FieldRevisions.CURRENT && applied.skipped.none { FieldRevisions.hasFields(it.type) }) {
+                replica(s).restagePending(revision)
+                local.appliedFieldsRevision = FieldRevisions.CURRENT
+            }
             saveHlc(s)
             applied
         }
@@ -341,9 +350,9 @@ class SyncEngine(
     private suspend fun push(url: String, token: String) {
         val records = db {
             val s = stamps()
-            Replica(q, driver, store, s, newId).capture()
+            replica(s).capture()
             saveHlc(s)
-            Replica(q, driver, store, s, newId).pushBatch()
+            replica(s).pushBatch()
         }
         var size = SyncLimits.PUSH_MAX_RECORDS
         var offset = 0
@@ -360,7 +369,7 @@ class SyncEngine(
             }
             db {
                 stamps().receive(Hlc(response.serverTime.coerceAtLeast(0), 0, "server"))
-                Replica(q, driver, store, stamps(), newId).acknowledge(batch, response.rejected.map { it.type to it.id }.toSet())
+                replica(stamps()).acknowledge(batch, response.rejected.map { it.type to it.id }.toSet())
             }
             offset += batch.size
         }
@@ -499,6 +508,7 @@ class SyncEngine(
         /** One sync at a time per process: the UI engine and a WorkManager worker may both exist. */
         val processLock = Mutex()
         const val REVOKED = "REVOKED"
-        val PULL_SCOPE = "${SyncLimits.PROTOCOL_VERSION}:" + app.moneta.sync.protocol.merge.EntityType.entries.joinToString(",") { it.name }
+        val PULL_SCOPE = "${SyncLimits.PROTOCOL_VERSION}:" + app.moneta.sync.protocol.merge.EntityType.entries.joinToString(",") { it.name } +
+            ":f${FieldRevisions.CURRENT}"
     }
 }

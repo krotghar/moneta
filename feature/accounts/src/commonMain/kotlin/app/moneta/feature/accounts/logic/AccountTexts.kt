@@ -17,7 +17,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 
-private val monthsGenitive = listOf(
+internal val monthsGenitive = listOf(
     "января", "февраля", "марта", "апреля", "мая", "июня",
     "июля", "августа", "сентября", "октября", "ноября", "декабря",
 )
@@ -41,15 +41,25 @@ internal fun longDate(date: LocalDate, today: LocalDate): String {
 private fun percentText(account: Account): String? =
     account.loanTerms?.interestRatePercent?.toPlainString()?.replace('.', ',')?.let { "$it %" }
 
-/** Subtitle of an account row: `Карта · USD`, `Вклад · 9 %` (a deposit with terms), `Вклад · AMD` otherwise. */
+/** Subtitle of an account row: `Карта · USD`, `Вклад · AMD · 9 %` (a deposit with terms), `Вклад · AMD` otherwise. */
 internal fun accountSubtitle(account: Account): String {
     val tail = if (account.type == AccountType.DEPOSIT) percentText(account) else null
-    return "${typeLabel(account.type)} · ${tail ?: account.currency.value}"
+    return listOfNotNull(typeLabel(account.type), account.currency.value, tail).joinToString(" · ")
 }
 
-/** Subtitle of the account card: `Вклад · AMD · 9 % годовых · до декабря 2027`. */
-internal fun cardSubtitle(account: Account): String {
+/**
+ * Subtitle of the account card. A deposit and a loan with terms say the terms: `9 % годовых · капитализация
+ * ежемесячно · до 15 июня 2027`; other accounts `Карта · USD`.
+ */
+internal fun cardSubtitle(account: Account, today: LocalDate): String {
     val terms = account.loanTerms
+    if (terms != null) {
+        when (account.type) {
+            AccountType.DEPOSIT -> return depositTermsText(terms)
+            AccountType.LOAN -> return loanTermsText(terms, loanPlanOf(account), account.currency, today)
+            else -> Unit
+        }
+    }
     val parts = mutableListOf(typeLabel(account.type), account.currency.value)
     percentText(account)?.let { parts += "$it годовых" }
     if (terms != null && terms.periodCount != null && terms.periodUnit != null) {

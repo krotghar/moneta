@@ -179,7 +179,9 @@ UPDATE account SET name = :name, type = :type, currency = :currency, in_budget =
     terms_capitalization = :termsCapitalization, terms_payoff_step = :termsPayoffStep,
     terms_payoff_unit = :termsPayoffUnit, external_source = :externalSource, external_id = :externalId,
     created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt, author_id = :authorId,
-    rate_bank = :rateBank, payment_system = :paymentSystem, count_in_savings = :countInSavings
+    rate_bank = :rateBank, payment_system = :paymentSystem, count_in_savings = :countInSavings,
+    goal_amount = :goalAmount, goal_date = :goalDate, loan_amount = :loanAmount,
+    loan_payment_kind = :loanPaymentKind, loan_payment = :loanPayment
 WHERE id = :id;
 insertAccountRow:
 INSERT INTO account VALUES ?;
