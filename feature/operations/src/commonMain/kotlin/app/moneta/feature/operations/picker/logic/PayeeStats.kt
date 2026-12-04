@@ -12,7 +12,9 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
+import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 internal data class PayeeItem(
     val id: PayeeId,
@@ -31,17 +33,22 @@ internal data class PayeeListing(val isSearch: Boolean, val items: List<PayeeIte
 internal object PayeeStats {
     const val RECENT_LIMIT = 30
 
+    const val RECENT_DAYS = 90
+
     /**
-     * Every payee with the stats: payees used with [categoryId] first (more often with it first), then the rest;
-     * inside a group the most frequent first, then the most recent, then by name — never used ones end up last.
+     * Every payee with the stats: payees ever used with [categoryId] first, then the rest. Inside a group the most
+     * frequent over the last [RECENT_DAYS] days first (with [categoryId] in the first group); payees without
+     * operations in that window go below, by frequency over all time; then the most recent, then by name.
      */
     fun build(
         payees: List<Payee>,
         operations: List<Operation>,
         categories: List<Category>,
         kind: OperationKind,
+        today: LocalDate,
         categoryId: CategoryId? = null,
     ): List<PayeeItem> {
+        val recentFrom = today.minus(DatePeriod(days = RECENT_DAYS))
         val categoriesById = categories.associateBy { it.id }
         val wanted = if (kind == OperationKind.INCOME) OperationKind.INCOME else OperationKind.EXPENSE
         val allowedKinds = if (wanted == OperationKind.INCOME) setOf(CategoryKind.INCOME, CategoryKind.BOTH) else setOf(CategoryKind.EXPENSE, CategoryKind.BOTH)
@@ -50,23 +57,30 @@ internal object PayeeStats {
             .map { payee ->
                 val own = byPayee[payee.id].orEmpty().sortedWith(newestFirst)
                 val category = categoryOf(own, wanted, allowedKinds, categoriesById)
-                PayeeItem(
+                val withCategory = if (categoryId == null) emptyList() else own.filter { categoryIdOf(it.details) == categoryId }
+                val ranked = withCategory.ifEmpty { own }
+                val item = PayeeItem(
                     id = payee.id,
                     name = payee.name,
                     category = category,
                     categoryVisual = category?.let { categoryVisualOf(it, categoriesById) },
                     count = own.size,
                     last = own.firstOrNull()?.date,
-                    categoryCount = if (categoryId == null) 0 else own.count { categoryIdOf(it.details) == categoryId },
+                    categoryCount = withCategory.size,
                 )
+                Ranked(item, recentCount = ranked.count { it.date >= recentFrom }, allTimeCount = ranked.size)
             }
             .sortedWith(
-                compareByDescending<PayeeItem> { it.categoryCount }
-                    .thenByDescending { it.count }
-                    .thenByDescending { it.last }
-                    .thenBy { it.name.lowercase() },
+                compareByDescending<Ranked> { it.item.categoryCount > 0 }
+                    .thenByDescending { it.recentCount }
+                    .thenByDescending { if (it.recentCount == 0) it.allTimeCount else 0 }
+                    .thenByDescending { it.item.last }
+                    .thenBy { it.item.name.lowercase() },
             )
+            .map { it.item }
     }
+
+    private class Ranked(val item: PayeeItem, val recentCount: Int, val allTimeCount: Int)
 
     /** Without a query — «Недавние» (up to [RECENT_LIMIT]); with one — everything that contains it. */
     fun visible(items: List<PayeeItem>, query: String): PayeeListing {

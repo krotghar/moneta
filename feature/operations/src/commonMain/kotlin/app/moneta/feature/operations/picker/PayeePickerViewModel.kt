@@ -56,7 +56,7 @@ internal class PayeePickerViewModel(
         operations.observeOperations(),
         categories.observeCategories(includeArchived = true),
     ) { payeeList, operationList, categoryList ->
-        PayeeStats.build(payeeList, operationList, categoryList, kind, categoryId)
+        PayeeStats.build(payeeList, operationList, categoryList, kind, today, categoryId)
     }
 
     val state: StateFlow<PayeePickerState> = combine(allItems, query) { items, text ->
