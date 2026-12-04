@@ -5,6 +5,7 @@ import app.moneta.core.model.common.DomainException
 /** User-facing texts of repository errors, chosen by the action and the exception type, never by its text. */
 object CategoryMessages {
     const val ENTER_NAME = "Введите название"
+    const val RELEASE_FAILED = "Не удалось вернуть остаток в Свободные"
 
     fun saveCategory(error: DomainException, hasParent: Boolean): String = when (error) {
         is DomainException.Conflict ->

@@ -1,6 +1,7 @@
 package app.moneta.feature.operations.feed
 
 import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.operation.accountIds
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map

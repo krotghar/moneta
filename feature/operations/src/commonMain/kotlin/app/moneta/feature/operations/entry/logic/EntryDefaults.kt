@@ -6,6 +6,9 @@ import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.accountIds
+import app.moneta.core.model.operation.categoryId
+import app.moneta.core.model.operation.primaryAccountId
 import app.moneta.core.model.operation.OperationDetails
 
 /** Defaults and order of the entry screen: what the user used most is offered first. */
@@ -16,7 +19,7 @@ internal object EntryDefaults {
     /** Account of the last created operation, else the first budget account by name, else the first one. */
     fun defaultAccount(accounts: List<Account>, operations: List<Operation>): Account? {
         val active = accounts.filter { !it.archived }
-        val lastId = operations.maxByOrNull { it.meta.createdAt }?.let { primaryAccountId(it.details) }
+        val lastId = operations.maxByOrNull { it.meta.createdAt }?.let { it.details.primaryAccountId() }
         return active.firstOrNull { it.id == lastId }
             ?: active.filter { it.inBudget }.minWithOrNull(byName)
             ?: active.minWithOrNull(byName)
@@ -24,7 +27,7 @@ internal object EntryDefaults {
 
     /** Not archived accounts (and the archived ones in [keep]) by usage count, then by name. */
     fun orderedAccounts(accounts: List<Account>, operations: List<Operation>, keep: Set<AccountId>): List<Account> {
-        val usage = operations.flatMap { accountIds(it.details) }.groupingBy { it }.eachCount()
+        val usage = operations.flatMap { it.details.accountIds() }.groupingBy { it }.eachCount()
         return accounts
             .filter { !it.archived || it.id in keep }
             .sortedWith(compareByDescending<Account> { usage[it.id] ?: 0 }.then(byName))
@@ -59,22 +62,6 @@ internal object EntryDefaults {
         return candidates.sortedWith(compareByDescending<Account> { usage[it.id] ?: 0 }.then(byName)).firstOrNull()
     }
 
-    private fun primaryAccountId(details: OperationDetails): AccountId = when (details) {
-        is OperationDetails.Expense -> details.accountId
-        is OperationDetails.Income -> details.accountId
-        is OperationDetails.Transfer -> details.fromAccountId
-        is OperationDetails.Debt -> details.accountId
-    }
-
-    private fun accountIds(details: OperationDetails): List<AccountId> = when (details) {
-        is OperationDetails.Transfer -> listOf(details.fromAccountId, details.toAccountId)
-        else -> listOf(primaryAccountId(details))
-    }
-
-    private fun categoryIdOf(details: OperationDetails): CategoryId? = when (details) {
-        is OperationDetails.Expense -> details.categoryId
-        is OperationDetails.Income -> details.categoryId
-        is OperationDetails.Transfer -> details.categoryId
-        is OperationDetails.Debt -> null
-    }
+    private fun categoryIdOf(details: OperationDetails): CategoryId? =
+        if (details is OperationDetails.Debt) null else details.categoryId()
 }

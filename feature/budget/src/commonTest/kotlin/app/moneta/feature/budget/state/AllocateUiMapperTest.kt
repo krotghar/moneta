@@ -39,6 +39,7 @@ private val november = YearMonth(2026, 11)
 private val home = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000031"))
 private val rent = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000032"))
 private val food = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000033"))
+private val gym = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000034"))
 private val uncategorized = CategoryId.UNCATEGORIZED
 private val card = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000011"))
 
@@ -48,6 +49,8 @@ private val categoryList = listOf(
     Category(rent, home, "Rent", CategoryKind.EXPENSE, false, false, null, null, null, meta),
     Category(food, null, "Food", CategoryKind.EXPENSE, false, false, null, null, null, meta),
 )
+
+private val categoriesWithArchived = categoryList + Category(gym, null, "Gym", CategoryKind.EXPENSE, true, false, null, null, null, meta)
 
 private val zero = Figure(Money(0, AMD), emptyList())
 private val rentAllocated = Figure(Money(3_000_000, AMD), emptyList())
@@ -97,6 +100,24 @@ private val beforeStartSeptember = BudgetMonth.BeforeStart(
     warnings = emptyList(),
 )
 
+private val gymRemainder = Figure(Money(200_000, AMD), emptyList())
+private val novemberWithEmptyArchived = BudgetSnapshot.Ready(
+    activeNovember.copy(envelopes = activeNovember.envelopes + Envelope(gym, zero, zero, zero, zero, zero)),
+)
+private val sub = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000035"))
+private val categoriesWithArchivedGroup = categoryList + listOf(
+    Category(gym, null, "Gym", CategoryKind.EXPENSE, true, false, null, null, null, meta),
+    Category(sub, gym, "Pool", CategoryKind.EXPENSE, true, false, null, null, null, meta),
+)
+private val novemberWithArchivedGroup = BudgetSnapshot.Ready(
+    activeNovember.copy(
+        envelopes = activeNovember.envelopes + listOf(Envelope(gym, zero, zero, zero, zero, zero), Envelope(sub, zero, zero, zero, zero, zero)),
+    ),
+)
+private val novemberWithRichArchived = BudgetSnapshot.Ready(
+    activeNovember.copy(envelopes = activeNovember.envelopes + Envelope(gym, gymRemainder, zero, zero, gymRemainder, zero)),
+)
+
 private val current = BudgetSnapshot.Ready(activeNovember)
 private val previous = BudgetSnapshot.Ready(activeOctober)
 
@@ -106,6 +127,9 @@ private val uncategorizedVisual = CategoryVisual("category", categoryColorOf(nul
 private val foodRow = AllocateRow(food, "Food", foodVisual, Money(1_000_000, AMD), Money(-630_000, AMD), Money(1_420_000, AMD))
 private val rentRow = AllocateRow(rent, "Rent", homeVisual, Money(3_000_000, AMD), Money(3_000_000, AMD), null)
 private val uncategorizedRow = AllocateRow(uncategorized, "Без категории", uncategorizedVisual, Money(0, AMD), Money(0, AMD), null)
+private val gymVisual = CategoryVisual("category", categoryColorOf(null, gym))
+private val gymEmptyRow = AllocateRow(gym, "Gym", gymVisual, Money(0, AMD), Money(0, AMD), null)
+private val gymRemainderRow = AllocateRow(gym, "Gym", gymVisual, Money(0, AMD), Money(200_000, AMD), null)
 private val readyNovember = AllocateUiState.Ready(
     month = november,
     previousMonth = october,
@@ -195,6 +219,58 @@ class AllocateUiMapperTest {
 
         // Do
         val actual = AllocateUiMapper.allocate(current, previous, categoryList, emptyMap(), setOf(home))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN archived envelope has no money EXPECT it is not in the list`() {
+        // Prepare
+        val expected = readyNovember
+
+        // Do
+        val actual = AllocateUiMapper.allocate(novemberWithEmptyArchived, previous, categoriesWithArchived, emptyMap())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN archived envelope has no money but is pinned EXPECT its row stays`() {
+        // Prepare
+        val expected = readyNovember.copy(
+            items = listOf(foodRow, gymEmptyRow, AllocateGroupHeader(home, "Home"), rentRow, uncategorizedRow),
+        )
+
+        // Do
+        val actual = AllocateUiMapper.allocate(novemberWithEmptyArchived, previous, categoriesWithArchived, emptyMap(), setOf(gym))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN all envelopes of a group with subcategories are hidden archived EXPECT no header and no rows of the group`() {
+        // Prepare
+        val expected = readyNovember
+
+        // Do
+        val actual = AllocateUiMapper.allocate(novemberWithArchivedGroup, previous, categoriesWithArchivedGroup, emptyMap())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN archived envelope has a remainder EXPECT its row is in the list`() {
+        // Prepare
+        val expected = readyNovember.copy(
+            items = listOf(foodRow, gymRemainderRow, AllocateGroupHeader(home, "Home"), rentRow, uncategorizedRow),
+        )
+
+        // Do
+        val actual = AllocateUiMapper.allocate(novemberWithRichArchived, previous, categoriesWithArchived, emptyMap())
 
         // Check
         assertEquals(expected, actual)

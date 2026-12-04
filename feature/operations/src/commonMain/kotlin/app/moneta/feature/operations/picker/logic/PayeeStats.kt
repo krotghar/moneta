@@ -6,6 +6,8 @@ import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.categoryId
+import app.moneta.core.model.operation.payeeId
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.payee.Payee
@@ -43,7 +45,7 @@ internal object PayeeStats {
         val categoriesById = categories.associateBy { it.id }
         val wanted = if (kind == OperationKind.INCOME) OperationKind.INCOME else OperationKind.EXPENSE
         val allowedKinds = if (wanted == OperationKind.INCOME) setOf(CategoryKind.INCOME, CategoryKind.BOTH) else setOf(CategoryKind.EXPENSE, CategoryKind.BOTH)
-        val byPayee = operations.groupBy { payeeOf(it.details) }
+        val byPayee = operations.groupBy { it.details.payeeId() }
         return payees
             .map { payee ->
                 val own = byPayee[payee.id].orEmpty().sortedWith(newestFirst)
@@ -79,18 +81,8 @@ internal object PayeeStats {
 
     private val newestFirst = compareByDescending<Operation> { it.date }.thenByDescending { it.meta.createdAt }
 
-    private fun payeeOf(details: OperationDetails): PayeeId? = when (details) {
-        is OperationDetails.Expense -> details.payeeId
-        is OperationDetails.Income -> details.payeeId
-        is OperationDetails.Debt -> details.counterpartyId
-        is OperationDetails.Transfer -> null
-    }
-
-    private fun categoryIdOf(details: OperationDetails): CategoryId? = when (details) {
-        is OperationDetails.Expense -> details.categoryId
-        is OperationDetails.Income -> details.categoryId
-        else -> null
-    }
+    private fun categoryIdOf(details: OperationDetails): CategoryId? =
+        if (details is OperationDetails.Expense || details is OperationDetails.Income) details.categoryId() else null
 
     private fun categoryOf(
         newestFirstOperations: List<Operation>,

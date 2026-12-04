@@ -11,6 +11,7 @@ import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.accountIds
 import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
@@ -27,7 +28,6 @@ import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.rates.Conversion
 import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesCalendar
-import app.moneta.core.model.operation.OperationDetails
 import app.moneta.feature.accounts.logic.AccountErrors
 import app.moneta.feature.accounts.logic.AccountForm
 import app.moneta.feature.accounts.logic.AccountFormResult
@@ -350,11 +350,4 @@ class AccountCardViewModel(
         val EARLIEST = LocalDate(1900, 1, 1)
         const val STOP_TIMEOUT_MILLIS = 5_000L
     }
-}
-
-private fun OperationDetails.accountIds(): List<AccountId> = when (this) {
-    is OperationDetails.Expense -> listOf(accountId)
-    is OperationDetails.Income -> listOf(accountId)
-    is OperationDetails.Transfer -> listOf(fromAccountId, toAccountId)
-    is OperationDetails.Debt -> listOf(accountId)
 }

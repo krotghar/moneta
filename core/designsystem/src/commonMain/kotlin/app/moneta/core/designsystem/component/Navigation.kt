@@ -2,6 +2,8 @@ package app.moneta.core.designsystem.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +23,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,10 +127,17 @@ fun MtNavigationBar(
 @Composable
 private fun RowScope.NavBarItem(item: NavItem, selected: Boolean, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
+    val interaction = remember { MutableInteractionSource() }
     Column(
         Modifier
             .weight(1f)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.space1),
     ) {
@@ -134,7 +145,8 @@ private fun RowScope.NavBarItem(item: NavItem, selected: Boolean, onClick: () ->
             Modifier
                 .size(width = 64.dp, height = 32.dp)
                 .clip(MtShapes.full)
-                .background(if (selected) colors.secondaryContainer else Color.Transparent),
+                .background(if (selected) colors.secondaryContainer else Color.Transparent)
+                .indication(interaction, ripple()),
             contentAlignment = Alignment.Center,
         ) {
             MtIcon(

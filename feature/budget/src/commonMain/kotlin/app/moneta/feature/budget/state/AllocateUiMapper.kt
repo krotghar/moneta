@@ -30,10 +30,12 @@ internal object AllocateUiMapper {
         var shift = Money.zero(currency)
         val kept = pinned + drafts.keys
         val items = budget.groups.flatMap { group ->
+            // An archived envelope without money is not shown, unless it is under the focus or has a draft.
+            val shown = group.envelopes.filter { !it.isHiddenArchived() || it.categoryId in kept }
             // The parent's empty envelope is hidden from the list, but not under the focus or with a draft.
             val hidden = budget.envelopes.firstOrNull { it.categoryId == group.categoryId }
-                ?.takeIf { group.hasSubcategories && it.categoryId in kept && group.envelopes.none { shown -> shown.categoryId == it.categoryId } }
-            val rows = (listOfNotNull(hidden) + group.envelopes).map { envelope ->
+                ?.takeIf { group.hasSubcategories && it.categoryId in kept && shown.none { visible -> visible.categoryId == it.categoryId } }
+            val rows = (listOfNotNull(hidden) + shown).map { envelope ->
                 val service = envelope.allocated.total
                 val draft = drafts[envelope.categoryId]?.takeIf { it != service }
                 if (draft != null) shift += draft - service
@@ -48,7 +50,7 @@ internal object AllocateUiMapper {
                     typed = (draft ?: service) in typed[envelope.categoryId].orEmpty(),
                 )
             }
-            if (group.hasSubcategories) listOf(AllocateGroupHeader(group.categoryId, group.name)) + rows else rows
+            if (rows.isEmpty()) emptyList() else if (group.hasSubcategories) listOf(AllocateGroupHeader(group.categoryId, group.name)) + rows else rows
         }
         return AllocateUiState.Ready(
             month = month.month,

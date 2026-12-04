@@ -5,6 +5,7 @@ import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.categoryId
 import app.moneta.core.model.operation.OperationDetails
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
@@ -62,9 +63,6 @@ internal object CategorySuggestion {
         return original?.takeIf { it.currency == currency }?.amountMinor
     }
 
-    private fun categoryIdOf(details: OperationDetails): CategoryId? = when (details) {
-        is OperationDetails.Expense -> details.categoryId
-        is OperationDetails.Income -> details.categoryId
-        else -> null
-    }
+    private fun categoryIdOf(details: OperationDetails): CategoryId? =
+        if (details is OperationDetails.Expense || details is OperationDetails.Income) details.categoryId() else null
 }

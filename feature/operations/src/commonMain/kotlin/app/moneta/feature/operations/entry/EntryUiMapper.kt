@@ -21,6 +21,7 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.ConversionSource
+import app.moneta.core.model.operation.categoryId
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.tag.Tag
@@ -43,7 +44,6 @@ import app.moneta.feature.operations.entry.logic.recentCurrencies
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.feature.operations.entry.logic.EntryResult
 import app.moneta.feature.operations.entry.logic.PostChange
-import app.moneta.feature.operations.entry.logic.categoryOf
 import app.moneta.feature.operations.entry.logic.fromMinor
 import app.moneta.feature.operations.entry.logic.payingAccount
 import app.moneta.feature.operations.entry.logic.postChange
@@ -169,7 +169,7 @@ internal object EntryUiMapper {
 
     private fun postUi(post: PostContext, draft: EntryDraft, data: EntryData, mode: CategoryMode): PostUi {
         val rule = post.rule
-        val category = data.categories.firstOrNull { it.id == categoryOf(rule.details) }
+        val category = data.categories.firstOrNull { it.id == rule.details.categoryId() }
         val badge = category?.name ?: rule.comment?.takeIf { it.isNotBlank() } ?: if (mode == CategoryMode.Income) "Доход" else "Регулярная"
         val change = postChange(draft, data.accounts, rule)
         val ruleMoney = ruleAmount(rule, data)

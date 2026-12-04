@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import app.moneta.core.designsystem.format.ruPlural
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,6 +129,13 @@ internal fun CategoryFormContent(
                 Text("В архиве", style = MonetaTheme.typography.bodyLarge, color = colors.onSurface, modifier = Modifier.weight(1f))
                 Switch(checked = form.archived, onCheckedChange = viewModel::setArchived)
             }
+            if (form.archived && state.recurringCount > 0) {
+                Text(
+                    recurringArchiveWarning(state.recurringCount),
+                    style = MonetaTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
         }
         if (showSaveButton) MtButton("Сохранить", viewModel::save, Modifier.fillMaxWidth())
     }
@@ -185,3 +193,7 @@ private fun Section(title: String, hint: String? = null, content: @Composable ()
         content()
     }
 }
+
+/** What archiving leaves behind: recurring operations of the category keep showing up in the budget as expected. */
+internal fun recurringArchiveWarning(count: Int): String =
+    "По категории $count ${ruPlural(count, "регулярная", "регулярные", "регулярных")} — они останутся в бюджете как ожидаемые. Остановите их в «Регулярных»."

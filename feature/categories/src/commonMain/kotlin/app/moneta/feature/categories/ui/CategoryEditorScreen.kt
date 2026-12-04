@@ -103,7 +103,12 @@ internal fun CategoryEditorScreen(categoryId: CategoryId?, onBack: () -> Unit) {
             AlertDialog(
                 onDismissRequest = { confirmDelete = false },
                 title = { Text("Отправить в архив?") },
-                text = { Text("В категории есть операции или подкатегории — удалить её нельзя. В архиве она скрыта из выбора, операции остаются.") },
+                text = {
+                    Text(
+                        "В категории есть операции или подкатегории — удалить её нельзя. В архиве она скрыта из выбора, операции остаются." +
+                            if (ready.recurringCount > 0) "\n\n" + recurringArchiveWarning(ready.recurringCount) else "",
+                    )
+                },
                 confirmButton = { MtButton("В архив", { confirmDelete = false; viewModel.archive() }, variant = ButtonVariant.Text) },
                 dismissButton = { MtButton("Отмена", { confirmDelete = false }, variant = ButtonVariant.Text) },
             )

@@ -7,6 +7,7 @@ import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.categoryId
 
 enum class CategorySegment { Expenses, Incomes, Tags }
 
