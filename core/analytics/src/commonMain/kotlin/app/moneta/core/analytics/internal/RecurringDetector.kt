@@ -15,6 +15,7 @@ import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
+import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
@@ -25,9 +26,14 @@ import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.plus
 
 /**
- * Finds subscriptions: expenses of one category, comment and currency whose neighbours are a week (7 +- 3 days),
+ * Finds subscriptions: expenses of one category, comment, currency and payee whose neighbours are a week (7 +- 3 days),
  * a month (28-34 days) or a year (365 +- 3 days) apart with amounts within 15 %. A pattern is at least three payments
  * of one period and is active when the last payment is not older than two periods.
+ *
+ * A group is split by payee only when it has two or more named payees; payments without one are then a payee of
+ * their own. Payments of other payees still count as the surroundings of a chain (a similar payment between two
+ * links, a weekly chain buried in frequent purchases), except the ones in a steady-priced chain of their own payee:
+ * two subscriptions of one category do not hide each other, groceries stay groceries.
  */
 internal object RecurringDetector {
     private const val SIMILARITY_PERCENT = 15L
@@ -62,44 +68,91 @@ internal object RecurringDetector {
         for ((groupKey, items) in groups) {
             val days = LongArray(items.size) { items[it].date.toEpochDays() }
             val amounts = LongArray(items.size) { items[it].original.amountMinor }
+            val withoutComment = groupKey.second == null
+            val split = items.mapNotNullTo(HashSet()) { it.payeeId }.size >= 2
+            val byPayee = if (split) {
+                items.indices.groupBy { items[it].payeeId }.values.filter { it.size >= MIN_PAYMENTS }
+            } else {
+                listOf(items.indices.toList())
+            }
             for (spec in specs) {
-                val previous = IntArray(items.size) { -1 }
-                val length = IntArray(items.size)
-                val tails = ArrayList<Int>()
-                for (j in items.indices) {
-                    var attached = -1
-                    var t = tails.size - 1
-                    while (t >= 0) {
-                        val i = tails[t]
-                        val gap = days[j] - days[i]
-                        if (gap > spec.maxGap) break
-                        if (gap >= spec.minGap && isSimilar(amounts[i], amounts[j]) && nothingSimilarBetween(days, amounts, i, j)) {
-                            attached = i
-                            tails.removeAt(t)
-                            break
-                        }
-                        t--
+                val chains = if (!split) {
+                    chainsOf(days, amounts, byPayee.single(), byPayee.single().size, spec, withoutComment)
+                } else {
+                    val inSteadyChain = BooleanArray(items.size)
+                    for (own in byPayee) {
+                        chainsOf(days, amounts, own, own.size, spec, withoutComment)
+                            .filter { hasSteadyPrice(amounts, it) }
+                            .forEach { chain -> chain.forEach { inSteadyChain[it] = true } }
                     }
-                    previous[j] = attached
-                    length[j] = if (attached < 0) 1 else length[attached] + 1
-                    tails += j
+                    byPayee.flatMap { own ->
+                        val payee = items[own.first()].payeeId
+                        val surroundings = items.indices.filter { items[it].payeeId != payee && !inSteadyChain[it] }
+                        chainsOf(days, amounts, own + surroundings, own.size, spec, withoutComment)
+                    }
                 }
-                for (tail in tails) {
-                    if (length[tail] < MIN_PAYMENTS) continue
-                    val chain = ArrayList<Int>()
-                    var cursor = tail
-                    while (cursor >= 0) {
-                        chain += cursor
-                        cursor = previous[cursor]
-                    }
-                    chain.reverse()
-                    if (spec.period == RecurrencePeriod.WEEK && groupKey.second == null && isBuriedInGroup(days, chain)) continue
-                    val isActive = today - days[tail] <= spec.activeDays
+                for (chain in chains) {
+                    val isActive = today - days[chain.last()] <= spec.activeDays
+                    val keyPayee = if (split) items[chain.first()].payeeId else null
                     result += buildPattern(
-                        input, groupKey.second, chain.map { items[it] }, spec, isActive, converter, accountAmounts, currencyOfAccount,
+                        input, groupKey.second, keyPayee, chain.map { items[it] }, spec, isActive, converter, accountAmounts, currencyOfAccount,
                     )
                 }
             }
+        }
+        return result
+    }
+
+    /**
+     * Chains of one [spec] among [members], indices into the group (it is sorted by date, so are sorted indices): the
+     * first [ownCount] are the payments of one payee and form the chains, the rest are only their surroundings.
+     */
+    private fun chainsOf(
+        groupDays: LongArray,
+        groupAmounts: LongArray,
+        members: List<Int>,
+        ownCount: Int,
+        spec: Spec,
+        withoutComment: Boolean,
+    ): List<List<Int>> {
+        val isOwn = HashSet(members.subList(0, ownCount))
+        val sorted = members.sorted()
+        val days = LongArray(sorted.size) { groupDays[sorted[it]] }
+        val amounts = LongArray(sorted.size) { groupAmounts[sorted[it]] }
+        val previous = IntArray(sorted.size) { -1 }
+        val length = IntArray(sorted.size)
+        val tails = ArrayList<Int>()
+        for (j in sorted.indices) {
+            if (sorted[j] !in isOwn) continue
+            var attached = -1
+            var t = tails.size - 1
+            while (t >= 0) {
+                val i = tails[t]
+                val gap = days[j] - days[i]
+                if (gap > spec.maxGap) break
+                if (gap >= spec.minGap && isSimilar(amounts[i], amounts[j]) && nothingSimilarBetween(days, amounts, i, j)) {
+                    attached = i
+                    tails.removeAt(t)
+                    break
+                }
+                t--
+            }
+            previous[j] = attached
+            length[j] = if (attached < 0) 1 else length[attached] + 1
+            tails += j
+        }
+        val result = ArrayList<List<Int>>()
+        for (tail in tails) {
+            if (length[tail] < MIN_PAYMENTS) continue
+            val chain = ArrayList<Int>()
+            var cursor = tail
+            while (cursor >= 0) {
+                chain += cursor
+                cursor = previous[cursor]
+            }
+            chain.reverse()
+            if (spec.period == RecurrencePeriod.WEEK && withoutComment && isBuriedInGroup(days, chain)) continue
+            result += chain.map { sorted[it] }
         }
         return result
     }
@@ -128,6 +181,10 @@ internal object RecurringDetector {
         return inSpan - chain.size >= chain.size
     }
 
+    /** A price that changed at most once along the chain: a subscription (maybe after a rise), not purchases. */
+    private fun hasSteadyPrice(amounts: LongArray, chain: List<Int>): Boolean =
+        chain.zipWithNext().count { (a, b) -> amounts[a] != amounts[b] } <= 1
+
     private fun isSimilar(previous: Long, next: Long): Boolean =
         previous > 0 && kotlin.math.abs(next - previous) * 100 <= SIMILARITY_PERCENT * previous
 
@@ -136,6 +193,7 @@ internal object RecurringDetector {
     private fun buildPattern(
         input: AnalyticsInput,
         comment: String?,
+        keyPayee: PayeeId?,
         payments: List<AnalyticsFlow>,
         spec: Spec,
         isActive: Boolean,
@@ -149,7 +207,8 @@ internal object RecurringDetector {
         val lastThree = amounts.takeLast(MIN_PAYMENTS)
         val typical = Money(lastThree.sorted()[1], currency)
         val categoryId = last.categoryId.takeIf { it != CategoryId.UNCATEGORIZED }
-        val key = RecurringPatternKey("${categoryId?.value ?: "-"}|${comment ?: "-"}|${currency.value}|${spec.period.name}")
+        val payee = keyPayee?.let { "|${it.value}" }.orEmpty()
+        val key = RecurringPatternKey("${categoryId?.value ?: "-"}|${comment ?: "-"}|${currency.value}|${spec.period.name}$payee")
         val unit = when (spec.period) {
             RecurrencePeriod.WEEK -> PeriodUnit.WEEK
             RecurrencePeriod.MONTH -> PeriodUnit.MONTH
@@ -179,7 +238,8 @@ internal object RecurringDetector {
             // A rule made from the form keeps only the amount of the account: a dollar payment from a dram card.
             val sameAccountAmount = details.original == null && details.accountId == last.accountId &&
                 isSimilar(accountAmount, details.amountMinor)
-            (details.categoryId ?: CategoryId.UNCATEGORIZED) == last.categoryId &&
+            val samePayee = details.payeeId == null || last.payeeId == null || details.payeeId == last.payeeId
+            (details.categoryId ?: CategoryId.UNCATEGORIZED) == last.categoryId && samePayee &&
                 rule.rule.unit == unit && rule.rule.step == 1 && (sameAmount || sameAccountAmount)
         }?.id
 

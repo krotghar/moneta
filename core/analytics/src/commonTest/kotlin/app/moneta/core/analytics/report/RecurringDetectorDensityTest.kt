@@ -14,6 +14,7 @@ import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
@@ -67,6 +68,43 @@ private val stale = listOf(LocalDate(2026, 5, 10), LocalDate(2026, 6, 10), Local
         id = OperationId(Uuid.fromLongs(0, 9500L + index)), date = date, details = OperationDetails.Expense(card, 1_000_000, cafe, null),
     )
 }
+
+private val music = PayeeId(Uuid.fromLongs(0, 9701))
+private val cloud = PayeeId(Uuid.fromLongs(0, 9702))
+private val grocer = PayeeId(Uuid.fromLongs(0, 9703))
+private val bakery = PayeeId(Uuid.fromLongs(0, 9704))
+
+private fun payments(firstId: Long, first: LocalDate, stepDays: Int, count: Int, amount: Long, payee: PayeeId) = (0 until count).map { index ->
+    operationTemplate.copy(
+        id = OperationId(Uuid.fromLongs(0, firstId + index)), date = first.plus(index * stepDays, DateTimeUnit.DAY),
+        details = OperationDetails.Expense(card, amount, cafe, payee),
+    )
+}
+private val twoWeeklyServices = payments(9710, LocalDate(2026, 10, 25), 7, 4, 1_000_000, music) +
+    payments(9720, LocalDate(2026, 10, 27), 7, 4, 1_050_000, cloud)
+private val twoMonthlyServicesOfOnePrice = payments(9730, LocalDate(2026, 8, 10), 31, 3, 1_000_000, music) +
+    payments(9740, LocalDate(2026, 8, 12), 31, 3, 1_050_000, cloud)
+private val shopAmongBakeryPurchases = (0 until 9).flatMap { week ->
+    val start = LocalDate(2026, 9, 20).plus(week * 6, DateTimeUnit.DAY)
+    payments(9750L + week, start, 0, 1, 1_000_000, grocer) +
+        payments(9770L + week * 2, start.plus(2, DateTimeUnit.DAY), 2, 2, 3_000_000, bakery)
+}
+
+private val butcher = PayeeId(Uuid.fromLongs(0, 9705))
+private val shopsWithFloatingAmounts = (0 until 9).flatMap { week ->
+    val start = LocalDate(2026, 9, 20).plus(week * 6, DateTimeUnit.DAY)
+    val wobble = (week % 3) * 60_000L
+    payments(9800L + week, start, 0, 1, 1_000_000 + wobble, grocer) +
+        payments(9810L + week, start.plus(2, DateTimeUnit.DAY), 0, 1, 3_000_000 + wobble * 3, bakery) +
+        payments(9820L + week, start.plus(4, DateTimeUnit.DAY), 0, 1, 6_000_000 + wobble * 6, butcher)
+}
+private val monthlyWithoutPayee = payments(9830, LocalDate(2026, 6, 10), 30, 6, 1_000_000, music)
+    .mapIndexed { index, operation -> if (index < 4) operation.copy(details = OperationDetails.Expense(card, 1_000_000, cafe, null)) else operation }
+private val monthlyOfOnePayee = payments(9840, LocalDate(2026, 8, 10), 31, 3, 1_000_000, music)
+private val musicRule = RecurringOperation(
+    RecurringOperationId(Uuid.fromLongs(0, 9850)), OperationDetails.Expense(card, 1_000_000, cafe, music), null,
+    RecurrenceRule(LocalDate(2026, 8, 10), null, PeriodUnit.MONTH, 1), null, meta,
+)
 
 private fun periodsOf(operations: List<Operation>) =
     AnalyticsBook.build(baseInput.copy(operations = operations)).recurring().patterns.map { it.period }
@@ -166,6 +204,95 @@ class RecurringDetectorDensityTest {
         // Do
         val book = AnalyticsBook.build(baseInput.copy(operations = stale))
         val actual = Pair(book.recurring().patterns.map { it.period }, book.flows.map { it.recurring })
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two weekly services of a similar price without comment differ by payee EXPECT a weekly pattern for each`() {
+        // Prepare
+        val expected = setOf(RecurrencePeriod.WEEK to music, RecurrencePeriod.WEEK to cloud)
+
+        // Do
+        val actual = AnalyticsBook.build(baseInput.copy(operations = twoWeeklyServices)).recurring().patterns
+            .map { it.period to it.payeeId }.toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two monthly services of a similar price differ by payee EXPECT two monthly patterns with different keys`() {
+        // Prepare
+        val expected = listOf(RecurrencePeriod.MONTH, RecurrencePeriod.MONTH) to 2
+
+        // Do
+        val patterns = AnalyticsBook.build(baseInput.copy(operations = twoMonthlyServicesOfOnePrice)).recurring().patterns
+        val actual = patterns.map { it.period } to patterns.map { it.key }.toSet().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN regular purchases of one payee are among frequent purchases of another payee EXPECT no weekly pattern`() {
+        // Prepare
+        val expected = emptyList<RecurrencePeriod>()
+
+        // Do
+        val actual = periodsOf(shopAmongBakeryPurchases)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN three shops are visited weekly with floating amounts EXPECT no weekly pattern`() {
+        // Prepare
+        val expected = emptyList<RecurrencePeriod>()
+
+        // Do
+        val actual = periodsOf(shopsWithFloatingAmounts)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN payee is named only on later payments of a subscription EXPECT one pattern over all payments`() {
+        // Prepare
+        val expected = listOf(RecurrencePeriod.MONTH to 6)
+
+        // Do
+        val actual = AnalyticsBook.build(baseInput.copy(operations = monthlyWithoutPayee)).recurring().patterns
+            .map { it.period to it.occurrences.size }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN group has one named payee EXPECT the same key as without payee`() {
+        // Prepare
+        val withoutPayee = monthlyOfOnePayee.map { it.copy(details = OperationDetails.Expense(card, 1_000_000, cafe, null)) }
+        val expected = AnalyticsBook.build(baseInput.copy(operations = withoutPayee)).recurring().patterns.single().key
+
+        // Do
+        val actual = AnalyticsBook.build(baseInput.copy(operations = monthlyOfOnePayee)).recurring().patterns.single().key
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule names one of two services of a similar price EXPECT only that service regular`() {
+        // Prepare
+        val expected = setOf(music to true, cloud to false)
+
+        // Do
+        val actual = AnalyticsBook.build(baseInput.copy(operations = twoMonthlyServicesOfOnePrice, recurringOperations = listOf(musicRule)))
+            .recurring().patterns.map { it.payeeId to it.isRegular }.toSet()
 
         // Check
         assertEquals(expected, actual)

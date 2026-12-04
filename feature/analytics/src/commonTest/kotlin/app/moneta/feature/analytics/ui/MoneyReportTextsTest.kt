@@ -274,7 +274,20 @@ class MoneyReportTextsTest {
         val expected = "Узнали по категории, сумме ±15\u00A0% и промежутку в год ±3\u00A0дня. Операций сама аналитика не создаёт."
 
         // Do
-        val actual = recurringHowText(RecurrencePeriod.YEAR, hasComment = false)
+        val actual = recurringHowText(RecurrencePeriod.YEAR, hasComment = false, hasPayee = false)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN pattern has a payee and a comment EXPECT how text with both`() {
+        // Prepare
+        val expected = "Узнали по категории, получателю, сумме ±15\u00A0%, промежутку в месяц ±3\u00A0дня и комментарию. " +
+            "Операций сама аналитика не создаёт."
+
+        // Do
+        val actual = recurringHowText(RecurrencePeriod.MONTH, hasComment = true, hasPayee = true)
 
         // Check
         assertEquals(expected, actual)
