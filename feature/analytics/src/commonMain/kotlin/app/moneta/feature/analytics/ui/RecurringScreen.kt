@@ -131,11 +131,12 @@ internal fun makeRegularRoute(pattern: RecurringPattern): RecurringFormRoute = R
     step = 1,
 )
 
-/** «Подписки / Музыка» (a subcategory path) or, with a comment, «Подписки / Spotify». */
+/** «Подписки / Музыка» (a subcategory path) or, with a comment or else a payee, «Подписки / Spotify». */
 internal fun patternTitle(pattern: RecurringPattern, refs: AnalyticsRefs): String {
     val name = refs.categoryName(pattern.categoryId)
-    val comment = pattern.comment?.takeIf { !it.equals(name, ignoreCase = true) } ?: return refs.categoryPathName(pattern.categoryId)
-    return "$name / $comment"
+    val detail = listOfNotNull(pattern.comment, refs.payeeName(pattern.payeeId)).firstOrNull { !it.equals(name, ignoreCase = true) }
+        ?: return refs.categoryPathName(pattern.categoryId)
+    return "$name / $detail"
 }
 
 @Composable
@@ -259,6 +260,7 @@ private fun PatternSheet(
                     val subtitle = listOfNotNull(
                         recurrenceDetailText(pattern),
                         refs.accountName(pattern.accountId),
+                        refs.payeeName(pattern.payeeId),
                         pattern.comment?.let { "«$it»" },
                     ).joinToString(" · ")
                     Text(subtitle, style = typography.bodySmall, color = colors.onSurfaceVariant)
@@ -270,7 +272,7 @@ private fun PatternSheet(
                 pattern.priceChange?.let { Tile("подорожала", signedPercentText(it.ratio), Modifier.weight(1f)) }
             }
             Payments(pattern, data, onOpenOperation)
-            Text(recurringHowText(pattern.period, pattern.comment != null), style = typography.bodySmall, color = colors.onSurfaceVariant)
+            Text(recurringHowText(pattern.period, pattern.comment != null, pattern.byPayee), style = typography.bodySmall, color = colors.onSurfaceVariant)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 MtButton("Не повторяется", onClick = onHide, variant = ButtonVariant.Text)
                 if (!pattern.isRegular) {

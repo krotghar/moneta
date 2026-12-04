@@ -8,21 +8,29 @@ import app.moneta.core.analytics.report.RecurringOccurrence
 import app.moneta.core.analytics.report.RecurringPattern
 import app.moneta.core.designsystem.component.BudgetMatrixCell
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.payee.Payee
+import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.RecurringPatternKey
 import app.moneta.core.navigation.RecurringFormRoute
+import app.moneta.feature.analytics.state.AnalyticsRefs
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 private val amd = CurrencyCode("AMD")
@@ -55,6 +63,15 @@ private val monthlyUsd = RecurringPattern(
     isRegular = false,
     prefill = prefill,
     isActive = true,
+    byPayee = false,
+)
+private val refsMeta = RecordMeta(Instant.fromEpochMilliseconds(0), Instant.fromEpochMilliseconds(0), null, AuthorId(Uuid.fromLongs(0, 9)))
+private val appleId = PayeeId(Uuid.parse("00000000-0000-0000-0000-000000000003"))
+private val subscriptionsRefs = AnalyticsRefs(
+    categories = listOf(Category(categoryId, null, "Подписки", CategoryKind.EXPENSE, false, false, null, null, null, refsMeta)),
+    accounts = emptyList(),
+    payees = listOf(Payee(appleId, "Apple", null, refsMeta)),
+    tags = emptyList(),
 )
 private val usdIncrease = PriceChange(Money(349, usd), Money(399, usd), 0.14, LocalDate(2026, 9, 4))
 private val amdIncrease = PriceChange(Money(24_000_000, amd), Money(25_000_000, amd), 0.04, LocalDate(2026, 11, 10))
@@ -274,7 +291,59 @@ class MoneyReportTextsTest {
         val expected = "Узнали по категории, сумме ±15\u00A0% и промежутку в год ±3\u00A0дня. Операций сама аналитика не создаёт."
 
         // Do
-        val actual = recurringHowText(RecurrencePeriod.YEAR, hasComment = false)
+        val actual = recurringHowText(RecurrencePeriod.YEAR, hasComment = false, hasPayee = false)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN pattern has a payee and a comment EXPECT how text with both`() {
+        // Prepare
+        val expected = "Узнали по категории, получателю, сумме ±15\u00A0%, промежутку в месяц ±3\u00A0дня и комментарию. " +
+            "Операций сама аналитика не создаёт."
+
+        // Do
+        val actual = recurringHowText(RecurrencePeriod.MONTH, hasComment = true, hasPayee = true)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN pattern has a payee and no comment EXPECT payee in the title`() {
+        // Prepare
+        val pattern = monthlyUsd.copy(comment = null, payeeId = appleId)
+        val expected = "Подписки / Apple"
+
+        // Do
+        val actual = patternTitle(pattern, subscriptionsRefs)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN comment repeats the category name EXPECT payee in the title`() {
+        // Prepare
+        val pattern = monthlyUsd.copy(comment = "подписки", payeeId = appleId)
+        val expected = "Подписки / Apple"
+
+        // Do
+        val actual = patternTitle(pattern, subscriptionsRefs)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN pattern has a comment and a payee EXPECT comment in the title`() {
+        // Prepare
+        val pattern = monthlyUsd.copy(payeeId = appleId)
+        val expected = "Подписки / Spotify"
+
+        // Do
+        val actual = patternTitle(pattern, subscriptionsRefs)
 
         // Check
         assertEquals(expected, actual)

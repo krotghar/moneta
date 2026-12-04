@@ -154,19 +154,21 @@ internal fun priceChangeText(change: PriceChange, mainCurrency: CurrencyCode, to
         "${change.previous.exactNumber()} → ${formatAmount(change.current, AmountSign.None)}"
     }
 
-/** «Узнали по категории, сумме ±15 %, промежутку в месяц ±3 дня и комментарию. …» */
-internal fun recurringHowText(period: RecurrencePeriod, hasComment: Boolean): String {
+/** «Узнали по категории, получателю, сумме ±15 %, промежутку в месяц ±3 дня и комментарию. …» */
+internal fun recurringHowText(period: RecurrencePeriod, hasComment: Boolean, hasPayee: Boolean): String {
     val gap = when (period) {
         RecurrencePeriod.WEEK -> "в неделю"
         RecurrencePeriod.MONTH -> "в месяц"
         RecurrencePeriod.YEAR -> "в год"
     }
-    val signs = if (hasComment) {
-        "категории, сумме ±15\u00A0%, промежутку $gap ±3\u00A0дня и комментарию"
-    } else {
-        "категории, сумме ±15\u00A0% и промежутку $gap ±3\u00A0дня"
-    }
-    return "Узнали по $signs. Операций сама аналитика не создаёт."
+    val signs = listOfNotNull(
+        "категории",
+        "получателю".takeIf { hasPayee },
+        "сумме ±15\u00A0%",
+        "промежутку $gap ±3\u00A0дня",
+        "комментарию".takeIf { hasComment },
+    )
+    return "Узнали по ${signs.dropLast(1).joinToString(", ")} и ${signs.last()}. Операций сама аналитика не создаёт."
 }
 
 /** «Пока не видно повторов» explanation; [fullMonths] under three adds how short the history is. */
