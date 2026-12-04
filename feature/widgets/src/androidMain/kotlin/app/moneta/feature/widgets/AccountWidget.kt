@@ -54,7 +54,8 @@ class AccountWidget : GlanceAppWidget() {
             val prefs = currentState<Preferences>()
             val stamp = prefs[REFRESH_STAMP] ?: 0L
             val lines by produceState(initial, stamp) { value = accountsFor(context, stamp) }
-            MonetaWidgetTheme {
+            // Read here, not inside MonetaWidgetTheme: a new stamp must reach the palette even when the data is the same.
+            MonetaWidgetTheme(widgetColors(context)) {
                 AccountContent(
                     ui = accountWidgetUi(lines, prefs[ACCOUNT_ID], prefs[BALANCE_HIDDEN] == true),
                     wide = LocalSize.current.width >= ACCOUNT_WIDE_MIN_WIDTH,

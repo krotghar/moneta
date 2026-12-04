@@ -21,6 +21,7 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(projects.core.database)
+            implementation(projects.feature.backup)
             implementation(project.dependencies.platform(libs.koin.bom))
             implementation(libs.koin.core)
             implementation(libs.androidx.glance.appwidget)

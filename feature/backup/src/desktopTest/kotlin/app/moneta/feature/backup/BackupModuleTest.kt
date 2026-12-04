@@ -10,6 +10,7 @@ import app.moneta.feature.backup.di.backupModule
 import app.moneta.feature.backup.platform.BackupPlatform
 import app.moneta.feature.backup.platform.DesktopBackupPlatform
 import app.moneta.feature.backup.settings.BackupViewModel
+import app.moneta.feature.backup.settings.ColorSourcePreference
 import app.moneta.feature.backup.settings.SettingsViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,26 @@ class BackupModuleTest {
         // Do
         val actual = try {
             listOf(app.koin.get<BackupViewModel>()::class, app.koin.get<SettingsViewModel>()::class)
+        } finally {
+            app.close()
+            workDirectory.deleteRecursively()
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN backup module started EXPECT color source preference resolved as single`() {
+        // Prepare
+        val workDirectory = createTempDirectory("backup-module-test").toFile()
+        val tempPlatform = module { single<BackupPlatform> { DesktopBackupPlatform(workDirectory) } }
+        val app = koinApplication { modules(databaseModule(inMemory), ratesModule, backupModule, tempPlatform) }
+        val expected = true
+
+        // Do
+        val actual = try {
+            app.koin.get<ColorSourcePreference>() === app.koin.get<ColorSourcePreference>()
         } finally {
             app.close()
             workDirectory.deleteRecursively()

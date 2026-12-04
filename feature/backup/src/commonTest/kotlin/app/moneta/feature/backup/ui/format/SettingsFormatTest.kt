@@ -1,6 +1,7 @@
 package app.moneta.feature.backup.ui.format
 
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.feature.backup.settings.ColorSource
 import app.moneta.feature.backup.settings.ThemeMode
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -144,6 +145,18 @@ class SettingsFormatTest {
 
         // Do
         val actual = ThemeMode.entries.map(::themeModeLabel)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN color source labelled EXPECT lowercase label for each source`() {
+        // Prepare
+        val expected = listOf("как обои", "moneta")
+
+        // Do
+        val actual = ColorSource.entries.map(::colorSourceLabel)
 
         // Check
         assertEquals(expected, actual)

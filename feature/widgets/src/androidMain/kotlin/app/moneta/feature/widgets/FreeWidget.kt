@@ -44,7 +44,8 @@ class FreeWidget : GlanceAppWidget() {
             val prefs = currentState<Preferences>()
             val stamp = prefs[REFRESH_STAMP] ?: 0L
             val data by produceState(initial, stamp) { value = freeFor(context, stamp) }
-            MonetaWidgetTheme {
+            // Read here, not inside MonetaWidgetTheme: a new stamp must reach the palette even when the data is the same.
+            MonetaWidgetTheme(widgetColors(context)) {
                 val hidden = prefs[HIDE_AMOUNTS] == true
                 FreeContent(freeWidgetUi(data.first, data.second, hidden), hidden)
             }

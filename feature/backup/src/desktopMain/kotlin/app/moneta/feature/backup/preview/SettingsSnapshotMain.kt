@@ -18,11 +18,13 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.feature.backup.model.BackupError
 import app.moneta.feature.backup.model.BackupInfo
 import app.moneta.feature.backup.settings.BackupUiState
+import app.moneta.feature.backup.settings.ColorSource
 import app.moneta.feature.backup.settings.LastExport
 import app.moneta.feature.backup.settings.SettingsUiState
 import app.moneta.feature.backup.settings.ThemeMode
 import app.moneta.feature.backup.ui.BackupContent
 import app.moneta.feature.backup.ui.BackupSectionContent
+import app.moneta.feature.backup.ui.ColorSourceSheet
 import app.moneta.feature.backup.ui.MainCurrencyConfirmDialog
 import app.moneta.feature.backup.ui.MainCurrencySheet
 import app.moneta.feature.backup.ui.ThemeSheet
@@ -53,6 +55,8 @@ private val sampleSettings = SettingsUiState.Loaded(
     lastImportAt = importedAt,
     ratesUpdatedAt = Instant.parse("2026-11-30T05:00:00Z"),
     themeMode = ThemeMode.System,
+    colorSource = ColorSource.Wallpaper,
+    dynamicColorAvailable = false,
 )
 
 private val availableRow = AppUpdateRow(
@@ -107,6 +111,7 @@ private fun SettingsSample(
         onOpenSync = {},
         onSelectMainCurrency = {},
         onSelectThemeMode = {},
+        onSelectColorSource = {},
         backupSection = { BackupSectionSample(state, lastExport) },
     )
 }
@@ -142,6 +147,11 @@ private val snapshots: List<Pair<String, @Composable () -> Unit>> = listOf(
     "theme-sheet" to {
         SettingsSample()
         ThemeSheet(selected = ThemeMode.System, onSelect = {}, onDismiss = {})
+    },
+    "settings-colors-row" to { SettingsSample(sampleSettings.copy(dynamicColorAvailable = true)) },
+    "settings-colors-sheet" to {
+        SettingsSample(sampleSettings.copy(dynamicColorAvailable = true))
+        ColorSourceSheet(selected = ColorSource.Wallpaper, onSelect = {}, onDismiss = {})
     },
     "backup-route" to { BackupContent(onBack = {}, backupSection = { BackupSectionSample(BackupUiState.Idle) }) },
 )

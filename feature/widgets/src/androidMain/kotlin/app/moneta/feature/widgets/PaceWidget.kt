@@ -49,7 +49,8 @@ class PaceWidget : GlanceAppWidget() {
             val prefs = currentState<Preferences>()
             val stamp = prefs[REFRESH_STAMP] ?: 0L
             val input by produceState(initial, stamp) { value = paceFor(context, stamp) }
-            MonetaWidgetTheme {
+            // Read here, not inside MonetaWidgetTheme: a new stamp must reach the palette even when the data is the same.
+            MonetaWidgetTheme(widgetColors(context)) {
                 PaceContent(paceWidgetUi(input, prefs[HIDE_AMOUNTS] == true), prefs[HIDE_AMOUNTS] == true, wide = LocalSize.current.width >= PACE_WIDE_MIN_WIDTH)
             }
         }
