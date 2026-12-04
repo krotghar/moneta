@@ -6,7 +6,11 @@ import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.account.LoanPaymentKind
+import app.moneta.core.model.account.LoanPlan
+import app.moneta.core.model.account.LoanTerms
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.account.PaymentSystem
 import app.moneta.core.model.rate.Bank
@@ -105,10 +109,10 @@ class AccountCardViewModelTest {
         application.close()
     }
 
-    private fun viewModel(id: AccountId, day: Flow<LocalDate> = flowOf(today)) =
+    private fun viewModel(id: AccountId, day: Flow<LocalDate> = flowOf(today), repo: AccountRepository = accounts) =
         AccountCardViewModel(
             id,
-            accounts,
+            repo,
             operations,
             categories,
             settings,
@@ -738,4 +742,89 @@ class AccountCardViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN edited deposit saved with a goal EXPECT goal stored`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val viewModel = viewModel(id)
+        val form = AccountForm.of(accounts.observeAccount(id).first()!!)
+            .copy(goalOn = true, goalAmount = "3 000 000", goalDate = LocalDate(2027, 6, 15))
+        val expected = AccountGoal(300_000_000, LocalDate(2027, 6, 15))
+
+        // Do
+        viewModel.save(form)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.goal
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deposit schedule toggled EXPECT it expanded`() = runTest(dispatcher) {
+        // Prepare
+        val terms = LoanTerms(FixedDecimal.parse("9"), LocalDate(2025, 6, 15), 24, PeriodUnit.MONTH, true, 1, PeriodUnit.MONTH)
+        val id = accounts.create(depositInput.copy(startBalanceMinor = 200_000_000, loanTerms = terms))
+        val viewModel = viewModel(id)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = true
+
+        // Do
+        advanceUntilIdle()
+        viewModel.toggleSchedule()
+        advanceUntilIdle()
+        val actual = ((viewModel.state.value as AccountCardUiState.Content).plan as CardPlan.Deposit).expanded
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN imported loan in days is saved with a new name EXPECT it saved with terms plan and goal unchanged`() = runTest(dispatcher) {
+        // Prepare
+        val terms = LoanTerms(FixedDecimal.parse("14"), LocalDate(2024, 10, 31), 1800, PeriodUnit.DAY, true, 1, PeriodUnit.MONTH)
+        val id = accounts.create(depositInput.copy(name = "Кредит", type = AccountType.LOAN, startBalanceMinor = -185_000_000, loanTerms = terms))
+        val viewModel = viewModel(id)
+        val form = AccountForm.of(accounts.observeAccount(id).first()!!).copy(name = "Кредит 2")
+        val expected = Pair("Кредит 2", Triple(terms, null, null))
+
+        // Do
+        viewModel.save(form)
+        advanceUntilIdle()
+        val after = accounts.observeAccount(id).first()!!
+        val actual = Pair(after.name, Triple(after.loanTerms, after.loanPlan, after.goal))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN loan with a stored plan and payment day 31 is saved with a new name EXPECT terms and plan unchanged and planning not written`() =
+        runTest(dispatcher) {
+            // Prepare
+            val terms = LoanTerms(FixedDecimal.parse("14"), LocalDate(2024, 10, 31), 60, PeriodUnit.MONTH, false, null, null)
+            val plan = LoanPlan(300_000_000, LoanPaymentKind.ANNUITY, 6_430_000)
+            val id = accounts.create(depositInput.copy(name = "Кредит", type = AccountType.LOAN, startBalanceMinor = -185_000_000, loanTerms = terms))
+            accounts.updatePlanning(id, null, plan)
+            var planningWrites = 0
+            val counting = object : AccountRepository by accounts {
+                override suspend fun updatePlanning(id: AccountId, goal: AccountGoal?, loanPlan: LoanPlan?) {
+                    planningWrites++
+                    accounts.updatePlanning(id, goal, loanPlan)
+                }
+            }
+            val viewModel = viewModel(id, repo = counting)
+            val form = AccountForm.of(accounts.observeAccount(id).first()!!).copy(name = "Кредит 2")
+            val expected = Triple("Кредит 2", terms to plan, 0)
+
+            // Do
+            viewModel.save(form)
+            advanceUntilIdle()
+            val after = accounts.observeAccount(id).first()!!
+            val actual = Triple(after.name, after.loanTerms to after.loanPlan, planningWrites)
+
+            // Check
+            assertEquals(expected, actual)
+        }
 }

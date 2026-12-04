@@ -2,6 +2,7 @@ package app.moneta.sync.client.store
 
 import app.moneta.core.database.LocalStateKeys
 import app.moneta.core.database.SyncQueries
+import app.moneta.sync.client.engine.FieldRevisions
 
 /** Device-local sync settings in `local_state`: not synced and not part of a backup. */
 internal class SyncLocal(private val q: SyncQueries) {
@@ -44,6 +45,9 @@ internal class SyncLocal(private val q: SyncQueries) {
     var pullScope: String?
         get() = get(PULL_SCOPE)
         set(value) = set(PULL_SCOPE, value)
+    var appliedFieldsRevision: Int
+        get() = get(FIELDS_REVISION)?.toIntOrNull() ?: if (familyId == null) FieldRevisions.CURRENT else 0
+        set(value) = set(FIELDS_REVISION, value.toString())
     var familyJson: String?
         get() = get(FAMILY_JSON)
         set(value) = set(FAMILY_JSON, value)
@@ -53,7 +57,7 @@ internal class SyncLocal(private val q: SyncQueries) {
 
     /** Forgets the family; the server address stays for the next join. */
     fun clearFamily() {
-        listOf(FAMILY_ID, DEVICE_ID, MEMBER_ID, ROLE, CURSOR, RATES_CURSOR, STATE, LAST_SYNC_AT, FAMILY_JSON, PULL_SCOPE).forEach { set(it, null) }
+        listOf(FAMILY_ID, DEVICE_ID, MEMBER_ID, ROLE, CURSOR, RATES_CURSOR, STATE, LAST_SYNC_AT, FAMILY_JSON, PULL_SCOPE, FIELDS_REVISION).forEach { set(it, null) }
     }
 
     companion object {
@@ -69,5 +73,6 @@ internal class SyncLocal(private val q: SyncQueries) {
         const val LAST_SYNC_AT = "sync.last_sync_at"
         const val FAMILY_JSON = "sync.family"
         const val PULL_SCOPE = "sync.pull_scope"
+        const val FIELDS_REVISION = "sync.fieldsRevision"
     }
 }

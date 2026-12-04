@@ -8,6 +8,11 @@ import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.account.LoanTerms
+import app.moneta.core.model.money.FixedDecimal
+import app.moneta.feature.operations.recurring.logic.RecurringFormState
+import app.moneta.feature.operations.recurring.logic.RuleKind
+import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
@@ -172,6 +177,32 @@ class RecurringViewModelsTest {
         // Do
         advanceUntilIdle()
         val actual = (viewModel.state.value as RecurringListState.Ready).list.active.map { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN opened for a loan account EXPECT transfer from the budget account prefilled with the next schedule payment`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val terms = LoanTerms(FixedDecimal.parse("12"), LocalDate(2026, 11, 20), 12, PeriodUnit.MONTH, false, null, null)
+        val loan = accounts.create(AccountInput("Loan", AccountType.LOAN, AMD, false, false, -120_000_000, LocalDate(2026, 11, 20), terms))
+        val viewModel = formViewModel(RecurringFormRoute(loanAccountId = loan.value.toString()))
+        backgroundScope.launch { viewModel.state.collect {} }
+        val payment = AmountExpression.ofMinor(10_661_855, 2)
+        val expected = RecurringFormState.new(LocalDate(2026, 12, 20), card).copy(
+            kind = RuleKind.Transfer,
+            toAccountId = loan,
+            amount = payment,
+            toAmount = payment,
+            comment = "Loan",
+            monthDay = 20,
+        )
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as RecurringFormUiState.Ready).form
 
         // Check
         assertEquals(expected, actual)

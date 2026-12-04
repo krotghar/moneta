@@ -62,6 +62,8 @@ data class Account(
     val paymentSystem: PaymentSystem? = null,
     /** Counted in the savings reserve; read only for accounts outside the budget. */
     val countInSavings: Boolean = true,
+    val goal: AccountGoal? = null,
+    val loanPlan: LoanPlan? = null,
 )
 
 fun AccountType.countsInSavingsByDefault(): Boolean = this != AccountType.LOAN

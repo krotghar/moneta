@@ -6,9 +6,12 @@ import app.moneta.core.database.repository.SqlAccountRepository
 import app.moneta.core.database.repository.SqlOperationRepository
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountBalance
+import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.account.LoanPaymentKind
+import app.moneta.core.model.account.LoanPlan
 import app.moneta.core.model.account.PaymentSystem
 import app.moneta.core.model.account.LoanTerms
 import app.moneta.core.model.common.AuthorId
@@ -89,6 +92,10 @@ private val deposit = AccountInput(
     ),
 )
 private val loan = deposit.copy(name = "Loan", type = AccountType.LOAN)
+private val goal = AccountGoal(2_000_000, LocalDate(2027, 6, 1))
+private val goalWithoutDate = AccountGoal(3_000_000, null)
+private val loanPlan = LoanPlan(5_000_000, LoanPaymentKind.DIFFERENTIATED, 120_000)
+private val loanPlanWithoutPayment = LoanPlan(4_000_000, LoanPaymentKind.ANNUITY, null)
 private val walletRef = ExternalRef(ExternalSource.ZENMONEY, "zm-account-1")
 
 class AccountRepositoryTest {
@@ -520,5 +527,115 @@ class AccountRepositoryTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account created EXPECT no goal and no loan plan`() = runTest(dispatcher) {
+        // Prepare
+        val expected = Pair<AccountGoal?, LoanPlan?>(null, null)
+
+        // Do
+        val id = repository.create(loan)
+        val account = repository.observeAccount(id).first()
+        val actual = Pair(account?.goal, account?.loanPlan)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN planning set EXPECT goal and loan plan observed`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(loan)
+        val expected = Pair<AccountGoal?, LoanPlan?>(goal, loanPlan)
+
+        // Do
+        repository.updatePlanning(id, goal, loanPlan)
+        val account = repository.observeAccount(id).first()
+        val actual = Pair(account?.goal, account?.loanPlan)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN goal without date and plan without payment set EXPECT them observed as is`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(loan)
+        val expected = Pair<AccountGoal?, LoanPlan?>(goalWithoutDate, loanPlanWithoutPayment)
+
+        // Do
+        repository.updatePlanning(id, goalWithoutDate, loanPlanWithoutPayment)
+        val account = repository.observeAccount(id).first()
+        val actual = Pair(account?.goal, account?.loanPlan)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN planning cleared EXPECT goal and loan plan erased`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(loan)
+        repository.updatePlanning(id, goal, loanPlan)
+        val expected = Pair<AccountGoal?, LoanPlan?>(null, null)
+
+        // Do
+        repository.updatePlanning(id, null, null)
+        val account = repository.observeAccount(id).first()
+        val actual = Pair(account?.goal, account?.loanPlan)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account updated by input EXPECT goal and loan plan kept`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(loan)
+        repository.updatePlanning(id, goal, loanPlan)
+        val expected = Pair<AccountGoal?, LoanPlan?>(goal, loanPlan)
+
+        // Do
+        repository.update(id, loan.copy(name = "Renamed loan"))
+        val account = repository.observeAccount(id).first()
+        val actual = Pair(account?.goal, account?.loanPlan)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN planning updated EXPECT update logged and time moved`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(loan)
+        currentTime = T2
+        val key = accountUuid1.toString()
+        val expected = Pair(
+            T2,
+            listOf(
+                Change_log(1, "ACCOUNT", key, "CREATE", T1.toEpochMilliseconds(), 0),
+                Change_log(2, "ACCOUNT", key, "UPDATE", T2.toEpochMilliseconds(), 0),
+            ),
+        )
+
+        // Do
+        repository.updatePlanning(id, goal, null)
+        val actual = Pair(repository.observeAccount(id).first()?.meta?.updatedAt, database.changeLogQueries.selectAll().executeAsList())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN planning set for missing account EXPECT not found`() = runTest(dispatcher) {
+        // Prepare
+        val missing = AccountId(accountUuid2)
+
+        // Do
+        val actual = runCatching { repository.updatePlanning(missing, goal, null) }.exceptionOrNull()
+
+        // Check
+        assertEquals(true, actual is DomainException.NotFound)
     }
 }

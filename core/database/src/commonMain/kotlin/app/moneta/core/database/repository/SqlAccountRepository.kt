@@ -12,8 +12,10 @@ import app.moneta.core.database.internal.toDbDate
 import app.moneta.core.database.internal.toUuid
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountBalance
+import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.account.LoanPlan
 import app.moneta.core.model.account.PaymentSystem
 import app.moneta.core.model.account.countsInSavingsByDefault
 import app.moneta.core.model.common.DomainException
@@ -81,6 +83,11 @@ internal class SqlAccountRepository(
                     rate_bank = null,
                     payment_system = null,
                     count_in_savings = input.type.countsInSavingsByDefault().toDb(),
+                    goal_amount = null,
+                    goal_date = null,
+                    loan_amount = null,
+                    loan_payment_kind = null,
+                    loan_payment = null,
                 ),
             )
             logChange(EntityType.ACCOUNT, id.toString(), ChangeType.CREATE)
@@ -132,6 +139,23 @@ internal class SqlAccountRepository(
         writer.write {
             database.requireAccount(key)
             queries.updateCountInSavings(countInSavings.toDb(), now, key)
+            logChange(EntityType.ACCOUNT, key, ChangeType.UPDATE)
+        }
+    }
+
+    override suspend fun updatePlanning(id: AccountId, goal: AccountGoal?, loanPlan: LoanPlan?) {
+        val key = id.value.toString()
+        writer.write {
+            database.requireAccount(key)
+            queries.updatePlanning(
+                goalAmount = goal?.amountMinor,
+                goalDate = goal?.date?.toDbDate(),
+                loanAmount = loanPlan?.principalMinor,
+                loanPaymentKind = loanPlan?.kind?.name,
+                loanPayment = loanPlan?.manualPaymentMinor,
+                updatedAt = now,
+                id = key,
+            )
             logChange(EntityType.ACCOUNT, key, ChangeType.UPDATE)
         }
     }

@@ -10,6 +10,7 @@ import androidx.navigation.NavHostController
 import app.moneta.core.navigation.CurrencyCalculatorRoute
 import app.moneta.core.navigation.DebtEntryRoute
 import app.moneta.core.navigation.ImportRoute
+import app.moneta.core.navigation.LoanScheduleRoute
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.RecurringFormRoute
 
@@ -21,6 +22,7 @@ private val barlessRoutes = listOf(
     ImportRoute::class,
     CurrencyCalculatorRoute::class,
     RecurringFormRoute::class,
+    LoanScheduleRoute::class,
 )
 
 /**

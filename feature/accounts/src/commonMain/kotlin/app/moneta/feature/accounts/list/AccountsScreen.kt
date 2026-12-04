@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import app.moneta.core.designsystem.component.AccountGoalStrip
 import app.moneta.core.designsystem.component.AccountRow
 import app.moneta.core.designsystem.component.Amount
 import app.moneta.core.designsystem.component.AmountKind
@@ -198,6 +199,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.rows(items: List<Acco
             onClick = { onOpen(item.id) },
             convertedBalance = item.converted,
             budgetLabel = if (item.offBudgetLabel) OFF_BUDGET_LABEL else null,
+            goal = item.goal?.let { strip -> { AccountGoalStrip(strip.fraction, strip.caption) } },
         )
     }
 }

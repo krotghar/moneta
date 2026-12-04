@@ -92,6 +92,10 @@ private val loanTermsNone = arrayOf(
     "termsPayoffUnit" to JsonNull,
 )
 
+private val goalNone = arrayOf("goalAmount" to JsonNull, "goalDate" to JsonNull)
+private val loanPlanNone = arrayOf("loanAmount" to JsonNull, "loanPaymentKind" to JsonNull, "loanPayment" to JsonNull)
+private val planningNone = arrayOf(*goalNone, *loanPlanNone)
+
 class EntitySchemaTest {
 
     @Test
@@ -901,6 +905,157 @@ class EntitySchemaTest {
 
         // Do
         val actual = payee.validate(UUID_1, values)?.reason
+
+        // Check
+        assertEquals(RejectReason.INVALID_VALUE, actual)
+    }
+
+    @Test
+    fun `WHEN account comes without goal and loan plan fields EXPECT no error`() {
+        // Prepare
+        val values = fields("name" to JsonPrimitive("Card"))
+
+        // Do
+        val actual = account.validate(UUID_1, values)
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN account has complete goal and loan plan EXPECT no error`() {
+        // Prepare
+        val values = fields(
+            "goalAmount" to JsonPrimitive(900_000L), "goalDate" to JsonPrimitive("2030-05-17"),
+            "loanAmount" to JsonPrimitive(5_000_000L), "loanPaymentKind" to JsonPrimitive("DIFFERENTIATED"),
+            "loanPayment" to JsonPrimitive(120_000L),
+        )
+
+        // Do
+        val actual = account.validate(UUID_1, values)
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN account has goal without date and plan without payment EXPECT no error`() {
+        // Prepare
+        val values = fields(
+            "goalAmount" to JsonPrimitive(900_000L), "goalDate" to JsonNull,
+            "loanAmount" to JsonPrimitive(5_000_000L), "loanPaymentKind" to JsonPrimitive("ANNUITY"), "loanPayment" to JsonNull,
+        )
+
+        // Do
+        val actual = account.validate(UUID_1, values)
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN account has all planning fields null EXPECT no error`() {
+        // Prepare
+        val values = fields(*planningNone)
+
+        // Do
+        val actual = account.validate(UUID_1, values)
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN goal date comes without amount EXPECT INVALID_VALUE`() {
+        // Prepare
+        val values = fields("goalAmount" to JsonNull, "goalDate" to JsonPrimitive("2030-05-17"))
+
+        // Do
+        val actual = account.validate(UUID_1, values)?.reason
+
+        // Check
+        assertEquals(RejectReason.INVALID_VALUE, actual)
+    }
+
+    @Test
+    fun `WHEN only goal amount is sent EXPECT INCOMPLETE_GROUP`() {
+        // Prepare
+        val values = fields("goalAmount" to JsonPrimitive(900_000L))
+
+        // Do
+        val actual = account.validate(UUID_1, values)?.reason
+
+        // Check
+        assertEquals(RejectReason.INCOMPLETE_GROUP, actual)
+    }
+
+    @Test
+    fun `WHEN only loan amount is sent EXPECT INCOMPLETE_GROUP`() {
+        // Prepare
+        val values = fields("loanAmount" to JsonPrimitive(5_000_000L))
+
+        // Do
+        val actual = account.validate(UUID_1, values)?.reason
+
+        // Check
+        assertEquals(RejectReason.INCOMPLETE_GROUP, actual)
+    }
+
+    @Test
+    fun `WHEN payment kind comes without loan amount EXPECT INVALID_VALUE`() {
+        // Prepare
+        val values = fields("loanAmount" to JsonNull, "loanPaymentKind" to JsonPrimitive("ANNUITY"), "loanPayment" to JsonNull)
+
+        // Do
+        val actual = account.validate(UUID_1, values)?.reason
+
+        // Check
+        assertEquals(RejectReason.INVALID_VALUE, actual)
+    }
+
+    @Test
+    fun `WHEN loan amount comes without payment kind EXPECT INVALID_VALUE`() {
+        // Prepare
+        val values = fields("loanAmount" to JsonPrimitive(5_000_000L), "loanPaymentKind" to JsonNull, "loanPayment" to JsonNull)
+
+        // Do
+        val actual = account.validate(UUID_1, values)?.reason
+
+        // Check
+        assertEquals(RejectReason.INVALID_VALUE, actual)
+    }
+
+    @Test
+    fun `WHEN payment kind is unknown EXPECT INVALID_VALUE`() {
+        // Prepare
+        val values = fields("loanAmount" to JsonPrimitive(5_000_000L), "loanPaymentKind" to JsonPrimitive("BALLOON"), "loanPayment" to JsonNull)
+
+        // Do
+        val actual = account.validate(UUID_1, values)?.reason
+
+        // Check
+        assertEquals(RejectReason.INVALID_VALUE, actual)
+    }
+
+    @Test
+    fun `WHEN goal amount is not positive EXPECT INVALID_VALUE`() {
+        // Prepare
+        val values = fields("goalAmount" to JsonPrimitive(0L), "goalDate" to JsonNull)
+
+        // Do
+        val actual = account.validate(UUID_1, values)?.reason
+
+        // Check
+        assertEquals(RejectReason.INVALID_VALUE, actual)
+    }
+
+    @Test
+    fun `WHEN loan payment is not positive EXPECT INVALID_VALUE`() {
+        // Prepare
+        val values = fields("loanAmount" to JsonPrimitive(5_000_000L), "loanPaymentKind" to JsonPrimitive("ANNUITY"), "loanPayment" to JsonPrimitive(-1L))
+
+        // Do
+        val actual = account.validate(UUID_1, values)?.reason
 
         // Check
         assertEquals(RejectReason.INVALID_VALUE, actual)

@@ -76,6 +76,7 @@ internal object Rules {
 internal object Enums {
     val accountType = Rules.oneOf("CASH", "CARD", "BANK_ACCOUNT", "DEPOSIT", "LOAN")
     val paymentSystem = Rules.oneOf("VISA", "MASTERCARD")
+    val loanPaymentKind = Rules.oneOf("ANNUITY", "DIFFERENTIATED")
     val categoryKind = Rules.oneOf("EXPENSE", "INCOME", "BOTH")
     val conversionSource = Rules.oneOf("BANK_CARD", "BANK_NONCASH", "CBA", "MARKET", "MANUAL", "IMPORT")
     val externalSource = Rules.oneOf("ZENMONEY")

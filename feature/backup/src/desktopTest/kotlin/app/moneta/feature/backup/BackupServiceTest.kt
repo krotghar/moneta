@@ -8,6 +8,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.budget.AllocationChange
@@ -236,6 +237,24 @@ class BackupServiceTest {
 
         // Do
         val actual = serviceV1.export(ExportTarget.Directory(out.absolutePath)).fileName
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN backup with account goal restored EXPECT goal kept`() = runTest(dispatcher) {
+        // Prepare
+        seed(appV1)
+        val accounts = appV1.koin.get<AccountRepository>()
+        accounts.updatePlanning(accounts.observeAccounts().first().first().id, AccountGoal(900_000, LocalDate(2027, 5, 1)), null)
+        val expected = accounts.observeAccounts().first()
+        val file = exportedFile(serviceV1)
+        mutate(appV1)
+
+        // Do
+        serviceV1.restore(serviceV1.prepareRestore(RestoreSource(file.absolutePath)))
+        val actual = accounts.observeAccounts().first()
 
         // Check
         assertEquals(expected, actual)

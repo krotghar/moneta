@@ -363,3 +363,37 @@ class MigrationFromSchema4Test {
         assertEquals(expected, actual)
     }
 }
+
+class MigrationFromSchema5Test {
+    private val file: File = Files.createTempFile("schema5", ".db").toFile().also { copy ->
+        File("src/commonMain/sqldelight/databases/5.db").copyTo(copy, overwrite = true)
+    }
+    private val driver = JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}", Properties().apply { put("foreign_keys", "true") })
+    private val database = MonetaDatabase(driver)
+
+    @AfterTest
+    fun tearDown() {
+        driver.close()
+        file.delete()
+    }
+
+    @Test
+    fun `WHEN schema 5 migrated EXPECT account kept without goal and loan plan`() {
+        // Prepare
+        driver.execute(
+            null,
+            "INSERT INTO account (id, name, type, currency, in_budget, archived, start_balance, start_date, created_at, " +
+                "updated_at, author_id) VALUES ('$accountUuid', 'Card', 'CARD', 'AMD', 1, 0, 0, 20260101, 1, 1, '${authorId.value}')",
+            0,
+        )
+        MonetaDatabase.Schema.migrate(driver, 5, MonetaDatabase.Schema.version)
+        val expected = listOf<Any?>(null, null, null, null, null)
+
+        // Do
+        val row = database.accountQueries.selectById(accountUuid.toString()).executeAsOne()
+        val actual = listOf<Any?>(row.goal_amount, row.goal_date, row.loan_amount, row.loan_payment_kind, row.loan_payment)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

@@ -23,6 +23,7 @@ import app.moneta.feature.accounts.archivedCashAmd
 import app.moneta.feature.accounts.cardUsd
 import app.moneta.feature.accounts.cashAmd
 import app.moneta.feature.accounts.depositAmdOffBudget
+import app.moneta.core.model.account.AccountGoal
 import app.moneta.feature.accounts.today
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +48,7 @@ private val cardItem = AccountItem(
     cardUsd.id, "Карта USD", "Карта · USD", "credit_card", Money(10_000, USD), Money(4_000_000, AMD), false,
 )
 private val depositItem = AccountItem(
-    depositAmdOffBudget.id, "Накопительный", "Вклад · 9 %", "savings", Money(200_000, AMD), null, true,
+    depositAmdOffBudget.id, "Накопительный", "Вклад · AMD · 9 %", "savings", Money(200_000, AMD), null, true,
 )
 private val archivedItem = AccountItem(
     archivedCashAmd.id, "Старый кошелёк", "Наличные · AMD", "payments", Money(99_900, AMD), null, false,
@@ -251,6 +252,20 @@ class AccountsSummaryTest {
 
         // Do
         val actual = AccountsSummaryBuilder.compute(emptyList(), emptyMap(), AMD, rates, today, listOf(dollarDebtor)).debts?.owedToMe
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account has a goal EXPECT strip with percent of the goal and amount without currency`() = runTest {
+        // Prepare
+        val withGoal = depositAmdOffBudget.copy(goal = AccountGoal(300_000, null))
+        val expected = GoalStripUi(0.67f, "67\u00A0% из 3\u2009\u2060000")
+
+        // Do
+        val summary = AccountsSummaryBuilder.compute(listOf(withGoal), balances, AMD, converter.table(setOf(USD), today), today)
+        val actual = summary.offBudget.items.single().goal
 
         // Check
         assertEquals(expected, actual)

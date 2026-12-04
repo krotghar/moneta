@@ -22,6 +22,7 @@ private val operation = EntitySchemas.of(EntityType.OPERATION)
 private val allocation = EntitySchemas.of(EntityType.BUDGET_ALLOCATION)
 private val recurring = EntitySchemas.of(EntityType.RECURRING_OPERATION)
 private val payee = EntitySchemas.of(EntityType.PAYEE)
+private val account = EntitySchemas.of(EntityType.ACCOUNT)
 
 private val recurrenceFields = listOf("startDate", "endDate", "intervalUnit", "intervalStep", "weekdays", "monthDay", "occurrenceCount")
 
@@ -497,6 +498,26 @@ class RecordMergeTest {
         // Do
         val merged = RecordMerge.merge(stored, stored.copy(fields = transfer), operation).record.fields
         val actual = listOf(merged.getValue("kind").v, merged.getValue("outcomeAmount").v, merged.getValue("incomeAmount").v)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account goal is edited by both sides EXPECT the goal from the later side whole`() {
+        // Prepare
+        val stored = SyncRecord(
+            EntityType.ACCOUNT, ID,
+            mapOf("goalAmount" to FieldValue(JsonPrimitive(100L), t1), "goalDate" to FieldValue(JsonPrimitive("2030-01-01"), t3)),
+            1, "a",
+        )
+        val incoming = stored.copy(
+            fields = mapOf("goalAmount" to FieldValue(JsonPrimitive(200L), t2), "goalDate" to FieldValue(JsonNull, t2)),
+        )
+        val expected = stored.fields
+
+        // Do
+        val actual = RecordMerge.merge(stored, incoming, account).record.fields
 
         // Check
         assertEquals(expected, actual)

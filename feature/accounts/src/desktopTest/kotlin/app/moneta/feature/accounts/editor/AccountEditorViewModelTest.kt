@@ -19,6 +19,7 @@ import app.moneta.feature.accounts.logic.toInput
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -66,7 +67,7 @@ class AccountEditorViewModelTest {
     private val application = koinApplication { modules(databaseModule(platform)) }
     private val accounts = application.koin.get<AccountRepository>()
     private val settings = application.koin.get<SettingsRepository>()
-    private fun viewModel() = AccountEditorViewModel(accounts, settings, fixedClock)
+    private fun viewModel() = AccountEditorViewModel(accounts, settings) { flowOf(yerevanToday) }
 
     @BeforeTest
     fun setUp() {
@@ -95,6 +96,7 @@ class AccountEditorViewModelTest {
                 archived = false,
                 loanTerms = null,
             ),
+            yerevanToday,
         )
 
         // Do

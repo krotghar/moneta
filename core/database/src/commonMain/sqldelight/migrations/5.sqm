@@ -1,0 +1,5 @@
+ALTER TABLE account ADD COLUMN goal_amount INTEGER;
+ALTER TABLE account ADD COLUMN goal_date INTEGER;
+ALTER TABLE account ADD COLUMN loan_amount INTEGER;
+ALTER TABLE account ADD COLUMN loan_payment_kind TEXT;
+ALTER TABLE account ADD COLUMN loan_payment INTEGER;
