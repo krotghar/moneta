@@ -62,6 +62,15 @@ class BudgetService(
             }
         }
 
+    /** Health of the current calendar month; follows the day change, every edit and sync. One-shot read: `.first()`. */
+    fun observeHealth(): Flow<BudgetHealth> =
+        today.observeToday()
+            .map { YearMonth(it.year, it.month) }
+            .distinctUntilChanged()
+            .flatMapLatest { observeMonth(it) }
+            .map { it.toHealth() }
+            .distinctUntilChanged()
+
     private fun observeConfigured(mainCurrency: CurrencyCode, startMonth: YearMonth, month: YearMonth): Flow<BudgetSnapshot> {
         val accountsFlow = accounts.observeAccounts(includeArchived = true)
         val ratesFlow = accountsFlow
