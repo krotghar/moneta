@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.repository.AccountRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -12,22 +13,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.datetime.YearMonth
 
 /**
  * Watches what the widgets show while the app process is alive and redraws them after a change: an edit, a sync pull,
- * a day or month change. One subscription to the month snapshot gives both widgets' keys. The first value is skipped:
- * the widget has drawn it already; after a failure the flow is subscribed again.
+ * a day or month change. One subscription to the month snapshot gives both budget widgets' keys, next to the budget
+ * accounts. The first value is skipped: the widget has drawn it already; after a failure the flow is subscribed again.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-internal class WidgetRefreshObserver(context: Context, budget: BudgetService, today: TodaySource) {
+internal class WidgetRefreshObserver(context: Context, budget: BudgetService, today: TodaySource, accounts: AccountRepository) {
     private val appContext = context.applicationContext
 
     // The observer is created eagerly with the app graph: nothing thrown by the budget flow may reach the process.
@@ -38,7 +39,10 @@ internal class WidgetRefreshObserver(context: Context, budget: BudgetService, to
             var first = true
             today.observeToday()
                 .flatMapLatest { day ->
-                    budget.observeMonth(YearMonth(day.year, day.month)).map { widgetDataKeyOf(it, day) }
+                    combine(
+                        budget.observeMonth(YearMonth(day.year, day.month)),
+                        combine(accounts.observeAccounts(includeArchived = false), accounts.observeBalances(asOf = day), ::accountLinesOf),
+                    ) { snapshot, lines -> widgetDataKeyOf(snapshot, day, lines) }
                 }
                 .distinctUntilChanged()
                 .retryWhen { cause, attempt ->

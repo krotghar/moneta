@@ -156,17 +156,17 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
         if (stacks.selected != settingsTab) stacks.onTabTap(settingsTab) else navigator.navigateTo(SyncRoute)
     }
 
-    // An app shortcut opens a new operation of its kind over the «Операции» feed, whatever was open before. The inbox
-    // belongs to the activity: a shortcut clears the task, and the finishing activity must not take the new one's entry.
-    val pendingEntry by (quickEntries?.pending ?: remember { MutableStateFlow<QuickEntryKind?>(null) }).collectAsState()
+    // An app shortcut or the «Счёт» widget opens a new operation of its kind over the «Операции» feed, whatever was open
+    // before. The inbox belongs to the activity: a shortcut clears the task, and the finishing activity must not take the new one's entry.
+    val pendingEntry by (quickEntries?.pending ?: remember { MutableStateFlow<QuickEntry?>(null) }).collectAsState()
     LaunchedEffect(pendingEntry, stacks.selected) {
-        val kind = pendingEntry ?: return@LaunchedEffect
+        val entry = pendingEntry ?: return@LaunchedEffect
         // A tab composed for the first time has no graph until the next frame: switch now, open the entry then.
         val onFirstTab = stacks.selected == FIRST_TAB
         stacks.onTabTap(FIRST_TAB)
         if (!onFirstTab) return@LaunchedEffect
         quickEntries?.consume()
-        navigators[FIRST_TAB].navigateTo(OperationEditorRoute(prefillKind = kind.name))
+        navigators[FIRST_TAB].navigateTo(OperationEditorRoute(prefillKind = entry.kind.name, prefillAccountId = entry.accountId))
     }
 
     // A home-screen widget opens «Темп месяца» in «Аналитика» or the budget of the current month, as a shortcut does.

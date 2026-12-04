@@ -4,5 +4,7 @@
     <string name="widget_pace_description">Сколько осталось и сколько можно тратить в день</string>
     <string name="widget_free_name">Свободно</string>
     <string name="widget_free_description">Нераспределённые деньги текущего месяца</string>
+    <string name="widget_account_name">Счёт</string>
+    <string name="widget_account_description">Баланс счёта и новый расход в одно касание</string>
     <string name="widget_amounts_hidden">суммы скрыты</string>
 </resources>

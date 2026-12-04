@@ -73,6 +73,7 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
+import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
@@ -101,9 +102,14 @@ private val LANDSCAPE_MAX_HEIGHT = 480.dp
 private val LANDSCAPE_KEYPAD_WIDTH = 340.dp
 
 @Composable
-internal fun EntryRoute(navigator: Navigator, operationId: String?, startKind: EntryKind? = null) {
-    val target = remember(operationId, startKind) {
-        operationId?.let { EntryTarget.Edit(OperationId(Uuid.parse(it))) } ?: startKind?.let(EntryTarget::NewOfKind) ?: EntryTarget.New
+internal fun EntryRoute(
+    navigator: Navigator,
+    operationId: String?,
+    startKind: EntryKind? = null,
+    startAccount: AccountId? = null,
+) {
+    val target = remember(operationId, startKind, startAccount) {
+        operationId?.let { EntryTarget.Edit(OperationId(Uuid.parse(it))) } ?: startKind?.let { EntryTarget.NewOfKind(it, startAccount) } ?: EntryTarget.New
     }
     EntryScreen(navigator, target)
 }

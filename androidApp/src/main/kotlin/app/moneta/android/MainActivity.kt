@@ -11,7 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.remember
 import app.moneta.app.App
 import app.moneta.app.navigation.QuickEntryInbox
-import app.moneta.app.navigation.QuickEntryKind
+import app.moneta.app.navigation.quickEntryOf
 import app.moneta.app.navigation.ScreenEntry
 import app.moneta.app.navigation.ScreenEntryInbox
 import app.moneta.core.database.AndroidDatabasePlatform
@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
         when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString?.let(::parseJoinLink)?.let(joinLinks::offer)
             WidgetIntents.ACTION_NEW_OPERATION ->
-                QuickEntryKind.of(intent.getStringExtra(WidgetIntents.EXTRA_KIND))?.let(quickEntries::offer)
+                quickEntryOf(intent.getStringExtra(WidgetIntents.EXTRA_KIND), intent.getStringExtra(WidgetIntents.EXTRA_ACCOUNT_ID))?.let(quickEntries::offer)
             WidgetIntents.ACTION_OPEN_SCREEN ->
                 ScreenEntry.of(intent.getStringExtra(WidgetIntents.EXTRA_SCREEN))?.let(screenEntries::offer)
         }

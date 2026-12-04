@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols Rounded «credit_card» from the design system font; tinted by Glance. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M22 6L22 18Q22 18.825 21.413 19.413Q20.825 20 20 20L4 20Q3.175 20 2.588 19.413Q2 18.825 2 18L2 6Q2 5.175 2.588 4.588Q3.175 4 4 4L20 4Q20.825 4 21.413 4.588Q22 5.175 22 6ZM4 8L20 8L20 6Q20 6 20 6Q20 6 20 6L4 6Q4 6 4 6Q4 6 4 6ZM4 12L4 18Q4 18 4 18Q4 18 4 18L20 18Q20 18 20 18Q20 18 20 18L20 12ZM4 18L4 18Q4 18 4 18Q4 18 4 18L4 6Q4 6 4 6Q4 6 4 6L4 6Q4 6 4 6Q4 6 4 6L4 18Q4 18 4 18Q4 18 4 18Z" />
+</vector>

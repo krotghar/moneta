@@ -30,8 +30,18 @@ class LaunchInbox<T : Any> {
     }
 }
 
-/** The app shortcut («Расход», «Доход», «Перевод») the app was opened with, waiting for the shell to open the entry. */
-typealias QuickEntryInbox = LaunchInbox<QuickEntryKind>
+/** A new operation from outside the app: the shortcut kind and, from the «Счёт» widget, its account (UUID string). */
+data class QuickEntry(val kind: QuickEntryKind, val accountId: String? = null)
+
+/** The extras of a shortcut or a widget «+»; null when the kind is unknown. */
+fun quickEntryOf(kind: String?, accountId: String?): QuickEntry? =
+    QuickEntryKind.of(kind)?.let { QuickEntry(it, accountId) }
+
+/**
+ * The app shortcut («Расход», «Доход», «Перевод») or the widget «+» the app was opened with, waiting for the shell to
+ * open the entry.
+ */
+typealias QuickEntryInbox = LaunchInbox<QuickEntry>
 
 /** A screen a home-screen widget opens. */
 enum class ScreenEntry {

@@ -30,4 +30,17 @@ class QuickEntryKindTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN widget plus extras are read EXPECT the kind with the account and nothing for an unknown kind`() {
+        // Prepare
+        val extras = listOf("EXPENSE" to "id", "EXPENSE" to null, "x" to "id")
+        val expected = listOf(QuickEntry(QuickEntryKind.EXPENSE, "id"), QuickEntry(QuickEntryKind.EXPENSE, null), null)
+
+        // Do
+        val actual = extras.map { (kind, accountId) -> quickEntryOf(kind, accountId) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

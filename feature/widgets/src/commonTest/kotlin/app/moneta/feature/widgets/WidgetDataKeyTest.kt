@@ -4,6 +4,8 @@ import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.budget.BudgetSnapshot
 import app.moneta.core.budget.Envelope
 import app.moneta.core.budget.Figure
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
@@ -11,6 +13,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
@@ -21,6 +24,7 @@ private val noMoney = Figure(Money(0, AMD), emptyList())
 private val free45k = Figure(Money(45_000_00, AMD), emptyList())
 private val allocated = Figure(Money(300_000_00, AMD), emptyList())
 private val spentFigure = Figure(Money(-200_000_00, AMD), emptyList())
+private val card = AccountLine(AccountId(Uuid.parse("00000000-0000-0000-0000-0000000000a1")), "Карта", AccountType.CARD, Money(100_00, AMD))
 private val envelope = Envelope(food, noMoney, allocated, spentFigure, noMoney, noMoney)
 
 class WidgetDataKeyTest {
@@ -64,5 +68,44 @@ class WidgetDataKeyTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account lines are equal EXPECT equal keys`() {
+        // Prepare
+        val snapshot = BudgetSnapshot.NotConfigured(missingMainCurrency = true, missingStartMonth = true)
+
+        // Do
+        val first = widgetDataKeyOf(snapshot, today, listOf(card))
+        val second = widgetDataKeyOf(snapshot, today, listOf(card.copy()))
+
+        // Check
+        assertEquals(first, second)
+    }
+
+    @Test
+    fun `WHEN an account balance differs by one minor unit EXPECT different keys`() {
+        // Prepare
+        val snapshot = BudgetSnapshot.NotConfigured(missingMainCurrency = true, missingStartMonth = true)
+
+        // Do
+        val first = widgetDataKeyOf(snapshot, today, listOf(card))
+        val second = widgetDataKeyOf(snapshot, today, listOf(card.copy(balance = Money(100_01, AMD))))
+
+        // Check
+        assertNotEquals(first, second)
+    }
+
+    @Test
+    fun `WHEN an account is renamed EXPECT different keys`() {
+        // Prepare
+        val snapshot = BudgetSnapshot.NotConfigured(missingMainCurrency = true, missingStartMonth = true)
+
+        // Do
+        val first = widgetDataKeyOf(snapshot, today, listOf(card))
+        val second = widgetDataKeyOf(snapshot, today, listOf(card.copy(name = "Зарплатная")))
+
+        // Check
+        assertNotEquals(first, second)
     }
 }
