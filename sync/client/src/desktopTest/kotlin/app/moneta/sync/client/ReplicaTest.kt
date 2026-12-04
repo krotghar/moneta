@@ -168,6 +168,26 @@ class ReplicaTest {
     }
 
     @Test
+    fun `WHEN server record has no reconciled field EXPECT operation applied as not reconciled`() = runBlocking {
+        // Prepare
+        val (_, operation) = syncedOperation("lunch")
+        val id = operation.value.toString()
+        val newId = "00000000-0000-0000-0000-00000000b002"
+        val server = tx { store.shadow(EntityType.OPERATION, id)!! } - "reconciled"
+
+        // Do
+        tx {
+            store.addInbox(listOf(SyncRecord(EntityType.OPERATION, newId, server, T0, AUTHOR, revision = 1)))
+            replica.applyInbox(AUTHOR, T0)
+        }
+
+        // Check
+        val expected = false
+        val actual = client.operations.observeOperation(OperationId(kotlin.uuid.Uuid.parse(newId))).first()?.reconciled
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN record applied from server EXPECT no local change captured afterwards`() = runBlocking {
         // Prepare
         val (_, operation) = syncedOperation("lunch")

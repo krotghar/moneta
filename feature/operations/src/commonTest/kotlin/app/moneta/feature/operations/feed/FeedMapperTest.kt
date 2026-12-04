@@ -104,6 +104,19 @@ class FeedMapperTest {
     }
 
     @Test
+    fun `WHEN operation is reconciled EXPECT row marked reconciled`() {
+        // Prepare
+        val expected = true
+
+        // Do
+        val actual = FeedMapper.map(listOf(cafeExpense.copy(reconciled = true)), accounts, categories, payees, tags, AMD, noRates, today)
+            .single().rows.single().reconciled
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN expense without category EXPECT uncategorized title and placeholder avatar`() {
         // Prepare
         val expected = FeedRow(

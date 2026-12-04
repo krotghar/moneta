@@ -196,9 +196,9 @@ private fun operation() = EntitySchema(
     rules = formRules + mapOf(
         "date" to Rules.date, "comment" to Rules.text, "recurringOperationId" to Rules.uuid,
         "originalPayee" to Rules.text, "originalAmount" to Rules.positiveLong, "originalCurrency" to Rules.currency,
-        "conversionSource" to Enums.conversionSource, "tagIds" to Rules.sortedUuids,
+        "conversionSource" to Enums.conversionSource, "tagIds" to Rules.sortedUuids, "reconciled" to Rules.bool,
     ) + externalRules + deletedRule,
-    nonNull = setOf("kind", "date", "tagIds"),
+    nonNull = setOf("kind", "date", "tagIds", "reconciled"),
     requiredOnCreate = formFields + originalFields + "date",
     groups = listOf(originalGroup, externalGroup),
     shapeGroup = formFields + originalFields,

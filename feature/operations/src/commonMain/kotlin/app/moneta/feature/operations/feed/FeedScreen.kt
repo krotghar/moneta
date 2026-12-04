@@ -331,6 +331,7 @@ private fun FeedList(
                                 secondaryPrefix = row.secondaryPrefix,
                                 subtitleIcon = row.subtitleIcon,
                                 tags = row.tags,
+                                reconciled = row.reconciled,
                             )
                         }
                     }

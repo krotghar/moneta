@@ -397,3 +397,31 @@ class MigrationFromSchema5Test {
         assertEquals(expected, actual)
     }
 }
+
+class MigrationFromSchema6Test {
+    private val file: File = Files.createTempFile("schema6", ".db").toFile().also { copy ->
+        File("src/commonMain/sqldelight/databases/6.db").copyTo(copy, overwrite = true)
+    }
+    private val driver = JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}", Properties().apply { put("foreign_keys", "true") })
+    private val database = MonetaDatabase(driver)
+
+    @AfterTest
+    fun tearDown() {
+        driver.close()
+        file.delete()
+    }
+
+    @Test
+    fun `WHEN schema 6 migrated EXPECT old operation read as not reconciled`() {
+        // Prepare
+        schema1Rows.forEach { driver.execute(null, it, 0) }
+        MonetaDatabase.Schema.migrate(driver, 6, MonetaDatabase.Schema.version)
+        val expected = false
+
+        // Do
+        val actual = database.operationQueries.selectById(oldOperationUuid.toString()).executeAsOne().reconciled == 1L
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

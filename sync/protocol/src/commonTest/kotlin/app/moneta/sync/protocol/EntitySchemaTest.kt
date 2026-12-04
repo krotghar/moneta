@@ -463,6 +463,30 @@ class EntitySchemaTest {
     }
 
     @Test
+    fun `WHEN operation reconciled flag is boolean EXPECT no error`() {
+        // Prepare
+        val fields = fields("reconciled" to JsonPrimitive(true))
+
+        // Do
+        val actual = operation.validate(UUID_1, fields)
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN operation reconciled flag is null EXPECT INVALID_VALUE`() {
+        // Prepare
+        val expected = RejectReason.INVALID_VALUE
+
+        // Do
+        val actual = operation.validate(UUID_1, fields("reconciled" to JsonNull))?.reason
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a new record lacks a required field EXPECT validateNew reports it`() {
         // Prepare
         val expected = RejectReason.INVALID_VALUE

@@ -57,6 +57,7 @@ internal data class FeedRow(
     val secondary: Money?,
     val secondaryPrefix: String,
     val tags: List<TagLabel>,
+    val reconciled: Boolean = false,
 )
 
 /** Conversion by the rate of the operation date; `null` as a whole means that rates are not available. */
@@ -178,6 +179,7 @@ internal object FeedMapper {
                     secondary = if (details.original != null) money else context.converted(money, operation.date),
                     secondaryPrefix = if (details.original != null) "→" else "≈",
                     tags = tagLabels,
+                    reconciled = operation.reconciled,
                 )
             }
 
@@ -209,6 +211,7 @@ internal object FeedMapper {
                     secondary = if (details.original != null) money else context.converted(money, operation.date),
                     secondaryPrefix = if (details.original != null) "→" else "≈",
                     tags = tagLabels,
+                    reconciled = operation.reconciled,
                 )
             }
 
@@ -236,6 +239,7 @@ internal object FeedMapper {
                     secondary = toMoney.takeIf { crossCurrency },
                     secondaryPrefix = "→",
                     tags = tagLabels,
+                    reconciled = operation.reconciled,
                 )
             }
 
@@ -258,6 +262,7 @@ internal object FeedMapper {
                     secondary = null,
                     secondaryPrefix = "≈",
                     tags = tagLabels,
+                    reconciled = operation.reconciled,
                 )
             }
         }

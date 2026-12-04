@@ -171,6 +171,8 @@ internal object TagCodec : EntityCodec(EntityType.TAG) {
 }
 
 internal object OperationCodec : EntityCodec(EntityType.OPERATION) {
+    override val defaults = mapOf("reconciled" to JsonPrimitive(false))
+
     override fun protocolId(q: SyncQueries, localId: String) = localId
     override fun read(q: SyncQueries, id: String) =
         q.operationById(id).executeAsOneOrNull()?.let { encode(it, q.operationTags(it.id).executeAsList()) }
@@ -189,7 +191,7 @@ internal object OperationCodec : EntityCodec(EntityType.OPERATION) {
         "originalPayee" to V.str(r.original_payee), "originalAmount" to V.long(r.original_amount),
         "originalCurrency" to V.str(r.original_currency), "conversionSource" to V.str(r.conversion_source),
         "tagIds" to V.ids(tags), "externalSource" to V.str(r.external_source), "externalId" to V.str(r.external_id),
-        deleted(r.deleted_at),
+        "reconciled" to V.bool(r.reconciled), deleted(r.deleted_at),
     )
 
     override fun write(q: SyncQueries, id: String, fields: Fields, meta: RowMeta, newId: () -> String) {
@@ -203,6 +205,7 @@ internal object OperationCodec : EntityCodec(EntityType.OPERATION) {
             created_at = meta.createdAt, updated_at = meta.updatedAt, deleted_at = fields.long("deletedAt"),
             author_id = meta.authorId, original_amount = fields.long("originalAmount"),
             original_currency = fields.str("originalCurrency"), conversion_source = fields.str("conversionSource"),
+            reconciled = fields.bool("reconciled") ?: 0,
         )
         if (q.operationById(id).executeAsOneOrNull() == null) {
             q.insertOperationRow(row)
@@ -211,7 +214,7 @@ internal object OperationCodec : EntityCodec(EntityType.OPERATION) {
                 row.kind, row.date, row.outcome_account_id, row.outcome_amount, row.income_account_id, row.income_amount,
                 row.category_id, row.payee_id, row.comment, row.recurring_operation_id, row.original_payee,
                 row.external_source, row.external_id, row.created_at, row.updated_at, row.deleted_at, row.author_id,
-                row.original_amount, row.original_currency, row.conversion_source, row.id,
+                row.original_amount, row.original_currency, row.conversion_source, row.reconciled, row.id,
             )
         }
         q.deleteOperationTags(id)

@@ -32,6 +32,8 @@ data class Operation(
     val originalPayee: String?,
     val externalRef: ExternalRef?,
     val meta: RecordMeta,
+    /** Set by a statement reconciliation; cleared when the amount, date or account changes. */
+    val reconciled: Boolean = false,
 )
 
 data class NewOperation(

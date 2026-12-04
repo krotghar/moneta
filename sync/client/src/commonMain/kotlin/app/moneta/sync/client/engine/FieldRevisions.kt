@@ -10,6 +10,7 @@ internal object FieldRevisions {
         (EntityType.ACCOUNT to "loanAmount") to 1,
         (EntityType.ACCOUNT to "loanPaymentKind") to 1,
         (EntityType.ACCOUNT to "loanPayment") to 1,
+        (EntityType.OPERATION to "reconciled") to 2,
     )
 
     val CURRENT: Int = added.values.maxOrNull() ?: 0
