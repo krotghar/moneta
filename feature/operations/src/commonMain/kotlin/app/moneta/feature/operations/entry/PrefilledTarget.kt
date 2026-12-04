@@ -19,6 +19,12 @@ internal fun startKind(route: OperationEditorRoute): EntryKind? {
     }
 }
 
+/** The account a new operation of [startKind] starts on: [OperationEditorRoute.prefillAccountId], when it parses. */
+internal fun startAccount(route: OperationEditorRoute): AccountId? {
+    if (startKind(route) == null) return null
+    return runCatching { AccountId(Uuid.parse(route.prefillAccountId ?: return null)) }.getOrNull()
+}
+
 /** The target of a route in the prefill mode (`prefillAmountMinor` is set); `null` when its arguments do not parse. */
 internal fun prefilledTarget(route: OperationEditorRoute): EntryTarget.Prefilled? {
     val amount = route.prefillAmountMinor ?: return null

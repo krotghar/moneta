@@ -84,6 +84,18 @@ class WidgetFormatTest {
     }
 
     @Test
+    fun `WHEN whole units are off EXPECT minor units kept and six-per-em space`() {
+        // Prepare
+        val expected = "1\u2006\u2060240,15\u00A0$"
+
+        // Do
+        val actual = widgetAmount(Money(124_015, USD), hidden = false, wholeUnits = false)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN share is above zero but rounds to nothing EXPECT less than one percent`() {
         // Prepare
         val expected = "<1 %"

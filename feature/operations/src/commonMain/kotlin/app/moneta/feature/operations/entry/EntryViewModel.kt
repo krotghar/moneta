@@ -244,7 +244,9 @@ internal class EntryViewModel(
             return
         }
         if (editId == null) {
-            val account = EntryDefaults.defaultAccount(loaded.accounts, loaded.operations)
+            val wanted = (target as? EntryTarget.NewOfKind)?.accountId
+            val account = loaded.accounts.firstOrNull { it.id == wanted && !it.archived }
+                ?: EntryDefaults.defaultAccount(loaded.accounts, loaded.operations)
             val category = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, CategoryMode.Expense)
             draft.value = EntryDraft.empty(today(), account?.id, category)
             (target as? EntryTarget.NewOfKind)?.let { setKind(it.kind) }
