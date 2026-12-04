@@ -91,6 +91,14 @@ class UpdateController(
     @Volatile
     private var installerPending = false
 
+    // Failed checks count too: the server is not asked on every switch back to the app while it does not answer.
+    @Volatile
+    private var lastAttemptAt: Long? = null
+
+    // Until the start check is over, a return to the app does not check: the start check does.
+    @Volatile
+    private var started = false
+
     private sealed interface Fetched {
         data class Found(val info: UpdateInfo) : Fetched
 
@@ -99,20 +107,22 @@ class UpdateController(
         data class Error(val reason: UpdateFailure) : Fetched
     }
 
-    /** Automatic check at app start: the cached found version, then the network once a day; silent on errors. */
+    /** Automatic check at app start: the cached found version, then the network when due; silent on errors. */
     suspend fun checkOnStart() {
         if (!platform.supported) return
         val current = platform.currentVersionCode() ?: return
-        mutableLastCheckAt.value = store.lastCheckAt()
-        restoreFromCache(current)
-        val server = serverAddress.current()
-        if (server != null && UpdatePolicy.isCheckDue(nowMillis(), mutableLastCheckAt.value)) {
-            runCheck(server, current, auto = true)
+        try {
+            mutableLastCheckAt.value = store.lastCheckAt()
+            restoreFromCache(current)
+            val server = serverAddress.current()
+            if (server != null && isCheckDue()) runCheck(server, current, auto = true)
+            offerNudge()
+        } finally {
+            started = true
         }
-        offerNudge()
     }
 
-    /** Manual check: ignores the daily limit and shows errors. */
+    /** Manual check: ignores the 10-minute limit and shows errors. */
     suspend fun checkNow() {
         if (!platform.supported) return
         val current = platform.currentVersionCode() ?: return
@@ -195,8 +205,9 @@ class UpdateController(
         platform.openInstallPermissionSettings()
     }
 
-    /** Called on every return to the app: a granted permission continues the install. */
+    /** Called on every return to the app: an automatic check when due; a granted permission continues the install. */
     fun onResumed() {
+        if (started) scope.launch { checkOnReturn() }
         val current = state.value as? UpdateState.ReadyToInstall ?: return
         if (current.needsPermission) {
             if (mutableSheetVisible.value && platform.canInstall()) scope.launch { proceedInstall(current) }
@@ -213,6 +224,16 @@ class UpdateController(
     }
 
     private fun nowMillis(): Long = clock.now().toEpochMilliseconds()
+
+    private fun isCheckDue(): Boolean = UpdatePolicy.isCheckDue(nowMillis(), lastAttemptAt ?: mutableLastCheckAt.value)
+
+    private suspend fun checkOnReturn() {
+        val current = platform.currentVersionCode() ?: return
+        val server = serverAddress.current() ?: return
+        if (!isCheckDue()) return
+        runCheck(server, current, auto = true)
+        offerNudge()
+    }
 
     private fun commit(next: UpdateState) {
         mutableState.value = next
@@ -307,9 +328,13 @@ class UpdateController(
             // Over a version found earlier the state does not blink to «Проверяем…».
             val showChecking = canStartCheck(state.value)
             if (showChecking && !transition(UpdateState.Checking, ::canStartCheck)) return
+            val previousAttemptAt = lastAttemptAt
+            lastAttemptAt = nowMillis()
             val fetched = try {
                 fetch(server)
             } catch (e: CancellationException) {
+                // A check cancelled with the screen (a rotation at start) did not reach the server: the next one is due.
+                lastAttemptAt = previousAttemptAt
                 if (showChecking) transition(UpdateState.Idle) { it == UpdateState.Checking }
                 throw e
             }
