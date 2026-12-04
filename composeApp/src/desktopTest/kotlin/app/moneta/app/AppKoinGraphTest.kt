@@ -29,15 +29,19 @@ import app.moneta.core.rates.RatesHistoryLoader
 import app.moneta.core.rates.RatesRefresher
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.backup.settings.BackupViewModel
+import app.moneta.feature.backup.settings.ColorSourcePreference
 import app.moneta.feature.update.UpdateController
 import app.moneta.imports.zenmoney.ZenmoneyImporter
 import app.moneta.imports.zenmoney.ZenmoneyTokenStore
 import app.moneta.imports.zenmoney.di.zenmoneyModule
 import app.moneta.imports.zenmoney.rates.HistoricalRatesLoader
 import app.moneta.sync.client.di.syncModule
+import app.moneta.sync.client.engine.SyncEngine
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.koin.core.context.GlobalContext
+import org.koin.core.context.stopKoin
 import org.koin.dsl.koinApplication
 import java.io.File
 import java.util.Properties
@@ -138,6 +142,26 @@ class AppKoinGraphTest {
         )
         application.close()
         databaseFile.delete()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN app graph started for the process EXPECT global context serves sync engine and color preference`() {
+        // Prepare
+        val databaseFile = File.createTempFile("moneta-process-graph", ".db")
+        val expected = listOf(true, true)
+
+        // Do
+        startAppKoin(DesktopDatabasePlatform(databaseFile))
+        val actual = try {
+            val koin = GlobalContext.get()
+            listOf(koin.getOrNull<SyncEngine>() != null, koin.getOrNull<ColorSourcePreference>() != null)
+        } finally {
+            stopKoin()
+            databaseFile.delete()
+        }
 
         // Check
         assertEquals(expected, actual)

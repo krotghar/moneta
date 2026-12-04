@@ -39,11 +39,11 @@ class FreeWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Single
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val initial = freeFor(context, stampOf(context, id))
+        val initial = freeFor(stampOf(context, id))
         provideContent {
             val prefs = currentState<Preferences>()
             val stamp = prefs[REFRESH_STAMP] ?: 0L
-            val data by produceState(initial, stamp) { value = freeFor(context, stamp) }
+            val data by produceState(initial, stamp) { value = freeFor(stamp) }
             // Read here, not inside MonetaWidgetTheme: a new stamp must reach the palette even when the data is the same.
             MonetaWidgetTheme(widgetColors(context)) {
                 val hidden = prefs[HIDE_AMOUNTS] == true

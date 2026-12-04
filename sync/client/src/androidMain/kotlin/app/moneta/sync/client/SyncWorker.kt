@@ -9,47 +9,27 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import app.moneta.core.database.AndroidDatabasePlatform
-import app.moneta.core.database.MonetaDatabase
-import app.moneta.sync.client.api.KtorSyncApi
-import app.moneta.sync.client.api.syncHttpClient
 import app.moneta.sync.client.engine.SyncEngine
 import org.koin.core.context.GlobalContext
 import java.util.concurrent.TimeUnit
-import kotlin.time.Clock
 
 /**
- * Background sync (S3): every 15 minutes with network. While the app is open its Koin graph (started by the UI) is
- * used; otherwise the worker opens the database on its own for one cycle.
+ * Background sync (S3): every 15 minutes with network, over the engine of the process graph (started by the
+ * `Application`, also when the process was started for this worker).
  */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val shared = GlobalContext.getOrNull()?.getOrNull<SyncEngine>()
-        if (shared != null) {
-            shared.sync()
-            return Result.success()
+        val engine = GlobalContext.get().get<SyncEngine>()
+        engine.load()
+        engine.capture()
+        val result = engine.syncOnce()
+        // A failed cycle may still have applied the pull (the push failed). The widgets' database observer of a process
+        // started for this worker may take the pulled data for its first value and skip it.
+        if (result.received > 0 || !result.ok) {
+            applicationContext.sendBroadcast(Intent(ACTION_DATA_CHANGED).setPackage(applicationContext.packageName))
         }
-        val platform = AndroidDatabasePlatform(applicationContext)
-        val driver = platform.createDriver()
-        val http = syncHttpClient()
-        return try {
-            val engine = SyncEngine(
-                MonetaDatabase(driver), driver, KtorSyncApi(http), AndroidSyncTokenStore(applicationContext),
-                Clock.System, platform.dispatcher,
-            )
-            engine.load()
-            engine.capture()
-            val result = engine.syncOnce()
-            // A failed cycle may still have applied the pull (the push failed).
-            if (result.received > 0 || !result.ok) {
-                applicationContext.sendBroadcast(Intent(ACTION_DATA_CHANGED).setPackage(applicationContext.packageName))
-            }
-            Result.success()
-        } finally {
-            http.close()
-            driver.close()
-        }
+        return Result.success()
     }
 
     companion object {

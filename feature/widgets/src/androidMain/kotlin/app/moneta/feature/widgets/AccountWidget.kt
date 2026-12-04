@@ -49,11 +49,11 @@ class AccountWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(DpSize(180.dp, 40.dp), DpSize(ACCOUNT_WIDE_MIN_WIDTH, 40.dp)))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val initial = accountsFor(context, stampOf(context, id))
+        val initial = accountsFor(stampOf(context, id))
         provideContent {
             val prefs = currentState<Preferences>()
             val stamp = prefs[REFRESH_STAMP] ?: 0L
-            val lines by produceState(initial, stamp) { value = accountsFor(context, stamp) }
+            val lines by produceState(initial, stamp) { value = accountsFor(stamp) }
             // Read here, not inside MonetaWidgetTheme: a new stamp must reach the palette even when the data is the same.
             MonetaWidgetTheme(widgetColors(context)) {
                 AccountContent(
