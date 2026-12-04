@@ -158,8 +158,8 @@ internal fun settingsLine(status: SyncStatus, now: Instant, timeZone: TimeZone):
     is SyncStatus.Connected -> {
         val problem = status.problem
         when {
-            problem != null -> SyncSummaryLine(problemText(problem), "cloud_off", RowTone.Error)
             status.running -> SyncSummaryLine(familyLine(status.familyName, "синхронизирую…"), "sync", RowTone.Normal)
+            problem != null -> SyncSummaryLine(problemText(problem), "cloud_off", RowTone.Error)
             status.pending > 0 -> SyncSummaryLine(familyLine(status.familyName, "в очереди ${status.pending}"), "cloud_upload", RowTone.Normal)
             else -> SyncSummaryLine(
                 familyLine(status.familyName, status.lastSyncAt?.let { momentText(it, now, timeZone) } ?: "ещё не синхронизировалось"),

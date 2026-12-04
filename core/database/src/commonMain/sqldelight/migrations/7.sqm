@@ -1,0 +1,1 @@
+CREATE INDEX sync_inbox_record ON sync_inbox (entity_type, record_id);
