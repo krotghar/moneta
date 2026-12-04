@@ -56,7 +56,7 @@ internal fun screenState(status: SyncStatus, family: FamilyResponse?): SyncScree
     is SyncStatus.Connected -> {
         val isOwner = status.role == Role.OWNER
         val problems = listOfNotNull(
-            status.problem?.let(::problemText),
+            status.problem?.takeUnless { status.running }?.let(::problemText),
             status.rejected.takeIf { it > 0 }?.let(::rejectedText),
         )
         SyncScreenState.Connected(

@@ -96,6 +96,20 @@ class SyncUiMappingTest {
     }
 
     @Test
+    fun `WHEN sync is running after a network problem with rejected records EXPECT only rejected text`() {
+        // Prepare
+        val status = connected(Role.OWNER, problem = SyncProblem.Network("timeout"), rejected = 2).copy(running = true)
+
+        // Do
+        val screen = screenState(status, family) as SyncScreenState.Connected
+
+        // Check
+        val expected = "Сервер отклонил 2 изменения"
+        val actual = screen.problem
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN wrong bootstrap secret on create EXPECT secret message`() {
         // Prepare
         val error = SyncApiException(403, ApiErrors.FORBIDDEN)
@@ -322,6 +336,19 @@ class SyncUiMappingTest {
         // Prepare
         val status = connected(Role.OWNER, problem = SyncProblem.Network(null)).copy(pending = 3)
         val expected = SyncSummaryLine("Нет связи с сервером — повторю позже", "cloud_off", RowTone.Error)
+
+        // Do
+        val actual = settingsLine(status, now, zone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sync is running with a network problem EXPECT sync line`() {
+        // Prepare
+        val status = connected(Role.OWNER, problem = SyncProblem.Network(null)).copy(running = true)
+        val expected = SyncSummaryLine("Леоновы · синхронизирую…", "sync", RowTone.Normal)
 
         // Do
         val actual = settingsLine(status, now, zone)

@@ -34,6 +34,7 @@ class FieldRevisionScenarioTest {
     private val start = System.currentTimeMillis()
     private val owner = TestClient("owner", start)
     private var strippedAccountFields: Set<String> = emptySet()
+    private var strippedOperationFields: Set<String> = emptySet()
     private var strippedPayeeFields: Set<String> = emptySet()
     private var failPullOnCall: Int? = null
     private var pullPageSize: Int? = null
@@ -48,6 +49,7 @@ class FieldRevisionScenarioTest {
                     records = page.records.map { record ->
                         when (record.type) {
                             EntityType.ACCOUNT -> record.copy(fields = record.fields - strippedAccountFields)
+                            EntityType.OPERATION -> record.copy(fields = record.fields - strippedOperationFields)
                             EntityType.PAYEE -> record.copy(fields = record.fields - strippedPayeeFields)
                             else -> record
                         }
@@ -222,6 +224,28 @@ class FieldRevisionScenarioTest {
         member.engine.sync()
         owner.engine.sync()
         val actual = owner.goal(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation is reconciled before re-pull on an operation the server has no reconciled key for EXPECT it reaches the family`() = runBlocking {
+        // Prepare
+        val account = owner.accounts.create(card)
+        val id = owner.operations.create(OperationInput(day, OperationDetails.Expense(account, 1_000, null, null), "lunch", emptySet()))
+        owner.engine.createFamily(server.url, server.secret, "Family", "Owner", "Phone")
+        member.engine.join(server.url, owner.engine.createInvite().code, "Member", "Tablet")
+        member.becomeOldClientWithoutReconciled()
+        strippedOperationFields = setOf("reconciled")
+        member.advance(1)
+        member.operations.markReconciled(setOf(id))
+        val expected = true
+
+        // Do
+        member.engine.sync()
+        owner.engine.sync()
+        val actual = owner.reconciled(id)
 
         // Check
         assertEquals(expected, actual)
