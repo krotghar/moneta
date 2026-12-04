@@ -51,6 +51,8 @@ data class RecurringPattern(
     val prefill: RecurringOperationInput,
     /** The last payment is not older than two periods; stale patterns still mark their payments as detected. */
     val isActive: Boolean,
+    /** Told apart from other payees of the same category and comment; otherwise [payeeId] is just of the last payment. */
+    val byPayee: Boolean,
 )
 
 data class PriceChange(val previous: Money, val current: Money, val ratio: Double, val since: LocalDate)

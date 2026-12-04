@@ -30,10 +30,11 @@ import kotlinx.datetime.plus
  * a month (28-34 days) or a year (365 +- 3 days) apart with amounts within 15 %. A pattern is at least three payments
  * of one period and is active when the last payment is not older than two periods.
  *
- * A group is split by payee only when it has two or more named payees; payments without one are then a payee of
- * their own. Payments of other payees still count as the surroundings of a chain (a similar payment between two
- * links, a weekly chain buried in frequent purchases), except the ones in a steady-priced chain of their own payee:
- * two subscriptions of one category do not hide each other, groceries stay groceries.
+ * A group is split by payee only when at least two named payees have three payments each; payments without a payee
+ * are then a payee of their own. Payments of other payees still count as the surroundings of a chain (a similar
+ * payment between two links, a weekly chain buried in frequent purchases). A steady-priced chain does not see the
+ * payments that form steady-priced chains of other payees (of any period): two subscriptions of one category do not
+ * hide each other. A chain with a floating price sees everything, as before: groceries stay groceries.
  */
 internal object RecurringDetector {
     private const val SIMILARITY_PERCENT = 15L
@@ -69,33 +70,44 @@ internal object RecurringDetector {
             val days = LongArray(items.size) { items[it].date.toEpochDays() }
             val amounts = LongArray(items.size) { items[it].original.amountMinor }
             val withoutComment = groupKey.second == null
-            val split = items.mapNotNullTo(HashSet()) { it.payeeId }.size >= 2
+            val namedPayees = items.indices.filter { items[it].payeeId != null }.groupBy { items[it].payeeId }
+            val split = namedPayees.values.count { it.size >= MIN_PAYMENTS } >= 2
             val byPayee = if (split) {
                 items.indices.groupBy { items[it].payeeId }.values.filter { it.size >= MIN_PAYMENTS }
             } else {
                 listOf(items.indices.toList())
             }
-            for (spec in specs) {
-                val chains = if (!split) {
-                    chainsOf(days, amounts, byPayee.single(), byPayee.single().size, spec, withoutComment)
-                } else {
-                    val inSteadyChain = BooleanArray(items.size)
+            val inSteadyChain = BooleanArray(items.size)
+            if (split) {
+                for (spec in specs) {
                     for (own in byPayee) {
                         chainsOf(days, amounts, own, own.size, spec, withoutComment)
                             .filter { hasSteadyPrice(amounts, it) }
                             .forEach { chain -> chain.forEach { inSteadyChain[it] = true } }
                     }
+                }
+            }
+            for (spec in specs) {
+                val chains = if (!split) {
+                    chainsOf(days, amounts, byPayee.single(), byPayee.single().size, spec, withoutComment)
+                } else {
                     byPayee.flatMap { own ->
                         val payee = items[own.first()].payeeId
-                        val surroundings = items.indices.filter { items[it].payeeId != payee && !inSteadyChain[it] }
-                        chainsOf(days, amounts, own + surroundings, own.size, spec, withoutComment)
+                        val others = items.indices.filter { items[it].payeeId != payee }
+                        val steady = chainsOf(days, amounts, own + others.filter { !inSteadyChain[it] }, own.size, spec, withoutComment)
+                            .filter { hasSteadyPrice(amounts, it) }
+                        val taken = steady.flatten().toHashSet()
+                        val floating = chainsOf(days, amounts, own + others, own.size, spec, withoutComment)
+                            .filter { chain -> !hasSteadyPrice(amounts, chain) && chain.none { it in taken } }
+                        steady + floating
                     }
                 }
                 for (chain in chains) {
                     val isActive = today - days[chain.last()] <= spec.activeDays
                     val keyPayee = if (split) items[chain.first()].payeeId else null
                     result += buildPattern(
-                        input, groupKey.second, keyPayee, chain.map { items[it] }, spec, isActive, converter, accountAmounts, currencyOfAccount,
+                        input, groupKey.second, split, keyPayee, chain.map { items[it] }, spec, isActive, converter, accountAmounts,
+                        currencyOfAccount,
                     )
                 }
             }
@@ -193,6 +205,7 @@ internal object RecurringDetector {
     private fun buildPattern(
         input: AnalyticsInput,
         comment: String?,
+        split: Boolean,
         keyPayee: PayeeId?,
         payments: List<AnalyticsFlow>,
         spec: Spec,
@@ -276,6 +289,7 @@ internal object RecurringDetector {
                 RecurrenceRule(next, null, unit, 1),
             ),
             isActive = isActive,
+            byPayee = split,
         )
     }
 }

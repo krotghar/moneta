@@ -272,7 +272,7 @@ private fun PatternSheet(
                 pattern.priceChange?.let { Tile("подорожала", signedPercentText(it.ratio), Modifier.weight(1f)) }
             }
             Payments(pattern, data, onOpenOperation)
-            Text(recurringHowText(pattern.period, pattern.comment != null, pattern.payeeId != null), style = typography.bodySmall, color = colors.onSurfaceVariant)
+            Text(recurringHowText(pattern.period, pattern.comment != null, pattern.byPayee), style = typography.bodySmall, color = colors.onSurfaceVariant)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 MtButton("Не повторяется", onClick = onHide, variant = ButtonVariant.Text)
                 if (!pattern.isRegular) {
