@@ -2,7 +2,6 @@ package app.moneta.core.model.repository
 
 import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.budget.BudgetAllocation
-import app.moneta.core.model.budget.BudgetFlow
 import app.moneta.core.model.common.ExternalRef
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.YearMonth
@@ -10,9 +9,6 @@ import kotlinx.datetime.YearMonth
 interface BudgetRepository {
     /** Inclusive range, ordered by month, category. */
     fun observeAllocations(from: YearMonth, to: YearMonth): Flow<List<BudgetAllocation>>
-
-    /** Raw money movements on budget accounts, see the budget data contract. */
-    fun observeBudgetFlows(): Flow<List<BudgetFlow>>
 
     /** Single transaction; (category, month) is created or updated. */
     suspend fun setAllocations(changes: List<AllocationChange>)
