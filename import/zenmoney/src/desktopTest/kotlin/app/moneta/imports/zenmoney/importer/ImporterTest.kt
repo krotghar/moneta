@@ -911,6 +911,28 @@ class ImporterTest {
     }
 
     @Test
+    fun `WHEN debt counterparty names differ only by letter case EXPECT one person`() = runTest {
+        // Prepare
+        val debtToAnna = debtOperation.copy(
+            zenId = "op-debt-anna",
+            details = MappedDetails.Debt("acc-cash", 5_000, DebtDirection.GIVEN, PayeeRef.Name("Anna")),
+        )
+        val debtFromAnna = debtOperation.copy(
+            zenId = "op-debt-anna-lower",
+            details = MappedDetails.Debt("acc-cash", 3_000, DebtDirection.RECEIVED, PayeeRef.Name("anna")),
+        )
+        mapped = baseImport.copy(operations = listOf(debtToAnna, debtFromAnna), allocations = emptyList())
+        val expected = listOf("Anna")
+
+        // Do
+        runImport()
+        val actual = payees.observePayees().first().map { it.name }.filter { it.equals("anna", ignoreCase = true) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN payee known only by name created EXPECT synthetic import key attached`() = runTest {
         // Prepare
         runImport()

@@ -54,11 +54,13 @@ export MONETA_BOOTSTRAP_SECRET=<секрет>
 3. На своей машине соберите дистрибутив и скопируйте файлы:
    ```bash
    ./gradlew :server:installDist
+   ssh <пользователь>@<домен> 'mkdir -p moneta/deploy moneta/build/install/server'
    rsync -a server/deploy/ <пользователь>@<домен>:moneta/deploy/
    rsync -a server/build/install/server/ <пользователь>@<домен>:moneta/build/install/server/
    ```
    Образ собирается из `moneta/build/install/server`, поэтому на VPS каталоги должны лежать рядом: `moneta/deploy`
-   и `moneta/build/install/server`.
+   и `moneta/build/install/server`. `rsync` создаёт только последний каталог пути, поэтому первый раз их создаёт
+   `mkdir -p`.
 4. На VPS: `cd moneta/deploy && cp .env.example .env`, заполните `MONETA_DOMAIN=<домен>`, `POSTGRES_PASSWORD`,
    `MONETA_BOOTSTRAP_SECRET` (`openssl rand -base64 32`), права `chmod 600 .env`. `.env` не копируйте обратно и не
    коммитьте.

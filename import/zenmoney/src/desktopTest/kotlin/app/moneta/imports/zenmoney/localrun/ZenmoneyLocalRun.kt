@@ -20,6 +20,9 @@ import app.moneta.imports.zenmoney.dto.ZenmoneyDiffParser
 import app.moneta.imports.zenmoney.importer.DefaultZenmoneyImporter
 import app.moneta.imports.zenmoney.mapper.DefaultZenmoneyMapper
 import app.moneta.imports.zenmoney.model.ImportReport
+import app.moneta.imports.zenmoney.model.MappedDetails
+import app.moneta.imports.zenmoney.model.MappedImport
+import app.moneta.imports.zenmoney.model.PayeeRef
 import app.moneta.imports.zenmoney.model.ZenmoneyToken
 import app.moneta.imports.zenmoney.rates.UnavailableHistoricalRates
 import io.ktor.client.HttpClient
@@ -94,6 +97,7 @@ class ZenmoneyLocalRun {
                 clock = clock,
             )
             val allRules = mapper.recurringCandidates(diff).map { it.zenId }.toSet()
+            printDebtCounterparties(mapper.map(diff, allRules, clock.now().toLocalDateTime(TimeZone.currentSystemDefault()).date))
             for (run in 1..2) {
                 if (run == 2) offset = 1.days
                 lateinit var report: ImportReport
@@ -131,6 +135,23 @@ class ZenmoneyLocalRun {
         println(
             "LOCALRUN run=$run debts operations=${operations.size} people=${people.size} " +
                 "open=${people.count { !it.settled }} settled=${people.count { it.settled }}",
+        )
+    }
+
+    /**
+     * Why there may be fewer people than counterparties: a name matching the title of a debt merchant or another
+     * name (ignoring case and surrounding spaces) becomes the same person.
+     */
+    private fun printDebtCounterparties(mapped: MappedImport) {
+        val refs = mapped.operations.mapNotNull { (it.details as? MappedDetails.Debt)?.counterparty }.toSet()
+        val merchants = refs.filterIsInstance<PayeeRef.Merchant>()
+        val names = refs.filterIsInstance<PayeeRef.Name>().map { it.text }
+        val fold = { text: String -> text.trim().lowercase() }
+        val merchantTitles = mapped.payees.filter { it.ref in merchants }.map { fold(it.name) }.toSet()
+        val folded = names.map(fold).toSet()
+        println(
+            "LOCALRUN debtCounterparties merchants=${merchants.size} names=${names.size} " +
+                "namesFolded=${folded.size} namesMatchingMerchant=${folded.count { it in merchantTitles }}",
         )
     }
 
