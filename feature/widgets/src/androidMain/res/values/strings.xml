@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_pace_name">Темп месяца</string>
+    <string name="widget_pace_description">Сколько осталось и сколько можно тратить в день</string>
+    <string name="widget_free_name">Свободно</string>
+    <string name="widget_free_description">Нераспределённые деньги текущего месяца</string>
+    <string name="widget_amounts_hidden">суммы скрыты</string>
+</resources>

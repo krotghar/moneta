@@ -17,4 +17,17 @@ class QuickEntryKindTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN widget screen extras are read EXPECT the screens and nothing for anything else`() {
+        // Prepare
+        val extras = listOf("PACE", "BUDGET", "pace", "x", null)
+        val expected = listOf(ScreenEntry.PACE, ScreenEntry.BUDGET, null, null, null)
+
+        // Do
+        val actual = extras.map(ScreenEntry::of)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

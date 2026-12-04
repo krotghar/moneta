@@ -46,6 +46,7 @@ import app.moneta.core.designsystem.component.NavItem
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.navigation.AccountsRoute
+import app.moneta.core.navigation.AnalyticsPaceRoute
 import app.moneta.core.navigation.AnalyticsRoute
 import app.moneta.core.navigation.BudgetRoute
 import app.moneta.core.navigation.DebtPersonRoute
@@ -105,7 +106,7 @@ private val ownFabRoutes = listOf(DebtsRoute::class, DebtPersonRoute::class)
  * «Операции» root and the «Операция удалена» snackbar with «Вернуть» above the content.
  */
 @Composable
-internal fun AppShell(quickEntries: QuickEntryInbox?) {
+internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntryInbox? = null) {
     val controllers = tabs.map { rememberNavController() }
     val selected = rememberSaveable { mutableIntStateOf(FIRST_TAB) }
     val stacks = remember(controllers) { TabStacks(controllers, selected) }
@@ -166,6 +167,18 @@ internal fun AppShell(quickEntries: QuickEntryInbox?) {
         if (!onFirstTab) return@LaunchedEffect
         quickEntries?.consume()
         navigators[FIRST_TAB].navigateTo(OperationEditorRoute(prefillKind = kind.name))
+    }
+
+    // A home-screen widget opens «Темп месяца» in «Аналитика» or the budget of the current month, as a shortcut does.
+    val pendingScreen by (screenEntries?.pending ?: remember { MutableStateFlow<ScreenEntry?>(null) }).collectAsState()
+    LaunchedEffect(pendingScreen, stacks.selected) {
+        val screen = pendingScreen ?: return@LaunchedEffect
+        val tab = tabs.indexOfFirst { it.route == if (screen == ScreenEntry.PACE) AnalyticsRoute else BudgetRoute() }
+        val onTab = stacks.selected == tab
+        stacks.onTabTap(tab)
+        if (!onTab) return@LaunchedEffect
+        screenEntries?.consume()
+        if (screen == ScreenEntry.PACE) navigators[tab].navigateTo(AnalyticsPaceRoute())
     }
 
     NavigationBackHandler(
