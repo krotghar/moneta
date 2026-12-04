@@ -14,6 +14,9 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.operation.OperationFilter
 import app.moneta.sync.client.engine.SyncStatus
+import app.moneta.sync.client.store.SyncStore
+import app.moneta.sync.protocol.merge.EntityType
+import app.moneta.sync.protocol.merge.SyncRecord
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
@@ -300,6 +303,75 @@ class SyncScenarioTest {
         // Check
         val expected = listOf(0L, 0L)
         val actual = listOf(owner, member).map { (it.engine.status.value as SyncStatus.Connected).pending }
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN member syncs after owner edit EXPECT one record received and none on repeat`() = runBlocking {
+        // Prepare
+        val (_, operation) = ownerWithFamily()
+        memberJoined()
+        owner.engine.sync()
+        member.engine.sync()
+        owner.advance(1)
+        owner.edit(operation) { it.input().copy(comment = "dinner") }
+        owner.engine.sync()
+        val expected = listOf(1, 0)
+
+        // Do
+        val actual = listOf(member.engine.syncOnce().received, member.engine.syncOnce().received)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN owner pushes own edit EXPECT echo is not counted as received`() = runBlocking {
+        // Prepare
+        val (_, operation) = ownerWithFamily()
+        memberJoined()
+        owner.engine.sync()
+        owner.advance(1)
+        owner.edit(operation) { it.input().copy(comment = "dinner") }
+        val expected = 0
+
+        // Do
+        val actual = owner.engine.syncOnce().received
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN skipped record becomes applicable on a later sync EXPECT skipped problem stays until then and goes away`() = runBlocking {
+        // Prepare
+        ownerWithFamily()
+        memberJoined()
+        owner.engine.sync()
+        member.engine.sync()
+        val account = owner.account("New account")
+        val operation = owner.expense(account, 5, null, "needs the account")
+        owner.engine.capture()
+        val ownerStore = SyncStore(owner.database.syncQueries)
+        val memberStore = SyncStore(member.database.syncQueries)
+        fun record(type: EntityType, id: String, revision: Long) =
+            SyncRecord(type, id, ownerStore.outbox(type, id)!!.fields, revision = revision)
+        val accountRecord = record(EntityType.ACCOUNT, account.value.toString(), 1_000_000_002)
+        val operationRecord = record(EntityType.OPERATION, operation.value.toString(), 1_000_000_001)
+        fun problem() = (member.engine.status.value as SyncStatus.Connected).problem?.let { it::class.simpleName }
+        val expected = listOf("Skipped", "Skipped", null)
+
+        // Do
+        member.database.transaction { memberStore.addInbox(listOf(operationRecord)) }
+        member.engine.syncOnce()
+        val whileMissing = problem()
+        member.engine.syncOnce()
+        val stillMissing = problem()
+        member.database.transaction { memberStore.addInbox(listOf(accountRecord)) }
+        member.engine.syncOnce()
+        val actual = listOf(whileMissing, stillMissing, problem())
+
+        // Check
         assertEquals(expected, actual)
     }
 }

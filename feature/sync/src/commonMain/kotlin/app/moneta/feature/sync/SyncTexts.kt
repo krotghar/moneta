@@ -7,8 +7,12 @@ import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.sync.client.api.SyncApiException
 import app.moneta.sync.client.api.SyncNetworkException
 import app.moneta.core.model.common.RowTone
+import app.moneta.core.model.common.SyncButtonKind
+import app.moneta.core.model.common.SyncButtonState
+import app.moneta.core.model.common.SyncNowResult
 import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.sync.client.engine.SyncProblem
+import app.moneta.sync.client.engine.SyncResult
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.protocol.api.ApiErrors
 import kotlinx.datetime.TimeZone
@@ -165,6 +169,67 @@ internal fun settingsLine(status: SyncStatus, now: Instant, timeZone: TimeZone):
         }
     }
 }
+
+/** The sync button in the toolbar of the feed; `null` while the device is not in a family (no button). */
+internal fun toolbarButton(status: SyncStatus, now: Instant, timeZone: TimeZone): SyncButtonState? = when (status) {
+    SyncStatus.NotConnected -> null
+    SyncStatus.Revoked -> SyncButtonState(
+        SyncButtonKind.Attention, "link_off", null,
+        "Устройство отключено от семьи", "Устройство отключено от семьи. Открыть синхронизацию",
+    )
+    SyncStatus.Outdated -> SyncButtonState(
+        SyncButtonKind.Attention, "system_update", null,
+        "Обновите приложение", "Обновите приложение. Открыть синхронизацию",
+    )
+    is SyncStatus.Connected -> {
+        val problem = status.problem
+        val last = status.lastSyncAt?.let { momentText(it, now, timeZone) }
+        when {
+            status.running -> SyncButtonState(SyncButtonKind.Running, "sync", null, "Синхронизирую…", "Идёт синхронизация")
+            problem != null -> {
+                val text = if (problem is SyncProblem.Network) "Нет связи с сервером" else problemText(problem)
+                SyncButtonState(
+                    SyncButtonKind.Error, "cloud_off", null,
+                    if (last == null) "$text · ещё не синхронизировалось" else "$text · последний раз $last",
+                    "$text. Повторить",
+                )
+            }
+            status.pending > 0 -> {
+                val queue = "В очереди ${status.pending} ${ruPlural(status.pending.toPluralInt(), "изменение", "изменения", "изменений")}"
+                SyncButtonState(
+                    SyncButtonKind.Pending, "cloud_upload",
+                    if (status.pending > MAX_BADGE) "$MAX_BADGE+" else status.pending.toString(),
+                    if (last == null) "$queue · ещё не синхронизировалось"
+                    else "$queue · синхронизировано $last",
+                    "Синхронизировать. $queue",
+                )
+            }
+            else -> {
+                val text = if (last == null) "Ещё не синхронизировалось" else "Синхронизировано $last"
+                SyncButtonState(SyncButtonKind.Done, "cloud_done", null, text, "Синхронизировать. $text")
+            }
+        }
+    }
+}
+
+private const val MAX_BADGE = 99
+
+private const val SAVED_FOR_LATER = "Нет связи с сервером. Изменения сохранены и уйдут позже"
+
+/** What the snackbar of a failed manual sync says, by the status the cycle left behind. */
+internal fun syncFailureText(status: SyncStatus): String = when (status) {
+    SyncStatus.Revoked -> "Устройство отключено от семьи"
+    SyncStatus.Outdated -> "Обновите приложение"
+    is SyncStatus.Connected -> when (val problem = status.problem) {
+        null, is SyncProblem.Network -> SAVED_FOR_LATER
+        else -> problemText(problem)
+    }
+    SyncStatus.NotConnected -> SAVED_FOR_LATER
+}
+
+/** The outcome of a manual cycle for the button: [status] is read after the cycle. */
+internal fun syncNowResult(result: SyncResult, status: SyncStatus): SyncNowResult =
+    if (result.ok) SyncNowResult.Synced(result.received) else SyncNowResult.Failed(syncFailureText(status))
 
 private fun familyLine(familyName: String?, rest: String): String =
     if (familyName.isNullOrBlank()) rest.replaceFirstChar { it.uppercase() } else "$familyName · $rest"

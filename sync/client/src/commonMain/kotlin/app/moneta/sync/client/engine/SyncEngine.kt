@@ -55,6 +55,9 @@ sealed interface SyncStatus {
     data object Outdated : SyncStatus
 }
 
+/** Outcome of one sync cycle: [ok] is `false` when it stopped on a problem; [received] — pulled records that changed a local row. */
+data class SyncResult(val ok: Boolean, val received: Int)
+
 sealed interface SyncProblem {
     /** No answer from the server: retried on the next cycle. */
     data class Network(val message: String?) : SyncProblem
@@ -227,12 +230,15 @@ class SyncEngine(
     }
 
     /** One sync cycle; returns `false` when it stopped on a problem. Never throws for server or network errors. */
-    suspend fun sync(): Boolean = lock.withLock {
+    suspend fun sync(): Boolean = syncOnce().ok
+
+    /** [sync] with the number of records received from the family. */
+    suspend fun syncOnce(): SyncResult = lock.withLock {
         val url = db { local.serverUrl }
         val token = tokens.read()
         if (url == null || token == null || !db { local.familyId != null && local.state == null }) {
             publish()
-            return@withLock false
+            return@withLock SyncResult(ok = false, received = 0)
         }
         running = true
         publish()
@@ -243,25 +249,25 @@ class SyncEngine(
                 Replica(q, driver, store, s, newId).capture()
                 saveHlc(s)
             }
-            pullAndApply(url, token)
+            var received = pullAndApply(url, token)
             push(url, token)
-            pullAndApply(url, token)
+            received += pullAndApply(url, token)
             runCatching { refreshFamilyLocked(url, token) }
             db { local.lastSyncAt = clock.now().toEpochMilliseconds() }
             if (problem !is SyncProblem.Skipped) problem = null
             outdated = false
-            true
+            SyncResult(ok = true, received = received)
         } catch (e: SyncApiException) {
             handle(e)
-            false
+            SyncResult(ok = false, received = 0)
         } catch (e: app.moneta.sync.client.api.SyncNetworkException) {
             problem = SyncProblem.Network(e.message)
-            false
+            SyncResult(ok = false, received = 0)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             problem = SyncProblem.Failure(e.message ?: e::class.simpleName)
-            false
+            SyncResult(ok = false, received = 0)
         } finally {
             running = false
             publish()
@@ -298,7 +304,7 @@ class SyncEngine(
         }
     }
 
-    private suspend fun pullAndApply(url: String, token: String) {
+    private suspend fun pullAndApply(url: String, token: String): Int {
         var after = db {
             // Protocol §6.9: records of types this version skipped earlier are only seen again from the start.
             if (local.pullScope != PULL_SCOPE) {
@@ -316,15 +322,20 @@ class SyncEngine(
             after = page.after
             db { stamps().receive(Hlc(page.serverTime.coerceAtLeast(0), 0, "server")) }
         } while (page.hasMore)
-        val skipped = db {
+        val result = db {
             val s = stamps()
-            val result = Replica(q, driver, store, s, newId).applyInbox(local.memberId.orEmpty(), clock.now().toEpochMilliseconds())
+            val applied = Replica(q, driver, store, s, newId).applyInbox(local.memberId.orEmpty(), clock.now().toEpochMilliseconds())
             saveHlc(s)
-            result
+            applied
         }
+        val skipped = result.skipped
+        // The inbox keeps unwritable records and every apply goes over them again: no skipped ones means none are left.
         if (skipped.isNotEmpty()) {
             problem = SyncProblem.Skipped(skipped.size, skipped.first().let { "${it.type} ${it.id}: ${it.reason}" })
+        } else if (problem is SyncProblem.Skipped) {
+            problem = null
         }
+        return result.changed
     }
 
     private suspend fun push(url: String, token: String) {

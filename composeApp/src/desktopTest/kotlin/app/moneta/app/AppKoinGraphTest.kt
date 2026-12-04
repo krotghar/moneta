@@ -8,6 +8,7 @@ import app.moneta.core.database.DesktopDatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.model.common.AppUpdates
+import app.moneta.core.model.common.SyncControl
 import app.moneta.core.model.common.SyncServerAddress
 import app.moneta.core.model.common.SyncSummary
 import app.moneta.core.model.repository.AccountRepository
@@ -123,7 +124,7 @@ class AppKoinGraphTest {
         val application = koinApplication {
             modules(listOf(appModule, databaseModule(platform), ratesModule, syncModule) + featureModules)
         }
-        val expected = listOf<Any?>(UpdateController::class, null, true, true)
+        val expected = listOf<Any?>(UpdateController::class, null, true, true, true)
 
         // Do
         val controller = application.koin.get<UpdateController>()
@@ -133,6 +134,7 @@ class AppKoinGraphTest {
             address.current(),
             application.koin.get<AppUpdates>() is AppUpdates,
             application.koin.get<SyncSummary>() is SyncSummary,
+            application.koin.get<SyncControl>() is SyncControl,
         )
         application.close()
         databaseFile.delete()

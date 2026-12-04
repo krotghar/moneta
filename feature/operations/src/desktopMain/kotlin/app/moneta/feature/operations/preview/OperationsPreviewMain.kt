@@ -30,6 +30,7 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.common.AppCalendar
+import app.moneta.core.model.common.SyncControl
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
@@ -140,6 +141,8 @@ private fun previewKoin(today: LocalDate, url: String = JdbcSqliteDriver.IN_MEMO
     val fixed = module {
         single<TodaySource> { TodaySource { flowOf(today) } }
         single<Clock> { steppingClock }
+        single { PreviewSyncControl() }
+        single<SyncControl> { get<PreviewSyncControl>() }
     }
     return koinApplication { modules(databaseModule(platform), ratesModule, operationsModule, fixed) }
 }

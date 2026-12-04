@@ -5,6 +5,7 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.operations.feed.FeedRoute
 import app.moneta.feature.operations.feed.FeedStart
+import app.moneta.core.model.common.SyncButtonState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
@@ -24,6 +25,11 @@ internal fun feedPreviews(): List<PreviewScreen> = listOf(
             .first { (it.details as? OperationDetails.Expense)?.amountMinor == RENT_MINOR }
         FeedRoute(PreviewNavigator, FeedStart(sheetOfRule = rent.id))
     },
+    syncPreview("feed-sync-done", PreviewSyncControl.DONE),
+    syncPreview("feed-sync-running", PreviewSyncControl.RUNNING),
+    syncPreview("feed-sync-pending", PreviewSyncControl.PENDING),
+    syncPreview("feed-sync-error", PreviewSyncControl.ERROR, fails = true),
+    syncPreview("feed-sync-attention", PreviewSyncControl.ATTENTION),
     PreviewScreen("feed-empty") { app ->
         runBlocking {
             val rules = app.koin.get<RecurringOperationRepository>()
@@ -34,3 +40,11 @@ internal fun feedPreviews(): List<PreviewScreen> = listOf(
         FeedRoute(PreviewNavigator)
     },
 )
+
+private fun syncPreview(name: String, button: SyncButtonState, fails: Boolean = false) = PreviewScreen(name) { app ->
+    app.koin.get<PreviewSyncControl>().apply {
+        state.value = button
+        this.fails = fails
+    }
+    FeedRoute(PreviewNavigator)
+}
