@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols Rounded «add» from the design system font, 24 units scaled to 36dp in the middle of the 108dp layer. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="1.5"
+        android:scaleY="1.5"
+        android:translateX="36"
+        android:translateY="36">
+        <path
+            android:fillColor="@color/shortcut_glyph"
+            android:pathData="M11 13H6Q5.575 13 5.287 12.712Q5 12.424 5 12Q5 11.575 5.287 11.287Q5.575 11 6 11H11V6Q11 5.574 11.287 5.287Q11.575 5 12 5Q12.425 5 12.712 5.287Q13 5.574 13 6V11H18Q18.425 11 18.712 11.287Q19 11.575 19 12Q19 12.424 18.712 12.712Q18.425 13 18 13H13V18Q13 18.425 12.712 18.712Q12.425 19 12 19Q11.575 19 11.287 18.712Q11 18.425 11 18Z" />
+    </group>
+</vector>

@@ -93,7 +93,7 @@ private val ownFabRoutes = listOf(DebtsRoute::class, DebtPersonRoute::class)
  * «Операции» root and the «Операция удалена» snackbar with «Вернуть» above the content.
  */
 @Composable
-internal fun AppShell() {
+internal fun AppShell(quickEntries: QuickEntryInbox?) {
     val controllers = tabs.map { rememberNavController() }
     val selected = rememberSaveable { mutableIntStateOf(FIRST_TAB) }
     val stacks = remember(controllers) { TabStacks(controllers, selected) }
@@ -139,6 +139,19 @@ internal fun AppShell() {
             return@LaunchedEffect
         }
         if (stacks.selected != settingsTab) stacks.onTabTap(settingsTab) else navigator.navigateTo(SyncRoute)
+    }
+
+    // An app shortcut opens a new operation of its kind over the «Операции» feed, whatever was open before. The inbox
+    // belongs to the activity: a shortcut clears the task, and the finishing activity must not take the new one's entry.
+    val pendingEntry by (quickEntries?.pending ?: remember { MutableStateFlow<QuickEntryKind?>(null) }).collectAsState()
+    LaunchedEffect(pendingEntry, stacks.selected) {
+        val kind = pendingEntry ?: return@LaunchedEffect
+        // A tab composed for the first time has no graph until the next frame: switch now, open the entry then.
+        val onFirstTab = stacks.selected == FIRST_TAB
+        stacks.onTabTap(FIRST_TAB)
+        if (!onFirstTab) return@LaunchedEffect
+        quickEntries?.consume()
+        navigators[FIRST_TAB].navigateTo(OperationEditorRoute(prefillKind = kind.name))
     }
 
     NavigationBackHandler(

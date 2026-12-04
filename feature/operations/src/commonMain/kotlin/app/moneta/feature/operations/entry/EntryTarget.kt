@@ -12,6 +12,9 @@ internal sealed interface EntryTarget {
     /** A new operation. */
     data object New : EntryTarget
 
+    /** A new operation that starts on [kind], as if picked in the kind switch (the app shortcuts). */
+    data class NewOfKind(val kind: EntryKind) : EntryTarget
+
     /** Editing, and deleting, an existing operation. */
     data class Edit(val id: OperationId) : EntryTarget
 
