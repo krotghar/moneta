@@ -105,22 +105,3 @@ INSERT INTO operation_tag (operation_id, tag_id) VALUES (:operationId, :tagId);
 
 deleteTagsFor:
 DELETE FROM operation_tag WHERE operation_id = :operationId;
-
-budgetFlows:
-SELECT o.date / 100 AS month, o.kind, 'OUTFLOW' AS direction, o.category_id, a.currency,
-       CAST(SUM(o.outcome_amount) AS INTEGER) AS amount
-FROM operation o
-JOIN account a ON a.id = o.outcome_account_id
-LEFT JOIN account other ON other.id = o.income_account_id
-WHERE o.deleted_at IS NULL AND a.deleted_at IS NULL AND a.in_budget = 1
-  AND (o.kind <> 'TRANSFER' OR other.in_budget = 0)
-GROUP BY month, o.kind, o.category_id, a.currency
-UNION ALL
-SELECT o.date / 100 AS month, o.kind, 'INFLOW' AS direction, o.category_id, a.currency,
-       CAST(SUM(o.income_amount) AS INTEGER) AS amount
-FROM operation o
-JOIN account a ON a.id = o.income_account_id
-LEFT JOIN account other ON other.id = o.outcome_account_id
-WHERE o.deleted_at IS NULL AND a.deleted_at IS NULL AND a.in_budget = 1
-  AND (o.kind <> 'TRANSFER' OR other.in_budget = 0)
-GROUP BY month, o.kind, o.category_id, a.currency;

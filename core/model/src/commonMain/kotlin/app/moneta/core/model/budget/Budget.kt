@@ -1,12 +1,10 @@
 package app.moneta.core.model.budget
 
 import app.moneta.core.model.category.CategoryId
-import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
-import app.moneta.core.model.operation.OperationKind
 import kotlinx.datetime.YearMonth
 import kotlin.jvm.JvmInline
 import kotlin.uuid.Uuid
@@ -29,20 +27,6 @@ data class AllocationChange(
     val amount: Money,
     val externalRef: ExternalRef? = null,
 )
-
-enum class FlowDirection { INFLOW, OUTFLOW }
-
-data class BudgetFlow(
-    val month: YearMonth,
-    val kind: OperationKind,
-    val direction: FlowDirection,
-    val categoryId: CategoryId?,
-    val amount: Money,
-) {
-    init {
-        if (amount.amountMinor <= 0) throw DomainException.InvalidInput("Flow amount must be positive")
-    }
-}
 
 @JvmInline
 value class CategoryGoalId(val value: Uuid)
