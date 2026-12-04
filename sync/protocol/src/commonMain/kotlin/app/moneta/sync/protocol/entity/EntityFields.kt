@@ -30,6 +30,11 @@ data class AccountFields(
     val rateBank: String? = null,
     val paymentSystem: String? = null,
     val countInSavings: Boolean? = null,
+    val goalAmount: Long? = null,
+    val goalDate: String? = null,
+    val loanAmount: Long? = null,
+    val loanPaymentKind: String? = null,
+    val loanPayment: Long? = null,
     val deletedAt: Long? = null,
 )
 
@@ -83,6 +88,7 @@ data class OperationFields(
     val tagIds: List<String>? = null,
     val externalSource: String? = null,
     val externalId: String? = null,
+    val reconciled: Boolean? = null,
     val deletedAt: Long? = null,
 )
 

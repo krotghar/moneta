@@ -41,6 +41,7 @@ import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
+import app.moneta.feature.operations.entry.logic.CategorySuggestion
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
@@ -123,6 +124,7 @@ internal class EntryViewModel(
 
     private val editId: OperationId? = (target as? EntryTarget.Edit)?.id
     private val post: EntryTarget.Post? = target as? EntryTarget.Post
+    private val prefilled: EntryTarget.Prefilled? = target as? EntryTarget.Prefilled
 
     /** The rule being posted, once loaded. */
     private var rule: RecurringOperation? = null
@@ -230,6 +232,16 @@ internal class EntryViewModel(
             }
             return
         }
+        if (prefilled != null) {
+            val fromRow = prefilledDraft(prefilled, loaded)
+            if (fromRow == null) {
+                load.value = Load.NotFound
+            } else {
+                draft.value = fromRow
+                load.value = Load.Ready
+            }
+            return
+        }
         if (editId == null) {
             val account = EntryDefaults.defaultAccount(loaded.accounts, loaded.operations)
             val category = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, CategoryMode.Expense)
@@ -256,6 +268,28 @@ internal class EntryViewModel(
             draft.value = existing
             load.value = Load.Ready
         }
+    }
+
+    /**
+     * The draft of a bank statement row: the account, the kind, the amounts and the date come from the row; the category
+     * is the default one and follows the amount like in a new entry. `null` when the account is gone or archived.
+     */
+    private fun prefilledDraft(target: EntryTarget.Prefilled, loaded: EntryData): EntryDraft? {
+        if (loaded.accounts.none { it.id == target.accountId && !it.archived }) return null
+        val source = if (target.original != null) ConversionSource.BANK_CARD else null
+        val details = when (target.kind) {
+            EntryKind.Expense -> OperationDetails.Expense(target.accountId, target.amountMinor, null, null, target.original, source)
+            EntryKind.Income -> OperationDetails.Income(target.accountId, target.amountMinor, null, null, target.original, source)
+            EntryKind.Transfer -> return null
+        }
+        val fromDetails = EntryDraft.fromDetails(details, target.date, target.comment, emptySet(), loaded.accounts) ?: return null
+        val mode = if (target.kind == EntryKind.Income) CategoryMode.Income else CategoryMode.Expense
+        val untouched = fromDetails.copy(
+            categoryId = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, mode),
+            categoryTouched = false,
+        )
+        // The suggestion by amount works as after typing it: the draft «before» has no amount.
+        return untouched.withSuggestedCategory(untouched.copy(amount = AmountExpression()), loaded)
     }
 
     fun setKind(kind: EntryKind) = change { old, loaded ->
@@ -368,13 +402,13 @@ internal class EntryViewModel(
         )
     }
 
-    fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id, categoryTouched = true) }
+    fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id, categoryTouched = true, categorySuggested = false) }
 
     fun applyPayee(pick: PayeePick) = change { old, loaded ->
         val withPayee = old.copy(payeeId = pick.id)
         val category = pick.categoryId?.let { id -> loaded.categories.firstOrNull { it.id == id } }
         val mode = modeOf(old, loaded)
-        if (category != null && CategoryRule.allows(mode, category)) withPayee.copy(categoryId = category.id, categoryTouched = true) else withPayee
+        if (category != null && CategoryRule.allows(mode, category)) withPayee.copy(categoryId = category.id, categoryTouched = true, categorySuggested = false) else withPayee
     }
 
     fun clearPayee() = change { old, _ -> old.copy(payeeId = null) }
@@ -402,7 +436,7 @@ internal class EntryViewModel(
             is EntryResult.Invalid -> viewModelScope.launch { messageChannel.send(result.error.text) }
             is EntryResult.Valid -> run(failure = ::saveErrorText) {
                 when (target) {
-                    EntryTarget.New -> operations.create(result.input)
+                    EntryTarget.New, is EntryTarget.Prefilled -> operations.create(result.input)
                     is EntryTarget.Edit -> operations.update(target.id, result.input)
                     is EntryTarget.Post -> recurring.post(
                         target.recurringId,
@@ -459,7 +493,30 @@ internal class EntryViewModel(
 
     private fun change(transform: (EntryDraft, EntryData) -> EntryDraft) {
         val loaded = data.value ?: return
-        draft.update { old -> if (old == null) null else transform(old, loaded).withoutStaleAccountAmount(old, loaded) }
+        draft.update { old -> if (old == null) null else transform(old, loaded).withoutStaleAccountAmount(old, loaded).withSuggestedCategory(old, loaded) }
+    }
+
+    /** Until the category is chosen by hand, it follows the typed amount: the history suggests one; when a suggestion goes away, the default comes back. */
+    private fun EntryDraft.withSuggestedCategory(old: EntryDraft, loaded: EntryData): EntryDraft {
+        if (categoryTouched) return this
+        val mode = modeOf(this, loaded)
+        if (mode != CategoryMode.Expense && mode != CategoryMode.Income) return this
+        if (kind == old.kind && accountId == old.accountId && currency == old.currency && amount == old.amount &&
+            mode == modeOf(old, loaded)
+        ) {
+            return this
+        }
+        val account = accountOf(accountId, loaded) ?: return this
+        val suggested = suggestionFor(this, account, mode, loaded)
+        if (suggested != null) return copy(categoryId = suggested, categorySuggested = true)
+        if (!categorySuggested) return this
+        return copy(categoryId = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, mode), categorySuggested = false)
+    }
+
+    private fun suggestionFor(current: EntryDraft, account: Account, mode: CategoryMode, loaded: EntryData): CategoryId? {
+        val typedCurrency = current.currency ?: account.currency
+        val minor = (current.amount.evaluate(CurrencyMinorUnits.of(typedCurrency)) as? AmountResult.Value)?.minor ?: return null
+        return CategorySuggestion.suggest(minor, typedCurrency, account, mode, loaded.operations, loaded.categories, today())
     }
 
     /** The amount in the account currency belongs to one key; once the key changes, the old amount is dropped at once. */
@@ -628,6 +685,7 @@ internal class EntryViewModel(
         return copy(
             categoryId = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, newMode),
             categoryTouched = false,
+            categorySuggested = false,
         )
     }
 

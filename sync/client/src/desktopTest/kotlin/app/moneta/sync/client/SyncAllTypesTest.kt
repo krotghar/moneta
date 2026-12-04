@@ -1,7 +1,10 @@
 package app.moneta.sync.client
 
+import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.account.LoanPaymentKind
+import app.moneta.core.model.account.LoanPlan
 import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
@@ -24,6 +27,7 @@ import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.tag.TagInput
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.protocol.merge.EntityType
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
@@ -36,6 +40,8 @@ import kotlin.time.Instant
 private val AMD = CurrencyCode("AMD")
 private val USD = CurrencyCode("USD")
 private val dec1 = LocalDate(2026, 12, 1)
+private val cardGoal = AccountGoal(900_000, LocalDate(2027, 6, 1))
+private val cardLoanPlan = LoanPlan(5_000_000, LoanPaymentKind.DIFFERENTIATED, 120_000)
 
 /** Every synced type survives the owner's upload and the member's clean-slate join unchanged (protocol §4). */
 class SyncAllTypesTest {
@@ -52,6 +58,7 @@ class SyncAllTypesTest {
 
     private suspend fun fillOwner() {
         val card = owner.accounts.create(AccountInput("Card", AccountType.CARD, AMD, true, false, 10_000, dec1, null))
+        owner.accounts.updatePlanning(card, cardGoal, cardLoanPlan)
         val dollars = owner.accounts.create(AccountInput("Dollars", AccountType.CASH, USD, false, false, 0, dec1, null))
         val food = owner.categories.create(CategoryInput(null, "Food", CategoryKind.EXPENSE, false, 0xFF00FF, "food"))
         val cafe = owner.categories.create(CategoryInput(food, "Cafe", CategoryKind.EXPENSE, false, null, null))
@@ -115,6 +122,22 @@ class SyncAllTypesTest {
         val status = owner.engine.status.value as SyncStatus.Connected
         val expected = Triple(EntityType.entries.toSet(), 0L, 0L)
         val actual = Triple(owner.syncedState().map { it.type }.toSet(), status.rejected, status.pending)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN owner uploads account with goal and loan plan EXPECT member has them`() = runBlocking {
+        // Prepare
+        fillOwner()
+        owner.engine.createFamily(server.url, server.secret, "Family", "Owner", "Phone")
+        val expected = cardGoal to cardLoanPlan
+
+        // Do
+        member.engine.join(server.url, owner.engine.createInvite().code, "Member", "Tablet")
+        val card = member.accounts.observeAccounts().first().single { it.name == "Card" }
+        val actual = card.goal to card.loanPlan
+
+        // Check
         assertEquals(expected, actual)
     }
 }

@@ -5,6 +5,7 @@ import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatRate
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.plan.progress
 import app.moneta.core.model.debt.DebtPerson
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
@@ -15,6 +16,9 @@ import app.moneta.core.rates.RateTable
 import kotlinx.datetime.LocalDate
 import kotlin.math.abs
 
+/** The goal bar under an account row: [fraction] is 0..1, [caption] is `67 % из 3 000 000`. */
+data class GoalStripUi(val fraction: Float, val caption: String)
+
 data class AccountItem(
     val id: AccountId,
     val name: String,
@@ -24,6 +28,7 @@ data class AccountItem(
     /** Balance in the main currency for a foreign-currency account whose rate is known. */
     val converted: Money?,
     val offBudgetLabel: Boolean,
+    val goal: GoalStripUi? = null,
 )
 
 data class AccountGroup(val total: Money, val items: List<AccountItem>)
@@ -97,6 +102,9 @@ internal object AccountsSummaryBuilder {
                 balance = balance,
                 converted = converted,
                 offBudgetLabel = !account.inBudget,
+                goal = account.goal?.let {
+                    GoalStripUi(progress(balance.amountMinor, it).percent / 100f, goalStripCaption(balance.amountMinor, it, account.currency))
+                },
             )
             when {
                 account.archived -> hidden += item

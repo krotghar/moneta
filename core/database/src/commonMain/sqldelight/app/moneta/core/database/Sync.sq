@@ -179,7 +179,9 @@ UPDATE account SET name = :name, type = :type, currency = :currency, in_budget =
     terms_capitalization = :termsCapitalization, terms_payoff_step = :termsPayoffStep,
     terms_payoff_unit = :termsPayoffUnit, external_source = :externalSource, external_id = :externalId,
     created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt, author_id = :authorId,
-    rate_bank = :rateBank, payment_system = :paymentSystem, count_in_savings = :countInSavings
+    rate_bank = :rateBank, payment_system = :paymentSystem, count_in_savings = :countInSavings,
+    goal_amount = :goalAmount, goal_date = :goalDate, loan_amount = :loanAmount,
+    loan_payment_kind = :loanPaymentKind, loan_payment = :loanPayment
 WHERE id = :id;
 insertAccountRow:
 INSERT INTO account VALUES ?;
@@ -212,7 +214,8 @@ UPDATE operation SET kind = :kind, date = :date, outcome_account_id = :outcomeAc
     category_id = :categoryId, payee_id = :payeeId, comment = :comment, recurring_operation_id = :recurringOperationId,
     original_payee = :originalPayee, external_source = :externalSource, external_id = :externalId,
     created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt, author_id = :authorId,
-    original_amount = :originalAmount, original_currency = :originalCurrency, conversion_source = :conversionSource
+    original_amount = :originalAmount, original_currency = :originalCurrency, conversion_source = :conversionSource,
+    reconciled = :reconciled
 WHERE id = :id;
 insertOperationRow:
 INSERT INTO operation VALUES ?;

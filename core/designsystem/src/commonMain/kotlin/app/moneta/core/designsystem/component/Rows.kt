@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,6 +58,7 @@ data class TagLabel(val name: String, val color: TagColor)
  * to the main currency (`≈`) or the credited side of a transfer between currencies ([secondaryPrefix] `→`).
  * [dense] — 56 high with 4 dp padding, for the rows of a breakdown.
  * [subtitleIcon] — a small icon before the subtitle (`undo` for a refund, `event_repeat` for a posted recurring).
+ * [reconciled] — a `check_circle` after the subtitle: the operation is reconciled with a bank statement.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -73,6 +76,7 @@ fun OperationRow(
     tags: List<TagLabel> = emptyList(),
     onLongClick: (() -> Unit)? = null,
     dense: Boolean = false,
+    reconciled: Boolean = false,
 ) {
     Row(
         modifier
@@ -94,7 +98,13 @@ fun OperationRow(
             RowTitle(title)
             RowSubtitle {
                 if (subtitleIcon != null) MtIcon(subtitleIcon, size = 14.dp, tint = MonetaTheme.colors.onSurfaceVariant)
-                SubtitleText(subtitle)
+                SubtitleText(subtitle, Modifier.weight(1f, fill = false))
+                if (reconciled) {
+                    MtIcon(
+                        "check_circle", size = 14.dp, tint = MonetaTheme.extendedColors.amountIncome,
+                        contentDescription = "Сверено с выпиской",
+                    )
+                }
             }
             if (tags.isNotEmpty()) {
                 ChipRow(Modifier.padding(top = Spacing.space1)) {
@@ -219,6 +229,7 @@ fun ListHeader(
 /**
  * Account row: type icon, name, «тип · валюта», balance in the account currency and, for a foreign currency,
  * `≈` in the main one. A negative balance is `error` with `−`. [budgetLabel] — «вне бюджета» before the subtitle.
+ * [goal] — a second line under the title and the amount, from the second column ([AccountGoalStrip]).
  */
 @Composable
 fun AccountRow(
@@ -230,32 +241,60 @@ fun AccountRow(
     modifier: Modifier = Modifier,
     convertedBalance: Money? = null,
     budgetLabel: String? = null,
+    goal: (@Composable () -> Unit)? = null,
 ) {
     val colors = MonetaTheme.colors
-    Row(
+    Column(
         modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = Spacing.space4, vertical = Spacing.space2),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(Spacing.space2, Alignment.CenterVertically),
     ) {
-        Box(
-            Modifier.size(40.dp).clip(MtShapes.full).background(colors.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) { MtIcon(icon, tint = colors.onSurfaceVariant) }
-        Column(Modifier.weight(1f)) {
-            RowTitle(name)
-            RowSubtitle {
-                if (budgetLabel != null) BudgetLabel(budgetLabel)
-                SubtitleText(subtitle)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(40.dp).clip(MtShapes.full).background(colors.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) { MtIcon(icon, tint = colors.onSurfaceVariant) }
+            Column(Modifier.weight(1f)) {
+                RowTitle(name)
+                RowSubtitle {
+                    if (budgetLabel != null) BudgetLabel(budgetLabel)
+                    SubtitleText(subtitle)
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Amount(balance, AmountKind.Balance)
+                if (convertedBalance != null) SecondaryAmount(convertedBalance)
             }
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Amount(balance, AmountKind.Balance)
-            if (convertedBalance != null) SecondaryAmount(convertedBalance)
+        if (goal != null) Box(Modifier.padding(start = 52.dp)) { goal() }
+    }
+}
+
+/**
+ * Goal progress under an account row: `flag` 14 dp, a 4 dp bar and a 12 sp [caption] with tabular digits.
+ * [fraction] is 0..1.
+ */
+@Composable
+fun AccountGoalStrip(fraction: Float, caption: String, modifier: Modifier = Modifier) {
+    val colors = MonetaTheme.colors
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
+        MtIcon("flag", size = 14.dp, tint = colors.primary)
+        Box(Modifier.weight(1f).height(4.dp).clip(MtShapes.full).background(colors.surfaceContainerHighest)) {
+            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(4.dp).clip(MtShapes.full).background(colors.primary))
         }
+        Text(
+            withCurrencyGlyphs(caption),
+            style = MonetaTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 
@@ -280,14 +319,15 @@ private fun RowTitle(text: String) {
 }
 
 @Composable
-private fun RowSubtitle(content: @Composable () -> Unit) {
+private fun RowSubtitle(content: @Composable RowScope.() -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { content() }
 }
 
 @Composable
-private fun SubtitleText(text: String) {
+private fun SubtitleText(text: String, modifier: Modifier = Modifier) {
     Text(
         withCurrencyGlyphs(text),
+        modifier = modifier,
         style = MonetaTheme.typography.bodySmall,
         color = MonetaTheme.colors.onSurfaceVariant,
         maxLines = 1,

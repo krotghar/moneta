@@ -31,6 +31,13 @@ interface OperationRepository {
      */
     suspend fun restore(id: OperationId)
     /**
+     * Marks live operations as reconciled with a bank statement in a single transaction. Already reconciled and deleted
+     * ones are skipped; every changed one gets a new `updatedAt` and a change log entry. [update] clears the mark when the
+     * amount, date or account changes.
+     */
+    suspend fun markReconciled(ids: Set<OperationId>)
+
+    /**
      * Finds the record by its import key, including soft-deleted ones (check `meta.deletedAt`),
      * so that a repeated import does not recreate what the user deleted.
      */

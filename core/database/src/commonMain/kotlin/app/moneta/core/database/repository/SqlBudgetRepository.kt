@@ -7,18 +7,10 @@ import app.moneta.core.database.internal.ChangeType
 import app.moneta.core.database.internal.EntityType
 import app.moneta.core.database.internal.RecordWriter
 import app.moneta.core.database.internal.toDbMonth
-import app.moneta.core.database.internal.toUuid
-import app.moneta.core.database.internal.toYearMonth
 import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.budget.BudgetAllocation
-import app.moneta.core.model.budget.BudgetFlow
-import app.moneta.core.model.budget.FlowDirection
-import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.IdGenerator
-import app.moneta.core.model.money.CurrencyCode
-import app.moneta.core.model.money.Money
-import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.repository.BudgetRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -38,23 +30,6 @@ internal class SqlBudgetRepository(
     override fun observeAllocations(from: YearMonth, to: YearMonth): Flow<List<BudgetAllocation>> =
         allocations.selectRange(from.toDbMonth(), to.toDbMonth()).asFlow().mapToList(dispatcher)
             .map { rows -> rows.map { it.toDomain() } }
-
-    override fun observeBudgetFlows(): Flow<List<BudgetFlow>> =
-        database.operationQueries.budgetFlows { month, kind, direction, categoryId, currency, amount ->
-            BudgetFlow(
-                month = month.toYearMonth(),
-                kind = OperationKind.valueOf(kind),
-                direction = FlowDirection.valueOf(direction),
-                categoryId = categoryId?.let { CategoryId(it.toUuid()) },
-                amount = Money(amount ?: 0L, CurrencyCode(currency)),
-            )
-        }.asFlow().mapToList(dispatcher).map { flows ->
-            flows.sortedWith(
-                compareBy<BudgetFlow>({ it.month }, { it.kind.ordinal }, { it.direction.ordinal })
-                    .thenBy { it.categoryId?.value?.toString().orEmpty() }
-                    .thenBy { it.amount.currency.value },
-            )
-        }
 
     override suspend fun setAllocations(changes: List<AllocationChange>) {
         writer.write {

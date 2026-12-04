@@ -3,6 +3,8 @@ package app.moneta.feature.operations.recurring.logic
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.account.LoanTerms
+import app.moneta.core.model.money.FixedDecimal
 import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.common.RecordMeta
@@ -41,6 +43,12 @@ private val cashId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000012"
 private val card = Account(cardId, "Карта", AccountType.CARD, AMD, true, false, Money(0, AMD), today, null, null, meta)
 private val cash = Account(cashId, "Наличные", AccountType.CASH, AMD, true, false, Money(0, AMD), today, null, null, meta)
 private val accounts = listOf(card, cash)
+
+private val loanId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000013"))
+private val loanTerms = LoanTerms(FixedDecimal.parse("12"), LocalDate(2026, 11, 20), 12, PeriodUnit.MONTH, false, null, null)
+private val loan = Account(loanId, "Автокредит", AccountType.LOAN, AMD, false, false, Money(-120_000_000, AMD), LocalDate(2026, 11, 20), loanTerms, null, meta)
+private val loanInUsd = loan.copy(currency = CurrencyCode("USD"))
+private val loanPaymentDate = LocalDate(2026, 12, 20)
 
 private val twelveThousand = AmountExpression.ofMinor(1_200_000, 2)
 private val expenseDetails = OperationDetails.Expense(cardId, 1_200_000, null, null)
@@ -368,5 +376,64 @@ class RecurringFormStateTest {
 
         // Check
         assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN loan form built in the same currency EXPECT monthly transfer to the loan with the payment in both amounts`() {
+        // Prepare
+        val payment = AmountExpression.ofMinor(10_661_855, 2)
+        val expected = RecurringFormState.new(loanPaymentDate, cardId).copy(
+            kind = RuleKind.Transfer,
+            toAccountId = loanId,
+            amount = payment,
+            toAmount = payment,
+            comment = "Автокредит",
+            monthDay = 20,
+        )
+
+        // Do
+        val actual = RecurringFormState.forLoan(loan, card, 10_661_855, loanPaymentDate, 20)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN loan currency differs from the source EXPECT payment only in the credited amount`() {
+        // Prepare
+        val expected = RecurringFormState.new(loanPaymentDate, cardId).copy(
+            kind = RuleKind.Transfer,
+            toAccountId = loanId,
+            amount = AmountExpression(),
+            toAmount = AmountExpression.ofMinor(10_661_855, 2),
+            comment = "Автокредит",
+            monthDay = 20,
+        )
+
+        // Do
+        val actual = RecurringFormState.forLoan(loanInUsd, card, 10_661_855, loanPaymentDate, 20)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN loan form built without a source account EXPECT payment in both amounts`() {
+        // Prepare
+        val payment = AmountExpression.ofMinor(10_661_855, 2)
+        val expected = RecurringFormState.new(loanPaymentDate, null).copy(
+            kind = RuleKind.Transfer,
+            toAccountId = loanId,
+            amount = payment,
+            toAmount = payment,
+            comment = "Автокредит",
+            monthDay = 20,
+        )
+
+        // Do
+        val actual = RecurringFormState.forLoan(loan, null, 10_661_855, loanPaymentDate, 20)
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

@@ -42,6 +42,29 @@ private fun payee(n: Int, name: String = "Payee $n", t: Hlc = stamp) = SyncRecor
     EntityType.PAYEE, payeeId(n), mapOf("name" to FieldValue(JsonPrimitive(name), t)), createdAt = 10, authorId = "author",
 )
 
+private val oldFormatAccountFields = mapOf(
+    "name" to FieldValue(JsonPrimitive("Card"), stamp),
+    "type" to FieldValue(JsonPrimitive("CARD"), stamp),
+    "currency" to FieldValue(JsonPrimitive("AMD"), stamp),
+    "inBudget" to FieldValue(JsonPrimitive(true), stamp),
+    "startBalance" to FieldValue(JsonPrimitive(0L), stamp),
+    "startDate" to FieldValue(JsonPrimitive("2030-05-17"), stamp),
+    "termsInterestRate" to FieldValue(JsonNull, stamp),
+    "termsStartDate" to FieldValue(JsonNull, stamp),
+    "termsPeriodCount" to FieldValue(JsonNull, stamp),
+    "termsPeriodUnit" to FieldValue(JsonNull, stamp),
+    "termsCapitalization" to FieldValue(JsonNull, stamp),
+    "termsPayoffStep" to FieldValue(JsonNull, stamp),
+    "termsPayoffUnit" to FieldValue(JsonNull, stamp),
+)
+private val planningFields = mapOf(
+    "goalAmount" to FieldValue(JsonPrimitive(900_000L), stamp),
+    "goalDate" to FieldValue(JsonPrimitive("2030-12-01"), stamp),
+    "loanAmount" to FieldValue(JsonPrimitive(5_000_000L), stamp),
+    "loanPaymentKind" to FieldValue(JsonPrimitive("ANNUITY"), stamp),
+    "loanPayment" to FieldValue(JsonNull, stamp),
+)
+
 private suspend fun HttpClient.push(token: String, vararg records: SyncRecord) = post(SyncPaths.PUSH) {
     bearer(token)
     contentType(ContentType.Application.Json)
@@ -671,6 +694,65 @@ class SyncRoutesTest {
         client.push(owner.token, firstDeviceEdit)
         val stored = client.pull(owner.token).records.single().fields
         val actual = listOf(stored.getValue("categoryId").v, stored.getValue("outcomeAmount").v)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an account with goal and loan plan is pushed EXPECT it accepted and pulled with them`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val account = SyncRecord(EntityType.ACCOUNT, payeeId(30), oldFormatAccountFields + planningFields, createdAt = 10, authorId = "author")
+        val expected = Pair(1, planningFields)
+
+        // Do
+        val accepted = client.push(owner.token, account).body<PushResponse>().accepted
+        val actual = Pair(accepted, client.pull(owner.token).records.single().fields.filterKeys { it in planningFields })
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an account goal date comes without amount EXPECT INVALID_VALUE`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val broken = oldFormatAccountFields + mapOf(
+            "goalAmount" to FieldValue(JsonNull, stamp), "goalDate" to FieldValue(JsonPrimitive("2030-12-01"), stamp),
+        )
+        val account = SyncRecord(EntityType.ACCOUNT, payeeId(31), broken, createdAt = 10, authorId = "author")
+        val expected = listOf(RejectReason.INVALID_VALUE)
+
+        // Do
+        val actual = client.push(owner.token, account).body<PushResponse>().rejected.map { it.reason }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an old format account edits the name EXPECT it accepted and earlier goal kept in pull`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val id = payeeId(32)
+        client.push(owner.token, SyncRecord(EntityType.ACCOUNT, id, oldFormatAccountFields + planningFields, createdAt = 10, authorId = "author"))
+        val rename = SyncRecord(EntityType.ACCOUNT, id, mapOf("name" to FieldValue(JsonPrimitive("Renamed"), laterStamp)))
+        val expected = Triple(1, JsonPrimitive("Renamed"), planningFields)
+
+        // Do
+        val accepted = client.push(owner.token, rename).body<PushResponse>().accepted
+        val pulled = client.pull(owner.token).records.single().fields
+        val actual = Triple(accepted, pulled.getValue("name").v, pulled.filterKeys { it in planningFields })
 
         // Check
         assertEquals(expected, actual)

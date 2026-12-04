@@ -357,6 +357,29 @@ internal data class RecurringFormState(
             }
         }
 
+        /**
+         * The form of a transfer to [loan] from [source] that pays the schedule row dated [startDate]: monthly on the
+         * payment day of the loan. In another currency than the loan the payment goes to the credited amount only.
+         */
+        fun forLoan(
+            loan: Account,
+            source: Account?,
+            paymentMinor: Long,
+            startDate: LocalDate,
+            payDay: Int,
+        ): RecurringFormState {
+            val sameCurrency = source == null || source.currency == loan.currency
+            val digits = CurrencyMinorUnits.of(loan.currency)
+            val payment = AmountExpression.ofMinor(paymentMinor, digits)
+            return base(RuleKind.Transfer, source?.id, startDate, PeriodUnit.MONTH).copy(
+                toAccountId = loan.id,
+                amount = if (sameCurrency) payment else AmountExpression(),
+                toAmount = payment,
+                comment = loan.name,
+                monthDay = payDay,
+            )
+        }
+
         private const val DEFAULT_DIGITS = 2
 
         private fun base(kind: RuleKind, accountId: AccountId?, startDate: LocalDate, interval: PeriodUnit) = RecurringFormState(

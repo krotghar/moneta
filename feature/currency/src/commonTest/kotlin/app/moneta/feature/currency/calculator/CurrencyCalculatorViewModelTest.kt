@@ -3,9 +3,11 @@ package app.moneta.feature.currency.calculator
 import app.moneta.core.designsystem.component.CalcKey
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountBalance
+import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.account.LoanPlan
 import app.moneta.core.model.account.PaymentSystem
 import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.ExternalRef
@@ -101,6 +103,8 @@ private class FakeAccounts(private val accounts: List<Account> = emptyList()) : 
     override suspend fun update(id: AccountId, input: AccountInput) = error("not used")
     override suspend fun updateRateSettings(id: AccountId, rateBank: Bank?, paymentSystem: PaymentSystem?) = error("not used")
     override suspend fun updateCountInSavings(id: AccountId, countInSavings: Boolean) = error("not used")
+
+    override suspend fun updatePlanning(id: AccountId, goal: AccountGoal?, loanPlan: LoanPlan?): Unit = error("not used")
     override suspend fun delete(id: AccountId) = error("not used")
     override suspend fun findByExternalRef(ref: ExternalRef): Account? = error("not used")
 }

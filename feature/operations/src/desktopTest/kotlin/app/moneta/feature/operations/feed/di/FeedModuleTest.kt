@@ -8,6 +8,7 @@ import app.moneta.core.database.databaseModule
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.operations.deletion.di.deletionModule
 import app.moneta.feature.operations.feed.OperationsFeedViewModel
+import app.moneta.feature.operations.feed.SyncButtonViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.koin.dsl.koinApplication
@@ -33,6 +34,20 @@ class FeedModuleTest {
 
         // Do
         val actual = application.koin.get<OperationsFeedViewModel>()::class
+        application.close()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN feed module loaded without sync control EXPECT sync button view model resolves`() {
+        // Prepare
+        val application = koinApplication { modules(feedModule) }
+        val expected = SyncButtonViewModel::class
+
+        // Do
+        val actual = application.koin.get<SyncButtonViewModel>()::class
         application.close()
 
         // Check

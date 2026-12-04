@@ -150,6 +150,7 @@ internal fun EntryScreen(navigator: Navigator, target: EntryTarget) {
         )
         page == EntryPage.Payee && ready != null -> PayeePickerPage(
             kind = if (ready.kind == EntryKind.Income) OperationKind.INCOME else OperationKind.EXPENSE,
+            categoryId = ready.selectedCategoryId,
             hasPayee = ready.hasPayee,
             onPick = {
                 viewModel.applyPayee(it)
@@ -193,8 +194,22 @@ private fun EntryMain(
                 onClose = navigator::navigateBack,
             )
             EntryUiState.NotFound -> {
-                EntryHeader(if (isPost) "Провести" else "Изменить операцию", onClose = navigator::navigateBack)
-                EntryMessage(if (isPost) "Регулярная операция не найдена" else "Операция не найдена")
+                val prefilled = target is EntryTarget.Prefilled
+                EntryHeader(
+                    when {
+                        isPost -> "Провести"
+                        prefilled -> "Новая операция"
+                        else -> "Изменить операцию"
+                    },
+                    onClose = navigator::navigateBack,
+                )
+                EntryMessage(
+                    when {
+                        isPost -> "Регулярная операция не найдена"
+                        prefilled -> "Счёт не найден"
+                        else -> "Операция не найдена"
+                    },
+                )
             }
             is EntryUiState.Debt -> Unit
             is EntryUiState.Ready -> ReadyContent(state, viewModel, snackbar, navigator, onOpenPage)

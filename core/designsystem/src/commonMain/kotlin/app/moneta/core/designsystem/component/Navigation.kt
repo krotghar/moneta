@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +41,7 @@ import app.moneta.core.designsystem.theme.Spacing
  * Switch of 2–4 mutually exclusive options, e.g. «Расход / Доход / Перевод». 32 high — more compact than
  * the M3 default so it does not take space from the entry. Labels are one word; with longer ones («Среднее 3 мес.»)
  * [showCheck] = false drops the check mark of the selected option, as the analytics segments on the canvas.
+ * [widthByContent] — segments take the width of their label instead of equal shares, for long labels with a counter.
  */
 @Composable
 fun MtSegmentedButton(
@@ -48,8 +50,11 @@ fun MtSegmentedButton(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     showCheck: Boolean = true,
+    widthByContent: Boolean = false,
 ) {
     val colors = MonetaTheme.colors
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MonetaTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp)
     Row(
         modifier
             .fillMaxWidth()
@@ -63,7 +68,7 @@ fun MtSegmentedButton(
             val selected = index == selectedIndex
             Row(
                 Modifier
-                    .weight(1f)
+                    .weight(if (widthByContent) measurer.measure(label, labelStyle).size.width.toFloat().coerceAtLeast(1f) else 1f)
                     .fillMaxHeight()
                     .background(if (selected) colors.secondaryContainer else Color.Transparent)
                     .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(index) })
@@ -75,7 +80,7 @@ fun MtSegmentedButton(
                 if (selected && showCheck) MtIcon("check", size = 16.dp, tint = content)
                 Text(
                     label,
-                    style = MonetaTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                    style = labelStyle,
                     color = content,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

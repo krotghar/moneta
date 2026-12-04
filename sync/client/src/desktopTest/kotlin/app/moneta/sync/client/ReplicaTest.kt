@@ -2,8 +2,11 @@ package app.moneta.sync.client
 
 import app.cash.sqldelight.db.SqlDriver
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.account.LoanPaymentKind
+import app.moneta.core.model.account.LoanPlan
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.FixedDecimal
 import app.moneta.core.model.operation.OperationDetails
@@ -13,6 +16,7 @@ import app.moneta.core.model.rate.ExchangeRateInput
 import app.moneta.core.model.rate.RateSource
 import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.SettingsRepository
+import app.moneta.sync.client.engine.FieldRevisions
 import app.moneta.sync.client.engine.Replica
 import app.moneta.sync.client.engine.Stamps
 import app.moneta.sync.client.store.SyncStore
@@ -41,7 +45,8 @@ class ReplicaTest {
     private val q = client.database.syncQueries
     private val store = SyncStore(q)
     private val stamps = Stamps(NODE) { client.clock.millis }
-    private val replica = Replica(q, client.get<SqlDriver>(), store, stamps) { "00000000-0000-0000-0000-00000000ffff" }
+    private val replica = Replica(q, client.get<SqlDriver>(), store, stamps, FieldRevisions.CURRENT) { "00000000-0000-0000-0000-00000000ffff" }
+    private val oldReplica = Replica(q, client.get<SqlDriver>(), store, stamps, 0) { "00000000-0000-0000-0000-00000000ffff" }
 
     @AfterTest
     fun tearDown() = client.close()
@@ -56,6 +61,20 @@ class ReplicaTest {
             replica.acknowledge(replica.pushBatch(), emptySet())
         }
         return account to operation
+    }
+
+    private suspend fun syncedCardWithGoal(): AccountId {
+        val card = AccountInput("Card", AccountType.CARD, AMD, true, false, 0, day, null)
+        val id = client.accounts.create(card)
+        client.accounts.updatePlanning(id, AccountGoal(3_000, null), null)
+        tx {
+            replica.stageEverything(NODE)
+            replica.acknowledge(replica.pushBatch(), emptySet())
+        }
+        client.get<SqlDriver>().execute(null, "UPDATE account SET goal_amount = NULL, goal_date = NULL", 0)
+        client.advance(10)
+        client.accounts.update(id, card.copy(name = "Renamed"))
+        return id
     }
 
     private fun outboxFields(type: EntityType, id: String) = tx { store.outbox(type, id)?.fields }
@@ -145,6 +164,26 @@ class ReplicaTest {
         // Check
         val expected = "theirs" to null
         val actual = client.operations.observeOperation(operation).first()!!.comment to outboxFields(EntityType.OPERATION, id)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN server record has no reconciled field EXPECT operation applied as not reconciled`() = runBlocking {
+        // Prepare
+        val (_, operation) = syncedOperation("lunch")
+        val id = operation.value.toString()
+        val newId = "00000000-0000-0000-0000-00000000b002"
+        val server = tx { store.shadow(EntityType.OPERATION, id)!! } - "reconciled"
+
+        // Do
+        tx {
+            store.addInbox(listOf(SyncRecord(EntityType.OPERATION, newId, server, T0, AUTHOR, revision = 1)))
+            replica.applyInbox(AUTHOR, T0)
+        }
+
+        // Check
+        val expected = false
+        val actual = client.operations.observeOperation(OperationId(kotlin.uuid.Uuid.parse(newId))).first()?.reconciled
         assertEquals(expected, actual)
     }
 
@@ -250,6 +289,76 @@ class ReplicaTest {
         // Check
         val expected = "200" to "\"USD\""
         val actual = pushed.fields.getValue("amount").v.toString() to pushed.fields.getValue("currency").v.toString()
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account renamed before the goal is pulled EXPECT only the name queued`() = runBlocking {
+        // Prepare
+        val id = syncedCardWithGoal()
+        val expected = setOf("name")
+
+        // Do
+        tx { oldReplica.capture() }
+        val actual = outboxFields(EntityType.ACCOUNT, id.value.toString())!!.keys
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account renamed after the goal is pulled EXPECT the emptied goal queued too`() = runBlocking {
+        // Prepare
+        val id = syncedCardWithGoal()
+        val expected = setOf("name", "goalAmount")
+
+        // Do
+        tx { replica.capture() }
+        val actual = outboxFields(EntityType.ACCOUNT, id.value.toString())!!.keys
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN loan amount queued before the plan is pulled EXPECT push does not complete the plan group`() = runBlocking {
+        // Prepare
+        val card = AccountInput("Card", AccountType.CARD, AMD, true, false, 0, day, null)
+        val id = client.accounts.create(card)
+        client.accounts.updatePlanning(id, null, LoanPlan(5_000, LoanPaymentKind.ANNUITY, 100))
+        tx {
+            replica.stageEverything(NODE)
+            replica.acknowledge(replica.pushBatch(), emptySet())
+        }
+        val key = id.value.toString()
+        tx { store.setOutbox(EntityType.ACCOUNT, key, mapOf("loanAmount" to FieldValue(JsonPrimitive(7_000L), Hlc(T0, 0, NODE)))) }
+        val expected = setOf("loanAmount")
+
+        // Do
+        val actual = tx { oldReplica.pushBatch().single().fields.keys }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN loan amount queued after the plan is pulled EXPECT push completes the plan group`() = runBlocking {
+        // Prepare
+        val card = AccountInput("Card", AccountType.CARD, AMD, true, false, 0, day, null)
+        val id = client.accounts.create(card)
+        client.accounts.updatePlanning(id, null, LoanPlan(5_000, LoanPaymentKind.ANNUITY, 100))
+        tx {
+            replica.stageEverything(NODE)
+            replica.acknowledge(replica.pushBatch(), emptySet())
+        }
+        val key = id.value.toString()
+        tx { store.setOutbox(EntityType.ACCOUNT, key, mapOf("loanAmount" to FieldValue(JsonPrimitive(7_000L), Hlc(T0, 0, NODE)))) }
+        val expected = setOf("loanAmount", "loanPaymentKind", "loanPayment")
+
+        // Do
+        val actual = tx { replica.pushBatch().single().fields.keys }
+
+        // Check
         assertEquals(expected, actual)
     }
 }

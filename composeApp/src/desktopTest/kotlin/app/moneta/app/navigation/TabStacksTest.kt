@@ -11,6 +11,7 @@ import app.moneta.core.navigation.AccountsRoute
 import app.moneta.core.navigation.CategoriesRoute
 import app.moneta.core.navigation.CurrencyCalculatorRoute
 import app.moneta.core.navigation.ImportRoute
+import app.moneta.core.navigation.ReconcileRoute
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.OperationsRoute
 import app.moneta.core.navigation.RecurringFormRoute
@@ -40,6 +41,7 @@ class TabStacksTest {
         composable<AccountsRoute> {}
         composable<AccountEditorRoute> {}
         composable<ImportRoute> {}
+        composable<ReconcileRoute> {}
         composable<CurrencyCalculatorRoute> {}
         composable<CategoriesRoute> {}
         composable<RecurringRoute> {}
@@ -231,6 +233,18 @@ class TabStacksTest {
     fun `WHEN import is shown EXPECT the bottom bar is hidden`() {
         // Prepare
         operationsTab.navigate(ImportRoute)
+
+        // Do
+        val actual = operationsTab.currentBackStack.value.showsNavigationBar()
+
+        // Check
+        assertFalse(actual)
+    }
+
+    @Test
+    fun `WHEN reconciliation is shown EXPECT the bottom bar is hidden`() {
+        // Prepare
+        operationsTab.navigate(ReconcileRoute())
 
         // Do
         val actual = operationsTab.currentBackStack.value.showsNavigationBar()

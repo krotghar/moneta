@@ -140,6 +140,21 @@ private val expenseWithOriginalInAccountCurrency = OperationInput(
     tagIds = emptySet(),
 )
 
+private val expenseWithOtherAmount = expenseInput.copy(
+    details = OperationDetails.Expense(amdAccount, 1_600, category, payee),
+)
+private val expenseOnOtherDate = expenseInput.copy(date = LocalDate(2026, 11, 11))
+private val expenseOnOtherAccount = expenseInput.copy(
+    details = OperationDetails.Expense(secondAmdAccount, 1_500, category, payee),
+)
+private val expenseWithOtherCommentAndCategory = expenseInput.copy(
+    details = OperationDetails.Expense(amdAccount, 1_500, null, payee),
+    comment = "dinner",
+)
+private val transferWithOtherTargetAccount = transferInput.copy(
+    details = OperationDetails.Transfer(usdAccount, 1_000, secondAmdAccount, 403_250, null),
+)
+
 private val expenseFromMissingAccount = OperationInput(
     date = date,
     details = OperationDetails.Expense(AccountId(Uuid.parse("00000000-0000-0000-0000-0000000000ff")), 100, null, null),
@@ -628,6 +643,133 @@ class OperationRepositoryTest {
         // Do
         assertFailsWith<DomainException.NotFound> { repository.restore(id) }
         val actual = repository.observeOperations().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private suspend fun reconciledAfterUpdate(original: OperationInput, edited: OperationInput?): Pair<Boolean?, List<String>> {
+        val id = repository.create(original)
+        repository.markReconciled(setOf(id))
+        if (edited != null) repository.update(id, edited)
+        return repository.observeOperation(id).first()?.reconciled to operationLog()
+    }
+
+    private fun operationLog(): List<String> = database.changeLogQueries.selectAll().executeAsList()
+        .filter { it.entity_type == "OPERATION" }
+        .map { it.change_type }
+
+    @Test
+    fun `WHEN operation marked reconciled EXPECT flag set and update logged`() = runTest(dispatcher) {
+        // Prepare
+        val expected = true to listOf("CREATE", "UPDATE")
+
+        // Do
+        val actual = reconciledAfterUpdate(expenseInput, null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN reconciled operation marked again EXPECT no second log entry`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInput)
+        repository.markReconciled(setOf(id))
+        val expected = listOf("CREATE", "UPDATE")
+
+        // Do
+        repository.markReconciled(setOf(id))
+        val actual = operationLog()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deleted operation marked reconciled EXPECT no update logged`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInput)
+        repository.delete(id)
+        val expected = listOf("CREATE", "DELETE")
+
+        // Do
+        repository.markReconciled(setOf(id))
+        val actual = operationLog()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN reconciled operation gets other comment and category EXPECT flag kept`() = runTest(dispatcher) {
+        // Prepare
+        val expected = true to listOf("CREATE", "UPDATE", "UPDATE")
+
+        // Do
+        val actual = reconciledAfterUpdate(expenseInput, expenseWithOtherCommentAndCategory)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN reconciled operation gets other amount EXPECT flag cleared and update logged`() = runTest(dispatcher) {
+        // Prepare
+        val expected = false to listOf("CREATE", "UPDATE", "UPDATE")
+
+        // Do
+        val actual = reconciledAfterUpdate(expenseInput, expenseWithOtherAmount)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN reconciled operation gets other date EXPECT flag cleared`() = runTest(dispatcher) {
+        // Prepare
+        val expected = false to listOf("CREATE", "UPDATE", "UPDATE")
+
+        // Do
+        val actual = reconciledAfterUpdate(expenseInput, expenseOnOtherDate)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN reconciled operation gets other account EXPECT flag cleared`() = runTest(dispatcher) {
+        // Prepare
+        val expected = false to listOf("CREATE", "UPDATE", "UPDATE")
+
+        // Do
+        val actual = reconciledAfterUpdate(expenseInput, expenseOnOtherAccount)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN reconciled transfer gets other second account EXPECT flag cleared`() = runTest(dispatcher) {
+        // Prepare
+        val expected = false to listOf("CREATE", "UPDATE", "UPDATE")
+
+        // Do
+        val actual = reconciledAfterUpdate(transferInput, transferWithOtherTargetAccount)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN unreconciled operation gets other amount EXPECT flag stays off`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInput)
+        val expected = false
+
+        // Do
+        repository.update(id, expenseWithOtherAmount)
+        val actual = repository.observeOperation(id).first()?.reconciled
 
         // Check
         assertEquals(expected, actual)

@@ -15,6 +15,7 @@ import app.moneta.server.auth.TokenGenerator
 import app.moneta.server.db.Db
 import app.moneta.server.module
 import app.moneta.sync.client.api.KtorSyncApi
+import app.moneta.sync.client.api.SyncApi
 import app.moneta.sync.client.engine.SyncEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -67,7 +68,7 @@ class MutableClock(var millis: Long) : Clock {
 }
 
 /** One device: its own database file, repositories, token store and engine. */
-class TestClient(val name: String, startMillis: Long) : AutoCloseable {
+class TestClient(val name: String, startMillis: Long, wrapApi: (SyncApi) -> SyncApi = { it }) : AutoCloseable {
     private val dir: File = Files.createTempDirectory("moneta-sync-$name").toFile()
     val clock = MutableClock(startMillis)
     val koin: Koin = koinApplication {
@@ -81,7 +82,7 @@ class TestClient(val name: String, startMillis: Long) : AutoCloseable {
     val payees: PayeeRepository = koin.get()
     val tags: TagRepository = koin.get()
     val operations: OperationRepository = koin.get()
-    val engine = SyncEngine(database, koin.get<SqlDriver>(), KtorSyncApi(http), tokens, clock, Dispatchers.IO)
+    val engine = SyncEngine(database, koin.get<SqlDriver>(), wrapApi(KtorSyncApi(http)), tokens, clock, Dispatchers.IO)
 
     inline fun <reified T : Any> get(): T = koin.get()
 

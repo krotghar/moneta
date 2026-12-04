@@ -30,6 +30,7 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.common.AppCalendar
+import app.moneta.core.model.common.SyncControl
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
@@ -66,7 +67,7 @@ internal object PreviewNavigator : Navigator {
     override fun navigateBack() = println("Preview: navigate back")
 }
 
-private fun allPreviews(): List<PreviewScreen> = feedPreviews() + postPreviews() + recurringPreviews()
+private fun allPreviews(): List<PreviewScreen> = feedPreviews() + postPreviews() + recurringPreviews() + entryPreviews()
 
 /**
  * The «Операции» screens and recurring rules on synthetic data in an in-memory database (the real `~/.moneta` is never
@@ -140,6 +141,8 @@ private fun previewKoin(today: LocalDate, url: String = JdbcSqliteDriver.IN_MEMO
     val fixed = module {
         single<TodaySource> { TodaySource { flowOf(today) } }
         single<Clock> { steppingClock }
+        single { PreviewSyncControl() }
+        single<SyncControl> { get<PreviewSyncControl>() }
     }
     return koinApplication { modules(databaseModule(platform), ratesModule, operationsModule, fixed) }
 }

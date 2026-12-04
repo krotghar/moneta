@@ -9,10 +9,17 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.designsystem.theme.CategoryColor
+import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.operation.OperationKind
+import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.TagId
@@ -27,6 +34,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
 import org.koin.dsl.koinApplication
 import java.util.Properties
 import kotlin.test.AfterTest
@@ -173,9 +181,32 @@ class PickerViewModelsTest {
     }
 
     @Test
+    fun `WHEN payee picker opened with a category EXPECT payees used with it first`() = runTest(dispatcher) {
+        // Prepare
+        val accountId = application.koin.get<AccountRepository>().create(AccountInput("Card", AccountType.CARD, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 11, 1), null))
+        val food = categories.create(foodInput)
+        val transport = categories.create(transportInput)
+        val bakery = payees.create("Bakery")
+        val garage = payees.create("Garage")
+        val operations = application.koin.get<OperationRepository>()
+        operations.create(OperationInput(LocalDate(2026, 11, 1), OperationDetails.Expense(accountId, 100, food, bakery), null, emptySet()))
+        listOf(2, 3).forEach { operations.create(OperationInput(LocalDate(2026, 11, it), OperationDetails.Expense(accountId, 100, transport, garage), null, emptySet())) }
+        val viewModel = PayeePickerViewModel(payees, operations, categories, application.koin.get<Clock>(), OperationKind.EXPENSE, food)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf("Bakery", "Garage")
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.state.value.items.map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN new payee created EXPECT pick with its id and no category`() = runTest(dispatcher) {
         // Prepare
-        val viewModel = PayeePickerViewModel(payees, application.koin.get(), categories, application.koin.get<Clock>(), OperationKind.EXPENSE)
+        val viewModel = PayeePickerViewModel(payees, application.koin.get(), categories, application.koin.get<Clock>(), OperationKind.EXPENSE, null)
 
         // Do
         val pick = viewModel.create("  Pizza ")
@@ -189,7 +220,7 @@ class PickerViewModelsTest {
     fun `WHEN payee with the same name exists in other case EXPECT existing payee returned and no duplicate`() = runTest(dispatcher) {
         // Prepare
         val existing = payees.create("Pizza")
-        val viewModel = PayeePickerViewModel(payees, application.koin.get(), categories, application.koin.get<Clock>(), OperationKind.EXPENSE)
+        val viewModel = PayeePickerViewModel(payees, application.koin.get(), categories, application.koin.get<Clock>(), OperationKind.EXPENSE, null)
         val expected = listOf(existing)
 
         // Do
@@ -203,7 +234,7 @@ class PickerViewModelsTest {
     @Test
     fun `WHEN blank payee name created EXPECT message and nothing returned`() = runTest(dispatcher) {
         // Prepare
-        val viewModel = PayeePickerViewModel(payees, application.koin.get(), categories, application.koin.get<Clock>(), OperationKind.EXPENSE)
+        val viewModel = PayeePickerViewModel(payees, application.koin.get(), categories, application.koin.get<Clock>(), OperationKind.EXPENSE, null)
 
         // Do
         val pick = viewModel.create("   ")
@@ -279,7 +310,7 @@ class PickerViewModelsTest {
     @Test
     fun `WHEN create tapped twice while the first is running EXPECT one payee created`() = runTest(dispatcher) {
         // Prepare
-        val viewModel = PayeePickerViewModel(payees, application.koin.get(), categories, application.koin.get<Clock>(), OperationKind.EXPENSE)
+        val viewModel = PayeePickerViewModel(payees, application.koin.get(), categories, application.koin.get<Clock>(), OperationKind.EXPENSE, null)
         val first = async { viewModel.create("Pizza") }
         val second = async { viewModel.create("Pizza") }
 

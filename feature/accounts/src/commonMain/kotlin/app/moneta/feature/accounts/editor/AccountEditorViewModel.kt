@@ -19,18 +19,20 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlin.time.Clock
+import kotlinx.datetime.LocalDate
+import app.moneta.core.model.common.TodaySource
+import kotlinx.coroutines.flow.combine
 
 sealed interface AccountEditorUiState {
     data object Loading : AccountEditorUiState
-    data class Ready(val initial: AccountForm) : AccountEditorUiState
+    data class Ready(val initial: AccountForm, val today: LocalDate) : AccountEditorUiState
 }
 
 /** Creating an account: a blank form (card, main currency or AMD, in budget, today) and `create` on save. */
 class AccountEditorViewModel(
     private val accounts: AccountRepository,
     settings: SettingsRepository,
-    private val clock: Clock,
+    today: TodaySource,
 ) : ViewModel() {
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
@@ -38,8 +40,9 @@ class AccountEditorViewModel(
     /** True while a save runs and after it succeeded: a repeated tap must not create a second account. */
     private var saving = false
 
-    val state: StateFlow<AccountEditorUiState> = settings.observeBudgetSettings()
-        .map { AccountEditorUiState.Ready(AccountForm.blank(it.mainCurrency ?: RatesCalendar.AMD, RatesCalendar.today(clock))) as AccountEditorUiState }
+    val state: StateFlow<AccountEditorUiState> = combine(settings.observeBudgetSettings(), today.observeToday()) { budget, day ->
+        AccountEditorUiState.Ready(AccountForm.blank(budget.mainCurrency ?: RatesCalendar.AMD, day), day) as AccountEditorUiState
+    }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), AccountEditorUiState.Loading)
 
@@ -61,6 +64,7 @@ class AccountEditorViewModel(
                         if (bank != null || paymentSystem != null) accounts.updateRateSettings(id, bank, paymentSystem)
                         val savings = form.savingsOn()
                         if (savings != form.type.countsInSavingsByDefault()) accounts.updateCountInSavings(id, savings)
+                        if (result.goal != null || result.loanPlan != null) accounts.updatePlanning(id, result.goal, result.loanPlan)
                         closedChannel.send(Unit)
                     } catch (error: DomainException) {
                         saving = false

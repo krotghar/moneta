@@ -66,6 +66,10 @@ import app.moneta.feature.accounts.logic.SUGGESTED_CURRENCIES
 import app.moneta.feature.accounts.logic.fullDate
 import app.moneta.feature.accounts.logic.typeLabel
 import app.moneta.feature.accounts.ui.HeaderIconButton
+import kotlinx.datetime.LocalDate
+
+/** The room under the last field for the «⋮» and «Сохранить» FABs (56 + 40 + gaps). */
+private val FAB_STACK_SPACE = 160.dp
 
 private val typeOrder = listOf(
     AccountType.CASH, AccountType.CARD, AccountType.BANK_ACCOUNT, AccountType.DEPOSIT, AccountType.LOAN,
@@ -84,6 +88,7 @@ internal fun AccountFormContent(
     modifier: Modifier = Modifier,
     onArchiveToggle: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    today: LocalDate,
 ) {
     val colors = MonetaTheme.colors
     var form by remember(initial) { mutableStateOf(initial) }
@@ -205,7 +210,13 @@ internal fun AccountFormContent(
                         Switch(checked = on, onCheckedChange = { form = form.copy(countInSavings = it) })
                     }
                 }
-                Column(Modifier.height(88.dp)) {}
+                when (form.type) {
+                    AccountType.DEPOSIT -> DepositSection(form) { form = it }
+                    AccountType.LOAN -> LoanSection(form, today) { form = it }
+                    else -> Unit
+                }
+                if (form.type != AccountType.LOAN) GoalSection(form) { form = it }
+                Column(Modifier.height(FAB_STACK_SPACE)) {}
             }
         }
         MtFabStack(
@@ -265,7 +276,7 @@ private fun bankFieldText(bank: Bank?): String =
     if (bank == null) "Не задан — по курсу ЦБ Армении" else "${bankName(bank)} · ${bankSourceLabel(bank).substringBefore(" · ")}"
 
 @Composable
-private fun Labeled(label: String, content: @Composable () -> Unit) {
+internal fun Labeled(label: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.space1)) {
         Text(label, style = MonetaTheme.typography.labelMedium, color = MonetaTheme.colors.onSurfaceVariant)
         content()

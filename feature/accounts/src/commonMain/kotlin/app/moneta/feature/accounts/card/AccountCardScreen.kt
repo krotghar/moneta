@@ -19,6 +19,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import app.moneta.core.designsystem.component.DialogSystemBars
 import app.moneta.core.designsystem.component.PlannedSheetContent
@@ -47,7 +48,9 @@ import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtButton
-import app.moneta.core.designsystem.component.MtExtendedFab
+import app.moneta.core.designsystem.component.BudgetLabel
+import app.moneta.core.designsystem.component.FabMenuItem
+import app.moneta.core.designsystem.component.MtFabStack
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.component.PlannedOperationRow
 import app.moneta.core.designsystem.component.iconName
@@ -58,8 +61,12 @@ import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.navigation.LoanScheduleRoute
 import app.moneta.core.navigation.Navigator
+import app.moneta.core.navigation.RecurringRoute
 import app.moneta.core.navigation.OperationEditorRoute
+import app.moneta.core.navigation.ReconcileRoute
+import app.moneta.core.model.account.hasBankStatement
 import app.moneta.feature.accounts.editor.AccountFormContent
 import app.moneta.feature.accounts.logic.AccountErrors
 import app.moneta.feature.accounts.logic.approxToday
@@ -76,7 +83,14 @@ import kotlin.uuid.Uuid
 private const val LOAD_AHEAD_ITEMS = 20
 
 @OptIn(ExperimentalMaterial3Api::class)
-/** Card of an account (`AccountEditorRoute(id)`): balance, budget flag, operations history, editing. */
+/**
+ * Card of an account (`AccountEditorRoute(id)`): balance, goal, interest of a deposit or the schedule of a loan, budget
+ * flag, operations history, editing.
+ *
+ * The FAB is a stack: «Изменить» and, above it, «⋮» with [cardFabItems]. While the list is empty there is no «⋮»; a
+ * new action is one more `add(FabMenuItem(text, icon) { … })` in it. The menu closes on «back» through a
+ * `NavigationBackHandler`, the snackbar sits at 96 dp, and at 144 dp when «⋮» is there.
+ */
 @Composable
 fun AccountCardScreen(navigator: Navigator, accountId: String) {
     val id = runCatching { AccountId(Uuid.parse(accountId)) }.getOrNull()
@@ -95,6 +109,18 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
         }
     }
     var openedKey by remember { mutableStateOf<String?>(null) }
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
+    val hasBankStatement = (state as? AccountCardUiState.Content)?.account?.type?.hasBankStatement() == true
+    val cardFabItems = buildList<FabMenuItem> {
+        if (hasBankStatement) {
+            add(FabMenuItem("Сверить с выпиской", "compare_arrows") { menuExpanded = false; navigator.navigateTo(ReconcileRoute(accountId)) })
+        }
+    }
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = menuExpanded,
+        onBackCompleted = { menuExpanded = false },
+    )
     fun post(key: OccurrenceKey) = navigator.navigateTo(
         OperationEditorRoute(recurringId = key.recurringOperationId.value.toString(), occurrenceDate = key.date.toString()),
     )
@@ -112,6 +138,7 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                 AccountFormContent(
                     title = "Изменить счёт",
                     initial = current.form,
+                    today = current.today,
                     onSave = viewModel::save,
                     onBack = viewModel::cancelEdit,
                     onArchiveToggle = if (current.account.archived) viewModel::unarchive else viewModel::archive,
@@ -127,6 +154,10 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                     onOpenOccurrence = { openedKey = it },
                     onPost = ::post,
                     onSkip = viewModel::skip,
+                    onToggleSchedule = viewModel::toggleSchedule,
+                    onCreateRule = { navigator.navigateTo(RecurringFormRoute(loanAccountId = accountId)) },
+                    onOpenRules = { navigator.navigateTo(RecurringRoute) },
+                    onOpenSchedule = { navigator.navigateTo(LoanScheduleRoute(accountId)) },
                 )
                 val opened = current.planned?.rows?.filterIsInstance<AccountPlannedRow.Recurring>()?.firstOrNull { it.key == openedKey }
                 if (opened != null) {
@@ -150,7 +181,14 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                         )
                     }
                 }
-                MtExtendedFab("Изменить", viewModel::startEdit, Modifier.align(Alignment.BottomEnd).padding(16.dp), icon = "edit")
+                MtFabStack(
+                    mainText = "Изменить",
+                    mainIcon = "edit",
+                    onMain = viewModel::startEdit,
+                    items = cardFabItems,
+                    expanded = menuExpanded,
+                    onExpandedChange = { menuExpanded = it },
+                )
                 current.confirmBudgetChange?.let {
                     AlertDialog(
                         onDismissRequest = viewModel::dismissBudgetChange,
@@ -162,9 +200,10 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                 }
             }
         }
-        // 96 above the screen bottom like the FAB stack of the canvas; above the «⋮» too while editing.
+        // 96 above the screen bottom like the FAB stack of the canvas; above the «⋮» too when it is there.
         val editing = (state as? AccountCardUiState.Content)?.editing == true
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (editing) 144.dp else 96.dp))
+        val withMenu = cardFabItems.isNotEmpty() || editing
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (withMenu) 144.dp else 96.dp))
     }
 }
 
@@ -193,9 +232,15 @@ private fun CardContent(
     onOpenOccurrence: (String) -> Unit,
     onPost: (OccurrenceKey) -> Unit,
     onSkip: (OccurrenceKey) -> Unit,
+    onToggleSchedule: () -> Unit,
+    onCreateRule: () -> Unit,
+    onOpenRules: () -> Unit,
+    onOpenSchedule: () -> Unit,
 ) {
     val colors = MonetaTheme.colors
     val account = state.account
+    val plan = state.plan
+    val loan = plan as? CardPlan.Loan
     val listState = rememberLazyListState()
     val hasMore by rememberUpdatedState(state.hasMore)
     LaunchedEffect(listState) {
@@ -224,8 +269,21 @@ private fun CardContent(
                     verticalArrangement = Arrangement.spacedBy(Spacing.space3),
                 ) {
                     Card(verticalGap = Spacing.space1) {
-                        Text("Баланс", style = MonetaTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                        Amount(state.balance, AmountKind.Balance, style = MonetaTheme.amountTypography.large)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (loan?.progress != null) "Осталось выплатить" else "Баланс",
+                                style = MonetaTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (!account.inBudget) BudgetLabel("вне бюджета")
+                        }
+                        val progress = loan?.progress
+                        if (progress != null) {
+                            Amount(progress.remaining, AmountKind.Balance, style = MonetaTheme.amountTypography.large)
+                        } else {
+                            Amount(state.balance, AmountKind.Balance, style = MonetaTheme.amountTypography.large)
+                        }
                         state.convertedBalance?.let {
                             Text(
                                 withCurrencyGlyphs(approxToday(it)),
@@ -235,7 +293,20 @@ private fun CardContent(
                                 softWrap = false,
                             )
                         }
-                        Text(state.subtitle, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Text(withCurrencyGlyphs(state.subtitle), style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        if (progress != null) {
+                            ProgressBar(progress.fraction, Modifier.padding(top = Spacing.space2))
+                            Text(withCurrencyGlyphs(progress.caption), style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                    }
+                    when (plan) {
+                        is CardPlan.GoalOnly -> GoalBlock(plan.goal)
+                        is CardPlan.Deposit -> {
+                            plan.goal?.let { GoalBlock(it) }
+                            DepositBlock(plan, onToggleSchedule)
+                        }
+                        is CardPlan.Loan -> LoanBlocks(plan, onCreateRule, onOpenRules, onOpenSchedule)
+                        null -> Unit
                     }
                     Card(verticalGap = Spacing.space3) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.space3)) {

@@ -4,6 +4,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.feature.accounts.card.AccountCardViewModel
 import app.moneta.feature.accounts.editor.AccountEditorViewModel
 import app.moneta.feature.accounts.list.AccountsViewModel
+import app.moneta.feature.accounts.schedule.LoanScheduleViewModel
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -12,4 +13,5 @@ val accountsModule: Module = module {
     viewModel { AccountsViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { (accountId: AccountId) -> AccountCardViewModel(accountId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { AccountEditorViewModel(get(), get(), get()) }
+    viewModel { (accountId: AccountId) -> LoanScheduleViewModel(accountId, get(), get()) }
 }

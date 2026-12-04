@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.TodaySource
@@ -17,6 +18,7 @@ import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.PlannedView
+import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
@@ -74,10 +76,17 @@ sealed interface AccountCardUiState {
         val confirmBudgetChange: Boolean?,
         val editing: Boolean,
         val form: AccountForm,
+        val plan: CardPlan? = null,
+        val today: LocalDate,
     ) : AccountCardUiState
 }
 
-private data class CardLocal(val limit: Int = HISTORY_PAGE_SIZE, val confirm: Boolean? = null, val editing: Boolean = false)
+private data class CardLocal(
+    val limit: Int = HISTORY_PAGE_SIZE,
+    val confirm: Boolean? = null,
+    val editing: Boolean = false,
+    val depositExpanded: Boolean = false,
+)
 
 private data class CardBase(
     val day: LocalDate,
@@ -88,7 +97,7 @@ private data class CardBase(
     val categories: List<Category>,
 )
 
-private data class CardData(val base: CardBase, val view: PlannedView, val payees: List<Payee>)
+private data class CardData(val base: CardBase, val view: PlannedView, val payees: List<Payee>, val rules: List<RecurringOperation>)
 
 /** Account card: balance, the «Учитывать в бюджете» flag with the P7 confirmation, operations history, editing. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -123,7 +132,7 @@ class AccountCardViewModel(
         CardBase(day, account, accountList, balanceList.associate { it.accountId to it.balance }, operationList, categoryList)
     }
 
-    private val data: Flow<CardData> = combine(base, planner.observeFeed(), payees.observePayees(), ::CardData)
+    private val data: Flow<CardData> = combine(base, planner.observeFeed(), payees.observePayees(), recurring.observeRecurringOperations(), ::CardData)
 
     private val budgetSettings = settings.observeBudgetSettings()
 
@@ -139,7 +148,7 @@ class AccountCardViewModel(
         .combine(rateWrites()) { balanceAndMain, _ -> balanceAndMain }
         .mapLatest { (balance, main) -> balance?.let { convertedBalance(it, main) } }
 
-    val state: StateFlow<AccountCardUiState> = combine(data, budgetSettings, local, convertedBalance) { (card, view, payeeList), budget, ui, converted ->
+    val state: StateFlow<AccountCardUiState> = combine(data, budgetSettings, local, convertedBalance) { (card, view, payeeList, ruleList), budget, ui, converted ->
         val account = card.account ?: return@combine AccountCardUiState.NotFound
         val main = budget.mainCurrency ?: RatesCalendar.AMD
         val today = card.day
@@ -152,7 +161,7 @@ class AccountCardViewModel(
             account = account,
             balance = balance,
             convertedBalance = converted,
-            subtitle = cardSubtitle(account),
+            subtitle = cardSubtitle(account, today),
             hasOperations = card.operations.isNotEmpty(),
             operations = AccountOperationsMapper.map(
                 operations = shown,
@@ -175,6 +184,18 @@ class AccountCardViewModel(
             confirmBudgetChange = ui.confirm,
             editing = ui.editing,
             form = AccountForm.of(account),
+            today = today,
+            plan = CardPlanMapper.map(
+                account = account,
+                balanceMinor = balance.amountMinor,
+                today = today,
+                depositExpanded = ui.depositExpanded,
+                rule = if (account.type == AccountType.LOAN) {
+                    CardPlanMapper.loanRule(account.id, account.name, ruleList, card.accounts.associate { it.id to it.name }, today)
+                } else {
+                    null
+                },
+            ),
         ) as AccountCardUiState
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), AccountCardUiState.Loading)
 
@@ -249,6 +270,9 @@ class AccountCardViewModel(
 
     fun dismissBudgetChange() = local.update { it.copy(confirm = null) }
 
+    /** «Весь график до …» / «Свернуть» of the interest table of a deposit. */
+    fun toggleSchedule() = local.update { it.copy(depositExpanded = !it.depositExpanded) }
+
     fun startEdit() = local.update { it.copy(editing = true) }
 
     fun cancelEdit() = local.update { it.copy(editing = false) }
@@ -267,6 +291,9 @@ class AccountCardViewModel(
                     accounts.updateRateSettings(accountId, bank, paymentSystem)
                     val savings = form.savingsOn()
                     if (savings != account.countInSavings) accounts.updateCountInSavings(accountId, savings)
+                    if (result.goal != account.goal || result.loanPlan != account.loanPlan) {
+                        accounts.updatePlanning(accountId, result.goal, result.loanPlan)
+                    }
                 }
                 if (failure == null) local.update { it.copy(editing = false) }
             }

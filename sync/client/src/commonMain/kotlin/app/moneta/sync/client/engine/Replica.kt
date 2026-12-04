@@ -23,6 +23,9 @@ import kotlin.coroutines.cancellation.CancellationException
 /** A record of the inbox that could not be written locally (UNIQUE/FK/broken value): skipped, the sync goes on. */
 internal data class SkippedRecord(val type: EntityType, val id: String, val reason: String)
 
+/** Outcome of [Replica.applyInbox]: records that could not be written, and how many actually changed a local row. */
+internal data class InboxResult(val skipped: List<SkippedRecord>, val changed: Int)
+
 /**
  * The local replica: capture of local edits into the outbox, application of pulled records, building and
  * acknowledging pushes. Every method runs inside the caller's database transaction.
@@ -32,6 +35,7 @@ internal class Replica(
     private val driver: SqlDriver,
     private val store: SyncStore,
     private val hlc: Stamps,
+    private val appliedRevision: Int,
     private val newId: () -> String,
 ) {
 
@@ -66,10 +70,37 @@ internal class Replica(
         val known = store.shadow(local.type, local.id).orEmpty()
         val out = store.outbox(local.type, local.id)
         val effective = known.mapValues { it.value.v } + out?.fields.orEmpty().mapValues { it.value.v }
-        val changed = local.fields.filter { (name, value) -> effective[name] != value }
+        val changed = local.fields.filter { (name, value) ->
+            effective[name] != value && !FieldRevisions.isPending(local.type, name, appliedRevision)
+        }
         if (changed.isEmpty()) return
         val t = hlc.stampAt(changedAt)
         store.setOutbox(local.type, local.id, out?.fields.orEmpty() + changed.mapValues { FieldValue(it.value, t) })
+    }
+
+    /**
+     * After a re-pull that lifts the applied revision from [fromRevision]: local values of the fields that were pending
+     * and differ from what the server is known to have (edits made in the window) are stamped now, so they reach the family.
+     */
+    fun restagePending(fromRevision: Int) {
+        for (codec in Codecs.all) {
+            if (!FieldRevisions.hasFields(codec.type)) continue
+            for (record in codec.readAll(q)) {
+                val names = record.fields.keys.filter { FieldRevisions.isPending(record.type, it, fromRevision) }
+                if (names.isEmpty()) continue
+                val known = store.shadow(record.type, record.id).orEmpty()
+                val out = store.outbox(record.type, record.id)
+                val effective = known.mapValues { it.value.v } + out?.fields.orEmpty().mapValues { it.value.v }
+                val changed = names.filter { name ->
+                    val value = record.fields.getValue(name)
+                    val seen = effective[name]
+                    if (seen == null) value !is JsonNull else seen != value
+                }
+                if (changed.isEmpty()) continue
+                val t = hlc.now()
+                store.setOutbox(record.type, record.id, out?.fields.orEmpty() + changed.associateWith { FieldValue(record.fields.getValue(it), t) })
+            }
+        }
     }
 
     /** First upload (S6): every synced row with all its fields, stamped `(updated_at, 0, device)`. */
@@ -86,7 +117,7 @@ internal class Replica(
     }
 
     /** Applies the inbox in dependency order; records that cannot be written stay there and are retried next time. */
-    fun applyInbox(fallbackAuthor: String, now: Long): List<SkippedRecord> {
+    fun applyInbox(fallbackAuthor: String, now: Long): InboxResult {
         capture()
         val order = Codecs.all.withIndex().associate { it.value.type to it.index }
         val records = store.inbox().sortedWith(
@@ -95,10 +126,11 @@ internal class Replica(
                 .thenBy { it.revision },
         )
         val skipped = mutableListOf<SkippedRecord>()
+        var changed = 0
         for (record in records) {
             driver.execute(null, "SAVEPOINT sync_record", 0)
             try {
-                apply(record, fallbackAuthor, now)
+                if (apply(record, fallbackAuthor, now)) changed++
                 driver.execute(null, "RELEASE sync_record", 0)
                 record.revision?.let(store::removeInbox)
             } catch (e: CancellationException) {
@@ -111,10 +143,11 @@ internal class Replica(
                 skipped += SkippedRecord(record.type, record.id, e.message ?: e::class.simpleName.orEmpty())
             }
         }
-        return skipped
+        return InboxResult(skipped, changed)
     }
 
-    private fun apply(server: SyncRecord, fallbackAuthor: String, now: Long) {
+    /** Returns whether the local row was written. */
+    private fun apply(server: SyncRecord, fallbackAuthor: String, now: Long): Boolean {
         server.fields.values.forEach { hlc.receive(it.t) }
         val codec = Codecs.of(server.type)
         val schema = EntitySchemas.of(server.type)
@@ -127,7 +160,8 @@ internal class Replica(
             RecordMerge.merge(server, SyncRecord(server.type, server.id, pending), schema).record.fields
         }
         val values = codec.defaults + local?.fields.orEmpty() + merged.mapValues { it.value.v }
-        if (local == null || local.fields != values.filterKeys { it in local.fields }) {
+        val written = local == null || local.fields != values.filterKeys { it in local.fields }
+        if (written) {
             val meta = RowMeta(
                 createdAt = server.createdAt ?: local?.createdAt ?: now,
                 updatedAt = merged.values.maxOfOrNull { it.t.wallMillis } ?: now,
@@ -143,6 +177,7 @@ internal class Replica(
             val keep = pending.filter { (name, value) -> merged[name] == value && server.fields[name] != value }
             store.setOutbox(server.type, server.id, keep, rejected = out.rejected && keep.isNotEmpty())
         }
+        return written
     }
 
     /** Pending records to push, with whole groups (protocol §5): missing group fields keep their known stamp. */
@@ -181,7 +216,7 @@ internal class Replica(
         val maxT = fields.values.maxOf { it.t }
         val result = fields.toMutableMap()
         for (name in touched.flatten()) {
-            if (name in result) continue
+            if (name in result || FieldRevisions.isPending(type, name, appliedRevision)) continue
             result[name] = shadow[name] ?: FieldValue(local?.fields?.get(name) ?: codec.defaults[name] ?: NULL, maxT)
         }
         return result

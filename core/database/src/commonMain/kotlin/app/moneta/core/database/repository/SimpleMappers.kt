@@ -61,6 +61,7 @@ internal fun OperationRow.toDomain(tagIds: Set<TagId>): Operation = Operation(
     originalPayee = original_payee,
     externalRef = externalRefOf(external_source, external_id),
     meta = metaOf(created_at, updated_at, deleted_at, author_id),
+    reconciled = reconciled == 1L,
 )
 
 internal fun RecurringOperationRow.toDomain(): RecurringOperation = RecurringOperation(
