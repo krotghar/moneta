@@ -41,6 +41,7 @@ private val AMD = CurrencyCode("AMD")
 private val september = YearMonth(2026, 9)
 private val october = YearMonth(2026, 10)
 private val november = YearMonth(2026, 11)
+private val december = YearMonth(2026, 12)
 private val foodInput = CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null)
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -148,6 +149,28 @@ class BudgetViewModelTest {
         // Do
         viewModel.setAllocated(food, Money(5_000, AMD)) { actual = true }
         advanceUntilIdle()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN remainder released EXPECT allocation of the month zeroed and done callback runs`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        service.setAllocated(food, december, Money(5_000, AMD))
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, application.koin.get(), december)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = Money(0, AMD) to true
+        var done = false
+
+        // Do
+        viewModel.releaseToFree(food) { done = true }
+        advanceUntilIdle()
+        val envelope = (viewModel.state.value as BudgetUiState.Ready).envelopes.first { it.categoryId == food }
+        val actual = envelope.allocated.total to done
 
         // Check
         assertEquals(expected, actual)

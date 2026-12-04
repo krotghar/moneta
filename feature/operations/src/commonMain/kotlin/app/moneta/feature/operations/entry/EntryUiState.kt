@@ -15,6 +15,9 @@ import app.moneta.feature.operations.entry.logic.SourceLine
 import app.moneta.core.model.recurring.RecurringOperation
 import kotlinx.datetime.LocalDate
 
+/** «баланс N» as it will be after saving; [negative] — below zero. */
+internal data class BalanceUi(val text: String, val negative: Boolean)
+
 internal data class AccountChipUi(val id: AccountId, val name: String, val icon: String, val selected: Boolean)
 
 internal data class AmountFieldUi(
@@ -23,6 +26,8 @@ internal data class AmountFieldUi(
     val value: String,
     val currency: String,
     val kind: AmountFieldKind,
+    /** [labelEnd] is a balance below zero. */
+    val labelEndNegative: Boolean = false,
     /** «Больше, чем по правилу, на N» on «Провести»; `null` elsewhere. */
     val hint: String? = null,
 )
@@ -80,6 +85,9 @@ internal sealed interface EntryUiState {
         val toAccounts: List<AccountChipUi>,
         val fromAccountName: String,
         val toAccountName: String,
+        /** Balances at the right of «Откуда» and «Куда» of a transfer in one currency. */
+        val fromBalance: BalanceUi? = null,
+        val toBalance: BalanceUi? = null,
         val rateText: String?,
         val dayHint: String?,
         val categoryMode: CategoryMode,

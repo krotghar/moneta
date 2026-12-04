@@ -15,7 +15,9 @@ data object OperationsRoute : Route
  * The `prefill*` fields open a new operation filled from a bank statement row; the mode is on when
  * [prefillAmountMinor] is set. [prefillKind] is `EXPENSE` or `INCOME`, [prefillAmountMinor] is in the account
  * currency, [prefillDate] is ISO. [prefillOriginalAmountMinor] with [prefillOriginalCurrency] is the amount of a
- * purchase in a foreign currency.
+ * purchase in a foreign currency. [prefillKind] alone (`EXPENSE`, `INCOME` or `TRANSFER`, no amount) opens an empty new
+ * operation on that kind, as the app shortcuts do; [prefillKind] with [prefillAccountId] and no amount opens it on that
+ * account (the «Счёт» widget).
  */
 @Serializable
 data class OperationEditorRoute(

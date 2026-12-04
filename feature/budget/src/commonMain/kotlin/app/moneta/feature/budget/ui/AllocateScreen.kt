@@ -287,8 +287,9 @@ private fun AllocateHeader(month: YearMonth, onClose: () -> Unit) {
 @Composable
 private fun AllocateFreeCard(free: Money) {
     val colors = MonetaTheme.colors
+    val extended = MonetaTheme.extendedColors
     val (container, content) = when {
-        free.amountMinor > 0 -> colors.primaryContainer to colors.onPrimaryContainer
+        free.amountMinor > 0 -> extended.budgetOkContainer to extended.onBudgetOkContainer
         free.amountMinor == 0L -> colors.surfaceContainerLow to colors.onSurface
         else -> colors.errorContainer to colors.onErrorContainer
     }

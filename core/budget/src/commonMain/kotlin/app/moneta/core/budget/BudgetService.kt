@@ -4,6 +4,7 @@ import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.budget.BudgetSettings
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
+import app.moneta.core.model.common.EnvelopeRelease
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
@@ -49,7 +50,7 @@ class BudgetService(
     private val recurringPlanner: RecurringPlanner,
     private val today: TodaySource,
     private val computeDispatcher: CoroutineDispatcher,
-) {
+) : EnvelopeRelease {
     fun observeMonth(month: YearMonth): Flow<BudgetSnapshot> =
         settings.observeBudgetSettings().distinctUntilChanged().flatMapLatest { budgetSettings ->
             val mainCurrency = budgetSettings.mainCurrency
@@ -60,6 +61,15 @@ class BudgetService(
                 observeConfigured(mainCurrency, startMonth, month)
             }
         }
+
+    /** Health of the current calendar month; follows the day change, every edit and sync. One-shot read: `.first()`. */
+    fun observeHealth(): Flow<BudgetHealth> =
+        today.observeToday()
+            .map { YearMonth(it.year, it.month) }
+            .distinctUntilChanged()
+            .flatMapLatest { observeMonth(it) }
+            .map { it.toHealth() }
+            .distinctUntilChanged()
 
     private fun observeConfigured(mainCurrency: CurrencyCode, startMonth: YearMonth, month: YearMonth): Flow<BudgetSnapshot> {
         val accountsFlow = accounts.observeAccounts(includeArchived = true)
@@ -114,6 +124,30 @@ class BudgetService(
         val config = requireConfigured(month)
         requireMainCurrency(amount, config)
         budget.setAllocations(listOf(AllocationChange(categoryId, month, amount)))
+    }
+
+    /**
+     * Returns the money of the envelope to «Свободные»: lowers the allocation of the current month (not before the
+     * budget start) by the positive available amount and zeroes the allocations of later months. Past months and an
+     * overspent envelope are left as they are. One transaction, the same allocation records as [setAllocated].
+     */
+    override suspend fun releaseToFree(categoryId: CategoryId) {
+        val config = settings.observeBudgetSettings().first()
+        val mainCurrency = config.mainCurrency ?: return
+        val startMonth = config.startMonth ?: return
+        val day = today.observeToday().first()
+        val month = maxOf(YearMonth(day.year, day.month), startMonth)
+        val envelope = ((observeMonth(month).first() as? BudgetSnapshot.Ready)?.month as? BudgetMonth.Active)
+            ?.envelopes?.firstOrNull { it.categoryId == categoryId }
+        val changes = mutableListOf<AllocationChange>()
+        val available = envelope?.available?.total?.amountMinor ?: 0
+        if (envelope != null && available > 0) {
+            changes += AllocationChange(categoryId, month, Money(envelope.allocated.total.amountMinor - available, mainCurrency))
+        }
+        budget.observeAllocations(month, ALLOCATIONS_TO).first()
+            .filter { it.categoryId == categoryId && it.month > month && it.amount.amountMinor != 0L }
+            .forEach { changes += AllocationChange(categoryId, it.month, Money(0, mainCurrency)) }
+        if (changes.isNotEmpty()) budget.setAllocations(changes)
     }
 
     private suspend fun requireConfigured(month: YearMonth): Configured {

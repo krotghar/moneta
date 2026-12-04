@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
@@ -78,7 +79,9 @@ import app.moneta.feature.budget.state.AllocateUiState
 import app.moneta.feature.budget.state.AllocateViewModel
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.BudgetViewModel
+import app.moneta.feature.budget.state.EnvelopeSection
 import app.moneta.feature.budget.state.EnvelopeUi
+import app.moneta.feature.budget.state.envelopeSections
 import app.moneta.feature.budget.state.ExpectedIncomeUi
 import app.moneta.feature.budget.state.ExpectedVerdict
 import kotlinx.datetime.YearMonth
@@ -102,6 +105,7 @@ internal fun BudgetScreen(
     initialEdit: EnvelopeEdit? = null,
     initialAllocate: YearMonth? = null,
     initialAllocateFocus: CategoryId? = null,
+    initialQuietOpen: Boolean = false,
     onBack: (() -> Unit)? = null,
     onOpenOperation: (OperationId) -> Unit = {},
     onPostRecurring: (RecurringOperationId, LocalDate) -> Unit = { _, _ -> },
@@ -111,6 +115,8 @@ internal fun BudgetScreen(
     var sheet by rememberSaveable(saver = BudgetSheetStateSaver) { mutableStateOf(initialSheet) }
     var edit by rememberSaveable(saver = EnvelopeEditStateSaver) { mutableStateOf(initialEdit) }
     var allocate by rememberSaveable(saver = AllocateMonthStateSaver) { mutableStateOf(initialAllocate) }
+    // Collapsed sections of the list: one flag for all months.
+    var quietOpen by rememberSaveable { mutableStateOf(initialQuietOpen) }
     // Set while the amount is being saved, so a second ✓ cannot write it twice.
     var saving by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -150,6 +156,8 @@ internal fun BudgetScreen(
             is BudgetUiState.Ready -> MonthContent(
                 state = current,
                 listState = listState,
+                quietOpen = quietOpen,
+                onToggleQuiet = { quietOpen = !quietOpen },
                 onBack = onBack,
                 onPrevious = viewModel::showPreviousMonth,
                 onNext = viewModel::showNextMonth,
@@ -207,6 +215,12 @@ internal fun BudgetScreen(
                         state = ready,
                         categoryId = openSheet.categoryId,
                         onPostRecurring = onPostRecurring,
+                        // The release works on the current month, so past months do not offer it.
+                        onRelease = if (ready.month >= maxOf(currentMonth, ready.startMonth)) {
+                            { viewModel.releaseToFree(openSheet.categoryId) { sheet = null; closeEdit() } }
+                        } else {
+                            null
+                        },
                         onEdit = { amount ->
                             sheet = null
                             // Back to an edit already open for this envelope keeps what was typed there.
@@ -282,6 +296,8 @@ private fun AllocateDialog(
 private fun MonthContent(
     state: BudgetUiState.Ready,
     listState: LazyListState,
+    quietOpen: Boolean,
+    onToggleQuiet: () -> Unit,
     onBack: (() -> Unit)?,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -293,6 +309,7 @@ private fun MonthContent(
 ) {
     val main = state.mainCurrency
     val envelopes = state.envelopes
+    val sections = remember(state.groups) { envelopeSections(state.groups) }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = Spacing.space6)) {
         item { MonthHeader(state.month, onBack, onPrevious, onNext) }
         item {
@@ -320,21 +337,42 @@ private fun MonthContent(
             }
         }
         item { Totals(envelopes, main, state.isBeforeStart) }
-        state.groups.forEach { group ->
-            if (group.hasSubcategories) item(key = "group-${group.categoryId.value}") {
-                val available = group.envelopes.mapNotNull { it.available?.total }
-                // The group title opens the parent's own envelope, which is hidden from the list while empty.
-                EnvelopeGroupHeader(
-                    modifier = Modifier.clickable { onOpenEnvelope(group.categoryId) },
-                    name = group.name,
-                    trailing = if (available.isEmpty()) "" else "доступно " + formatAmount(available.sum(main), AmountSign.Auto),
-                    icon = "chevron_right",
-                )
-            }
-            items(group.envelopes, key = { "env-${it.categoryId.value}" }) { envelope ->
-                val available = envelope.available?.total ?: (envelope.allocated.total + envelope.activity.total)
-                BoxWithConstraints {
-                    val caption = fittingCaption(envelopeCaptionVariants(envelope), available, maxWidth, chevron = !state.canEdit)
+        envelopeSection(sections.main, "main", state, onOpenEnvelope, showTotal = true)
+        if (sections.quietCount > 0) {
+            item(key = "section-quiet") { SectionToggle("$QUIET_SECTION_TITLE · ${sections.quietCount}", quietOpen, onToggleQuiet) }
+            if (quietOpen) envelopeSection(sections.quiet, "quiet", state, onOpenEnvelope, showTotal = false)
+        }
+        item(key = "new-category") { NewCategoryRow(onNewCategory) }
+    }
+}
+
+private const val QUIET_SECTION_TITLE = "Без движения"
+
+/** Groups of one list section: a title for a group with subcategories, then its envelopes; [keyPrefix] keeps keys unique across sections; [showTotal] is off for «Без движения», where the sum is always zero. */
+private fun LazyListScope.envelopeSection(
+    sections: List<EnvelopeSection>,
+    keyPrefix: String,
+    state: BudgetUiState.Ready,
+    onOpenEnvelope: (CategoryId) -> Unit,
+    showTotal: Boolean,
+) {
+    val main = state.mainCurrency
+    sections.forEach { section ->
+        val group = section.group
+        if (group.hasSubcategories) item(key = "group-$keyPrefix-${group.categoryId.value}") {
+            val available = section.envelopes.mapNotNull { it.available?.total }
+            // The group title opens the parent's own envelope, which is hidden from the list while empty.
+            EnvelopeGroupHeader(
+                modifier = Modifier.clickable { onOpenEnvelope(group.categoryId) },
+                name = group.name,
+                trailing = if (!showTotal || available.isEmpty()) "" else "доступно " + formatAmount(available.sum(main), AmountSign.Auto),
+                icon = "chevron_right",
+            )
+        }
+        items(section.envelopes, key = { "env-${it.categoryId.value}" }) { envelope ->
+            val available = envelope.available?.total ?: (envelope.allocated.total + envelope.activity.total)
+            BoxWithConstraints {
+                val caption = fittingCaption(envelopeCaptionVariants(envelope), available, maxWidth, chevron = !state.canEdit)
                 EnvelopeRow(
                     name = envelope.name,
                     icon = envelope.visual.icon,
@@ -345,10 +383,21 @@ private fun MonthContent(
                     note = envelopeNote(envelope),
                     chevron = !state.canEdit,
                 )
-                }
             }
         }
-        item(key = "new-category") { NewCategoryRow(onNewCategory) }
+    }
+}
+
+/** Header of a collapsed list section, as the archive line of the categories screen. */
+@Composable
+private fun SectionToggle(title: String, open: Boolean, onClick: () -> Unit) {
+    val colors = MonetaTheme.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Spacing.space4),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MonetaTheme.typography.titleSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+        MtIcon(if (open) "expand_less" else "expand_more", tint = colors.onSurfaceVariant)
     }
 }
 

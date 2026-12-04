@@ -1,6 +1,8 @@
 package app.moneta.app
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import app.moneta.app.navigation.QuickEntryInbox
+import app.moneta.app.navigation.ScreenEntryInbox
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -17,6 +19,8 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.app.navigation.AppShell
 import app.moneta.core.rates.RatesRefresher
 import app.moneta.core.rates.di.ratesModule
+import app.moneta.feature.backup.settings.ColorSource
+import app.moneta.feature.backup.settings.ColorSourcePreference
 import app.moneta.feature.backup.settings.ThemeMode
 import app.moneta.feature.backup.settings.ThemePreference
 import app.moneta.feature.update.UpdateController
@@ -34,6 +38,8 @@ fun App(
     platformModules: List<Module> = emptyList(),
     darkTheme: Boolean? = null,
     onDarkThemeResolved: (Boolean) -> Unit = {},
+    quickEntries: QuickEntryInbox? = null,
+    screenEntries: ScreenEntryInbox? = null,
 ) {
     KoinApplication(
         configuration = koinConfiguration {
@@ -49,6 +55,9 @@ fun App(
         val themePreference = koinInject<ThemePreference>()
         val themeMode by remember(themePreference) { themePreference.observe() }
             .collectAsState(themePreference.cached())
+        val colorSourcePreference = koinInject<ColorSourcePreference>()
+        val colorSource by remember(colorSourcePreference) { colorSourcePreference.observe() }
+            .collectAsState(colorSourcePreference.cached())
         val systemDark = isSystemInDarkTheme()
         // An explicit `darkTheme` (the desktop `--theme` option) overrides the stored choice.
         val dark = darkTheme ?: when (themeMode) {
@@ -57,10 +66,10 @@ fun App(
             ThemeMode.Dark -> true
         }
         SideEffect { onDarkThemeResolved(dark) }
-        MonetaTheme(darkTheme = dark) {
+        MonetaTheme(darkTheme = dark, dynamicColor = (colorSource ?: ColorSource.Wallpaper) == ColorSource.Wallpaper) {
             Surface(modifier = Modifier.fillMaxSize(), color = MonetaTheme.colors.surface) {
-                // Until the stored mode is read, show only the background: no flash of the wrong theme.
-                if (darkTheme != null || themeMode != null) AppShell()
+                // Until the stored mode and colors are read, show only the background: no flash of the wrong theme.
+                if (darkTheme != null || (themeMode != null && colorSource != null)) AppShell(quickEntries, screenEntries)
             }
         }
     }

@@ -8,6 +8,23 @@ import app.moneta.feature.operations.entry.logic.EntryKind
 import kotlinx.datetime.LocalDate
 import kotlin.uuid.Uuid
 
+/** The kind a new operation starts on: [OperationEditorRoute.prefillKind] alone, without an amount or an operation. */
+internal fun startKind(route: OperationEditorRoute): EntryKind? {
+    if (route.operationId != null || route.recurringId != null || route.prefillAmountMinor != null) return null
+    return when (route.prefillKind) {
+        "EXPENSE" -> EntryKind.Expense
+        "INCOME" -> EntryKind.Income
+        "TRANSFER" -> EntryKind.Transfer
+        else -> null
+    }
+}
+
+/** The account a new operation of [startKind] starts on: [OperationEditorRoute.prefillAccountId], when it parses. */
+internal fun startAccount(route: OperationEditorRoute): AccountId? {
+    if (startKind(route) == null) return null
+    return runCatching { AccountId(Uuid.parse(route.prefillAccountId ?: return null)) }.getOrNull()
+}
+
 /** The target of a route in the prefill mode (`prefillAmountMinor` is set); `null` when its arguments do not parse. */
 internal fun prefilledTarget(route: OperationEditorRoute): EntryTarget.Prefilled? {
     val amount = route.prefillAmountMinor ?: return null

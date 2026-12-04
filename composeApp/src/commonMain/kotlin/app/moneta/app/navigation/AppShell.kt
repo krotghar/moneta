@@ -37,12 +37,16 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import app.moneta.core.budget.BudgetHealth
+import app.moneta.core.budget.BudgetService
 import app.moneta.core.designsystem.component.MtFab
 import app.moneta.core.designsystem.component.MtNavigationBar
+import app.moneta.core.designsystem.component.NavBadge
 import app.moneta.core.designsystem.component.NavItem
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.navigation.AccountsRoute
+import app.moneta.core.navigation.AnalyticsPaceRoute
 import app.moneta.core.navigation.AnalyticsRoute
 import app.moneta.core.navigation.BudgetRoute
 import app.moneta.core.navigation.DebtPersonRoute
@@ -59,6 +63,7 @@ import app.moneta.sync.client.engine.SyncEngine
 import app.moneta.feature.update.UpdateController
 import app.moneta.feature.update.ui.UpdateSheetHost
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterNotNull
 import org.koin.compose.getKoin
 import org.koin.compose.koinInject
@@ -74,6 +79,14 @@ private class DeletionExitGuard(private val deletion: OperationDeletion) : ViewM
 }
 
 private class Tab(val item: NavItem, val route: Route)
+
+private fun NavItem.withHealth(health: BudgetHealth): NavItem = when (health) {
+    BudgetHealth.NotStarted -> this
+    is BudgetHealth.Tracked -> when (health.status) {
+        BudgetHealth.Status.Ok -> copy(badge = NavBadge.Positive, badgeDescription = "всё в порядке")
+        BudgetHealth.Status.Short -> copy(badge = NavBadge.Error, badgeDescription = "денег не хватает")
+    }
+}
 
 private val tabs = listOf(
     Tab(NavItem("Операции", "receipt_long"), OperationsRoute),
@@ -93,7 +106,7 @@ private val ownFabRoutes = listOf(DebtsRoute::class, DebtPersonRoute::class)
  * «Операции» root and the «Операция удалена» snackbar with «Вернуть» above the content.
  */
 @Composable
-internal fun AppShell() {
+internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntryInbox? = null) {
     val controllers = tabs.map { rememberNavController() }
     val selected = rememberSaveable { mutableIntStateOf(FIRST_TAB) }
     val stacks = remember(controllers) { TabStacks(controllers, selected) }
@@ -116,6 +129,8 @@ internal fun AppShell() {
     LaunchedEffect(deletion) { deletion.messages.collect { shellSnackbar.showSnackbar(it) } }
     val updates = koinInject<UpdateController>()
     val hasUpdate by updates.hasUpdate.collectAsState()
+    val budgetService = koinInject<BudgetService>()
+    val health by remember(budgetService) { budgetService.observeHealth().catch { emit(BudgetHealth.NotStarted) } }.collectAsState(BudgetHealth.NotStarted)
     // One long-lived collector: resetting `nudge` in `onNudgeShown` must not restart (and cancel) the snackbar being shown.
     LaunchedEffect(updates) {
         updates.nudge.filterNotNull().collect { info ->
@@ -141,6 +156,31 @@ internal fun AppShell() {
         if (stacks.selected != settingsTab) stacks.onTabTap(settingsTab) else navigator.navigateTo(SyncRoute)
     }
 
+    // An app shortcut or the «Счёт» widget opens a new operation of its kind over the «Операции» feed, whatever was open
+    // before. The inbox belongs to the activity: a shortcut clears the task, and the finishing activity must not take the new one's entry.
+    val pendingEntry by (quickEntries?.pending ?: remember { MutableStateFlow<QuickEntry?>(null) }).collectAsState()
+    LaunchedEffect(pendingEntry, stacks.selected) {
+        val entry = pendingEntry ?: return@LaunchedEffect
+        // A tab composed for the first time has no graph until the next frame: switch now, open the entry then.
+        val onFirstTab = stacks.selected == FIRST_TAB
+        stacks.onTabTap(FIRST_TAB)
+        if (!onFirstTab) return@LaunchedEffect
+        quickEntries?.consume()
+        navigators[FIRST_TAB].navigateTo(OperationEditorRoute(prefillKind = entry.kind.name, prefillAccountId = entry.accountId))
+    }
+
+    // A home-screen widget opens «Темп месяца» in «Аналитика» or the budget of the current month, as a shortcut does.
+    val pendingScreen by (screenEntries?.pending ?: remember { MutableStateFlow<ScreenEntry?>(null) }).collectAsState()
+    LaunchedEffect(pendingScreen, stacks.selected) {
+        val screen = pendingScreen ?: return@LaunchedEffect
+        val tab = tabs.indexOfFirst { it.route == if (screen == ScreenEntry.PACE) AnalyticsRoute else BudgetRoute() }
+        val onTab = stacks.selected == tab
+        stacks.onTabTap(tab)
+        if (!onTab) return@LaunchedEffect
+        screenEntries?.consume()
+        if (screen == ScreenEntry.PACE) navigators[tab].navigateTo(AnalyticsPaceRoute())
+    }
+
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = stacks.backLeavesTab(screens),
@@ -150,7 +190,13 @@ internal fun AppShell() {
         bottomBar = {
             if (screens.showsNavigationBar()) {
                 MtNavigationBar(
-                    items = tabs.map { if (it.route == SettingsRoute) it.item.copy(badge = hasUpdate) else it.item },
+                    items = tabs.map {
+                        when {
+                            it.route == SettingsRoute -> it.item.copy(badge = if (hasUpdate) NavBadge.Error else NavBadge.None)
+                            it.route is BudgetRoute -> it.item.withHealth(health)
+                            else -> it.item
+                        }
+                    },
                     selectedIndex = stacks.selected,
                     onSelect = stacks::onTabTap,
                 )

@@ -46,7 +46,7 @@ import app.moneta.core.model.money.Money
 
 /**
  * «Свободно для распределения» card in the budget header, always in the main currency. Above zero —
- * `primary-container` and the «Распределить» button; zero — `surface-container-low` without a button; below
+ * `budget-ok-container` and the «Распределить» button; zero — `surface-container-low` without a button; below
  * zero — `error-container`, [negativeLabel], [negativeHint] (how much to take back from envelopes) and the button:
  * envelope amounts are corrected through it.
  * The figure is followed by `chevron_right` and is a link to its breakdown ([onAmountClick]).
@@ -64,8 +64,9 @@ fun ToAssign(
     negativeHint: String? = null,
 ) {
     val colors = MonetaTheme.colors
+    val extended = MonetaTheme.extendedColors
     val (container, content) = when {
-        amount.amountMinor > 0 -> colors.primaryContainer to colors.onPrimaryContainer
+        amount.amountMinor > 0 -> extended.budgetOkContainer to extended.onBudgetOkContainer
         amount.amountMinor == 0L -> colors.surfaceContainerLow to colors.onSurface
         else -> colors.errorContainer to colors.onErrorContainer
     }

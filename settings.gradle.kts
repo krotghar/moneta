@@ -55,6 +55,7 @@ include(":feature:backup")
 include(":feature:sync")
 include(":feature:update")
 include(":feature:reconcile")
+include(":feature:widgets")
 
 include(":import:zenmoney")
 include(":import:statement")

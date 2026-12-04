@@ -2,6 +2,7 @@ package app.moneta.feature.backup.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.designsystem.theme.dynamicColorAvailable
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.AppUpdateRow
 import app.moneta.core.model.common.AppUpdates
@@ -44,12 +45,14 @@ class SettingsViewModel(
     categories: CategoryRepository,
     tags: TagRepository,
     private val themePreference: ThemePreference,
+    private val colorSourcePreference: ColorSourcePreference,
     tracked: TrackedCurrencies,
     rates: ExchangeRateRepository,
     clock: Clock,
     private val appUpdates: AppUpdates = AppUpdates.None,
     syncSummary: SyncSummary = SyncSummary.None,
     private val problemReports: ProblemReports = ProblemReports.None,
+    private val dynamicColorAvailable: Boolean = dynamicColorAvailable(),
 ) : ViewModel() {
 
     private val ratesUpdatedAt: Flow<Instant?> = tracked.observe().flatMapLatest { currencies ->
@@ -68,8 +71,8 @@ class SettingsViewModel(
         accounts.observeAccounts(includeArchived = false),
         categories.observeCategories(includeArchived = false),
         tags.observeTags(includeArchived = false),
-        themePreference.observe(),
-    ) { (budgetSettings, lastImportAt, ratesUpdatedAt), activeAccounts, activeCategories, activeTags, themeMode ->
+        combine(themePreference.observe(), colorSourcePreference.observe(), ::Pair),
+    ) { (budgetSettings, lastImportAt, ratesUpdatedAt), activeAccounts, activeCategories, activeTags, (themeMode, colorSource) ->
         val main = budgetSettings.mainCurrency
         val options = (ALWAYS_OFFERED + activeAccounts.map { it.currency } + listOfNotNull(main))
             .toSet()
@@ -82,6 +85,8 @@ class SettingsViewModel(
             lastImportAt = lastImportAt,
             ratesUpdatedAt = ratesUpdatedAt,
             themeMode = themeMode,
+            colorSource = colorSource,
+            dynamicColorAvailable = dynamicColorAvailable,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SettingsUiState.Loading)
 
@@ -137,6 +142,10 @@ class SettingsViewModel(
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { themePreference.set(mode) }
+    }
+
+    fun setColorSource(source: ColorSource) {
+        viewModelScope.launch { colorSourcePreference.set(source) }
     }
 
     private companion object {

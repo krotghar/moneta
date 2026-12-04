@@ -73,4 +73,78 @@ class PrefilledTargetTest {
         // Check
         assertNull(actual)
     }
+
+    @Test
+    fun `WHEN route has only a kind EXPECT a new operation starting on that kind`() {
+        // Prepare
+        val routes = listOf("EXPENSE", "INCOME", "TRANSFER", "DEBT").map { OperationEditorRoute(prefillKind = it) }
+        val expected = listOf(EntryKind.Expense, EntryKind.Income, EntryKind.Transfer, null)
+
+        // Do
+        val actual = routes.map(::startKind)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN route has the kind with an amount EXPECT no start kind`() {
+        // Prepare
+        val route = prefillRoute
+
+        // Do
+        val actual = startKind(route)
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN route edits an operation with a kind EXPECT no start kind`() {
+        // Prepare
+        val route = OperationEditorRoute(operationId = accountUuid.toString(), prefillKind = "INCOME")
+
+        // Do
+        val actual = startKind(route)
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN route has the kind and an account without an amount EXPECT that account`() {
+        // Prepare
+        val route = OperationEditorRoute(prefillKind = "EXPENSE", prefillAccountId = accountUuid.toString())
+        val expected = AccountId(accountUuid)
+
+        // Do
+        val actual = startAccount(route)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account id does not parse EXPECT no start account`() {
+        // Prepare
+        val route = OperationEditorRoute(prefillKind = "EXPENSE", prefillAccountId = "not-a-uuid")
+
+        // Do
+        val actual = startAccount(route)
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN route has the account with an amount EXPECT no start account`() {
+        // Prepare
+        val route = prefillRoute
+
+        // Do
+        val actual = startAccount(route)
+
+        // Check
+        assertNull(actual)
+    }
 }

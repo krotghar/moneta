@@ -10,9 +10,11 @@ import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.payee.PayeeId
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -65,6 +67,17 @@ private val expenseOnOld = Operation(
 )
 private val transferCardToDeposit = Operation(
     OperationId(Uuid.parse("00000000-0000-0000-0000-000000000034")), date, OperationDetails.Transfer(cardId, 100, depositId, 100, null),
+    null, emptySet(), null, null, null, early,
+)
+private val counterpartyId = PayeeId(Uuid.parse("00000000-0000-0000-0000-000000000041"))
+private val givenDebtFromFood = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000035")), date,
+    OperationDetails.Debt(cardId, 100, DebtDirection.GIVEN, counterpartyId, foodId),
+    null, emptySet(), null, null, null, early,
+)
+private val anotherGivenDebtFromFood = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000036")), date,
+    OperationDetails.Debt(cardId, 200, DebtDirection.GIVEN, counterpartyId, foodId),
     null, emptySet(), null, null, null, early,
 )
 
@@ -236,5 +249,18 @@ class EntryDefaultsTest {
 
         // Check
         assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN debts are filed under a category EXPECT they do not count for the default category`() {
+        // Prepare
+        val operations = listOf(expenseOnCard, givenDebtFromFood, anotherGivenDebtFromFood)
+        val expected = taxiId
+
+        // Do
+        val actual = EntryDefaults.defaultCategory(categories, operations, CategoryMode.Expense)
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

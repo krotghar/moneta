@@ -10,18 +10,27 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.remember
 import app.moneta.app.App
+import app.moneta.app.navigation.QuickEntryInbox
+import app.moneta.app.navigation.quickEntryOf
+import app.moneta.app.navigation.ScreenEntry
+import app.moneta.app.navigation.ScreenEntryInbox
 import app.moneta.core.database.AndroidDatabasePlatform
 import app.moneta.core.model.common.DefaultServerAddress
 import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.core.model.common.parseJoinLink
+import app.moneta.feature.widgets.WidgetIntents
+import app.moneta.feature.widgets.di.widgetsModule
 import org.koin.dsl.module
 
 class MainActivity : ComponentActivity() {
+    private val quickEntries = QuickEntryInbox()
+    private val screenEntries = ScreenEntryInbox()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // After a recreation (rotation) the intent is still the old link: it was handled already.
-        if (savedInstanceState == null) offerJoinLink(intent)
+        // After a recreation (rotation) the intent is still the old link or shortcut: it was handled already.
+        if (savedInstanceState == null) offerIntent(intent)
         val appContext = applicationContext
         setContent {
             val databasePlatform = remember { AndroidDatabasePlatform(appContext) }
@@ -32,23 +41,29 @@ class MainActivity : ComponentActivity() {
                         single { joinLinks }
                         single<DefaultServerAddress> { DefaultServerAddress { BuildConfig.DEFAULT_SERVER_URL } }
                     },
+                    widgetsModule,
                 )
             }
-            App(databasePlatform, platformModules, onDarkThemeResolved = ::applySystemBars)
+            App(databasePlatform, platformModules, onDarkThemeResolved = ::applySystemBars, quickEntries = quickEntries, screenEntries = screenEntries)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        offerJoinLink(intent)
+        offerIntent(intent)
     }
 
-    private fun offerJoinLink(intent: Intent?) {
-        // Reopened from the recents: the intent is the old link, which was handled already.
+    private fun offerIntent(intent: Intent?) {
+        // Reopened from the recents: the intent is the old link or shortcut, which was handled already.
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        val link = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString?.let(::parseJoinLink) ?: return
-        joinLinks.offer(link)
+        when (intent.action) {
+            Intent.ACTION_VIEW -> intent.dataString?.let(::parseJoinLink)?.let(joinLinks::offer)
+            WidgetIntents.ACTION_NEW_OPERATION ->
+                quickEntryOf(intent.getStringExtra(WidgetIntents.EXTRA_KIND), intent.getStringExtra(WidgetIntents.EXTRA_ACCOUNT_ID))?.let(quickEntries::offer)
+            WidgetIntents.ACTION_OPEN_SCREEN ->
+                ScreenEntry.of(intent.getStringExtra(WidgetIntents.EXTRA_SCREEN))?.let(screenEntries::offer)
+        }
     }
 
     private companion object {

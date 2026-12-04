@@ -165,7 +165,11 @@ private fun screensOf(
     return when (scenario) {
         PreviewScenario.Plain -> listOf(
             screen("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+            screen("budget-quiet-open") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialQuietOpen = true) },
             screen("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(cafe)) },
+            screen("envelope-archived") { vm ->
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(checkNotNull(categories.archivedWithRemainder)))
+            },
             screen("free") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Free) },
             screen("edit") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialEdit = EnvelopeEdit(cafe, PREVIEW_MONTH, "36300", fresh = false)) },
             screen("allocate") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH) },

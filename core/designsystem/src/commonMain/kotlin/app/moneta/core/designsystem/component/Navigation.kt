@@ -2,6 +2,8 @@ package app.moneta.core.designsystem.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,12 +23,17 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,11 +97,19 @@ fun MtSegmentedButton(
     }
 }
 
+/** Dot at the top right of a [NavItem] icon: [Error] is red (something waits for the user), [Positive] is green. */
+enum class NavBadge { None, Error, Positive }
+
 /**
- * Item of [MtNavigationBar]: label and a Material Symbols icon name (filled when selected). [badge] puts a red dot
- * at the top right of the icon: something here waits for the user.
+ * Item of [MtNavigationBar]: label and a Material Symbols icon name (filled when selected). [badge] puts a dot
+ * at the top right of the icon; [badgeDescription] is read by TalkBack after the label.
  */
-data class NavItem(val label: String, val icon: String, val badge: Boolean = false)
+data class NavItem(
+    val label: String,
+    val icon: String,
+    val badge: NavBadge = NavBadge.None,
+    val badgeDescription: String? = null,
+)
 
 /** Bottom navigation of the four sections; the active one gets a 64×32 indicator and a filled icon. */
 @Composable
@@ -123,10 +138,18 @@ fun MtNavigationBar(
 @Composable
 private fun RowScope.NavBarItem(item: NavItem, selected: Boolean, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
+    val interaction = remember { MutableInteractionSource() }
     Column(
         Modifier
             .weight(1f)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .semantics { item.badgeDescription?.let { contentDescription = "${item.label} — $it" } },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.space1),
     ) {
@@ -134,7 +157,8 @@ private fun RowScope.NavBarItem(item: NavItem, selected: Boolean, onClick: () ->
             Modifier
                 .size(width = 64.dp, height = 32.dp)
                 .clip(MtShapes.full)
-                .background(if (selected) colors.secondaryContainer else Color.Transparent),
+                .background(if (selected) colors.secondaryContainer else Color.Transparent)
+                .indication(interaction, ripple()),
             contentAlignment = Alignment.Center,
         ) {
             MtIcon(
@@ -142,14 +166,14 @@ private fun RowScope.NavBarItem(item: NavItem, selected: Boolean, onClick: () ->
                 filled = selected,
                 tint = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
             )
-            if (item.badge) {
+            if (item.badge != NavBadge.None) {
                 Box(
                     Modifier
                         .align(Alignment.Center)
                         .offset(x = 8.dp, y = (-8).dp)
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(colors.error),
+                        .background(if (item.badge == NavBadge.Error) colors.error else MonetaTheme.extendedColors.budgetOk),
                 )
             }
         }
@@ -158,6 +182,7 @@ private fun RowScope.NavBarItem(item: NavItem, selected: Boolean, onClick: () ->
             style = MonetaTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
             color = if (selected) colors.onSurface else colors.onSurfaceVariant,
             maxLines = 1,
+            modifier = if (item.badgeDescription != null) Modifier.clearAndSetSemantics {} else Modifier,
         )
     }
 }

@@ -12,6 +12,12 @@ internal sealed interface EntryTarget {
     /** A new operation. */
     data object New : EntryTarget
 
+    /**
+     * A new operation that starts on [kind], as if picked in the kind switch (the app shortcuts); [accountId]
+     * preselects the account (the «Счёт» widget).
+     */
+    data class NewOfKind(val kind: EntryKind, val accountId: AccountId? = null) : EntryTarget
+
     /** Editing, and deleting, an existing operation. */
     data class Edit(val id: OperationId) : EntryTarget
 

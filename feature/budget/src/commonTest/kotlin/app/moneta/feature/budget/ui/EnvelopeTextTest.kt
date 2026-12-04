@@ -46,7 +46,21 @@ private val greenVisual = CategoryVisual("category", CategoryColor.Green)
 private val untouched = EnvelopeUi(cafe, "Кафе", null, false, false, carry, allocated, zero, Figure(Money(1_300_000, AMD), emptyList()), zero, false, false, greenVisual)
 private val overspent = EnvelopeUi(cafe, "Кафе", null, false, false, zero, allocated, activity, Figure(Money(-130_000, AMD), emptyList()), zero, true, false, greenVisual)
 
+private val archivedWithCarry = EnvelopeUi(cafe, "Кафе", null, true, false, carry, allocated, zero, Figure(Money(1_300_000, AMD), emptyList()), zero, false, false, greenVisual)
+
 class EnvelopeTextTest {
+
+    @Test
+    fun `WHEN envelope is archived EXPECT every caption variant marked as archived`() {
+        // Prepare
+        val expected = envelopeCaptionVariants(untouched).map { "в архиве · $it" }
+
+        // Do
+        val actual = envelopeCaptionVariants(archivedWithCarry)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 
     @Test
     fun `WHEN envelope has spending EXPECT caption with spent of allocated without refunds`() {

@@ -68,7 +68,8 @@ enum class AmountFieldKind { Expense, Income, Neutral }
  * of a transfer between currencies. [focused] — the field the keypad types into when there are two of them.
  * Outline: none when idle, 2 `primary` when [focused], 2 `error` on [error].
  * [labelContent] replaces the [label] text, e.g. with an account chooser chip. [currencyContent] replaces the currency
- * text at the right of the value, e.g. with a currency chooser chip.
+ * text at the right of the value, e.g. with a currency chooser chip. [labelEndNegative] paints [labelEnd] `error`, like a
+ * negative balance.
  */
 @Composable
 fun AmountField(
@@ -77,6 +78,7 @@ fun AmountField(
     label: String,
     modifier: Modifier = Modifier,
     labelEnd: String? = null,
+    labelEndNegative: Boolean = false,
     kind: AmountFieldKind = AmountFieldKind.Neutral,
     compact: Boolean = false,
     showCaret: Boolean = true,
@@ -123,7 +125,10 @@ fun AmountField(
                     Text(withCurrencyGlyphs(label), style = labelStyle, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (labelEnd != null) Text(withCurrencyGlyphs(labelEnd), style = labelStyle, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
+            if (labelEnd != null) {
+                val labelEndColor = if (labelEndNegative) colors.error else colors.onSurfaceVariant
+                Text(withCurrencyGlyphs(labelEnd), style = labelStyle, color = labelEndColor, maxLines = 1, softWrap = false)
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = if (currencyContent != null) Alignment.CenterVertically else Alignment.Top) {
             AmountText(toInputAmountText(value), valueStyle, valueColor, if (currencyContent != null) Modifier else Modifier.alignByBaseline())

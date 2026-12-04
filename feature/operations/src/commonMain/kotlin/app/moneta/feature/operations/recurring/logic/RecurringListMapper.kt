@@ -13,6 +13,7 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.primaryAccountId
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
@@ -108,7 +109,7 @@ internal object RecurringListMapper {
         val subtitle = when {
             finished -> schedule + SEPARATOR + RecurrenceText.ending(rule.rule)
             rule.details is OperationDetails.Transfer -> schedule
-            else -> schedule + SEPARATOR + refs.accountName(accountOf(rule.details))
+            else -> schedule + SEPARATOR + refs.accountName(rule.details.primaryAccountId())
         }
         val (amount, kind) = amountOf(rule.details, refs)
         return RecurringRowUi(
@@ -120,13 +121,6 @@ internal object RecurringListMapper {
             amountKind = kind,
             next = RecurrenceText.nextLabel(next, today, finished),
         )
-    }
-
-    private fun accountOf(details: OperationDetails): AccountId = when (details) {
-        is OperationDetails.Expense -> details.accountId
-        is OperationDetails.Income -> details.accountId
-        is OperationDetails.Transfer -> details.fromAccountId
-        is OperationDetails.Debt -> details.accountId
     }
 
     private fun amountOf(details: OperationDetails, refs: RecurringRefs): Pair<Money, AmountKind> = when (details) {

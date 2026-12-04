@@ -1,0 +1,34 @@
+plugins {
+    alias(libs.plugins.moneta.kmp.compose)
+}
+
+kotlin {
+    android {
+        androidResources {
+            enable = true
+        }
+    }
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation(projects.core.model)
+            implementation(projects.core.budget)
+            implementation(projects.core.analytics)
+            implementation(projects.core.designsystem)
+        }
+        commonTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+        }
+        androidMain.dependencies {
+            implementation(projects.core.database)
+            implementation(projects.feature.backup)
+            implementation(project.dependencies.platform(libs.koin.bom))
+            implementation(libs.koin.core)
+            implementation(libs.androidx.glance.appwidget)
+            implementation(libs.androidx.glance.material3)
+            implementation(libs.androidx.datastore.preferences)
+            implementation(libs.androidx.work.runtime)
+            implementation(libs.androidx.activity.compose)
+        }
+    }
+}

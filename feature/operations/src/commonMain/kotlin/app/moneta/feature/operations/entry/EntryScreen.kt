@@ -72,6 +72,8 @@ import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
+import app.moneta.core.designsystem.theme.withCurrencyGlyphs
+import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
@@ -100,8 +102,15 @@ private val LANDSCAPE_MAX_HEIGHT = 480.dp
 private val LANDSCAPE_KEYPAD_WIDTH = 340.dp
 
 @Composable
-internal fun EntryRoute(navigator: Navigator, operationId: String?) {
-    val target = remember(operationId) { operationId?.let { EntryTarget.Edit(OperationId(Uuid.parse(it))) } ?: EntryTarget.New }
+internal fun EntryRoute(
+    navigator: Navigator,
+    operationId: String?,
+    startKind: EntryKind? = null,
+    startAccount: AccountId? = null,
+) {
+    val target = remember(operationId, startKind, startAccount) {
+        operationId?.let { EntryTarget.Edit(OperationId(Uuid.parse(it))) } ?: startKind?.let { EntryTarget.NewOfKind(it, startAccount) } ?: EntryTarget.New
+    }
     EntryScreen(navigator, target)
 }
 
@@ -364,6 +373,7 @@ private fun EntryForm(
                     currency = state.from.currency,
                     label = state.from.label,
                     labelEnd = state.from.labelEnd,
+                    labelEndNegative = state.from.labelEndNegative,
                     kind = state.from.kind,
                     hint = state.from.hint,
                     showCaret = state.keypadVisible,
@@ -377,9 +387,9 @@ private fun EntryForm(
                 )
             }
             if (state.kind == EntryKind.Transfer) {
-                Text("Откуда", style = MonetaTheme.typography.labelMedium, color = MonetaTheme.colors.onSurfaceVariant)
+                AccountRowLabel("Откуда", state.fromBalance)
                 AccountChips(state.fromAccounts, viewModel::selectAccount)
-                Text("Куда", style = MonetaTheme.typography.labelMedium, color = MonetaTheme.colors.onSurfaceVariant)
+                AccountRowLabel("Куда", state.toBalance)
                 AccountChips(state.toAccounts, viewModel::selectToAccount)
                 Text(
                     "Счёт в другой валюте откроет две суммы и курс.",
@@ -496,4 +506,23 @@ private fun HeaderButton(icon: String, description: String, onClick: () -> Unit)
         Modifier.size(40.dp).clip(MtShapes.full).clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { MtIcon(icon, contentDescription = description, tint = MonetaTheme.colors.onSurface) }
+}
+
+/** «Откуда» / «Куда» of a transfer with the balance of the chosen account at the right. */
+@Composable
+private fun AccountRowLabel(label: String, balance: BalanceUi?) {
+    val style = MonetaTheme.typography.labelMedium
+    val colors = MonetaTheme.colors
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = style, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+        if (balance != null) {
+            Text(
+                withCurrencyGlyphs(balance.text),
+                style = style,
+                color = if (balance.negative) colors.error else colors.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
 }

@@ -71,7 +71,7 @@ private const val LOAD_AHEAD_ITEMS = 20
 
 /**
  * Breakdown of one envelope: «Доступно», «Распределено» and «Расход» tabs. [onEdit] opens the amount edit, with the
- * amount to start from (null — as allocated); without it the sheet has no actions (in «Распределить» the row edits); without [onPostRecurring] the expected lines are not clickable.
+ * amount to start from (null — as allocated); [onRelease] returns the remainder of an archived envelope to «Свободные»; without it the sheet has no actions (in «Распределить» the row edits); without [onPostRecurring] the expected lines are not clickable.
  */
 @Composable
 internal fun EnvelopeSheet(
@@ -79,6 +79,7 @@ internal fun EnvelopeSheet(
     categoryId: CategoryId,
     onEdit: ((Money?) -> Unit)?,
     onPostRecurring: ((RecurringOperationId, LocalDate) -> Unit)? = null,
+    onRelease: (() -> Unit)? = null,
 ) {
     val envelope = state.envelopes.firstOrNull { it.categoryId == categoryId }
     var tab by remember { mutableIntStateOf(0) }
@@ -105,6 +106,11 @@ internal fun EnvelopeSheet(
             0 -> AvailableTab(envelope, state, onShowAllocated = { tab = 1 }, onShowSpent = { tab = 2 }, onEdit = onEdit, onPostRecurring = onPostRecurring)
             1 -> AllocatedTab(envelope, state, onEdit)
             else -> SpentTab(envelope, state)
+        }
+        if (envelope.archived && onRelease != null && state.canEdit && (envelope.available?.total?.amountMinor ?: 0L) > 0L) {
+            Row(Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4)) {
+                MtButton("Вернуть остаток в Свободные", onRelease, variant = ButtonVariant.Outlined, icon = "undo")
+            }
         }
     }
 }

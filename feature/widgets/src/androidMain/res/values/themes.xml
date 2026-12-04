@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Follows the system night mode already in the window background, so there is no white flash before the content. -->
+    <style name="Theme.Moneta.WidgetConfig" parent="@android:style/Theme.Material.Light.NoActionBar" />
+</resources>

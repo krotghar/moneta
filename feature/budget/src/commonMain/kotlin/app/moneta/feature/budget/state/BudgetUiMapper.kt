@@ -20,6 +20,9 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationKind
+import app.moneta.core.model.operation.categoryId
+import app.moneta.core.model.operation.payeeId
+import app.moneta.core.model.operation.primaryAccountId
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.designsystem.icon.MtIcons
@@ -92,7 +95,7 @@ internal object BudgetUiMapper {
                 is InflowSource.FromRecurring -> {
                     val details = source.rule.details
                     expectedRow(
-                        names, categories, details.kind, categoryOf(details), inflowAccountOf(details), source.date,
+                        names, categories, details.kind, details.categoryId(), inflowAccountOf(details), source.date,
                         (item.line as BreakdownLine.ExpectedRecurringLine).original,
                         note(details, source.rule.comment, payeeNames),
                         operationId = null, recurringId = source.rule.id, overdue = item.due,
@@ -139,27 +142,12 @@ internal object BudgetUiMapper {
         )
     }
 
-    private fun categoryOf(details: OperationDetails): CategoryId? = when (details) {
-        is OperationDetails.Expense -> details.categoryId
-        is OperationDetails.Income -> details.categoryId
-        is OperationDetails.Transfer -> details.categoryId
-        is OperationDetails.Debt -> details.categoryId
-    }
-
     /** The budget account an inflow lands on. */
     private fun inflowAccountOf(details: OperationDetails): AccountId = when (details) {
         is OperationDetails.Expense -> details.accountId
         is OperationDetails.Income -> details.accountId
         is OperationDetails.Debt -> details.accountId
         is OperationDetails.Transfer -> details.toAccountId
-    }
-
-    /** The budget account an outflow leaves from. */
-    private fun outflowAccountOf(details: OperationDetails): AccountId = when (details) {
-        is OperationDetails.Expense -> details.accountId
-        is OperationDetails.Income -> details.accountId
-        is OperationDetails.Debt -> details.accountId
-        is OperationDetails.Transfer -> details.fromAccountId
     }
 
     fun envelope(
@@ -283,20 +271,14 @@ internal object BudgetUiMapper {
             accounts = accounts.associate { it.id to it.name },
             operations = operations.associate { operation -> operation.id to note(operation.details, operation.comment, payeeNames) },
             recurring = rules.associate { rule ->
-                rule.id to note(rule.details, rule.comment, payeeNames).copy(accountId = outflowAccountOf(rule.details))
+                rule.id to note(rule.details, rule.comment, payeeNames).copy(accountId = rule.details.primaryAccountId())
             },
         )
     }
 
     private fun note(details: OperationDetails, comment: String?, payeeNames: Map<PayeeId, String>): OperationNote {
-        val payeeId = when (details) {
-            is OperationDetails.Expense -> details.payeeId
-            is OperationDetails.Income -> details.payeeId
-            is OperationDetails.Debt -> details.counterpartyId
-            is OperationDetails.Transfer -> null
-        }
         return OperationNote(
-            payee = payeeId?.let(payeeNames::get),
+            payee = details.payeeId()?.let(payeeNames::get),
             comment = comment?.takeIf { it.isNotBlank() },
             transferFrom = (details as? OperationDetails.Transfer)?.fromAccountId,
             transferTo = (details as? OperationDetails.Transfer)?.toAccountId,

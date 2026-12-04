@@ -12,11 +12,14 @@ import androidx.compose.runtime.remember
 @Composable
 fun MonetaTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val scheme = if (darkTheme) DarkColors else LightColors
+    val moneta = if (darkTheme) DarkColors else LightColors
+    val dynamic = if (dynamicColor) rememberDynamicColorScheme(darkTheme) else null
+    val scheme = remember(dynamic, darkTheme) { dynamic?.withMonetaFixedRoles(darkTheme) ?: moneta }
     val families = rememberFontFamilies()
-    val extended = remember(darkTheme) { extendedColors(scheme, darkTheme) }
+    val extended = remember(scheme, darkTheme) { extendedColors(scheme, darkTheme) }
     val typography = remember(families) { typography(families.sans) }
     val amounts = remember(families) { amountTypography(families.sans) }
     CompositionLocalProvider(

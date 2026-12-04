@@ -54,6 +54,8 @@ private val september = YearMonth(2026, 9)
 private val october = YearMonth(2026, 10)
 private val november = YearMonth(2026, 11)
 private val december = YearMonth(2026, 12)
+private val january = YearMonth(2027, 1)
+private val february = YearMonth(2027, 2)
 private val foodInput = CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null)
 private val usdCardInput = AccountInput(
     "USD card", AccountType.CARD, USD, inBudget = true, archived = false,
@@ -401,6 +403,277 @@ class BudgetServiceTest {
         recurring.post(rule, LocalDate(2026, 11, 18), OperationInput(LocalDate(2026, 11, 20), details, null, emptySet()))
         val posted = (service.observeMonth(november).first() as BudgetSnapshot.Ready).expectedIncome
         val actual = overdue to posted
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope with carryover released EXPECT its available is zero and free money grows by it`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        budget.setAllocations(listOf(AllocationChange(food, october, Money(50_000, AMD)), AllocationChange(food, december, Money(10_000, AMD))))
+        val before = service.observeMonth(december).first() as BudgetSnapshot.Ready
+        val freeBefore = (before.month as BudgetMonth.Active).free.total.amountMinor
+        val expected = listOf(0L, freeBefore + 60_000)
+
+        // Do
+        service.releaseToFree(food)
+        val after = (service.observeMonth(december).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active
+        val actual = listOf(after.envelopes.first { it.categoryId == food }.available.total.amountMinor, after.free.total.amountMinor)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope released EXPECT later allocations zeroed and earlier ones kept`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        budget.setAllocations(
+            listOf(
+                AllocationChange(food, october, Money(5_000, AMD)),
+                AllocationChange(food, november, Money(7_000, AMD)),
+                AllocationChange(food, january, Money(3_000, AMD)),
+                AllocationChange(food, february, Money(4_000, AMD)),
+            ),
+        )
+        val expected = listOf(october to 5_000L, november to 7_000L, january to 0L, february to 0L)
+
+        // Do
+        service.releaseToFree(food)
+        val actual = budget.observeAllocations(october, february).first()
+            .filter { it.month != december }
+            .map { it.month to it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN overspent envelope released EXPECT allocations untouched`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        budget.setAllocations(listOf(AllocationChange(food, december, Money(1_000, AMD))))
+        operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 5_000, food, null), null, emptySet()))
+        val expected = listOf(december to 1_000L)
+
+        // Do
+        service.releaseToFree(food)
+        val actual = budget.observeAllocations(october, february).first().map { it.month to it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget is not configured and envelope released EXPECT allocations untouched`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        budget.setAllocations(listOf(AllocationChange(food, december, Money(10_000, AMD))))
+        val expected = listOf(december to 10_000L)
+
+        // Do
+        service.releaseToFree(food)
+        val actual = budget.observeAllocations(october, february).first().map { it.month to it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN today is before the budget start and envelope released EXPECT start month allocation lowered`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        budget.setAllocations(listOf(AllocationChange(food, october, Money(20_000, AMD))))
+        currentDay.value = LocalDate(2026, 8, 15)
+        val expected = listOf(october to 0L)
+
+        // Do
+        service.releaseToFree(food)
+        val actual = budget.observeAllocations(october, february).first().map { it.month to it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope without money and later allocations released EXPECT no allocation records`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val expected = emptyList<Pair<YearMonth, Long>>()
+
+        // Do
+        service.releaseToFree(food)
+        val actual = budget.observeAllocations(october, february).first().map { it.month to it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope released EXPECT the allocation change is logged for sync like a typed one`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        budget.setAllocations(listOf(AllocationChange(food, december, Money(10_000, AMD))))
+        val database = application.koin.get<MonetaDatabase>()
+        val seen = database.changeLogQueries.selectAll().executeAsList().size
+        val expected = listOf("BUDGET_ALLOCATION" to "UPDATE")
+
+        // Do
+        service.releaseToFree(food)
+        val actual = database.changeLogQueries.selectAll().executeAsList().drop(seen).map { it.entity_type to it.change_type }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only uncategorized spending is overspent EXPECT health counts it`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val card = accounts.create(cardInput)
+        operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 5_000, null, null), null, emptySet()))
+        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(5_000, AMD))
+
+        // Do
+        val actual = service.observeHealth().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parent and child envelopes are overspent EXPECT each is counted once`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val parent = categories.create(foodInput)
+        val child = categories.create(CategoryInput(parent, "Cafe", CategoryKind.EXPENSE, false, null, null))
+        val card = accounts.create(cardInput)
+        operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 3_000, parent, null), null, emptySet()))
+        operations.create(OperationInput(LocalDate(2026, 12, 11), OperationDetails.Expense(card, 2_000, child, null), null, emptySet()))
+        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(5_000, AMD))
+
+        // Do
+        val actual = service.observeHealth().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN archived category is overspent EXPECT health counts it`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 4_000, food, null), null, emptySet()))
+        categories.update(food, foodInput.copy(archived = true))
+        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(4_000, AMD))
+
+        // Do
+        val actual = service.observeHealth().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN today is before the budget start EXPECT health not started`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        currentDay.value = LocalDate(2026, 11, 20)
+        val expected = BudgetHealth.NotStarted
+
+        // Do
+        val actual = service.observeHealth().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the month changes EXPECT health follows the new current month`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        currentDay.value = LocalDate(2026, 11, 30)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        operations.create(OperationInput(LocalDate(2026, 11, 10), OperationDetails.Expense(card, 5_000, food, null), null, emptySet()))
+        val expected = listOf(
+            BudgetHealth.Tracked(november, Money(100_000, AMD), Money(5_000, AMD)),
+            BudgetHealth.Tracked(december, Money(95_000, AMD), Money(0, AMD)),
+        )
+        val health = async { service.observeHealth().take(2).toList() }
+        advanceUntilIdle()
+
+        // Do
+        currentDay.value = LocalDate(2026, 12, 1)
+        val actual = health.await()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN allocation changes EXPECT health is recounted`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val food = categories.create(foodInput)
+        accounts.create(cardInput)
+        val expected = listOf(
+            BudgetHealth.Tracked(december, Money(100_000, AMD), Money(0, AMD)),
+            BudgetHealth.Tracked(december, Money(90_000, AMD), Money(0, AMD)),
+        )
+        val health = async { service.observeHealth().take(2).toList() }
+        advanceUntilIdle()
+
+        // Do
+        service.setAllocated(food, december, Money(10_000, AMD))
+        val actual = health.await()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation is added EXPECT health is recounted`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        val expected = listOf(
+            BudgetHealth.Tracked(december, Money(100_000, AMD), Money(0, AMD)),
+            BudgetHealth.Tracked(december, Money(100_000, AMD), Money(100_001, AMD)),
+        )
+        val health = async { service.observeHealth().take(2).toList() }
+        advanceUntilIdle()
+
+        // Do
+        operations.create(
+            OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 100_001, food, null), null, emptySet()),
+        )
+        val actual = health.await()
 
         // Check
         assertEquals(expected, actual)

@@ -196,6 +196,7 @@ internal class EntryViewModel(
                     EntryUiMapper.ready(
                         current, loaded, editId != null, converted, today(), keypadVisible, prefill, expanded,
                         post = rule?.let { PostContext(it, requireNotNull(post).occurrenceDate, remember) },
+                        stored = editId?.let { id -> loaded.operations.firstOrNull { it.id == id } },
                     )
                 }
         }
@@ -243,9 +244,12 @@ internal class EntryViewModel(
             return
         }
         if (editId == null) {
-            val account = EntryDefaults.defaultAccount(loaded.accounts, loaded.operations)
+            val wanted = (target as? EntryTarget.NewOfKind)?.accountId
+            val account = loaded.accounts.firstOrNull { it.id == wanted && !it.archived }
+                ?: EntryDefaults.defaultAccount(loaded.accounts, loaded.operations)
             val category = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, CategoryMode.Expense)
             draft.value = EntryDraft.empty(today(), account?.id, category)
+            (target as? EntryTarget.NewOfKind)?.let { setKind(it.kind) }
             load.value = Load.Ready
             return
         }
@@ -436,7 +440,7 @@ internal class EntryViewModel(
             is EntryResult.Invalid -> viewModelScope.launch { messageChannel.send(result.error.text) }
             is EntryResult.Valid -> run(failure = ::saveErrorText) {
                 when (target) {
-                    EntryTarget.New, is EntryTarget.Prefilled -> operations.create(result.input)
+                    EntryTarget.New, is EntryTarget.NewOfKind, is EntryTarget.Prefilled -> operations.create(result.input)
                     is EntryTarget.Edit -> operations.update(target.id, result.input)
                     is EntryTarget.Post -> recurring.post(
                         target.recurringId,

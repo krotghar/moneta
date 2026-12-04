@@ -35,6 +35,8 @@ import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.Tag
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.model.tag.TagInput
+import app.moneta.feature.backup.settings.ColorSource
+import app.moneta.feature.backup.settings.ColorSourcePreference
 import app.moneta.feature.backup.settings.SettingsUiState
 import app.moneta.feature.backup.settings.SettingsViewModel
 import app.moneta.feature.backup.settings.ThemeMode
@@ -118,6 +120,8 @@ class SettingsViewModelTest {
     private val lastImportAt = MutableStateFlow<Instant?>(null)
     private val themeMode = MutableStateFlow(ThemeMode.System)
     private val themeCalls = mutableListOf<ThemeMode>()
+    private val colorSource = MutableStateFlow(ColorSource.Wallpaper)
+    private val colorSourceCalls = mutableListOf<ColorSource>()
     private val tracked = MutableStateFlow<Set<CurrencyCode>>(emptySet())
     private val storedRates = MutableStateFlow<List<ExchangeRate>>(emptyList())
     private val mainCurrencyCalls = mutableListOf<CurrencyCode>()
@@ -172,6 +176,14 @@ class SettingsViewModelTest {
         }
     }
 
+    private val colorSourcePreference = object : ColorSourcePreference {
+        override fun observe(): Flow<ColorSource> = colorSource
+        override fun cached(): ColorSource? = colorSource.value
+        override suspend fun set(source: ColorSource) {
+            colorSourceCalls += source
+        }
+    }
+
     private val trackedCurrencies = object : TrackedCurrencies {
         override fun observe(): Flow<Set<CurrencyCode>> = tracked
     }
@@ -213,7 +225,7 @@ class SettingsViewModelTest {
     fun `WHEN nothing collected yet EXPECT loading state`() = runTest {
         // Prepare
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
         )
         val expected = SettingsUiState.Loading
 
@@ -233,8 +245,10 @@ class SettingsViewModelTest {
         tags.value = listOf(tripTag)
         lastImportAt.value = importedAt
         themeMode.value = ThemeMode.Dark
+        colorSource.value = ColorSource.Moneta
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+            dynamicColorAvailable = true,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         val expected = SettingsUiState.Loaded(
@@ -245,6 +259,8 @@ class SettingsViewModelTest {
             lastImportAt = importedAt,
             ratesUpdatedAt = null,
             themeMode = ThemeMode.Dark,
+            colorSource = ColorSource.Moneta,
+            dynamicColorAvailable = true,
         )
 
         // Do
@@ -261,7 +277,7 @@ class SettingsViewModelTest {
         categories.value = listOf(groceries, oldCategory, uncategorized)
         tags.value = listOf(tripTag, oldTag)
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         val expected = 1 to 1
@@ -281,7 +297,7 @@ class SettingsViewModelTest {
             budgetSettings.value = kztSettings
             accounts.value = listOf(poundAccount, archivedFrancAccount)
             val viewModel = SettingsViewModel(
-                settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+                settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
             )
             backgroundScope.launch { viewModel.state.collect {} }
             val expected = listOf(AMD, EUR, GBP, KZT, CurrencyCode("RUB"), USD)
@@ -298,7 +314,7 @@ class SettingsViewModelTest {
     fun `WHEN main currency not set EXPECT main currency changeable`() = runTest {
         // Prepare
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         val expected = true
@@ -316,7 +332,7 @@ class SettingsViewModelTest {
         // Prepare
         budgetSettings.value = usdSettings
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         val expected = false
@@ -333,7 +349,7 @@ class SettingsViewModelTest {
     fun `WHEN main currency selected while not set EXPECT single save call with that currency`() = runTest {
         // Prepare
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
@@ -353,7 +369,7 @@ class SettingsViewModelTest {
         // Prepare
         budgetSettings.value = usdSettings
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
@@ -372,7 +388,7 @@ class SettingsViewModelTest {
     fun `WHEN theme mode selected EXPECT single preference save with that mode`() = runTest {
         // Prepare
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
         )
         val expected = listOf(ThemeMode.Dark)
 
@@ -386,12 +402,65 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `WHEN color source chosen EXPECT it passed to preference`() = runTest {
+        // Prepare
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        val expected = listOf(ColorSource.Moneta)
+
+        // Do
+        viewModel.setColorSource(ColorSource.Moneta)
+        advanceUntilIdle()
+        val actual = colorSourceCalls
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN dynamic color unavailable EXPECT loaded state says so`() = runTest {
+        // Prepare
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+            dynamicColorAvailable = false,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = false
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as SettingsUiState.Loaded).dynamicColorAvailable
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN dynamic color available EXPECT loaded state says so`() = runTest {
+        // Prepare
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+            dynamicColorAvailable = true,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = true
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as SettingsUiState.Loaded).dynamicColorAvailable
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN tracked currencies have rates EXPECT newest update time among them`() = runTest {
         // Prepare
         tracked.value = setOf(USD, EUR)
         storedRates.value = listOf(usdRate, eurRate)
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         val expected: Instant? = laterUpdate
@@ -409,7 +478,7 @@ class SettingsViewModelTest {
         // Prepare
         storedRates.value = listOf(usdRate)
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         val expected: Instant? = null
@@ -426,7 +495,7 @@ class SettingsViewModelTest {
     fun `WHEN reporting a problem EXPECT the form url to open`() = runTest {
         // Prepare
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
             problemReports = problemReports,
         )
         val opened = mutableListOf<String>()
@@ -445,7 +514,7 @@ class SettingsViewModelTest {
     fun `WHEN a form exists EXPECT the report row available`() = runTest {
         // Prepare
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
             problemReports = problemReports,
         )
         backgroundScope.launch { viewModel.reportAvailable.collect {} }
@@ -471,7 +540,7 @@ class SettingsViewModelTest {
             }
         }
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
             problemReports = slowReports,
         )
         val opened = mutableListOf<String>()
@@ -496,7 +565,7 @@ class SettingsViewModelTest {
             override suspend fun formUrl(): String? = null
         }
         val viewModel = SettingsViewModel(
-            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, trackedCurrencies, exchangeRates, clock,
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
             problemReports = noForm,
         )
         val opened = mutableListOf<String>()

@@ -40,10 +40,12 @@ import app.moneta.core.navigation.ImportRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.SyncRoute
 import app.moneta.feature.backup.settings.BackupViewModel
+import app.moneta.feature.backup.settings.ColorSource
 import app.moneta.feature.backup.settings.SettingsUiState
 import app.moneta.feature.backup.settings.SettingsViewModel
 import app.moneta.feature.backup.settings.ThemeMode
 import app.moneta.feature.backup.ui.format.categoriesSubtitle
+import app.moneta.feature.backup.ui.format.colorSourceLabel
 import app.moneta.feature.backup.ui.format.currencyLabel
 import app.moneta.feature.backup.ui.format.importSubtitle
 import app.moneta.feature.backup.ui.format.ratesSubtitle
@@ -100,6 +102,7 @@ internal fun SettingsScreen(navigator: Navigator) {
         onOpenSync = { navigator.navigateTo(SyncRoute) },
         onSelectMainCurrency = settingsViewModel::setMainCurrency,
         onSelectThemeMode = settingsViewModel::setThemeMode,
+        onSelectColorSource = settingsViewModel::setColorSource,
         backupSection = { BackupSection(backup) },
     )
 }
@@ -123,6 +126,7 @@ internal fun SettingsContent(
     onOpenSync: () -> Unit,
     onSelectMainCurrency: (CurrencyCode) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
+    onSelectColorSource: (ColorSource) -> Unit,
     backupSection: @Composable () -> Unit,
 ) {
     val colors = MonetaTheme.colors
@@ -130,6 +134,7 @@ internal fun SettingsContent(
     var currencySheetVisible by rememberSaveable { mutableStateOf(false) }
     var pendingCurrency by rememberSaveable { mutableStateOf<String?>(null) }
     var themeSheetVisible by rememberSaveable { mutableStateOf(false) }
+    var colorSheetVisible by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         containerColor = colors.surface,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -197,6 +202,14 @@ internal fun SettingsContent(
                 subtitle = loaded?.let { themeModeLabel(it.themeMode) },
                 onClick = if (loaded != null) ({ themeSheetVisible = true }) else null,
             )
+            if (loaded != null && loaded.dynamicColorAvailable) {
+                SettingsRow(
+                    icon = "palette",
+                    title = "Цвета",
+                    subtitle = colorSourceLabel(loaded.colorSource),
+                    onClick = { colorSheetVisible = true },
+                )
+            }
             if (updateRow != null || onReportProblem != null) {
                 SectionCaption("Приложение")
                 if (updateRow != null) UpdateRow(updateRow, onUpdateRowClick)
@@ -243,6 +256,13 @@ internal fun SettingsContent(
             selected = loaded.themeMode,
             onSelect = onSelectThemeMode,
             onDismiss = { themeSheetVisible = false },
+        )
+    }
+    if (loaded != null && colorSheetVisible) {
+        ColorSourceSheet(
+            selected = loaded.colorSource,
+            onSelect = onSelectColorSource,
+            onDismiss = { colorSheetVisible = false },
         )
     }
 }

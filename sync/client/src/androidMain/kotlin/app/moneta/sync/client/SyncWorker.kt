@@ -1,6 +1,7 @@
 package app.moneta.sync.client
 
 import android.content.Context
+import android.content.Intent
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -39,7 +40,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             )
             engine.load()
             engine.capture()
-            engine.sync()
+            val result = engine.syncOnce()
+            // A failed cycle may still have applied the pull (the push failed).
+            if (result.received > 0 || !result.ok) {
+                applicationContext.sendBroadcast(Intent(ACTION_DATA_CHANGED).setPackage(applicationContext.packageName))
+            }
             Result.success()
         } finally {
             http.close()
@@ -48,6 +53,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     companion object {
+        /** Broadcast inside the package after a background cycle that brought changes. */
+        const val ACTION_DATA_CHANGED = "app.moneta.action.DATA_CHANGED"
+
         private const val WORK_NAME = "moneta-sync"
 
         fun schedule(context: Context) {

@@ -16,6 +16,8 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.recurring.OccurrenceKey
@@ -175,6 +177,82 @@ class EntryViewModelTest {
         advanceUntilIdle()
         val ready = viewModel.state.value as EntryUiState.Ready
         val actual = ready.fromAccounts.single { it.selected }.id to ready.selectedCategoryKey
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new expense opened on a chosen account EXPECT that account and the expense kind selected`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        val viewModel = EntryViewModel(EntryTarget.NewOfKind(EntryKind.Expense, cash), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = cash to EntryKind.Expense
+
+        // Do
+        advanceUntilIdle()
+        val ready = viewModel.state.value as EntryUiState.Ready
+        val actual = ready.fromAccounts.single { it.selected }.id to ready.kind
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new expense opened on an archived account EXPECT the default account`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val archived = accounts.create(cashInput.copy(archived = true))
+        val viewModel = EntryViewModel(EntryTarget.NewOfKind(EntryKind.Expense, archived), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = card
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).fromAccounts.single { it.selected }.id
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new entry opened on income and saved EXPECT income created with default income category`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        categories.create(foodInput)
+        val salary = categories.create(CategoryInput(null, "Salary", CategoryKind.INCOME, false, null, null))
+        val viewModel = EntryViewModel(EntryTarget.NewOfKind(EntryKind.Income), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(OperationDetails.Income(card, 500_000, salary, null))
+
+        // Do
+        listOf(5, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().map { it.details }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new entry opened on transfer and saved EXPECT transfer to the default target account`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        val viewModel = EntryViewModel(EntryTarget.NewOfKind(EntryKind.Transfer), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(OperationDetails.Transfer(card, 500_000, cash, 500_000, null))
+
+        // Do
+        listOf(5, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().map { it.details }
 
         // Check
         assertEquals(expected, actual)
@@ -640,6 +718,26 @@ class EntryViewModelTest {
 
         // Check
         assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN existing operation edited and amount changed EXPECT balance changed by the difference`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 5_000_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = "баланс ${formatAmount(Money(-150_000, AMD), AmountSign.Auto)}"
+
+        // Do
+        viewModel.clearAmount()
+        listOf(1, 5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.labelEnd
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test
