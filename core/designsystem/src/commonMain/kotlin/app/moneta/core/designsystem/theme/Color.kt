@@ -85,6 +85,9 @@ internal val DarkColors: ColorScheme = darkColorScheme(
     scrim = Color(0x80000000),
 )
 
+/** The Moneta light or dark scheme, for surfaces outside `MonetaTheme` (home-screen widgets). */
+fun monetaColorScheme(dark: Boolean): ColorScheme = if (dark) DarkColors else LightColors
+
 /** Category avatar backgrounds `cat-1…cat-8`; the icon on them is `onSurface`. */
 enum class CategoryColor { Green, Blue, Ochre, Pink, Lilac, Teal, Graphite, Terracotta }
 

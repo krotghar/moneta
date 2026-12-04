@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/system_accent1_100"
+    android:orientation="vertical"
+    android:padding="12dp"
+    tools:targetApi="31">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Свободно · ноябрь"
+        android:textColor="@android:color/system_accent1_900"
+        android:textSize="12sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="45 000 ֏"
+        android:textColor="@android:color/system_accent1_900"
+        android:textSize="24sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="нераспределено"
+        android:textColor="@android:color/system_accent1_900"
+        android:textSize="12sp" />
+</LinearLayout>

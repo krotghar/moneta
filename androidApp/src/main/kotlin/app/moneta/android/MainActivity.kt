@@ -12,14 +12,19 @@ import androidx.compose.runtime.remember
 import app.moneta.app.App
 import app.moneta.app.navigation.QuickEntryInbox
 import app.moneta.app.navigation.QuickEntryKind
+import app.moneta.app.navigation.ScreenEntry
+import app.moneta.app.navigation.ScreenEntryInbox
 import app.moneta.core.database.AndroidDatabasePlatform
 import app.moneta.core.model.common.DefaultServerAddress
 import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.core.model.common.parseJoinLink
+import app.moneta.feature.widgets.WidgetIntents
+import app.moneta.feature.widgets.di.widgetsModule
 import org.koin.dsl.module
 
 class MainActivity : ComponentActivity() {
     private val quickEntries = QuickEntryInbox()
+    private val screenEntries = ScreenEntryInbox()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -36,9 +41,10 @@ class MainActivity : ComponentActivity() {
                         single { joinLinks }
                         single<DefaultServerAddress> { DefaultServerAddress { BuildConfig.DEFAULT_SERVER_URL } }
                     },
+                    widgetsModule,
                 )
             }
-            App(databasePlatform, platformModules, onDarkThemeResolved = ::applySystemBars, quickEntries = quickEntries)
+            App(databasePlatform, platformModules, onDarkThemeResolved = ::applySystemBars, quickEntries = quickEntries, screenEntries = screenEntries)
         }
     }
 
@@ -53,15 +59,14 @@ class MainActivity : ComponentActivity() {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString?.let(::parseJoinLink)?.let(joinLinks::offer)
-            ACTION_NEW_OPERATION -> QuickEntryKind.of(intent.getStringExtra(EXTRA_KIND))?.let(quickEntries::offer)
+            WidgetIntents.ACTION_NEW_OPERATION ->
+                QuickEntryKind.of(intent.getStringExtra(WidgetIntents.EXTRA_KIND))?.let(quickEntries::offer)
+            WidgetIntents.ACTION_OPEN_SCREEN ->
+                ScreenEntry.of(intent.getStringExtra(WidgetIntents.EXTRA_SCREEN))?.let(screenEntries::offer)
         }
     }
 
     private companion object {
-        // The app shortcuts, res/xml/shortcuts.xml.
-        const val ACTION_NEW_OPERATION = "app.moneta.action.NEW_OPERATION"
-        const val EXTRA_KIND = "kind"
-
         // Per process, not per activity: Koin outlives the activity, so a definition must not point at one.
         val joinLinks = JoinLinkInbox()
     }

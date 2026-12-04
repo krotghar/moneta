@@ -7,6 +7,8 @@ androidx-navigation = "2.10.0"
 androidx-lifecycle = "2.11.0"
 androidx-activity = "1.13.0"
 androidx-work = "2.12.0"
+glance = "1.2.0"
+androidx-datastore = "1.1.7"
 koin = "4.2.2"
 sqldelight = "2.4.1"
 kotlinx-coroutines = "1.11.0"
@@ -26,6 +28,9 @@ android-targetSdk = "36"
 android-minSdk = "26"
 
 [libraries]
+androidx-glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
+androidx-glance-material3 = { module = "androidx.glance:glance-material3", version.ref = "glance" }
+androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "androidx-datastore" }
 androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "androidx-work" }
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose-multiplatform" }
 compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose-multiplatform" }
