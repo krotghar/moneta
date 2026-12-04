@@ -61,7 +61,9 @@ import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.budget.BudgetHealth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 
 /** Settings of one «Темп месяца» / «Свободно» widget: opens on adding and on «Настроить виджет». */
@@ -94,8 +96,9 @@ class WidgetConfigActivity : ComponentActivity() {
             val prefs = getAppWidgetState<Preferences>(this@WidgetConfigActivity, PreferencesGlanceStateDefinition, glanceId)
             val hidden = prefs[HIDE_AMOUNTS] == true
             val isReconfigure = prefs[CONFIGURED] == true
+            val dynamic = withContext(Dispatchers.IO) { widgetDynamicColor(applicationContext) }
             setContent {
-                MonetaTheme(darkTheme = isSystemInDarkTheme()) {
+                MonetaTheme(darkTheme = isSystemInDarkTheme(), dynamicColor = dynamic) {
                     ConfigScreen(
                         isPace = isPace,
                         initialHidden = hidden,

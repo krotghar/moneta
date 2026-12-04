@@ -8,6 +8,8 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.feature.backup.BackupOperations
 import app.moneta.feature.backup.BackupService
 import app.moneta.feature.backup.settings.BackupViewModel
+import app.moneta.feature.backup.settings.ColorSourcePreference
+import app.moneta.feature.backup.settings.FileColorSourcePreference
 import app.moneta.feature.backup.settings.FileThemePreference
 import app.moneta.feature.backup.settings.SettingsViewModel
 import app.moneta.feature.backup.settings.ThemePreference
@@ -22,10 +24,11 @@ val backupModule: Module = module {
         BackupService(get(), get(), MonetaDatabase.Schema, get(), { TimeZone.currentSystemDefault() })
     }
     single<ThemePreference> { FileThemePreference(get()) }
+    single<ColorSourcePreference> { FileColorSourcePreference(get()) }
     viewModel { BackupViewModel(get(), getOrNull() ?: FamilyMembership.None) }
     viewModel {
         SettingsViewModel(
-            get(), get(), get(), get(), get(), get(), get(), get(),
+            get(), get(), get(), get(), get(), get(), get(), get(), get(),
             getOrNull() ?: AppUpdates.None,
             getOrNull() ?: SyncSummary.None,
             getOrNull() ?: ProblemReports.None,

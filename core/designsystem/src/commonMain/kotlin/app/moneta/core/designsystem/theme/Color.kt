@@ -88,6 +88,21 @@ internal val DarkColors: ColorScheme = darkColorScheme(
 /** The Moneta light or dark scheme, for surfaces outside `MonetaTheme` (home-screen widgets). */
 fun monetaColorScheme(dark: Boolean): ColorScheme = if (dark) DarkColors else LightColors
 
+/** The Moneta product roles, for surfaces outside `MonetaTheme` (home-screen widgets). */
+fun monetaExtendedColors(dark: Boolean): ExtendedColors = extendedColors(monetaColorScheme(dark), dark)
+
+/** Error roles and scrim stay Moneta's on any scheme: the dynamic scheme's scrim is opaque black. */
+internal fun ColorScheme.withMonetaFixedRoles(dark: Boolean): ColorScheme {
+    val moneta = monetaColorScheme(dark)
+    return copy(
+        error = moneta.error,
+        onError = moneta.onError,
+        errorContainer = moneta.errorContainer,
+        onErrorContainer = moneta.onErrorContainer,
+        scrim = moneta.scrim,
+    )
+}
+
 /** Category avatar backgrounds `cat-1…cat-8`; the icon on them is `onSurface`. */
 enum class CategoryColor { Green, Blue, Ochre, Pink, Lilac, Teal, Graphite, Terracotta }
 
@@ -101,6 +116,8 @@ data class ExtendedColors(
     val amountExpense: Color,
     val amountTransfer: Color,
     val budgetOk: Color,
+    val budgetOkContainer: Color,
+    val onBudgetOkContainer: Color,
     val budgetWarn: Color,
     val budgetOver: Color,
     val planned: Color,
@@ -125,7 +142,9 @@ internal fun extendedColors(scheme: ColorScheme, dark: Boolean): ExtendedColors 
     amountIncome = if (dark) Color(0xFF8BD99A) else Color(0xFF1B6E2F),
     amountExpense = scheme.onSurface,
     amountTransfer = scheme.onSurface,
-    budgetOk = scheme.primary,
+    budgetOk = if (dark) Color(0xFF86D5C0) else Color(0xFF1E6A5A),
+    budgetOkContainer = if (dark) Color(0xFF005143) else Color(0xFFB4EEDC),
+    onBudgetOkContainer = if (dark) Color(0xFFA2F2DC) else Color(0xFF00201A),
     budgetWarn = if (dark) Color(0xFFF3BD4E) else Color(0xFF8A5A00),
     budgetOver = scheme.error,
     planned = scheme.tertiary,

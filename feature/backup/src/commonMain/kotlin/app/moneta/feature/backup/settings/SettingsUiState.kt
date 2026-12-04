@@ -16,6 +16,8 @@ sealed interface SettingsUiState {
         /** The newest update time among today's rates of the tracked currencies; `null` if there are none. */
         val ratesUpdatedAt: Instant?,
         val themeMode: ThemeMode,
+        val colorSource: ColorSource,
+        val dynamicColorAvailable: Boolean,
     ) : SettingsUiState {
         /** The main currency is chosen once. */
         val canChangeMainCurrency: Boolean get() = mainCurrency == null

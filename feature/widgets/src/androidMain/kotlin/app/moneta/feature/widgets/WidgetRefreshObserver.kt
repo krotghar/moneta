@@ -5,6 +5,7 @@ import android.util.Log
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.repository.AccountRepository
+import app.moneta.feature.backup.settings.ColorSourcePreference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.flatMapLatest
@@ -28,7 +30,7 @@ import kotlinx.datetime.YearMonth
  * accounts. The first value is skipped: the widget has drawn it already; after a failure the flow is subscribed again.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-internal class WidgetRefreshObserver(context: Context, budget: BudgetService, today: TodaySource, accounts: AccountRepository) {
+internal class WidgetRefreshObserver(context: Context, budget: BudgetService, today: TodaySource, accounts: AccountRepository, colorSource: ColorSourcePreference) {
     private val appContext = context.applicationContext
 
     // The observer is created eagerly with the app graph: nothing thrown by the budget flow may reach the process.
@@ -70,6 +72,18 @@ internal class WidgetRefreshObserver(context: Context, budget: BudgetService, to
                         Log.w(TAG, "Widget redraw failed", e)
                     }
                 }
+        }
+
+        scope.launch {
+            colorSource.observe().drop(1).distinctUntilChanged().collect {
+                try {
+                    MonetaWidgets.refreshAll(appContext)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Widget redraw after a colors change failed", e)
+                }
+            }
         }
     }
 

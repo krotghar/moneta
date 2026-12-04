@@ -2,6 +2,7 @@ package app.moneta.feature.backup.ui.format
 
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.feature.backup.settings.ColorSource
 import app.moneta.feature.backup.settings.ThemeMode
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -58,4 +59,9 @@ internal fun themeModeLabel(mode: ThemeMode): String = when (mode) {
     ThemeMode.System -> "как в системе"
     ThemeMode.Light -> "светлая"
     ThemeMode.Dark -> "тёмная"
+}
+
+internal fun colorSourceLabel(source: ColorSource): String = when (source) {
+    ColorSource.Wallpaper -> "как обои"
+    ColorSource.Moneta -> "moneta"
 }
