@@ -41,6 +41,7 @@ import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
+import app.moneta.feature.operations.entry.logic.CategorySuggestion
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
@@ -368,13 +369,13 @@ internal class EntryViewModel(
         )
     }
 
-    fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id, categoryTouched = true) }
+    fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id, categoryTouched = true, categorySuggested = false) }
 
     fun applyPayee(pick: PayeePick) = change { old, loaded ->
         val withPayee = old.copy(payeeId = pick.id)
         val category = pick.categoryId?.let { id -> loaded.categories.firstOrNull { it.id == id } }
         val mode = modeOf(old, loaded)
-        if (category != null && CategoryRule.allows(mode, category)) withPayee.copy(categoryId = category.id, categoryTouched = true) else withPayee
+        if (category != null && CategoryRule.allows(mode, category)) withPayee.copy(categoryId = category.id, categoryTouched = true, categorySuggested = false) else withPayee
     }
 
     fun clearPayee() = change { old, _ -> old.copy(payeeId = null) }
@@ -459,7 +460,30 @@ internal class EntryViewModel(
 
     private fun change(transform: (EntryDraft, EntryData) -> EntryDraft) {
         val loaded = data.value ?: return
-        draft.update { old -> if (old == null) null else transform(old, loaded).withoutStaleAccountAmount(old, loaded) }
+        draft.update { old -> if (old == null) null else transform(old, loaded).withoutStaleAccountAmount(old, loaded).withSuggestedCategory(old, loaded) }
+    }
+
+    /** Until the category is chosen by hand, it follows the typed amount: the history suggests one; when a suggestion goes away, the default comes back. */
+    private fun EntryDraft.withSuggestedCategory(old: EntryDraft, loaded: EntryData): EntryDraft {
+        if (categoryTouched) return this
+        val mode = modeOf(this, loaded)
+        if (mode != CategoryMode.Expense && mode != CategoryMode.Income) return this
+        if (kind == old.kind && accountId == old.accountId && currency == old.currency && amount == old.amount &&
+            mode == modeOf(old, loaded)
+        ) {
+            return this
+        }
+        val account = accountOf(accountId, loaded) ?: return this
+        val suggested = suggestionFor(this, account, mode, loaded)
+        if (suggested != null) return copy(categoryId = suggested, categorySuggested = true)
+        if (!categorySuggested) return this
+        return copy(categoryId = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, mode), categorySuggested = false)
+    }
+
+    private fun suggestionFor(current: EntryDraft, account: Account, mode: CategoryMode, loaded: EntryData): CategoryId? {
+        val typedCurrency = current.currency ?: account.currency
+        val minor = (current.amount.evaluate(CurrencyMinorUnits.of(typedCurrency)) as? AmountResult.Value)?.minor ?: return null
+        return CategorySuggestion.suggest(minor, typedCurrency, account, mode, loaded.operations, loaded.categories, today())
     }
 
     /** The amount in the account currency belongs to one key; once the key changes, the old amount is dropped at once. */
@@ -628,6 +652,7 @@ internal class EntryViewModel(
         return copy(
             categoryId = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, newMode),
             categoryTouched = false,
+            categorySuggested = false,
         )
     }
 

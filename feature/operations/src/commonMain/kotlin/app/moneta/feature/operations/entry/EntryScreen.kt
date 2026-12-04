@@ -150,6 +150,7 @@ internal fun EntryScreen(navigator: Navigator, target: EntryTarget) {
         )
         page == EntryPage.Payee && ready != null -> PayeePickerPage(
             kind = if (ready.kind == EntryKind.Income) OperationKind.INCOME else OperationKind.EXPENSE,
+            categoryId = ready.selectedCategoryId,
             hasPayee = ready.hasPayee,
             onPick = {
                 viewModel.applyPayee(it)

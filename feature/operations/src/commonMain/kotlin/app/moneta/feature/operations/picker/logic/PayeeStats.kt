@@ -20,6 +20,8 @@ internal data class PayeeItem(
     val categoryVisual: CategoryVisual?,
     val count: Int,
     val last: LocalDate?,
+    /** Operations of the payee with the category chosen on the form; `0` when no category is chosen. */
+    val categoryCount: Int = 0,
 )
 
 internal data class PayeeListing(val isSearch: Boolean, val items: List<PayeeItem>)
@@ -27,12 +29,16 @@ internal data class PayeeListing(val isSearch: Boolean, val items: List<PayeeIte
 internal object PayeeStats {
     const val RECENT_LIMIT = 30
 
-    /** Every payee with the stats; the most recently used first, never used ones by name at the end. */
+    /**
+     * Every payee with the stats: payees used with [categoryId] first (more often with it first), then the rest;
+     * inside a group the most frequent first, then the most recent, then by name — never used ones end up last.
+     */
     fun build(
         payees: List<Payee>,
         operations: List<Operation>,
         categories: List<Category>,
         kind: OperationKind,
+        categoryId: CategoryId? = null,
     ): List<PayeeItem> {
         val categoriesById = categories.associateBy { it.id }
         val wanted = if (kind == OperationKind.INCOME) OperationKind.INCOME else OperationKind.EXPENSE
@@ -49,10 +55,12 @@ internal object PayeeStats {
                     categoryVisual = category?.let { categoryVisualOf(it, categoriesById) },
                     count = own.size,
                     last = own.firstOrNull()?.date,
+                    categoryCount = if (categoryId == null) 0 else own.count { categoryIdOf(it.details) == categoryId },
                 )
             }
             .sortedWith(
-                compareByDescending<PayeeItem> { it.last != null }
+                compareByDescending<PayeeItem> { it.categoryCount }
+                    .thenByDescending { it.count }
                     .thenByDescending { it.last }
                     .thenBy { it.name.lowercase() },
             )

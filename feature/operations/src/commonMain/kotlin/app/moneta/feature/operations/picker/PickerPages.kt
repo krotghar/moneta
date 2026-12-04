@@ -70,6 +70,9 @@ internal enum class CategoryPickMode { Expense, Income, TransferOptional }
 /** Result of the payee picker; [categoryId] is already chosen by the picker for the operation kind. */
 internal data class PayeePick(val id: PayeeId, val name: String, val categoryId: CategoryId?)
 
+/** Arguments of the payee picker: the operation [kind] and the category chosen on the form, if any. */
+internal data class PayeePickerArgs(val kind: OperationKind, val categoryId: CategoryId?)
+
 private const val NO_CATEGORY_TITLE = "Без категории"
 
 /** Heading of expense categories offered for an income: the money returns to that envelope (P8). */
@@ -180,13 +183,14 @@ private fun ChildRow(category: Category, visual: CategoryVisual, checked: Boolea
 @Composable
 internal fun PayeePickerPage(
     kind: OperationKind,
+    categoryId: CategoryId?,
     hasPayee: Boolean,
     onPick: (PayeePick) -> Unit,
     onClear: () -> Unit,
     onBack: () -> Unit,
 ) {
     val key = rememberSaveable { Uuid.random().toString() }
-    val viewModel = koinViewModel<PayeePickerViewModel>(key = key, parameters = { parametersOf(kind) })
+    val viewModel = koinViewModel<PayeePickerViewModel>(key = key, parameters = { parametersOf(PayeePickerArgs(kind, categoryId)) })
     val state by viewModel.state.collectAsState()
     val colors = MonetaTheme.colors
     val scope = rememberCoroutineScope()

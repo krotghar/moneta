@@ -155,6 +155,7 @@ internal fun RecurringFormRoute(navigator: Navigator, route: RecurringFormDestin
         )
         page == FormPage.Payee && ready != null -> PayeePickerPage(
             kind = OperationKind.EXPENSE,
+            categoryId = ready.form.categoryId,
             hasPayee = ready.form.payeeId != null,
             onPick = {
                 viewModel.applyPayee(it)

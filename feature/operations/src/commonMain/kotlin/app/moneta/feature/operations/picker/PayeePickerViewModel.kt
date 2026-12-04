@@ -2,6 +2,7 @@ package app.moneta.feature.operations.picker
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.repository.CategoryRepository
@@ -41,6 +42,7 @@ internal class PayeePickerViewModel(
     categories: CategoryRepository,
     clock: Clock,
     private val kind: OperationKind,
+    private val categoryId: CategoryId?,
 ) : ViewModel() {
     private val query = MutableStateFlow("")
     private val today = RatesCalendar.today(clock)
@@ -54,7 +56,7 @@ internal class PayeePickerViewModel(
         operations.observeOperations(),
         categories.observeCategories(includeArchived = true),
     ) { payeeList, operationList, categoryList ->
-        PayeeStats.build(payeeList, operationList, categoryList, kind)
+        PayeeStats.build(payeeList, operationList, categoryList, kind, categoryId)
     }
 
     val state: StateFlow<PayeePickerState> = combine(allItems, query) { items, text ->

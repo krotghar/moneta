@@ -42,8 +42,10 @@ internal data class EntryDraft(
     val toAmount: AmountExpression,
     val focusedField: AmountSlot,
     val categoryId: CategoryId?,
-    /** The user (or a payee) has chosen the category, so it is not replaced by a default. */
+    /** The user (or a payee) has chosen the category, so neither a default nor a suggestion by amount replaces it. */
     val categoryTouched: Boolean,
+    /** The category was put by the suggestion by amount, so it gives way to the default when the suggestion goes away. */
+    val categorySuggested: Boolean = false,
     val payeeId: PayeeId?,
     val tagIds: Set<TagId>,
     val comment: String,

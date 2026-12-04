@@ -62,13 +62,78 @@ class PayeeStatsTest {
     }
 
     @Test
-    fun `WHEN payees listed EXPECT latest used first and never used last`() {
+    fun `WHEN payees listed with equal frequency EXPECT latest used first and never used last`() {
         // Prepare
         val operations = listOf(pizzaCafeExpense, bakeryExpenseNoCategory)
         val expected = listOf("bakery", "Pizza", "Zed")
 
         // Do
         val actual = PayeeStats.build(listOf(zed, pizza, bakery), operations, categories, OperationKind.EXPENSE).map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category chosen EXPECT payees used with it first, then the rest`() {
+        // Prepare
+        val operations = listOf(pizzaCafeExpense, bakeryExpenseNoCategory)
+        val expected = listOf("Pizza", "bakery", "Zed")
+
+        // Do
+        val actual = PayeeStats.build(listOf(zed, bakery, pizza), operations, categories, OperationKind.EXPENSE, cafeId).map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN several payees used with the category EXPECT more frequent with it first`() {
+        // Prepare
+        val operations = listOf(pizzaCafeExpense, pizzaCafeExpenseSecond, bakeryCafeExpense, bakeryExpenseNoCategory) + bakeryTransportExpenses
+        val expected = listOf("Pizza", "bakery")
+
+        // Do
+        val actual = PayeeStats.build(listOf(pizza, bakery), operations, categories, OperationKind.EXPENSE, cafeId).map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN no category chosen EXPECT most frequent payee first even if another is more recent`() {
+        // Prepare
+        val operations = listOf(pizzaCafeExpense, pizzaTransportExpenseOlder, bakeryExpenseNoCategory)
+        val expected = listOf("Pizza", "bakery", "Zed")
+
+        // Do
+        val actual = PayeeStats.build(listOf(zed, bakery, pizza), operations, categories, OperationKind.EXPENSE).map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN frequency and recency are equal EXPECT by name ignoring case`() {
+        // Prepare
+        val expected = listOf("bakery", "Pizza", "Zed")
+
+        // Do
+        val actual = PayeeStats.build(listOf(zed, pizza, bakery), emptyList(), categories, OperationKind.EXPENSE).map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category chosen EXPECT category count of each payee`() {
+        // Prepare
+        val operations = listOf(pizzaCafeExpense, pizzaTransportExpenseOlder, pizzaCafeExpenseSecond, bakeryCafeExpense)
+        val expected = mapOf(pizzaId to 2, bakeryId to 1, zedId to 0)
+
+        // Do
+        val actual = PayeeStats.build(listOf(pizza, bakery, zed), operations, categories, OperationKind.EXPENSE, cafeId)
+            .associate { it.id to it.categoryCount }
 
         // Check
         assertEquals(expected, actual)
