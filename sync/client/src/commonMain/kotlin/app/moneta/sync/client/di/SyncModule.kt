@@ -18,28 +18,22 @@ import app.moneta.sync.client.SyncProblemReports
 import app.moneta.sync.client.SyncScheduler
 import app.moneta.sync.client.api.KtorSyncApi
 import app.moneta.sync.client.api.SyncApi
+import app.moneta.sync.client.api.syncHttpClient
 import app.moneta.sync.client.engine.SyncEngine
-import io.ktor.client.HttpClient
-import io.ktor.client.plugins.HttpTimeout
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.koin.dsl.onClose
 
-private val syncHttpClient = named("syncHttpClient")
+private val syncHttpClientQualifier = named("syncHttpClient")
 
 /** Needs `databaseModule` and `ratesModule`; the platform part binds `SyncTokenStore` and `PlatformSync`. */
 val syncModule: Module = module {
     includes(syncPlatformModule)
-    single(syncHttpClient) {
-        HttpClient {
-            install(HttpTimeout) {
-                requestTimeoutMillis = 120_000
-                connectTimeoutMillis = 15_000
-            }
-        }
+    single(syncHttpClientQualifier) {
+        syncHttpClient()
     } onClose { it?.close() }
-    single<SyncApi> { KtorSyncApi(get(syncHttpClient)) }
+    single<SyncApi> { KtorSyncApi(get(syncHttpClientQualifier)) }
     single { SyncEngine(get(), get<SqlDriver>(), get(), get(), get(), get<DatabasePlatform>().dispatcher) }
     single { SyncScheduler(get(), get(), get<DatabasePlatform>().dispatcher, get()) }
     single<ServerRates> { ServerRatesAdapter(get(), get()) }

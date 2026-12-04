@@ -11,9 +11,8 @@ import androidx.work.WorkerParameters
 import app.moneta.core.database.AndroidDatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.sync.client.api.KtorSyncApi
+import app.moneta.sync.client.api.syncHttpClient
 import app.moneta.sync.client.engine.SyncEngine
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
 import org.koin.core.context.GlobalContext
 import java.util.concurrent.TimeUnit
 import kotlin.time.Clock
@@ -32,7 +31,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
         val platform = AndroidDatabasePlatform(applicationContext)
         val driver = platform.createDriver()
-        val http = HttpClient(OkHttp)
+        val http = syncHttpClient()
         return try {
             val engine = SyncEngine(
                 MonetaDatabase(driver), driver, KtorSyncApi(http), AndroidSyncTokenStore(applicationContext),

@@ -94,7 +94,7 @@ internal class Replica(
                 val changed = names.filter { name ->
                     val value = record.fields.getValue(name)
                     val seen = effective[name]
-                    if (seen == null) value !is JsonNull else seen != value
+                    if (seen == null) value !is JsonNull && value != codec.defaults[name] else seen != value
                 }
                 if (changed.isEmpty()) continue
                 val t = hlc.now()
