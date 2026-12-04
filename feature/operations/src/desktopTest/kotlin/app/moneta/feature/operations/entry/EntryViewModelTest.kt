@@ -1603,4 +1603,84 @@ class EntryViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN prefilled from a statement row and saved EXPECT expense with the row account amount date and comment`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val target = EntryTarget.Prefilled(card, EntryKind.Expense, 920_000, LocalDate(2026, 11, 21), "TAXI SERVICE", null)
+        val viewModel = EntryViewModel(target, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(OperationInput(LocalDate(2026, 11, 21), OperationDetails.Expense(card, 920_000, food, null), "TAXI SERVICE", emptySet()))
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().map { OperationInput(it.date, it.details, it.comment, it.tagIds) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN prefilled with a foreign amount and saved EXPECT original amount and bank card source kept`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val original = Money(799, USD)
+        val target = EntryTarget.Prefilled(card, EntryKind.Expense, 310_000, LocalDate(2026, 11, 10), "TEST COFFEE", original)
+        val viewModel = EntryViewModel(target, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(OperationDetails.Expense(card, 310_000, food, null, original, ConversionSource.BANK_CARD))
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().map { it.details }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN prefilled amount matches the history EXPECT the category suggested by the amount`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val taxi = categories.create(taxiInput)
+        listOf(5_000_000L, 5_000_000L).forEach { operations.create(OperationInput(today, OperationDetails.Expense(card, it, food, null), null, emptySet())) }
+        operations.create(OperationInput(today, OperationDetails.Expense(card, 150_000, taxi, null), null, emptySet()))
+        val target = EntryTarget.Prefilled(card, EntryKind.Expense, 150_000, LocalDate(2026, 11, 21), "TAXI SERVICE", null)
+        val viewModel = EntryViewModel(target, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = taxi.value.toString()
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).selectedCategoryKey
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN prefilled account is archived EXPECT not found`() = runTest(dispatcher) {
+        // Prepare
+        val archived = accounts.create(cardInput.copy(archived = true))
+        accounts.create(cashInput)
+        val target = EntryTarget.Prefilled(archived, EntryKind.Expense, 150_000, LocalDate(2026, 11, 21), null, null)
+        val viewModel = EntryViewModel(target, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = EntryUiState.NotFound
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.state.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

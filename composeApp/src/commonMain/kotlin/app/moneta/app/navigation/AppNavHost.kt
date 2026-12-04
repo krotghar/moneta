@@ -17,6 +17,7 @@ import app.moneta.feature.currency.navigation.currencyGraph
 import app.moneta.feature.debts.navigation.debtsGraph
 import app.moneta.feature.imports.navigation.importGraph
 import app.moneta.feature.operations.navigation.operationsGraph
+import app.moneta.feature.reconcile.navigation.reconcileGraph
 import app.moneta.feature.sync.navigation.syncGraph
 
 @Composable
@@ -31,6 +32,7 @@ internal fun AppNavHost(navController: NavHostController, navigator: Navigator, 
         budgetGraph(navigator)
         analyticsGraph(navigator)
         importGraph(navigator)
+        reconcileGraph(navigator)
         backupGraph(navigator)
         syncGraph(navigator)
     }

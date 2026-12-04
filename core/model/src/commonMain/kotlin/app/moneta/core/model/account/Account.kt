@@ -66,6 +66,9 @@ data class Account(
     val loanPlan: LoanPlan? = null,
 )
 
+/** Cards and bank accounts have a bank statement to reconcile with. */
+fun AccountType.hasBankStatement(): Boolean = this == AccountType.CARD || this == AccountType.BANK_ACCOUNT
+
 fun AccountType.countsInSavingsByDefault(): Boolean = this != AccountType.LOAN
 
 data class AccountBalance(val accountId: AccountId, val balance: Money)

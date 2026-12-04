@@ -1,7 +1,10 @@
 package app.moneta.feature.operations.entry
 
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.feature.operations.entry.logic.EntryKind
 import kotlinx.datetime.LocalDate
 
 /** What the entry screen works on. */
@@ -14,4 +17,17 @@ internal sealed interface EntryTarget {
 
     /** «Провести»: the occurrence of a recurring rule planned for [occurrenceDate]. */
     data class Post(val recurringId: RecurringOperationId, val occurrenceDate: LocalDate) : EntryTarget
+
+    /**
+     * A new operation filled from a bank statement row. [amountMinor] is in the currency of [accountId]; [original] is
+     * the purchase amount when the currency differs.
+     */
+    data class Prefilled(
+        val accountId: AccountId,
+        val kind: EntryKind,
+        val amountMinor: Long,
+        val date: LocalDate,
+        val comment: String?,
+        val original: Money?,
+    ) : EntryTarget
 }

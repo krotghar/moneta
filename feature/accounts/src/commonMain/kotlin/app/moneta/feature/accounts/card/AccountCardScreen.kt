@@ -65,6 +65,8 @@ import app.moneta.core.navigation.LoanScheduleRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.RecurringRoute
 import app.moneta.core.navigation.OperationEditorRoute
+import app.moneta.core.navigation.ReconcileRoute
+import app.moneta.core.model.account.hasBankStatement
 import app.moneta.feature.accounts.editor.AccountFormContent
 import app.moneta.feature.accounts.logic.AccountErrors
 import app.moneta.feature.accounts.logic.approxToday
@@ -108,7 +110,12 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
     }
     var openedKey by remember { mutableStateOf<String?>(null) }
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
-    val cardFabItems = buildList<FabMenuItem> { }
+    val hasBankStatement = (state as? AccountCardUiState.Content)?.account?.type?.hasBankStatement() == true
+    val cardFabItems = buildList<FabMenuItem> {
+        if (hasBankStatement) {
+            add(FabMenuItem("Сверить с выпиской", "compare_arrows") { menuExpanded = false; navigator.navigateTo(ReconcileRoute(accountId)) })
+        }
+    }
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = menuExpanded,
