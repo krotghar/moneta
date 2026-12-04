@@ -425,3 +425,38 @@ class MigrationFromSchema6Test {
         assertEquals(expected, actual)
     }
 }
+
+class MigrationFromSchema7Test {
+    private val file: File = Files.createTempFile("schema7", ".db").toFile().also { copy ->
+        File("src/commonMain/sqldelight/databases/7.db").copyTo(copy, overwrite = true)
+    }
+    private val driver = JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}", Properties().apply { put("foreign_keys", "true") })
+
+    @AfterTest
+    fun tearDown() {
+        driver.close()
+        file.delete()
+    }
+
+    @Test
+    fun `WHEN schema 7 migrated EXPECT inbox record delete uses the record index`() {
+        // Prepare
+        MonetaDatabase.Schema.migrate(driver, 7, MonetaDatabase.Schema.version)
+        val expected = listOf("SEARCH sync_inbox USING INDEX sync_inbox_record (entity_type=? AND record_id=?)")
+
+        // Do
+        val actual = driver.executeQuery(
+            identifier = null,
+            sql = "EXPLAIN QUERY PLAN DELETE FROM sync_inbox WHERE entity_type = 'OPERATION' AND record_id = 'x'",
+            mapper = { cursor ->
+                val details = mutableListOf<String>()
+                while (cursor.next().value) details += cursor.getString(3).orEmpty()
+                QueryResult.Value(details)
+            },
+            parameters = 0,
+        ).value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}
