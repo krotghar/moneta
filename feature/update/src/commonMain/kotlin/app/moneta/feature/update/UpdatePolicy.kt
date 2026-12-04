@@ -1,9 +1,13 @@
 package app.moneta.feature.update
 
 object UpdatePolicy {
-    private const val CHECK_INTERVAL_MILLIS = 24L * 60 * 60 * 1000
+    private const val CHECK_INTERVAL_MILLIS = 10L * 60 * 1000
+    private const val NUDGE_INTERVAL_MILLIS = 24L * 60 * 60 * 1000
 
-    /** A check is due when there was none, a day has passed, or the clock was set back. */
+    /**
+     * A check is due when there was none, 10 minutes have passed, or the clock was set back: the app checks on every
+     * open, and switching between apps does not hit the server more often.
+     */
     fun isCheckDue(now: Long, lastCheckAt: Long?): Boolean =
         lastCheckAt == null || now < lastCheckAt || now - lastCheckAt >= CHECK_INTERVAL_MILLIS
 
@@ -12,5 +16,5 @@ object UpdatePolicy {
 
     /** The reminder snackbar shows at most once a day per version. */
     fun isNudgeDue(now: Long, versionCode: Int, last: UpdateNudge?): Boolean =
-        last == null || last.versionCode != versionCode || now < last.at || now - last.at >= CHECK_INTERVAL_MILLIS
+        last == null || last.versionCode != versionCode || now < last.at || now - last.at >= NUDGE_INTERVAL_MILLIS
 }

@@ -3,6 +3,7 @@ package app.moneta.feature.update
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+private const val MINUTE = 60_000L
 private const val HOUR = 3_600_000L
 private const val LAST = 1_000_000_000L
 private val info = UpdateInfo(12, "0.2.1", "https://h.example.invalid/a.apk", "00", emptyList())
@@ -19,18 +20,18 @@ class UpdatePolicyTest {
     }
 
     @Test
-    fun `WHEN exactly 24 hours passed EXPECT due`() {
+    fun `WHEN exactly 10 minutes passed EXPECT due`() {
         // Prepare / Do
-        val actual = UpdatePolicy.isCheckDue(LAST + 24 * HOUR, LAST)
+        val actual = UpdatePolicy.isCheckDue(LAST + 10 * MINUTE, LAST)
 
         // Check
         assertEquals(true, actual)
     }
 
     @Test
-    fun `WHEN 23 hours 59 minutes passed EXPECT not due`() {
+    fun `WHEN 9 minutes 59 seconds passed EXPECT not due`() {
         // Prepare / Do
-        val actual = UpdatePolicy.isCheckDue(LAST + 24 * HOUR - 60_000, LAST)
+        val actual = UpdatePolicy.isCheckDue(LAST + 10 * MINUTE - 1_000, LAST)
 
         // Check
         assertEquals(false, actual)

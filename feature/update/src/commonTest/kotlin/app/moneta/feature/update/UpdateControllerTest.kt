@@ -3,12 +3,14 @@ package app.moneta.feature.update
 import app.moneta.core.model.common.SyncServerAddress
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -23,7 +25,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 private const val NOW = 864_000_000L
-private const val DAY = 86_400_000L
+private const val MINUTE = 60_000L
 private const val SERVER = "https://sync.example.invalid"
 private const val MANIFEST_URL = "$SERVER/updates/android.json"
 private const val APK_URL = "$SERVER/updates/moneta-0.2.1.apk"
@@ -145,12 +147,17 @@ private class Rig(
     manifestSize: Long? = null,
     apkContentLength: Long? = null,
     controllerScope: CoroutineScope = scope.backgroundScope,
+    clock: Clock = fixedClock,
+    // Requests on the test scheduler finish within `runCurrent`; by default the engine runs them on its own threads.
+    engineDispatcher: CoroutineDispatcher? = null,
 ) {
     val requests = mutableListOf<String>()
     val controller: UpdateController
 
     init {
-        val engine = MockEngine { request ->
+        val config = MockEngineConfig()
+        if (engineDispatcher != null) config.dispatcher = engineDispatcher
+        config.addHandler { request ->
             requests += request.url.toString()
             when {
                 fail -> throw IllegalStateException("offline")
@@ -170,7 +177,7 @@ private class Rig(
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        controller = UpdateController(HttpClient(engine), SyncServerAddress { address }, store, platform, fixedClock, controllerScope)
+        controller = UpdateController(HttpClient(MockEngine(config)), SyncServerAddress { address }, store, platform, clock, controllerScope)
     }
 }
 
@@ -179,12 +186,210 @@ class UpdateControllerTest {
     @Test
     fun `WHEN start check is not due EXPECT no requests`() = runTest {
         // Prepare
-        val rig = Rig(this, StubStore(NOW - DAY + 60_000), StubPlatform(), SERVER)
+        val rig = Rig(this, StubStore(NOW - 5 * MINUTE), StubPlatform(), SERVER)
         val expected = emptyList<String>()
 
         // Do
         rig.controller.checkOnStart()
         val actual = rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN app starts 15 minutes after last answered check EXPECT manifest requested`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(NOW - 15 * MINUTE), StubPlatform(), SERVER)
+        val expected = listOf(MANIFEST_URL)
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN app returns 5 minutes after start check EXPECT no second request`() = runTest {
+        // Prepare
+        var now = NOW
+        val clock = object : Clock {
+            override fun now(): Instant = Instant.fromEpochMilliseconds(now)
+        }
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, clock = clock, engineDispatcher = StandardTestDispatcher(testScheduler))
+        rig.controller.checkOnStart()
+        now += 5 * MINUTE
+        val expected = listOf(MANIFEST_URL)
+
+        // Do
+        rig.controller.onResumed()
+        runCurrent()
+        val actual = rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN app returns 15 minutes after start check EXPECT second request`() = runTest {
+        // Prepare
+        var now = NOW
+        val clock = object : Clock {
+            override fun now(): Instant = Instant.fromEpochMilliseconds(now)
+        }
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, clock = clock, engineDispatcher = StandardTestDispatcher(testScheduler))
+        rig.controller.checkOnStart()
+        now += 15 * MINUTE
+        val expected = listOf(MANIFEST_URL, MANIFEST_URL)
+
+        // Do
+        rig.controller.onResumed()
+        runCurrent()
+        val actual = rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN server did not answer and app returns 5 minutes later EXPECT no second request`() = runTest {
+        // Prepare
+        var now = NOW
+        val clock = object : Clock {
+            override fun now(): Instant = Instant.fromEpochMilliseconds(now)
+        }
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, manifestStatus = HttpStatusCode.InternalServerError, clock = clock, engineDispatcher = StandardTestDispatcher(testScheduler))
+        rig.controller.checkOnStart()
+        now += 5 * MINUTE
+        val expected = listOf(MANIFEST_URL)
+
+        // Do
+        rig.controller.onResumed()
+        runCurrent()
+        val actual = rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN server did not answer and app returns 15 minutes later EXPECT second request and state Idle`() = runTest {
+        // Prepare
+        var now = NOW
+        val clock = object : Clock {
+            override fun now(): Instant = Instant.fromEpochMilliseconds(now)
+        }
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, fail = true, clock = clock, engineDispatcher = StandardTestDispatcher(testScheduler))
+        rig.controller.checkOnStart()
+        now += 15 * MINUTE
+        val expected = listOf<Any>(listOf(MANIFEST_URL, MANIFEST_URL), UpdateState.Idle)
+
+        // Do
+        rig.controller.onResumed()
+        runCurrent()
+        val actual = listOf(rig.requests, rig.controller.state.value)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN clock set back before app returns EXPECT second request`() = runTest {
+        // Prepare
+        var now = NOW
+        val clock = object : Clock {
+            override fun now(): Instant = Instant.fromEpochMilliseconds(now)
+        }
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, clock = clock, engineDispatcher = StandardTestDispatcher(testScheduler))
+        rig.controller.checkOnStart()
+        now -= 60 * MINUTE
+        val expected = listOf(MANIFEST_URL, MANIFEST_URL)
+
+        // Do
+        rig.controller.onResumed()
+        runCurrent()
+        val actual = rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN app returns before start check EXPECT no requests`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, engineDispatcher = StandardTestDispatcher(testScheduler))
+        val expected = emptyList<String>()
+
+        // Do
+        rig.controller.onResumed()
+        runCurrent()
+        val actual = rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN return check finds new version EXPECT auto Available, dot and nudge`() = runTest {
+        // Prepare
+        var now = NOW
+        val clock = object : Clock {
+            override fun now(): Instant = Instant.fromEpochMilliseconds(now)
+        }
+        val rig = Rig(this, StubStore(last = NOW - 5 * MINUTE), StubPlatform(), SERVER, clock = clock, engineDispatcher = StandardTestDispatcher(testScheduler))
+        rig.controller.checkOnStart()
+        now += 15 * MINUTE
+        val expected = listOf<Any?>(UpdateState.Available(newerInfo, true), true, newerInfo)
+
+        // Do
+        rig.controller.onResumed()
+        runCurrent()
+        val actual = listOf(rig.controller.state.value, rig.controller.hasUpdate.value, rig.controller.nudge.value)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN start check is cancelled before the answer EXPECT next start check requests again`() = runTest {
+        // Prepare
+        val gate = CompletableDeferred<Unit>()
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, manifestGate = gate, engineDispatcher = StandardTestDispatcher(testScheduler))
+        val start = launch { rig.controller.checkOnStart() }
+        runCurrent()
+        start.cancel()
+        runCurrent()
+        gate.complete(Unit)
+        val expected = listOf(MANIFEST_URL, MANIFEST_URL)
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN app returns to a downloaded version EXPECT ReadyToInstall kept after the return check`() = runTest {
+        // Prepare
+        var now = NOW
+        val clock = object : Clock {
+            override fun now(): Instant = Instant.fromEpochMilliseconds(now)
+        }
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, clock = clock, engineDispatcher = StandardTestDispatcher(testScheduler))
+        rig.controller.checkOnStart()
+        rig.controller.update()
+        runCurrent()
+        now += 15 * MINUTE
+        val expected = listOf<Any>(UpdateState.ReadyToInstall(newerInfo, APK_PATH, needsPermission = true), listOf(MANIFEST_URL, APK_URL, MANIFEST_URL))
+
+        // Do
+        rig.controller.onResumed()
+        runCurrent()
+        val actual = listOf(rig.controller.state.value, rig.requests)
 
         // Check
         assertEquals(expected, actual)
