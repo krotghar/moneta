@@ -548,10 +548,10 @@ class BudgetServiceTest {
         settings.setBudgetStartMonth(december)
         val card = accounts.create(cardInput)
         operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 5_000, null, null), null, emptySet()))
-        val expected = Money(5_000, AMD)
+        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(5_000, AMD))
 
         // Do
-        val actual = (service.observeHealth().first() as BudgetHealth.Tracked).overspend
+        val actual = service.observeHealth().first()
 
         // Check
         assertEquals(expected, actual)
@@ -567,10 +567,10 @@ class BudgetServiceTest {
         val card = accounts.create(cardInput)
         operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 3_000, parent, null), null, emptySet()))
         operations.create(OperationInput(LocalDate(2026, 12, 11), OperationDetails.Expense(card, 2_000, child, null), null, emptySet()))
-        val expected = Money(5_000, AMD)
+        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(5_000, AMD))
 
         // Do
-        val actual = (service.observeHealth().first() as BudgetHealth.Tracked).overspend
+        val actual = service.observeHealth().first()
 
         // Check
         assertEquals(expected, actual)
@@ -585,10 +585,10 @@ class BudgetServiceTest {
         val card = accounts.create(cardInput)
         operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 4_000, food, null), null, emptySet()))
         categories.update(food, foodInput.copy(archived = true))
-        val expected = Money(4_000, AMD)
+        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(4_000, AMD))
 
         // Do
-        val actual = (service.observeHealth().first() as BudgetHealth.Tracked).overspend
+        val actual = service.observeHealth().first()
 
         // Check
         assertEquals(expected, actual)
@@ -649,6 +649,30 @@ class BudgetServiceTest {
 
         // Do
         service.setAllocated(food, december, Money(10_000, AMD))
+        val actual = health.await()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation is added EXPECT health is recounted`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        val expected = listOf(
+            BudgetHealth.Tracked(december, Money(100_000, AMD), Money(0, AMD)),
+            BudgetHealth.Tracked(december, Money(100_000, AMD), Money(100_001, AMD)),
+        )
+        val health = async { service.observeHealth().take(2).toList() }
+        advanceUntilIdle()
+
+        // Do
+        operations.create(
+            OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 100_001, food, null), null, emptySet()),
+        )
         val actual = health.await()
 
         // Check
