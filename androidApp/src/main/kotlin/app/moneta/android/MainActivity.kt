@@ -10,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.remember
 import app.moneta.app.App
+import app.moneta.app.navigation.QuickEntryInbox
+import app.moneta.app.navigation.QuickEntryKind
 import app.moneta.core.database.AndroidDatabasePlatform
 import app.moneta.core.model.common.DefaultServerAddress
 import app.moneta.core.model.common.JoinLinkInbox
@@ -17,11 +19,13 @@ import app.moneta.core.model.common.parseJoinLink
 import org.koin.dsl.module
 
 class MainActivity : ComponentActivity() {
+    private val quickEntries = QuickEntryInbox()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // After a recreation (rotation) the intent is still the old link: it was handled already.
-        if (savedInstanceState == null) offerJoinLink(intent)
+        // After a recreation (rotation) the intent is still the old link or shortcut: it was handled already.
+        if (savedInstanceState == null) offerIntent(intent)
         val appContext = applicationContext
         setContent {
             val databasePlatform = remember { AndroidDatabasePlatform(appContext) }
@@ -34,24 +38,30 @@ class MainActivity : ComponentActivity() {
                     },
                 )
             }
-            App(databasePlatform, platformModules, onDarkThemeResolved = ::applySystemBars)
+            App(databasePlatform, platformModules, onDarkThemeResolved = ::applySystemBars, quickEntries = quickEntries)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        offerJoinLink(intent)
+        offerIntent(intent)
     }
 
-    private fun offerJoinLink(intent: Intent?) {
-        // Reopened from the recents: the intent is the old link, which was handled already.
+    private fun offerIntent(intent: Intent?) {
+        // Reopened from the recents: the intent is the old link or shortcut, which was handled already.
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        val link = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString?.let(::parseJoinLink) ?: return
-        joinLinks.offer(link)
+        when (intent.action) {
+            Intent.ACTION_VIEW -> intent.dataString?.let(::parseJoinLink)?.let(joinLinks::offer)
+            ACTION_NEW_OPERATION -> QuickEntryKind.of(intent.getStringExtra(EXTRA_KIND))?.let(quickEntries::offer)
+        }
     }
 
     private companion object {
+        // The app shortcuts, res/xml/shortcuts.xml.
+        const val ACTION_NEW_OPERATION = "app.moneta.action.NEW_OPERATION"
+        const val EXTRA_KIND = "kind"
+
         // Per process, not per activity: Koin outlives the activity, so a definition must not point at one.
         val joinLinks = JoinLinkInbox()
     }

@@ -100,8 +100,10 @@ private val LANDSCAPE_MAX_HEIGHT = 480.dp
 private val LANDSCAPE_KEYPAD_WIDTH = 340.dp
 
 @Composable
-internal fun EntryRoute(navigator: Navigator, operationId: String?) {
-    val target = remember(operationId) { operationId?.let { EntryTarget.Edit(OperationId(Uuid.parse(it))) } ?: EntryTarget.New }
+internal fun EntryRoute(navigator: Navigator, operationId: String?, startKind: EntryKind? = null) {
+    val target = remember(operationId, startKind) {
+        operationId?.let { EntryTarget.Edit(OperationId(Uuid.parse(it))) } ?: startKind?.let(EntryTarget::NewOfKind) ?: EntryTarget.New
+    }
     EntryScreen(navigator, target)
 }
 

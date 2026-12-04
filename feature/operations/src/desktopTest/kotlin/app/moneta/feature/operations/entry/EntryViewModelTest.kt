@@ -181,6 +181,47 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `WHEN new entry opened on income and saved EXPECT income created with default income category`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        categories.create(foodInput)
+        val salary = categories.create(CategoryInput(null, "Salary", CategoryKind.INCOME, false, null, null))
+        val viewModel = EntryViewModel(EntryTarget.NewOfKind(EntryKind.Income), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(OperationDetails.Income(card, 500_000, salary, null))
+
+        // Do
+        listOf(5, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().map { it.details }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new entry opened on transfer and saved EXPECT transfer to the default target account`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        val viewModel = EntryViewModel(EntryTarget.NewOfKind(EntryKind.Transfer), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(OperationDetails.Transfer(card, 500_000, cash, 500_000, null))
+
+        // Do
+        listOf(5, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().map { it.details }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN amount typed and saved EXPECT expense created with default account and category`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)

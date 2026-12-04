@@ -1,6 +1,7 @@
 package app.moneta.app
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import app.moneta.app.navigation.QuickEntryInbox
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -34,6 +35,7 @@ fun App(
     platformModules: List<Module> = emptyList(),
     darkTheme: Boolean? = null,
     onDarkThemeResolved: (Boolean) -> Unit = {},
+    quickEntries: QuickEntryInbox? = null,
 ) {
     KoinApplication(
         configuration = koinConfiguration {
@@ -60,7 +62,7 @@ fun App(
         MonetaTheme(darkTheme = dark) {
             Surface(modifier = Modifier.fillMaxSize(), color = MonetaTheme.colors.surface) {
                 // Until the stored mode is read, show only the background: no flash of the wrong theme.
-                if (darkTheme != null || themeMode != null) AppShell()
+                if (darkTheme != null || themeMode != null) AppShell(quickEntries)
             }
         }
     }

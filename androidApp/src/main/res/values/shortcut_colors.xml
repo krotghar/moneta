@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Design system tokens: surfaceContainer and primary of the light theme. -->
+    <color name="shortcut_background">#EAEFEC</color>
+    <color name="shortcut_glyph">#1E6A5A</color>
+</resources>
