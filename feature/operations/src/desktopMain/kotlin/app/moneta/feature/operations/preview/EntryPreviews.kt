@@ -25,28 +25,22 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
-import org.koin.compose.getKoin
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.Koin
 import org.koin.core.KoinApplication
 import org.koin.core.parameter.parametersOf
 
 private const val CAFE_NAME = "Кафе"
-private const val GROCERIES_NAME = "Продукты"
 
-/** The entry screen with the category suggested by the typed amount, and the payee picker ordered by the category. */
+/** The entry screen with the category grid ordered by the typed amount, and the payee picker ordered by the category. */
 internal fun entryPreviews(): List<PreviewScreen> = listOf(
-    PreviewScreen("entry-suggest") { app ->
+    PreviewScreen("entry-grid") { app ->
         remember(app) { runBlocking { seedSuggestData(app.koin, PREVIEW_TODAY) } }
         EntryScreen(PreviewNavigator, EntryTarget.New)
     },
-    PreviewScreen("entry-suggest-cafe") { app ->
+    PreviewScreen("entry-grid-by-amount") { app ->
         remember(app) { runBlocking { seedSuggestData(app.koin, PREVIEW_TODAY) } }
-        TypedEntry(categoryName = null)
-    },
-    PreviewScreen("entry-suggest-touched") { app ->
-        remember(app) { runBlocking { seedSuggestData(app.koin, PREVIEW_TODAY) } }
-        TypedEntry(categoryName = GROCERIES_NAME)
+        TypedEntry()
     },
     PreviewScreen("payee-by-category") { app ->
         val cafe = remember(app) {
@@ -63,14 +57,12 @@ internal fun entryPreviews(): List<PreviewScreen> = listOf(
     },
 )
 
-/** Types 1 500 ֏; with [categoryName] the category is chosen by hand first. */
+/** Types 1 500 ֏: after the pause the matching categories move to the front of the grid. */
 @Composable
-private fun TypedEntry(categoryName: String?) {
+private fun TypedEntry() {
     val viewModel = koinViewModel<EntryViewModel> { parametersOf(EntryTarget.New) }
-    val koin = getKoin()
     LaunchedEffect(viewModel) {
         viewModel.state.first { it is EntryUiState.Ready }
-        categoryName?.let { viewModel.selectCategory(categoryId(koin, it)) }
         listOf(1, 5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
     }
     EntryScreen(PreviewNavigator, EntryTarget.New)

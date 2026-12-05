@@ -43,7 +43,6 @@ import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
-import app.moneta.feature.operations.entry.logic.CategorySuggestion
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
@@ -69,6 +68,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -83,6 +83,7 @@ private const val STOP_TIMEOUT_MILLIS = 5_000L
 
 /** The original amount is typed digit by digit: the rate service is asked once the typing pauses. */
 private const val PREFILL_DEBOUNCE_MILLIS = 400L
+private const val GRID_DEBOUNCE_MILLIS = 400L
 
 private const val ALREADY_POSTED_MESSAGE = "Уже проведена"
 
@@ -145,6 +146,9 @@ internal class EntryViewModel(
     private val refreshTick = MutableStateFlow(0)
     private val accountsExpanded = MutableStateFlow(false)
 
+    /** The amount the category grid is ordered by: follows the draft after a pause in typing. */
+    private val gridAmount = MutableStateFlow(AmountExpression())
+
     /** The payee of the loaded operation if it was an income: the only payee an income may keep (its field is hidden). */
     private var loadedIncomePayee: PayeeId? = null
     private val refreshedBanks = mutableSetOf<Bank>()
@@ -187,7 +191,8 @@ internal class EntryViewModel(
         prefillState,
         accountsExpanded,
         rememberAmount,
-    ) { (loadState, current, loaded, converted, keypadVisible), prefill, expanded, remember ->
+        gridAmount,
+    ) { (loadState, current, loaded, converted, keypadVisible), prefill, expanded, remember, gridAmountNow ->
         when (loadState) {
             Load.Loading -> EntryUiState.Loading
             Load.NotFound -> EntryUiState.NotFound
@@ -200,6 +205,7 @@ internal class EntryViewModel(
                         current, loaded, editId != null, converted, today(), keypadVisible, prefill, expanded,
                         post = rule?.let { PostContext(it, requireNotNull(post).occurrenceDate, remember) },
                         stored = editId?.let { id -> loaded.operations.firstOrNull { it.id == id } },
+                        gridAmount = gridAmountNow,
                     )
                 }
         }
@@ -215,6 +221,13 @@ internal class EntryViewModel(
     init {
         viewModelScope.launch { initialize() }
         trackPrefill()
+        trackGridAmount()
+    }
+
+    /** The first ready state already has the grid ordered by the amount of the draft: no pause, no animation. */
+    private fun markReady() {
+        draft.value?.let { gridAmount.value = it.amount }
+        load.value = Load.Ready
     }
 
     private suspend fun initialize() {
@@ -232,7 +245,7 @@ internal class EntryViewModel(
             } else {
                 rule = posted
                 draft.value = fromRule
-                load.value = Load.Ready
+                markReady()
             }
             return
         }
@@ -242,7 +255,7 @@ internal class EntryViewModel(
                 load.value = Load.NotFound
             } else {
                 draft.value = fromRow
-                load.value = Load.Ready
+                markReady()
             }
             return
         }
@@ -253,7 +266,7 @@ internal class EntryViewModel(
             val category = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, CategoryMode.Expense)
             draft.value = EntryDraft.empty(today(), account?.id, category)
             (target as? EntryTarget.NewOfKind)?.let { setKind(it.kind) }
-            load.value = Load.Ready
+            markReady()
             return
         }
         val operation = operations.observeOperation(editId).first()
@@ -273,13 +286,13 @@ internal class EntryViewModel(
         } else {
             loadedIncomePayee = existing.payeeId.takeIf { existing.kind == EntryKind.Income }
             draft.value = existing
-            load.value = Load.Ready
+            markReady()
         }
     }
 
     /**
      * The draft of a bank statement row: the account, the kind, the amounts and the date come from the row; the category
-     * is the default one and follows the amount like in a new entry. `null` when the account is gone or archived.
+     * is the default one. `null` when the account is gone or archived.
      */
     private fun prefilledDraft(target: EntryTarget.Prefilled, loaded: EntryData): EntryDraft? {
         if (loaded.accounts.none { it.id == target.accountId && !it.archived }) return null
@@ -291,12 +304,7 @@ internal class EntryViewModel(
         }
         val fromDetails = EntryDraft.fromDetails(details, target.date, target.comment, emptySet(), loaded.accounts) ?: return null
         val mode = if (target.kind == EntryKind.Income) CategoryMode.Income else CategoryMode.Expense
-        val untouched = fromDetails.copy(
-            categoryId = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, mode),
-            categoryTouched = false,
-        )
-        // The suggestion by amount works as after typing it: the draft «before» has no amount.
-        return untouched.withSuggestedCategory(untouched.copy(amount = AmountExpression()), loaded)
+        return fromDetails.copy(categoryId = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, mode))
     }
 
     fun setKind(kind: EntryKind) = change { old, loaded ->
@@ -409,7 +417,7 @@ internal class EntryViewModel(
         )
     }
 
-    fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id, categoryTouched = true, categorySuggested = false) }
+    fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id) }
 
     /** The payee never changes the category (6.8). */
     fun applyPayee(pick: PayeePick) = change { old, _ -> old.copy(payeeId = pick.id) }
@@ -496,30 +504,7 @@ internal class EntryViewModel(
 
     private fun change(transform: (EntryDraft, EntryData) -> EntryDraft) {
         val loaded = data.value ?: return
-        draft.update { old -> if (old == null) null else transform(old, loaded).withoutStaleAccountAmount(old, loaded).withSuggestedCategory(old, loaded) }
-    }
-
-    /** Until the category is chosen by hand, it follows the typed amount: the history suggests one; when a suggestion goes away, the default comes back. */
-    private fun EntryDraft.withSuggestedCategory(old: EntryDraft, loaded: EntryData): EntryDraft {
-        if (categoryTouched) return this
-        val mode = modeOf(this, loaded)
-        if (mode != CategoryMode.Expense && mode != CategoryMode.Income) return this
-        if (kind == old.kind && accountId == old.accountId && currency == old.currency && amount == old.amount &&
-            mode == modeOf(old, loaded)
-        ) {
-            return this
-        }
-        val account = accountOf(accountId, loaded) ?: return this
-        val suggested = suggestionFor(this, account, mode, loaded)
-        if (suggested != null) return copy(categoryId = suggested, categorySuggested = true)
-        if (!categorySuggested) return this
-        return copy(categoryId = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, mode), categorySuggested = false)
-    }
-
-    private fun suggestionFor(current: EntryDraft, account: Account, mode: CategoryMode, loaded: EntryData): CategoryId? {
-        val typedCurrency = current.currency ?: account.currency
-        val minor = (current.amount.evaluate(CurrencyMinorUnits.of(typedCurrency)) as? AmountResult.Value)?.minor ?: return null
-        return CategorySuggestion.suggest(minor, typedCurrency, account, mode, loaded.operations, loaded.categories, today())
+        draft.update { old -> if (old == null) null else transform(old, loaded).withoutStaleAccountAmount(old, loaded) }
     }
 
     /** The amount in the account currency belongs to one key; once the key changes, the old amount is dropped at once. */
@@ -614,6 +599,13 @@ internal class EntryViewModel(
         }
     }
 
+    @OptIn(FlowPreview::class)
+    private fun trackGridAmount() {
+        viewModelScope.launch {
+            draft.filterNotNull().map { it.amount }.distinctUntilChanged().debounce(GRID_DEBOUNCE_MILLIS).collect { gridAmount.value = it }
+        }
+    }
+
     private fun onPrefillRequest(request: PrefillRequest?) {
         if (request != null) {
             prefillState.value = PrefillState.Loading(request.key)
@@ -687,8 +679,6 @@ internal class EntryViewModel(
         if (modeOf(old, loaded) == newMode) return this
         return copy(
             categoryId = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, newMode),
-            categoryTouched = false,
-            categorySuggested = false,
         )
     }
 
