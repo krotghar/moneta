@@ -1,5 +1,27 @@
 package app.moneta.core.designsystem.component
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.animateBounds
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlin.math.roundToInt
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,8 +52,8 @@ import app.moneta.core.designsystem.format.toInputAmountText
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -376,7 +398,10 @@ data class CategoryPickerItem(val key: String, val name: String, val icon: Strin
 
 /**
  * Category grid of quick entry: round 48 icons with a label, 4 per row, recent and frequent first. Shows at
- * most [maxItems] items (two rows with the last button), the last button «Все» opens the full list.
+ * most [maxItems] items (two rows with the last button), the last button «Все» opens the full list. Tiles are
+ * rearranged with animation by [CategoryPickerItem.key]: they glide to the new places, new ones fade in, gone ones
+ * fade out. While a finger is on the grid and [TOUCH_HOLD_MILLIS] after it is lifted the order does not change (the
+ * selection does): the latest order is applied once the pause is over.
  */
 @Composable
 fun CategoryPicker(
@@ -388,21 +413,128 @@ fun CategoryPicker(
     allLabel: String = "Все",
     maxItems: Int = 7,
 ) {
-    val cells: List<CategoryPickerItem?> = items.take(maxItems) + null
-    Column(modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.space3)) {
-        cells.chunked(4).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space1)) {
-                row.forEach { item ->
-                    if (item == null) {
-                        MoreCategoryButton(allLabel, onShowAll, Modifier.weight(1f))
-                    } else {
-                        CategoryButton(item.name, item.icon, item.color, item.key == selectedKey, { onSelect(item) }, Modifier.weight(1f))
+    val scope = rememberCoroutineScope()
+    val unfrozen = remember { mutableStateOf(0) }
+    val freeze = remember { OrderFreeze(items, scope, TOUCH_HOLD_MILLIS) { unfrozen.value++ } }
+    unfrozen.value
+    val shown = freeze.order(items).take(maxItems)
+    val tracker = remember { LeavingTracker() }
+    remember(shown) { tracker.update(shown) }
+    val started = remember { booleanArrayOf(false) }
+    val animateNew = started[0]
+    SideEffect { started[0] = true }
+    val gap = Spacing.space1
+    val rowGap = Spacing.space3
+    val rowsTarget = (shown.size + 1 + PICKER_COLUMNS - 1) / PICKER_COLUMNS
+    val rows by animateFloatAsState(rowsTarget.toFloat(), tween(TILE_MOVE_MILLIS, easing = FastOutSlowInEasing))
+    LookaheadScope {
+        val scope = this
+        Layout(
+            content = {
+                shown.forEachIndexed { index, item ->
+                    key(item.key) {
+                        PickerTile(scope, PickerSlot(index, leaving = false), visible = true, animateIn = animateNew, onGone = {}) { tileModifier ->
+                            CategoryButton(item.name, item.icon, item.color, item.key == selectedKey, { onSelect(item) }, tileModifier)
+                        }
                     }
                 }
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                key(ALL_TILE_KEY) {
+                    PickerTile(scope, PickerSlot(shown.size, leaving = false), visible = true, animateIn = animateNew, onGone = {}) { tileModifier ->
+                        MoreCategoryButton(allLabel, onShowAll, tileModifier)
+                    }
+                }
+                tracker.leaving.values.toList().forEach { tile ->
+                    key(tile.item.key) {
+                        PickerTile(
+                            scope,
+                            PickerSlot(tile.index, leaving = true),
+                            visible = false,
+                            animateIn = false,
+                            onGone = { tracker.leaving.remove(tile.item.key) },
+                        ) { tileModifier ->
+                            CategoryButton(tile.item.name, tile.item.icon, tile.item.color, false, {}, tileModifier.clearAndSetSemantics {})
+                        }
+                    }
+                }
+            },
+            modifier = modifier.fillMaxWidth().selectableGroup().pointerInput(freeze) {
+                awaitPointerEventScope {
+                    var down = false
+                    while (true) {
+                        val pressed = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+                        if (pressed && !down) freeze.press()
+                        if (!pressed && down) freeze.release()
+                        down = pressed
+                    }
+                }
+            },
+        ) { measurables, constraints ->
+            val gapPx = gap.roundToPx()
+            val rowGapPx = rowGap.roundToPx()
+            val cellWidth = ((constraints.maxWidth - gapPx * (PICKER_COLUMNS - 1)) / PICKER_COLUMNS).coerceAtLeast(0)
+            val cellConstraints = Constraints(minWidth = cellWidth, maxWidth = cellWidth)
+            val cells = measurables.map { measurable -> (measurable.parentData as PickerSlot) to measurable.measure(cellConstraints) }
+            val rowHeight = cells.filter { (slot, _) -> !slot.leaving }.maxOfOrNull { (_, placeable) -> placeable.height } ?: 0
+            val animatedRows = rows
+            val height = if (rowHeight == 0) 0 else (animatedRows * rowHeight + (animatedRows - 1).coerceAtLeast(0f) * rowGapPx).roundToInt()
+            layout(constraints.maxWidth, height) {
+                cells.forEach { (slot, placeable) ->
+                    val column = slot.index % PICKER_COLUMNS
+                    val row = slot.index / PICKER_COLUMNS
+                    placeable.place(column * (cellWidth + gapPx), row * (rowHeight + rowGapPx), if (slot.leaving) -1f else 0f)
+                }
             }
         }
     }
+}
+
+private const val PICKER_COLUMNS = 4
+private const val ALL_TILE_KEY = "__all__"
+private const val TILE_MOVE_MILLIS = 300
+private const val TILE_APPEAR_MILLIS = 200
+private const val TILE_DISAPPEAR_MILLIS = 150
+private const val TOUCH_HOLD_MILLIS = 700L
+
+private data class LeavingTile(val item: CategoryPickerItem, val index: Int)
+
+/** Tiles that were in the previous grid and are not in the new one stay in [leaving] until they have faded out. */
+private class LeavingTracker {
+    private var previous by mutableStateOf<List<CategoryPickerItem>>(emptyList())
+    val leaving = mutableStateMapOf<String, LeavingTile>()
+
+    fun update(shown: List<CategoryPickerItem>) {
+        val keys = shown.mapTo(HashSet()) { it.key }
+        leaving.keys.retainAll { it !in keys }
+        previous.forEachIndexed { index, old -> if (old.key !in keys && old.key !in leaving) leaving[old.key] = LeavingTile(old, index) }
+        previous = shown
+    }
+}
+
+private data class PickerSlot(val index: Int, val leaving: Boolean) : ParentDataModifier {
+    override fun Density.modifyParentData(parentData: Any?): Any = this@PickerSlot
+}
+
+/** One tile of [CategoryPicker]: glides to its place, fades in when new and fades out (then [onGone]) when [visible] is false. */
+@Composable
+private fun PickerTile(
+    scope: LookaheadScope,
+    slot: PickerSlot,
+    visible: Boolean,
+    animateIn: Boolean,
+    onGone: () -> Unit,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val alpha = remember { Animatable(if (animateIn) 0f else 1f) }
+    LaunchedEffect(visible) {
+        alpha.animateTo(if (visible) 1f else 0f, tween(if (visible) TILE_APPEAR_MILLIS else TILE_DISAPPEAR_MILLIS))
+        if (!visible) onGone()
+    }
+    content(
+        Modifier
+            .then(slot)
+            .animateBounds(scope, boundsTransform = { _, _ -> tween(TILE_MOVE_MILLIS, easing = FastOutSlowInEasing) })
+            .graphicsLayer { this.alpha = alpha.value },
+    )
 }
 
 @Composable

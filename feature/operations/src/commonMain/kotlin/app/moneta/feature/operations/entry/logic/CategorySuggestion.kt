@@ -14,17 +14,17 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /**
- * Category of an expense or income guessed from the history of the account by the typed amount: operations of the
- * same kind with an amount within [TOLERANCE_PERCENT] vote for their category, fresher ones weigh more.
+ * Categories of an expense or income that are likely for the typed amount by the history of the account: operations of
+ * the same kind with an amount within [TOLERANCE_PERCENT] vote for their category, fresher ones weigh more.
  */
 internal object CategorySuggestion {
     const val TOLERANCE_PERCENT = 10
     const val HALF_LIFE_DAYS = 90.0
     const val MIN_SCORE = 0.5
-    const val MIN_SHARE = 0.6
+    const val MIN_SHARE = 0.1
 
-    /** The category the history of [account] suggests for [amountMinor] typed in [currency]; `null` — no confident one. */
-    fun suggest(
+    /** Categories the history of [account] makes likely for [amountMinor] typed in [currency], the heaviest first. */
+    fun likely(
         amountMinor: Long,
         currency: CurrencyCode,
         account: Account,
@@ -32,8 +32,8 @@ internal object CategorySuggestion {
         operations: List<Operation>,
         categories: List<Category>,
         today: LocalDate,
-    ): CategoryId? {
-        if ((mode != CategoryMode.Expense && mode != CategoryMode.Income) || amountMinor <= 0) return null
+    ): List<CategoryId> {
+        if ((mode != CategoryMode.Expense && mode != CategoryMode.Income) || amountMinor <= 0) return emptyList()
         val categoriesById = categories.associateBy { it.id }
         val scores = mutableMapOf<CategoryId, Double>()
         for (operation in operations) {
@@ -46,8 +46,11 @@ internal object CategorySuggestion {
             val ageDays = max(0, operation.date.daysUntil(today))
             scores[categoryId] = (scores[categoryId] ?: 0.0) + 0.5.pow(ageDays / HALF_LIFE_DAYS)
         }
-        val best = scores.maxByOrNull { it.value } ?: return null
-        return best.key.takeIf { best.value >= MIN_SCORE && best.value / scores.values.sum() >= MIN_SHARE }
+        val total = scores.values.sum()
+        return scores.entries
+            .filter { it.value >= MIN_SCORE && it.value / total >= MIN_SHARE }
+            .sortedWith(compareByDescending<Map.Entry<CategoryId, Double>> { it.value }.thenBy { categoriesById.getValue(it.key).name.lowercase() })
+            .map { it.key }
     }
 
     private fun comparableAmount(details: OperationDetails, mode: CategoryMode, account: Account, currency: CurrencyCode): Long? {

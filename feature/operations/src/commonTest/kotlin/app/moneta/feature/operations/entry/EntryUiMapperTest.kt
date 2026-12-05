@@ -81,12 +81,25 @@ private val postRule = RecurringOperation(
     meta,
 )
 private val planDate = LocalDate(2026, 11, 28)
-private val ruleDraft = EntryDraft.empty(date, cardId, foodId).copy(amount = AmountExpression.ofMinor(1_200_000, 2), categoryTouched = true)
+private val ruleDraft = EntryDraft.empty(date, cardId, foodId).copy(amount = AmountExpression.ofMinor(1_200_000, 2))
 private val higherDraft = ruleDraft.copy(amount = AmountExpression.ofMinor(1_345_000, 2))
 private val lowerDraft = ruleDraft.copy(amount = AmountExpression.ofMinor(1_000_000, 2))
 private val cardBalanceData = data.copy(balances = mapOf(cardId to Money(41_285_000, AMD)))
 private val usdCardId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000014"))
 private val usdCard = Account(usdCardId, "Card USD", AccountType.CARD, USD, true, false, Money(0, USD), date, null, null, meta)
+private val gridCafe = Category(CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000031")), null, "Cafe", CategoryKind.EXPENSE, false, false, null, null, null, meta)
+private val gridTaxi = Category(CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000032")), null, "Taxi", CategoryKind.EXPENSE, false, false, null, null, null, meta)
+private fun gridOperation(n: Long, details: OperationDetails) = Operation(OperationId(Uuid.fromLongs(7, n)), date, details, null, emptySet(), null, null, null, meta)
+private val gridOperations = listOf(
+    gridOperation(1, OperationDetails.Expense(cardId, 100_000, foodId, null)),
+    gridOperation(2, OperationDetails.Expense(cardId, 110_000, foodId, null)),
+    gridOperation(3, OperationDetails.Expense(cardId, 150_000, gridTaxi.id, null)),
+    gridOperation(4, OperationDetails.Expense(cardId, 900_000, gridCafe.id, null)),
+)
+private val gridData = EntryData(listOf(card, deposit), gridOperations, listOf(food, gridCafe, gridTaxi), emptyList(), emptyList(), emptyMap())
+private val gridDraft = EntryDraft.empty(date, cardId, foodId)
+private val gridAmountTaxi = AmountExpression.ofMinor(150_000, 2)
+private val usualGridNames = listOf("Food", "Cafe", "Taxi")
 private val incomeDraft = EntryDraft.empty(date, cardId, null).copy(kind = EntryKind.Income)
 
 class EntryUiMapperTest {
@@ -112,6 +125,74 @@ class EntryUiMapperTest {
         // Do
         val actual = EntryUiMapper.ready(EntryDraft.empty(date, cardId, null).copy(categoryId = ownIconSub.id), data.copy(categories = listOf(foodWithIcon, ownIconSub)), false, null, date, true)
             .categoryItems.single { it.key == ownIconSub.id.value.toString() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN grid amount matches past expenses EXPECT their category first in the grid`() {
+        // Prepare
+        val expected = listOf("Taxi", "Food", "Cafe")
+
+        // Do
+        val actual = EntryUiMapper.ready(gridDraft, gridData, false, null, date, true, gridAmount = gridAmountTaxi).categoryItems.map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN grid amount is empty EXPECT usual order`() {
+        // Prepare
+        val expected = usualGridNames
+
+        // Do
+        val actual = EntryUiMapper.ready(gridDraft, gridData, false, null, date, true, gridAmount = AmountExpression()).categoryItems.map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN draft amount changed but grid amount not yet EXPECT grid by grid amount`() {
+        // Prepare
+        val draft = gridDraft.copy(amount = gridAmountTaxi)
+        val expected = usualGridNames
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, gridData, false, null, date, true, gridAmount = AmountExpression()).categoryItems.map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN transfer with optional category EXPECT no-category tile first and usual order regardless of amount`() {
+        // Prepare
+        val draft = gridDraft.copy(kind = EntryKind.Transfer, toAccountId = depositId, categoryId = null, amount = gridAmountTaxi)
+        val expected = listOf("Без категории") + usualGridNames
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, gridData, false, null, date, true, gridAmount = gridAmountTaxi).categoryItems.map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN foreign currency typed EXPECT matched against originals in it`() {
+        // Prepare
+        val original = AmountExpression.ofMinor(1_500, 2)
+        val draft = gridDraft.copy(amount = original, currency = USD)
+        val operations = gridOperations + listOf(
+            gridOperation(5, OperationDetails.Expense(cardId, 580_000, gridTaxi.id, null, Money(1_500, USD), ConversionSource.MANUAL)),
+            gridOperation(6, OperationDetails.Expense(cardId, 1_500, gridCafe.id, null)),
+        )
+        val expected = listOf("Taxi", "Cafe", "Food")
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, gridData.copy(operations = operations), false, null, date, true, gridAmount = original).categoryItems.map { it.name }
 
         // Check
         assertEquals(expected, actual)

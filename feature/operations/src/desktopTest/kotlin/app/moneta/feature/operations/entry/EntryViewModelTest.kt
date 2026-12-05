@@ -469,7 +469,7 @@ class EntryViewModelTest {
     }
 
     @Test
-    fun `WHEN amount typed matching past expenses EXPECT their category selected`() = runTest(dispatcher) {
+    fun `WHEN amount typed matching past expenses EXPECT default category kept selected`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         val food = categories.create(foodInput)
@@ -479,7 +479,7 @@ class EntryViewModelTest {
         val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
-        val expected = taxi.value.toString()
+        val expected = food.value.toString()
 
         // Do
         listOf(1, 5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
@@ -491,7 +491,80 @@ class EntryViewModelTest {
     }
 
     @Test
-    fun `WHEN amount changed so nothing matches EXPECT default category back`() = runTest(dispatcher) {
+    fun `WHEN amount typed matching past expenses EXPECT matching category first in the grid after the pause`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val taxi = categories.create(taxiInput)
+        listOf(5_000_000L, 5_000_000L).forEach { operations.create(OperationInput(today, OperationDetails.Expense(card, it, food, null), null, emptySet())) }
+        operations.create(OperationInput(today, OperationDetails.Expense(card, 150_000, taxi, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(taxi.value.toString(), food.value.toString())
+
+        // Do
+        listOf(1, 5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).categoryItems.map { it.key }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN digits typed EXPECT grid order unchanged until 400 ms after the last key`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val taxi = categories.create(taxiInput)
+        listOf(5_000_000L, 5_000_000L).forEach { operations.create(OperationInput(today, OperationDetails.Expense(card, it, food, null), null, emptySet())) }
+        operations.create(OperationInput(today, OperationDetails.Expense(card, 150_000, taxi, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(food.value.toString(), taxi.value.toString())
+
+        // Do
+        listOf(1, 5, 0, 0).forEach {
+            viewModel.onKey(KeypadKey.Digit(it))
+            advanceTimeBy(300)
+        }
+        advanceTimeBy(99)
+        val actual = (viewModel.state.value as EntryUiState.Ready).categoryItems.map { it.key }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN 400 ms passed after the last digit EXPECT matching category first in the grid`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val taxi = categories.create(taxiInput)
+        listOf(5_000_000L, 5_000_000L).forEach { operations.create(OperationInput(today, OperationDetails.Expense(card, it, food, null), null, emptySet())) }
+        operations.create(OperationInput(today, OperationDetails.Expense(card, 150_000, taxi, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(taxi.value.toString(), food.value.toString())
+
+        // Do
+        listOf(1, 5, 0, 0).forEach {
+            viewModel.onKey(KeypadKey.Digit(it))
+            advanceTimeBy(300)
+        }
+        advanceTimeBy(100)
+        runCurrent()
+        val actual = (viewModel.state.value as EntryUiState.Ready).categoryItems.map { it.key }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN amount changed so nothing matches EXPECT usual grid order back after the pause`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         val food = categories.create(foodInput)
@@ -502,12 +575,13 @@ class EntryViewModelTest {
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         listOf(1, 5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
-        val expected = food.value.toString()
+        advanceUntilIdle()
+        val expected = listOf(food.value.toString(), taxi.value.toString())
 
         // Do
         viewModel.onKey(KeypadKey.Digit(0))
         advanceUntilIdle()
-        val actual = (viewModel.state.value as EntryUiState.Ready).selectedCategoryKey
+        val actual = (viewModel.state.value as EntryUiState.Ready).categoryItems.map { it.key }
 
         // Check
         assertEquals(expected, actual)
@@ -537,33 +611,7 @@ class EntryViewModelTest {
     }
 
     @Test
-    fun `WHEN payee with own category picked before typing EXPECT category still suggested by the amount`() = runTest(dispatcher) {
-        // Prepare
-        val card = accounts.create(cardInput)
-        val food = categories.create(foodInput)
-        val taxi = categories.create(taxiInput)
-        val health = categories.create(healthInput)
-        val shop = payees.create("Shop")
-        listOf(5_000_000L, 5_000_000L).forEach { operations.create(OperationInput(today, OperationDetails.Expense(card, it, food, null), null, emptySet())) }
-        operations.create(OperationInput(today, OperationDetails.Expense(card, 150_000, taxi, null), null, emptySet()))
-        operations.create(OperationInput(today, OperationDetails.Expense(card, 9_900_000, health, shop), null, emptySet()))
-        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
-        backgroundScope.launch { viewModel.state.collect {} }
-        advanceUntilIdle()
-        viewModel.applyPayee(PayeePick(shop, "Shop"))
-        val expected = taxi.value.toString()
-
-        // Do
-        listOf(1, 5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
-        advanceUntilIdle()
-        val actual = (viewModel.state.value as EntryUiState.Ready).selectedCategoryKey
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN account changed after the amount EXPECT category suggested by the new account history`() = runTest(dispatcher) {
+    fun `WHEN account changed after the amount EXPECT grid ordered by the new account history at once`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         val cash = accounts.create(cashInput)
@@ -577,19 +625,20 @@ class EntryViewModelTest {
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         listOf(1, 5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
-        val expected = health.value.toString()
+        advanceUntilIdle()
+        val expected = listOf(health.value.toString(), food.value.toString(), taxi.value.toString())
 
         // Do
         viewModel.selectAccount(cash)
-        advanceUntilIdle()
-        val actual = (viewModel.state.value as EntryUiState.Ready).selectedCategoryKey
+        runCurrent()
+        val actual = (viewModel.state.value as EntryUiState.Ready).categoryItems.map { it.key }
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN category not from suggestion and amount typed without match EXPECT category kept`() = runTest(dispatcher) {
+    fun `WHEN chosen category deleted and amount typed EXPECT category kept`() = runTest(dispatcher) {
         // Prepare
         accounts.create(cardInput)
         val food = categories.create(foodInput)
@@ -1821,7 +1870,7 @@ class EntryViewModelTest {
     }
 
     @Test
-    fun `WHEN prefilled amount matches the history EXPECT the category suggested by the amount`() = runTest(dispatcher) {
+    fun `WHEN prefilled amount matches the history EXPECT default category selected and matching category first in the first state`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         val food = categories.create(foodInput)
@@ -1830,12 +1879,57 @@ class EntryViewModelTest {
         operations.create(OperationInput(today, OperationDetails.Expense(card, 150_000, taxi, null), null, emptySet()))
         val target = EntryTarget.Prefilled(card, EntryKind.Expense, 150_000, LocalDate(2026, 11, 21), "TAXI SERVICE", null)
         val viewModel = EntryViewModel(target, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
-        backgroundScope.launch { viewModel.state.collect {} }
-        val expected = taxi.value.toString()
+        val states = mutableListOf<EntryUiState>()
+        backgroundScope.launch { viewModel.state.collect { states += it } }
+        val expected = Pair(food.value.toString(), listOf(taxi.value.toString(), food.value.toString()))
 
         // Do
         advanceUntilIdle()
-        val actual = (viewModel.state.value as EntryUiState.Ready).selectedCategoryKey
+        val first = states.filterIsInstance<EntryUiState.Ready>().first()
+        val actual = Pair(first.selectedCategoryKey, first.categoryItems.map { it.key })
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN existing operation opened EXPECT grid ordered by its amount in the first ready state`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val taxi = categories.create(taxiInput)
+        listOf(5_000_000L, 5_000_000L, 5_000_000L).forEach { operations.create(OperationInput(today, OperationDetails.Expense(card, it, food, null), null, emptySet())) }
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 150_000, taxi, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        val states = mutableListOf<EntryUiState>()
+        backgroundScope.launch { viewModel.state.collect { states += it } }
+        val expected = listOf(taxi.value.toString(), food.value.toString())
+
+        // Do
+        advanceUntilIdle()
+        val actual = states.filterIsInstance<EntryUiState.Ready>().first().categoryItems.map { it.key }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category tapped and amount typed EXPECT selected category stays in the grid`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val matching = (1..7).map { categories.create(CategoryInput(null, "Match$it", CategoryKind.EXPENSE, false, null, null)) }
+        val other = categories.create(CategoryInput(null, "Other", CategoryKind.EXPENSE, false, null, null))
+        matching.forEach { operations.create(OperationInput(today, OperationDetails.Expense(card, 150_000, it, null), null, emptySet())) }
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectCategory(other)
+        val expected = true
+
+        // Do
+        listOf(1, 5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val actual = other.value.toString() in (viewModel.state.value as EntryUiState.Ready).categoryItems.map { it.key }
 
         // Check
         assertEquals(expected, actual)
