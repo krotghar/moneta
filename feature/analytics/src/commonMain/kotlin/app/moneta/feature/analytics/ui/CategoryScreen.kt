@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,7 +65,14 @@ internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
     val ready = state as? ReportState.Ready
     val refs = ready?.data?.refs
     val title = refs?.categoryName(id) ?: ""
-    var selected by rememberSaveable(ready?.data?.period?.lastMonth?.toString()) { mutableStateOf<Int?>(null) }
+    // The pick belongs to the period's last month: another period drops it, a reload of the same one keeps it.
+    val lastMonth = ready?.data?.period?.lastMonth?.toString()
+    var pickedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var picked by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(lastMonth) {
+        if (lastMonth != null && lastMonth != pickedFor) picked = null
+    }
+    val selected = picked?.takeIf { pickedFor == lastMonth }
     ReportScaffold(
         title = title,
         state = state,
@@ -106,7 +114,10 @@ internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
                     "${RuMonths.range(detail.months.first().month, detail.months.last().month)}",
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 selectedIndex = index,
-                onSelect = { selected = it },
+                onSelect = {
+                    pickedFor = lastMonth
+                    picked = it
+                },
                 average = detail.average3?.whole(),
                 groupDescription = { i -> "${RuMonths.nominative(detail.months[i].month)} ${detail.months[i].month.year}: ${detail.months[i].amount.text()}" },
             )
