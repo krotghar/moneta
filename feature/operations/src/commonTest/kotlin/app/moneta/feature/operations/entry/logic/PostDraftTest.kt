@@ -63,7 +63,6 @@ class PostDraftTest {
         // Prepare
         val expected = EntryDraft.empty(today, cardId, utilitiesId).copy(
             amount = AmountExpression.ofMinor(1_200_000, 2),
-            categoryTouched = true,
             payeeId = landlordId,
             comment = "Коммунальные",
         )
@@ -81,7 +80,6 @@ class PostDraftTest {
         val expected = EntryDraft.empty(today, cardId, salaryId).copy(
             kind = EntryKind.Income,
             amount = AmountExpression.ofMinor(65_000_000, 2),
-            categoryTouched = true,
         )
 
         // Do
@@ -99,7 +97,6 @@ class PostDraftTest {
             toAccountId = depositId,
             amount = AmountExpression.ofMinor(5_000_000, 2),
             toAmount = AmountExpression.ofMinor(5_000_000, 2),
-            categoryTouched = true,
             comment = "Коммунальные",
         )
 

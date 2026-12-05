@@ -42,10 +42,6 @@ internal data class EntryDraft(
     val toAmount: AmountExpression,
     val focusedField: AmountSlot,
     val categoryId: CategoryId?,
-    /** The user (or a payee) has chosen the category, so neither a default nor a suggestion by amount replaces it. */
-    val categoryTouched: Boolean,
-    /** The category was put by the suggestion by amount, so it gives way to the default when the suggestion goes away. */
-    val categorySuggested: Boolean = false,
     val payeeId: PayeeId?,
     val tagIds: Set<TagId>,
     val comment: String,
@@ -132,7 +128,6 @@ internal data class EntryDraft(
             toAmount = AmountExpression(),
             focusedField = AmountSlot.From,
             categoryId = categoryId,
-            categoryTouched = false,
             payeeId = null,
             tagIds = emptySet(),
             comment = "",
@@ -170,7 +165,6 @@ internal data class EntryDraft(
         ): EntryDraft? {
             fun digits(id: AccountId) = accounts.firstOrNull { it.id == id }?.let { CurrencyMinorUnits.of(it.currency) } ?: DEFAULT_MINOR_DIGITS
             val base = empty(date, null, null).copy(
-                categoryTouched = true,
                 tagIds = tagIds,
                 comment = comment.orEmpty(),
             )

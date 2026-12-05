@@ -17,7 +17,6 @@ import app.moneta.core.model.operation.OperationId
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -109,123 +108,166 @@ class CategorySuggestionTest {
     @Test
     fun `WHEN amount within ten percent of past expenses on the account EXPECT their category`() {
         // Prepare
-        val expected = cafeId
+        val expected = listOf(cafeId)
 
         // Do
-        val actual = CategorySuggestion.suggest(typed, AMD, card, CategoryMode.Expense, listOf(cafeNearby), categories, today)
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Expense, listOf(cafeNearby), categories, today)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN amount differs by more than ten percent EXPECT no suggestion`() {
+    fun `WHEN amount differs by more than ten percent EXPECT no likely categories`() {
+        // Prepare
+        val expected = emptyList<CategoryId>()
+
         // Do
-        val actual = CategorySuggestion.suggest(typed, AMD, card, CategoryMode.Expense, listOf(cafeFar), categories, today)
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Expense, listOf(cafeFar), categories, today)
 
         // Check
-        assertNull(actual)
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN amount is exactly ten percent away EXPECT it still matches`() {
         // Prepare
-        val expected = cafeId
+        val expected = listOf(cafeId)
 
         // Do
-        val actual = CategorySuggestion.suggest(typed, AMD, card, CategoryMode.Expense, listOf(cafeTenPercentAway), categories, today)
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Expense, listOf(cafeTenPercentAway), categories, today)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN matches are only on another account EXPECT no suggestion`() {
-        // Do
-        val actual = CategorySuggestion.suggest(typed, AMD, card, CategoryMode.Expense, listOf(cafeOnCash), categories, today)
-
-        // Check
-        assertNull(actual)
-    }
-
-    @Test
-    fun `WHEN two categories match EXPECT the one with fresher operations`() {
+    fun `WHEN matches are only on another account EXPECT no likely categories`() {
         // Prepare
-        val expected = cafeId
+        val expected = emptyList<CategoryId>()
 
         // Do
-        val actual = CategorySuggestion.suggest(
-            typed, AMD, card, CategoryMode.Expense, listOf(taxiStaleFirst, taxiStaleSecond, cafeFresh), categories, today,
-        )
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Expense, listOf(cafeOnCash), categories, today)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN matches split evenly between categories EXPECT no suggestion`() {
+    fun `WHEN two categories match EXPECT both with the heavier one first`() {
+        // Prepare
+        val expected = listOf(taxiId, cafeId)
+
         // Do
-        val actual = CategorySuggestion.suggest(typed, AMD, card, CategoryMode.Expense, listOf(cafeFresh, taxiFresh), categories, today)
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Expense, listOf(taxiFresh, taxiFresh, cafeFresh), categories, today)
 
         // Check
-        assertNull(actual)
+        assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN the only match is older than half a year EXPECT no suggestion`() {
+    fun `WHEN matches split evenly between categories EXPECT both likely`() {
+        // Prepare
+        val expected = listOf(cafeId, taxiId)
+
         // Do
-        val actual = CategorySuggestion.suggest(typed, AMD, card, CategoryMode.Expense, listOf(taxiStaleFirst), categories, today)
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Expense, listOf(cafeFresh, taxiFresh), categories, today)
 
         // Check
-        assertNull(actual)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN weights are equal EXPECT order by name`() {
+        // Prepare
+        val expected = listOf(cafeId, taxiId)
+
+        // Do
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Expense, listOf(taxiFresh, cafeFresh), categories, today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a category has less than one tenth of the total weight EXPECT it is not likely`() {
+        // Prepare
+        val expected = listOf(taxiId)
+
+        // Do
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Expense, List(10) { taxiFresh } + cafeFresh, categories, today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the only match is older than half a year EXPECT it is not likely for its weight below the minimum`() {
+        // Prepare
+        val expected = emptyList<CategoryId>()
+
+        // Do
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Expense, listOf(taxiStaleFirst), categories, today)
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN income mode EXPECT only income operations considered`() {
         // Prepare
-        val expected = salaryId
+        val expected = listOf(salaryId)
 
         // Do
-        val actual = CategorySuggestion.suggest(typed, AMD, card, CategoryMode.Income, listOf(giftExpenseFresh, salaryFresh), categories, today)
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Income, listOf(giftExpenseFresh, salaryFresh), categories, today)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN transfer mode EXPECT no suggestion`() {
+    fun `WHEN transfer mode EXPECT no likely categories`() {
+        // Prepare
+        val expected = emptyList<CategoryId>()
+
         // Do
-        val actual = CategorySuggestion.suggest(typed, AMD, card, CategoryMode.TransferOptional, listOf(cafeFresh), categories, today)
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.TransferOptional, listOf(cafeFresh), categories, today)
 
         // Check
-        assertNull(actual)
+        assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN matching category is archived EXPECT no suggestion`() {
+    fun `WHEN matching category is archived EXPECT no likely categories`() {
+        // Prepare
+        val expected = emptyList<CategoryId>()
+
         // Do
-        val actual = CategorySuggestion.suggest(typed, AMD, card, CategoryMode.Expense, listOf(closedFresh), categories, today)
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Expense, listOf(closedFresh), categories, today)
 
         // Check
-        assertNull(actual)
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN operations have no category EXPECT they do not vote`() {
+        // Prepare
+        val expected = emptyList<CategoryId>()
+
         // Do
-        val actual = CategorySuggestion.suggest(typed, AMD, card, CategoryMode.Expense, listOf(noCategoryFresh), categories, today)
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Expense, listOf(noCategoryFresh), categories, today)
 
         // Check
-        assertNull(actual)
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN amount typed in a foreign currency EXPECT matched against original amounts in that currency`() {
         // Prepare
-        val expected = cafeId
+        val expected = listOf(cafeId)
 
         // Do
-        val actual = CategorySuggestion.suggest(typed, USD, card, CategoryMode.Expense, listOf(taxiFresh, cafeInDollars), categories, today)
+        val actual = CategorySuggestion.likely(typed, USD, card, CategoryMode.Expense, listOf(taxiFresh, cafeInDollars), categories, today)
 
         // Check
         assertEquals(expected, actual)
@@ -233,10 +275,13 @@ class CategorySuggestionTest {
 
     @Test
     fun `WHEN operation is dated after today EXPECT it weighs as today's`() {
+        // Prepare
+        val expected = listOf(cafeId, taxiId)
+
         // Do
-        val actual = CategorySuggestion.suggest(typed, AMD, card, CategoryMode.Expense, listOf(cafeFarFuture, taxiFresh), categories, today)
+        val actual = CategorySuggestion.likely(typed, AMD, card, CategoryMode.Expense, listOf(cafeFarFuture, taxiFresh), categories, today)
 
         // Check
-        assertNull(actual)
+        assertEquals(expected, actual)
     }
 }

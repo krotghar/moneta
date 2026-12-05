@@ -29,8 +29,10 @@ import app.moneta.core.rates.PrefillDirection
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
+import app.moneta.feature.operations.entry.logic.CategoryGrid
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
+import app.moneta.feature.operations.entry.logic.CategorySuggestion
 import app.moneta.feature.operations.entry.logic.ConversionText
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryDraft
@@ -79,6 +81,7 @@ internal object EntryUiMapper {
         accountsExpanded: Boolean = false,
         post: PostContext? = null,
         stored: Operation? = null,
+        gridAmount: AmountExpression = draft.amount,
     ): EntryUiState.Ready {
         val from = data.accounts.firstOrNull { it.id == draft.accountId }
         val to = if (draft.kind == EntryKind.Transfer) data.accounts.firstOrNull { it.id == draft.toAccountId } else null
@@ -131,7 +134,7 @@ internal object EntryUiMapper {
             rateText = if (isFx && fromMoney != null && toMoney != null) TransferRate.text(fromMoney, toMoney)?.plus(TransferRate.SUFFIX) else null,
             dayHint = if (isFx) TransferRate.dayHint(toMoney, dayConverted) else null,
             categoryMode = mode,
-            categoryItems = categoryItems(draft, data, mode),
+            categoryItems = categoryItems(draft, data, mode, gridAmount, from, today),
             selectedCategoryKey = selectedKey(draft, mode),
             refundNote = refundNote(draft, data, mode),
             selectedCategoryId = if (mode == CategoryMode.None) null else draft.categoryId,
@@ -300,14 +303,27 @@ internal object EntryUiMapper {
         else -> null
     }
 
-    private fun categoryItems(draft: EntryDraft, data: EntryData, mode: CategoryMode): List<CategoryPickerItem> {
+    private fun categoryItems(
+        draft: EntryDraft,
+        data: EntryData,
+        mode: CategoryMode,
+        gridAmount: AmountExpression,
+        from: Account?,
+        today: LocalDate,
+    ): List<CategoryPickerItem> {
         if (mode == CategoryMode.None) return emptyList()
         val optional = mode == CategoryMode.TransferOptional
         val slots = if (optional) PICKER_SLOTS - 1 else PICKER_SLOTS
         val ranked = EntryDefaults.rankCategories(data.categories, data.operations, CategoryRule.allowedKinds(mode))
-        val top = ranked.take(slots)
+        val likely = if (optional || from == null) {
+            emptyList()
+        } else {
+            val typedCurrency = draft.currency ?: from.currency
+            val minor = (gridAmount.evaluate(CurrencyMinorUnits.of(typedCurrency)) as? AmountResult.Value)?.minor
+            if (minor == null) emptyList() else CategorySuggestion.likely(minor, typedCurrency, from, mode, data.operations, data.categories, today)
+        }
         val selected = draft.categoryId?.let { id -> data.categories.firstOrNull { it.id == id } }
-        val shown = if (selected != null && top.none { it.id == selected.id }) listOf(selected) + top.take(slots - 1) else top
+        val shown = CategoryGrid.order(ranked, likely, selected, slots)
         val byId = data.categories.associateBy { it.id }
         val items = shown.map { item(it, byId) }
         return if (optional) listOf(CategoryPickerItem(NO_CATEGORY_KEY, NO_CATEGORY_NAME, NO_CATEGORY_ICON, CategoryColor.Graphite)) + items else items

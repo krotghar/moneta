@@ -13,7 +13,7 @@ import kotlinx.datetime.LocalDate
 
 /** Draft of «Провести»: what the rule says, dated [today]; `null` for a rule over a debt. */
 internal fun postDraft(rule: RecurringOperation, today: LocalDate, accounts: List<Account>): EntryDraft? =
-    EntryDraft.fromDetails(rule.details, today, rule.comment, emptySet(), accounts)?.copy(categoryTouched = true, categorySuggested = false)
+    EntryDraft.fromDetails(rule.details, today, rule.comment, emptySet(), accounts)
 
 /** Draft of «Провести» of a debt rule, dated [today]; `null` for a rule over anything but a debt. */
 internal fun debtPostDraft(rule: RecurringOperation, today: LocalDate, accounts: List<Account>): DebtDraft? {
