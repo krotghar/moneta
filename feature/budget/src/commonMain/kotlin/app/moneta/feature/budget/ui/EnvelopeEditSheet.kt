@@ -50,6 +50,7 @@ import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.EditChipKind
 import app.moneta.feature.budget.state.EnvelopeEditFigures
 import app.moneta.feature.budget.state.EnvelopeEditor
+import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.FreeEffect
 import kotlinx.datetime.YearMonth
@@ -76,10 +77,11 @@ internal fun EnvelopeEditSheet(
     onEdit: (EnvelopeEdit) -> Unit,
     onOpenBreakdown: () -> Unit,
     onSave: (Money) -> Unit,
+    childrenUncovered: Money = Money.zero(free.currency),
 ) {
     val currency = free.currency
     val digits = CurrencyMinorUnits.of(currency)
-    val figures = EnvelopeEditFigures.of(envelope, free, lastMonthSpent)
+    val figures = EnvelopeEditFigures.of(envelope, free, lastMonthSpent, childrenUncovered)
     val valueMinor = AllocateEditor.valueToSave(edit.text, digits)
     val newMinor = valueMinor ?: figures.was.amountMinor
     val colors = MonetaTheme.colors
@@ -92,7 +94,7 @@ internal fun EnvelopeEditSheet(
         ) {
             CategoryAvatar(envelope.visual.icon, envelope.visual.color, size = 32.dp, iconSize = 18.dp)
             Text(
-                "${envelope.name} · ${RuDates.nominative(month)}",
+                (if (envelope.role == EnvelopeRole.Pool) "${envelope.name} · ${envelope.groupName.orEmpty()}" else "${envelope.name} · ${RuDates.nominative(month)}"),
                 style = MonetaTheme.typography.titleMedium,
                 color = colors.onSurface,
                 maxLines = 1,
@@ -157,7 +159,7 @@ internal fun EnvelopeEditSheet(
 }
 
 private fun chipIcon(kind: EditChipKind): String? = when (kind) {
-    EditChipKind.CoverOverspending -> "add"
+    EditChipKind.CoverOverspending, EditChipKind.CoverChildren -> "add"
     EditChipKind.LastMonth -> "history"
     EditChipKind.ReturnRest, EditChipKind.CloseFreeMinus -> "output"
     EditChipKind.AsWas -> "undo"

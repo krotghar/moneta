@@ -11,6 +11,7 @@ import app.moneta.core.budget.ReferenceEnvelope
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.money.sum
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
@@ -188,37 +189,66 @@ internal object BudgetUiMapper {
             is BudgetMonth.BeforeStart -> month.envelopes.map { reference(it, categories[it.categoryId], categories) }
         }
 
-    private fun active(envelope: Envelope, category: Category?, byId: Map<CategoryId, Category>) = EnvelopeUi(
-        categoryId = envelope.categoryId,
-        name = category?.displayName().orEmpty(),
-        parentId = category?.parentId,
-        archived = category?.archived == true,
-        isUncategorized = envelope.categoryId == CategoryId.UNCATEGORIZED,
-        carryover = envelope.carryover,
-        allocated = envelope.allocated,
-        activity = envelope.activity,
-        available = envelope.available,
-        expected = envelope.expected,
-        isOverspent = envelope.isOverspent,
-        expectedExceedsAvailable = envelope.expectedExceedsAvailable,
-        visual = visualOf(envelope.categoryId, category, byId),
-    )
+    /** The current tree: a category with at least one subcategory (archived ones too) is a group. */
+    private fun roleOf(id: CategoryId, category: Category?, byId: Map<CategoryId, Category>): EnvelopeRole = when {
+        byId.values.any { it.parentId == id } -> EnvelopeRole.Pool
+        category?.parentId != null -> EnvelopeRole.Child
+        else -> EnvelopeRole.Plain
+    }
 
-    private fun reference(envelope: ReferenceEnvelope, category: Category?, byId: Map<CategoryId, Category>) = EnvelopeUi(
-        categoryId = envelope.categoryId,
-        name = category?.displayName().orEmpty(),
-        parentId = category?.parentId,
-        archived = category?.archived == true,
-        isUncategorized = envelope.categoryId == CategoryId.UNCATEGORIZED,
-        carryover = null,
-        allocated = envelope.allocated,
-        activity = envelope.activity,
-        available = null,
-        expected = null,
-        isOverspent = false,
-        expectedExceedsAvailable = false,
-        visual = visualOf(envelope.categoryId, category, byId),
-    )
+    private fun nameOf(role: EnvelopeRole, category: Category?): String =
+        if (role == EnvelopeRole.Pool) POOL_NAME else category?.displayName().orEmpty()
+
+    private fun groupNameOf(role: EnvelopeRole, category: Category?, byId: Map<CategoryId, Category>): String? = when (role) {
+        EnvelopeRole.Pool -> category?.displayName()
+        EnvelopeRole.Child -> category?.parentId?.let { byId[it]?.displayName() }
+        EnvelopeRole.Plain -> null
+    }
+
+    private fun active(envelope: Envelope, category: Category?, byId: Map<CategoryId, Category>): EnvelopeUi {
+        val role = roleOf(envelope.categoryId, category, byId)
+        return EnvelopeUi(
+            categoryId = envelope.categoryId,
+            name = nameOf(role, category),
+            parentId = category?.parentId,
+            archived = category?.archived == true,
+            isUncategorized = envelope.categoryId == CategoryId.UNCATEGORIZED,
+            carryover = envelope.carryover,
+            allocated = envelope.allocated,
+            activity = envelope.activity,
+            available = envelope.available,
+            expected = envelope.expected,
+            isOverspent = envelope.isOverspent,
+            expectedExceedsAvailable = envelope.expectedExceedsAvailable,
+            visual = visualOf(envelope.categoryId, category, byId),
+            role = role,
+            groupName = groupNameOf(role, category, byId),
+            covered = envelope.covered,
+            groupReserve = envelope.groupReserve,
+            expectedNeedsGroup = envelope.expectedNeedsGroup,
+        )
+    }
+
+    private fun reference(envelope: ReferenceEnvelope, category: Category?, byId: Map<CategoryId, Category>): EnvelopeUi {
+        val role = roleOf(envelope.categoryId, category, byId)
+        return EnvelopeUi(
+            categoryId = envelope.categoryId,
+            name = nameOf(role, category),
+            parentId = category?.parentId,
+            archived = category?.archived == true,
+            isUncategorized = envelope.categoryId == CategoryId.UNCATEGORIZED,
+            carryover = null,
+            allocated = envelope.allocated,
+            activity = envelope.activity,
+            available = null,
+            expected = null,
+            isOverspent = false,
+            expectedExceedsAvailable = false,
+            visual = visualOf(envelope.categoryId, category, byId),
+            role = role,
+            groupName = groupNameOf(role, category, byId),
+        )
+    }
 
     private fun visualOf(id: CategoryId, category: Category?, byId: Map<CategoryId, Category>) =
         category?.let { categoryVisualOf(it, byId) } ?: CategoryVisual(iconOrFallback(null), categoryColorOf(null, id))
@@ -226,9 +256,10 @@ internal object BudgetUiMapper {
     private fun emptyEnvelope(category: Category, month: BudgetMonth, byId: Map<CategoryId, Category>): EnvelopeUi {
         val zero = Figure.of(month.mainCurrency, emptyList())
         val active = month is BudgetMonth.Active
+        val role = roleOf(category.id, category, byId)
         return EnvelopeUi(
             categoryId = category.id,
-            name = category.displayName(),
+            name = nameOf(role, category),
             parentId = category.parentId,
             archived = category.archived,
             isUncategorized = category.id == CategoryId.UNCATEGORIZED,
@@ -240,6 +271,10 @@ internal object BudgetUiMapper {
             isOverspent = false,
             expectedExceedsAvailable = false,
             visual = categoryVisualOf(category, byId),
+            role = role,
+            groupName = groupNameOf(role, category, byId),
+            covered = zero.takeIf { active },
+            groupReserve = Money.zero(month.mainCurrency).takeIf { active },
         )
     }
 
@@ -249,9 +284,26 @@ internal object BudgetUiMapper {
      */
     private fun group(envelopes: List<EnvelopeUi>, categories: Map<CategoryId, Category>): List<EnvelopeGroupUi> {
         val groups = envelopes.groupBy { it.parentId ?: it.categoryId }.map { (topId, members) ->
+            val hasSubcategories = categories.values.any { it.parentId == topId }
             val shown = if (members.size > 1) members.filterNot { it.categoryId == topId && it.isEmpty() } else members
             val sorted = shown.sortedWith(compareBy<EnvelopeUi> { it.categoryId != topId }.thenBy { it.name.lowercase() })
-            EnvelopeGroupUi(topId, categories[topId]?.displayName().orEmpty(), sorted, hasSubcategories = members.any { it.categoryId != topId })
+            val currency = members.first().allocated.total.currency
+            val children = members.filter { it.role == EnvelopeRole.Child }
+            val top = members.firstOrNull { it.categoryId == topId }
+            EnvelopeGroupUi(
+                categoryId = topId,
+                name = categories[topId]?.displayName().orEmpty(),
+                envelopes = sorted,
+                hasSubcategories = hasSubcategories,
+                visual = top?.visual ?: categories[topId]?.let { categoryVisualOf(it, categories) } ?: members.first().visual,
+                available = members.mapNotNull { it.available?.total }.takeIf { members.all { m -> m.available != null } }?.sum(currency),
+                allocated = members.map { it.allocated.total }.sum(currency),
+                spent = -members.flatMap { it.activity.lines }.map { it.amount }.filter { it.amountMinor < 0 }.sum(currency),
+                coveredTotal = children.flatMap { it.covered?.lines.orEmpty() }
+                    .filterIsInstance<BreakdownLine.CoveredFromGroupLine>().map { it.amount }.sum(currency),
+                uncovered = children.filter { (it.available?.total?.amountMinor ?: 0L) < 0 },
+                uncoveredTotal = Money(children.sumOf { maxOf(0L, -(it.available?.total?.amountMinor ?: 0L)) }, currency),
+            )
         }
         return groups.sortedWith(
             compareBy<EnvelopeGroupUi> { it.categoryId == CategoryId.UNCATEGORIZED }.thenBy { it.name.lowercase() },

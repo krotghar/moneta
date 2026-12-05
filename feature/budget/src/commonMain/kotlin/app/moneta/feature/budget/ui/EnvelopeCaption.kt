@@ -4,6 +4,8 @@ import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
+import app.moneta.feature.budget.state.EnvelopeGroupUi
+import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeUi
 
 /**
@@ -16,7 +18,10 @@ internal fun envelopeCaptionVariants(envelope: EnvelopeUi): List<String> {
     val carry = envelope.carryover?.total
     val allocated = envelope.allocated.total
     val prefix = if (envelope.archived) "в архиве · " else ""
-    val variants = if (spent.isZero && carry != null && carry.amountMinor > 0) {
+    val gave = envelope.covered?.total?.takeIf { envelope.role == EnvelopeRole.Pool && it.amountMinor < 0 }
+    val variants = if (gave != null) {
+        listOf("покрыл перерасход · ${formatAmount(-gave, AmountSign.None, wholeUnits = true)}")
+    } else if (spent.isZero && carry != null && carry.amountMinor > 0) {
         val head = "перенос ${formatAmount(carry, AmountSign.None, wholeUnits = true)}"
         listOf("$head + ${formatAmount(allocated, AmountSign.Auto, wholeUnits = true)}", head)
     } else {
@@ -24,4 +29,10 @@ internal fun envelopeCaptionVariants(envelope: EnvelopeUi): List<String> {
         listOf("$head из ${formatAmount(allocated, AmountSign.Auto, wholeUnits = true)}", head)
     }
     return variants.map { prefix + it }
+}
+
+/** Caption of a group row: «расход 10 500 из 14 000», then «расход 10 500». */
+internal fun groupCaptionVariants(group: EnvelopeGroupUi): List<String> {
+    val head = "расход ${formatAmount(group.spent, AmountSign.None, wholeUnits = true)}"
+    return listOf("$head из ${formatAmount(group.allocated, AmountSign.Auto, wholeUnits = true)}", head)
 }

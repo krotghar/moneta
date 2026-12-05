@@ -1,7 +1,9 @@
 package app.moneta.feature.budget.state
 
+import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.budget.BudgetSnapshot
+import app.moneta.core.designsystem.component.TreeLine
 import app.moneta.core.designsystem.format.roundToWholeUnits
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
@@ -31,14 +33,19 @@ internal object AllocateUiMapper {
         val kept = pinned + drafts.keys
         val items = budget.groups.flatMap { group ->
             // An archived envelope without money is not shown, unless it is under the focus or has a draft.
-            val shown = group.envelopes.filter { !it.isHiddenArchived() || it.categoryId in kept }
-            // The parent's empty envelope is hidden from the list, but not under the focus or with a draft.
-            val hidden = budget.envelopes.firstOrNull { it.categoryId == group.categoryId }
-                ?.takeIf { group.hasSubcategories && it.categoryId in kept && shown.none { visible -> visible.categoryId == it.categoryId } }
-            val rows = (listOfNotNull(hidden) + shown).map { envelope ->
+            val children = group.envelopes.filter { it.categoryId != group.categoryId && (!it.isHiddenArchived() || it.categoryId in kept) }
+            val own = budget.envelopes.firstOrNull { it.categoryId == group.categoryId }
+            // The own envelope of a group is always shown, the money is allocated here; but not an archived one without money.
+            val shown = if (group.hasSubcategories) {
+                listOfNotNull(own?.takeIf { !it.isHiddenArchived() || it.categoryId in kept }) + children
+            } else {
+                group.envelopes.filter { !it.isHiddenArchived() || it.categoryId in kept }
+            }
+            val rows = shown.mapIndexed { index, envelope ->
                 val service = envelope.allocated.total
                 val draft = drafts[envelope.categoryId]?.takeIf { it != service }
                 if (draft != null) shift += draft - service
+                val covered = envelope.covered?.total
                 AllocateRow(
                     categoryId = envelope.categoryId,
                     name = envelope.name,
@@ -48,9 +55,33 @@ internal object AllocateUiMapper {
                     lastMonthSpent = spent[envelope.categoryId],
                     pending = draft != null,
                     typed = (draft ?: service) in typed[envelope.categoryId].orEmpty(),
+                    role = envelope.role,
+                    treeLine = if (group.hasSubcategories) {
+                        if (index == shown.lastIndex) TreeLine.Last else TreeLine.Middle
+                    } else {
+                        null
+                    },
+                    covered = covered?.let { if (envelope.role == EnvelopeRole.Pool) -it else it }?.takeIf { it.amountMinor > 0 },
+                    childrenUncovered = if (envelope.role == EnvelopeRole.Pool) {
+                        group.uncoveredTotal.takeIf { !it.isZero }
+                    } else {
+                        null
+                    },
+                    coveredChildren = if (envelope.role == EnvelopeRole.Pool) {
+                        envelope.covered?.lines.orEmpty().filterIsInstance<BreakdownLine.CoveredChildLine>()
+                            .mapNotNull { line -> budget.envelopes.firstOrNull { it.categoryId == line.childId }?.name }
+                    } else {
+                        emptyList()
+                    },
                 )
             }
-            if (rows.isEmpty()) emptyList() else if (group.hasSubcategories) listOf(AllocateGroupHeader(group.categoryId, group.name)) + rows else rows
+            if (rows.isEmpty()) {
+                emptyList()
+            } else if (group.hasSubcategories) {
+                listOf(AllocateGroupHeader(group.categoryId, group.name, group.visual, rows.map { it.allocated }.sum(currency))) + rows
+            } else {
+                rows
+            }
         }
         return AllocateUiState.Ready(
             month = month.month,

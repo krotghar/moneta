@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.BudgetSnapshot
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.common.BudgetTreeNotice
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.repository.AccountRepository
@@ -41,6 +42,7 @@ class BudgetViewModel(
     private val settings: SettingsRepository,
     recurring: RecurringOperationRepository,
     initialMonth: YearMonth,
+    private val treeNotice: BudgetTreeNotice = BudgetTreeNotice.None,
 ) : ViewModel() {
     private val month = MutableStateFlow(initialMonth)
     private val errorChannel = Channel<DomainException>(Channel.BUFFERED)
@@ -56,6 +58,15 @@ class BudgetViewModel(
             BudgetUiMapper.budget(snapshot, categoryList, accountList, operationList, payeeList, ruleList)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), BudgetUiState.Loading)
+
+    /** The one-time notice about the recalculated history: the budget has started and has a group with subcategories (6.9). */
+    val treeNoticeShown: StateFlow<Boolean> = combine(treeNotice.observeSeen(), state) { seen, current ->
+        !seen && current is BudgetUiState.Ready && !current.isBeforeStart && current.groups.any { it.hasSubcategories }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), false)
+
+    fun dismissTreeNotice() {
+        viewModelScope.launch { treeNotice.markSeen() }
+    }
 
     /** Spending of the month before the shown one by envelope, in whole units: «как в <месяце>» of the edit sheet. */
     val lastMonthSpent: StateFlow<Map<CategoryId, Money>> = month.flatMapLatest { selected ->

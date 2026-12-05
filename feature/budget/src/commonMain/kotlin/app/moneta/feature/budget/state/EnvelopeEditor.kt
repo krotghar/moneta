@@ -15,9 +15,21 @@ internal data class EnvelopeEditFigures(
     val refunds: Money,
     val free: Money,
     val lastMonthSpent: Money?,
+    val role: EnvelopeRole = EnvelopeRole.Plain,
+    /** Group coverage as the sheet shows it: plus for a subcategory, minus for the group's own envelope. */
+    val covered: Money = Money.zero(was.currency),
+    /** Subcategory: what is left in the group's own envelope after coverage. */
+    val reserve: Money = Money.zero(was.currency),
+    /** The group's own envelope: the overspending of the subcategories it could not cover. */
+    val childrenUncovered: Money = Money.zero(was.currency),
 ) {
     companion object {
-        fun of(envelope: EnvelopeUi, free: Money, lastMonthSpent: Money?): EnvelopeEditFigures {
+        fun of(
+            envelope: EnvelopeUi,
+            free: Money,
+            lastMonthSpent: Money?,
+            childrenUncovered: Money = Money.zero(free.currency),
+        ): EnvelopeEditFigures {
             val currency = free.currency
             val activity = envelope.activity.lines.map { it.amount }
             return EnvelopeEditFigures(
@@ -28,6 +40,10 @@ internal data class EnvelopeEditFigures(
                 refunds = activity.filter { it.amountMinor > 0 }.sum(currency),
                 free = free,
                 lastMonthSpent = lastMonthSpent,
+                role = envelope.role,
+                covered = envelope.covered?.total ?: Money.zero(currency),
+                reserve = envelope.groupReserve ?: Money.zero(currency),
+                childrenUncovered = childrenUncovered.takeIf { envelope.role == EnvelopeRole.Pool } ?: Money.zero(currency),
             )
         }
     }
@@ -52,7 +68,7 @@ internal sealed interface FreeEffect {
     data class Short(val missing: Money, override val before: Money, override val after: Money) : FreeEffect
 }
 
-internal enum class EditChipKind { CoverOverspending, LastMonth, ReturnRest, CloseFreeMinus, AsWas }
+internal enum class EditChipKind { CoverOverspending, CoverChildren, LastMonth, ReturnRest, CloseFreeMinus, AsWas }
 
 /** A quick amount: [label] for the chip, [value] for the field. */
 internal data class EditChip(val kind: EditChipKind, val label: String, val value: Money)
@@ -72,8 +88,25 @@ internal object EnvelopeEditor {
         }
     }
 
-    fun availableAfter(figures: EnvelopeEditFigures, newMinor: Long): Money =
-        figures.available + Money(newMinor, figures.was.currency) - figures.was
+    /**
+     * What «Доступно» becomes with the typed amount. For a group the cover is approximate: how the queue of
+     * subcategories shifts is not modelled, the exact figure comes after saving.
+     */
+    fun availableAfter(figures: EnvelopeEditFigures, newMinor: Long): Money {
+        val delta = Money(newMinor, figures.was.currency) - figures.was
+        val raw = figures.available - figures.covered + delta
+        return when (figures.role) {
+            EnvelopeRole.Child -> {
+                val cover = minOf(maxOf(0L, -raw.amountMinor), (figures.covered + figures.reserve).amountMinor)
+                raw + Money(cover, raw.currency)
+            }
+            EnvelopeRole.Pool -> {
+                val give = minOf((-figures.covered + figures.childrenUncovered).amountMinor, maxOf(0L, raw.amountMinor))
+                raw - Money(give, raw.currency)
+            }
+            EnvelopeRole.Plain -> raw
+        }
+    }
 
     /**
      * «перенос 180 000 + распределено 20 000 − расход 37 500 + возвраты 1 200»; zero terms are left out, except the
@@ -86,6 +119,12 @@ internal object EnvelopeEditor {
             add("+ распределено ${AllocateEditor.plain(allocated)}")
             if (!figures.spent.isZero) add("− расход ${AllocateEditor.plain(figures.spent)}")
             if (!figures.refunds.isZero) add("+ возвраты ${AllocateEditor.plain(figures.refunds)}")
+            if (figures.role == EnvelopeRole.Child && figures.covered.amountMinor > 0) {
+                add("+ покрыто из общего ${AllocateEditor.plain(figures.covered)}")
+            }
+            if (figures.role == EnvelopeRole.Pool && figures.covered.amountMinor < 0) {
+                add("− покрыл перерасход ${AllocateEditor.plain(-figures.covered)}")
+            }
         }
         return terms.joinToString(" ").removePrefix("+ ")
     }
@@ -99,7 +138,10 @@ internal object EnvelopeEditor {
         val was = figures.was
         val available = figures.available.amountMinor
         val chips = buildList {
-            if (available < 0) {
+            if (figures.role == EnvelopeRole.Pool && figures.childrenUncovered.amountMinor > 0) {
+                val cover = figures.childrenUncovered + Money(maxOf(0L, -available), was.currency)
+                add(EditChip(EditChipKind.CoverChildren, "покрыть перерасход подкатегорий · ${AllocateEditor.plain(cover)}", was + cover))
+            } else if (available < 0) {
                 val cover = Money(-available, was.currency)
                 add(EditChip(EditChipKind.CoverOverspending, "покрыть перерасход · ${AllocateEditor.plain(cover)}", was + cover))
             }
