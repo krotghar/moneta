@@ -170,7 +170,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val pendingEntry by (quickEntries?.pending ?: remember { MutableStateFlow<QuickEntry?>(null) }).collectAsState()
     LaunchedEffect(pendingEntry, stacks.selected) {
         val entry = pendingEntry ?: return@LaunchedEffect
-        // A tab composed for the first time has no graph until the next frame: switch now, open the entry then.
+        // Switch now, open the entry when the effect restarts on «Операции»: the editor opens over the shown feed.
         val onFirstTab = stacks.selected == FIRST_TAB
         stacks.onTabTap(FIRST_TAB)
         if (!onFirstTab) return@LaunchedEffect

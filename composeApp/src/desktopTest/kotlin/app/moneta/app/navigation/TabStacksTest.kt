@@ -343,6 +343,7 @@ class TabStacksTest {
         val expected = restoredTab.routes
 
         // Do
+        restoredTab.setViewModelStore(viewModelStore)
         restoredTab.graph = restoredTab.createGraph(startDestination = OperationsRoute, builder = destinations)
 
         // Check
