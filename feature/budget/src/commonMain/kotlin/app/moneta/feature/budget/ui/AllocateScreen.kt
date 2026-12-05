@@ -331,7 +331,7 @@ private fun AllocateFreeCard(free: Money) {
     }
 }
 
-/** Row of a group: avatar, name with an arrow (opens the breakdown) and the sum allocated in the group; read-only. */
+/** Read-only title of a group whose parent has no row: avatar, name with an arrow (opens the breakdown) and the sum allocated in the group. */
 @Composable
 private fun AllocateGroupTitle(header: AllocateGroupHeader, onClick: () -> Unit) {
     Row(
@@ -436,7 +436,7 @@ private fun AllocateRowItem(
                 Text(
                     withCurrencyGlyphs(AllocateEditor.spentCaption(row, previousMonth)),
                     style = MonetaTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = if (row.role == EnvelopeRole.Child && row.overspending != null) MonetaTheme.extendedColors.budgetOver else colors.onSurfaceVariant,
+                    color = if ((row.role == EnvelopeRole.Child || row.role == EnvelopeRole.Pool) && row.overspending != null) MonetaTheme.extendedColors.budgetOver else colors.onSurfaceVariant,
                     softWrap = false,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

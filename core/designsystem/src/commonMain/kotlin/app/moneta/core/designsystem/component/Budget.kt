@@ -132,7 +132,7 @@ enum class EnvelopeNoteKind {
     /** «перерасход». */
     Overspent,
 
-    /** «перерасход N ֏ покрыт из общего» — the overspending is covered by the group's own envelope. */
+    /** «перерасход N ֏ покрыт родителем» — the overspending is covered by the parent's own money. */
     Covered,
 }
 

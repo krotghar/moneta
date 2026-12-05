@@ -21,6 +21,7 @@ import app.moneta.core.model.repository.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -55,6 +56,8 @@ class AnalyticsService(
     private val today: TodaySource,
     private val computeDispatcher: CoroutineDispatcher,
 ) {
+    private val lastBuilt = MutableStateFlow<Pair<BookSources, AnalyticsBook>?>(null)
+
     fun observeBook(): Flow<AnalyticsState> =
         settings.observeBudgetSettings().distinctUntilChanged().flatMapLatest { budgetSettings ->
             val main = budgetSettings.mainCurrency
@@ -67,7 +70,7 @@ class AnalyticsService(
             .map { list -> list.map { it.currency }.filter { it != main }.toSet() }
             .distinctUntilChanged()
             .flatMapLatest { currencies -> observeRates(currencies, main) }
-        val inputOnDay = combine(
+        val sources = combine(
             accountsFlow,
             categories.observeCategories(includeArchived = true),
             operations.observeOperations(),
@@ -75,27 +78,33 @@ class AnalyticsService(
             recurring.observeRecurringOperations(),
             hidden.observeHidden(),
             ratesFlow,
-        ) { values ->
-            @Suppress("UNCHECKED_CAST")
-            val input = { day: LocalDate ->
-                AnalyticsInput(
-                    mainCurrency = main,
-                    budgetStartMonth = startMonth,
-                    accounts = values[0] as List<Account>,
-                    categories = values[1] as List<Category>,
-                    operations = values[2] as List<Operation>,
-                    allocations = values[3] as List<BudgetAllocation>,
-                    recurringOperations = values[4] as List<RecurringOperation>,
-                    hiddenPatterns = values[5] as Set<RecurringPatternKey>,
-                    rates = RateTable(values[6] as List<ExchangeRate>, main),
-                    today = day,
-                )
-            }
-            input
-        }
-        return combine(inputOnDay, today.observeToday()) { input, day ->
-            AnalyticsState.Ready(AnalyticsBook.build(input(day))) as AnalyticsState
+        ) { values -> values.toList() }
+        return combine(sources, today.observeToday()) { values, day ->
+            AnalyticsState.Ready(bookFor(BookSources(main, startMonth, values, day))) as AnalyticsState
         }.flowOn(computeDispatcher)
+    }
+
+    /** The last built book again when nothing it is built from changed: a new subscription does not rebuild it. */
+    private fun bookFor(sources: BookSources): AnalyticsBook {
+        lastBuilt.value?.let { (builtFrom, book) -> if (builtFrom == sources) return book }
+        val values = sources.values
+        @Suppress("UNCHECKED_CAST")
+        val book = AnalyticsBook.build(
+            AnalyticsInput(
+                mainCurrency = sources.main,
+                budgetStartMonth = sources.startMonth,
+                accounts = values[0] as List<Account>,
+                categories = values[1] as List<Category>,
+                operations = values[2] as List<Operation>,
+                allocations = values[3] as List<BudgetAllocation>,
+                recurringOperations = values[4] as List<RecurringOperation>,
+                hiddenPatterns = values[5] as Set<RecurringPatternKey>,
+                rates = RateTable(values[6] as List<ExchangeRate>, sources.main),
+                today = sources.day,
+            ),
+        )
+        lastBuilt.value = sources to book
+        return book
     }
 
     private fun observeRates(currencies: Set<CurrencyCode>, main: CurrencyCode): Flow<List<ExchangeRate>> {
@@ -113,6 +122,9 @@ class AnalyticsService(
     suspend fun hidePattern(key: RecurringPatternKey) = hidden.hide(key)
 
     suspend fun unhidePattern(key: RecurringPatternKey) = hidden.unhide(key)
+
+    /** What a book is built from, comparable by value (`RateTable` is not). */
+    private data class BookSources(val main: CurrencyCode, val startMonth: YearMonth?, val values: List<Any?>, val day: LocalDate)
 
     private companion object {
         val RATES_FROM = LocalDate(1900, 1, 1)

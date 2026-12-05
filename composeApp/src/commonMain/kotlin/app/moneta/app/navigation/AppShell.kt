@@ -19,6 +19,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -112,7 +114,14 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val stacks = remember(controllers) { TabStacks(controllers, selected) }
     val navigators = remember(controllers) { controllers.map(::NavControllerNavigator) }
     val navigator = navigators[stacks.selected]
-    val screens = stacks.current.currentBackStack.collectAsState().value.screens
+    // Every tab gets its graph and restored stack now, not when its NavHost is first composed: after the activity is
+    // recreated on another tab, «Операции» would have no stack for its first frame, and so no FAB.
+    val viewModelStore = checkNotNull(LocalViewModelStoreOwner.current).viewModelStore
+    controllers.forEachIndexed { index, controller ->
+        controller.ensureGraph(viewModelStore, tabs[index].route) { appDestinations(navigators[index]) }
+    }
+    // Keyed by the tab: unkeyed, the collected state keeps the previous tab's stack for a frame after a switch (FAB blink).
+    val screens = key(stacks.current) { stacks.current.currentBackStack.collectAsState().value }.screens
     val destination = screens.lastOrNull()?.destination
     val showFab = destination?.let { current -> fabRoutes.any { route -> current.hierarchy.any { it.hasRoute(route) } } } == true
     val liftSnackbar = destination?.let { current -> ownFabRoutes.any { route -> current.hierarchy.any { it.hasRoute(route) } } } == true
@@ -161,7 +170,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val pendingEntry by (quickEntries?.pending ?: remember { MutableStateFlow<QuickEntry?>(null) }).collectAsState()
     LaunchedEffect(pendingEntry, stacks.selected) {
         val entry = pendingEntry ?: return@LaunchedEffect
-        // A tab composed for the first time has no graph until the next frame: switch now, open the entry then.
+        // Switch now, open the entry when the effect restarts on «Операции»: the editor opens over the shown feed.
         val onFirstTab = stacks.selected == FIRST_TAB
         stacks.onTabTap(FIRST_TAB)
         if (!onFirstTab) return@LaunchedEffect

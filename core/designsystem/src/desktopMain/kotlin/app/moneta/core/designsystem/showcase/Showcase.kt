@@ -422,12 +422,8 @@ private fun EnvelopeSection() {
         nameTrailing = { MtIcon("expand_less", size = 20.dp, tint = MonetaTheme.colors.onSurfaceVariant) },
     )
     EnvelopeRow(
-        "Общий", "home", CategoryColor.Terracotta, "покрыл перерасход · 1 500 ֏", amd(3_500), onClick = {},
-        treeChild = TreeLine.Middle,
-    )
-    EnvelopeRow(
         "Интернет", "wifi", CategoryColor.Terracotta, "расход 9 500 из 8 000", amd(0), onClick = {},
-        note = EnvelopeNote(EnvelopeNoteKind.Covered, "перерасход 1 500 ֏ покрыт из общего"),
+        note = EnvelopeNote(EnvelopeNoteKind.Covered, "перерасход 1 500 ֏ покрыт родителем"),
         treeChild = TreeLine.Last,
     )
 }

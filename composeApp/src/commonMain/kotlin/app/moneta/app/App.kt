@@ -19,6 +19,7 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.app.navigation.AppShell
 import app.moneta.core.rates.RatesRefresher
 import app.moneta.core.rates.di.ratesModule
+import app.moneta.feature.analytics.state.AnalyticsSession
 import app.moneta.feature.backup.settings.ColorSource
 import app.moneta.feature.backup.settings.ColorSourcePreference
 import app.moneta.feature.backup.settings.ThemeMode
@@ -52,6 +53,8 @@ fun App(
     LaunchedEffect(syncScheduler) { syncScheduler.run() }
     val updates = koinInject<UpdateController>()
     LaunchedEffect(updates) { updates.checkOnStart() }
+    val analytics = koinInject<AnalyticsSession>()
+    LaunchedEffect(analytics) { analytics.prewarm() }
     val themePreference = koinInject<ThemePreference>()
     val themeMode by remember(themePreference) { themePreference.observe() }
         .collectAsState(themePreference.cached())

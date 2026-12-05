@@ -78,23 +78,29 @@ internal object AllocateEditor {
     }
 
     /**
-     * «в октябре потрачено 14 200 ֏»; a group's own envelope tells what it covered, a subcategory — what is covered or not.
+     * «в октябре потрачено 14 200 ֏»; the parent of a group tells the group total and what it covered, a subcategory —
+     * what is covered or not.
      */
     fun spentCaption(row: AllocateRow, previousMonth: YearMonth): String {
         when (row.role) {
             EnvelopeRole.Pool -> {
-                val covered = row.covered
+                val covered = row.covered?.let { formatAmount(it, AmountSign.None, wholeUnits = true) }
+                val total = row.groupTotal?.let { "всего ${formatAmount(it, AmountSign.None, wholeUnits = true)}" }
+                val overspending = row.overspending
                 return when {
-                    covered != null && row.coveredChildren.size == 1 -> "покрыл ${row.coveredChildren.single()} · ${formatAmount(covered, AmountSign.None, wholeUnits = true)}"
-                    covered != null -> "покрыл перерасход · ${formatAmount(covered, AmountSign.None, wholeUnits = true)}"
-                    else -> "покрывает перерасход подкатегорий"
+                    overspending != null -> "перерасход напрямую · ${formatAmount(overspending, AmountSign.None, wholeUnits = true)}"
+                    covered != null && row.coveredChildren.size == 1 ->
+                        listOfNotNull(total, "покрыл ${row.coveredChildren.single()} $covered").joinToString(" · ")
+                    covered != null -> listOfNotNull(total, "покрыл перерасход $covered").joinToString(" · ")
+                    total != null -> total
+                    else -> "свои деньги"
                 }
             }
             EnvelopeRole.Child -> {
                 val uncovered = row.overspending
                 val covered = row.covered
                 if (uncovered != null) return "не покрыто ${formatAmount(uncovered, AmountSign.None, wholeUnits = true)}"
-                if (covered != null) return "покрыто из общего ${formatAmount(covered, AmountSign.None, wholeUnits = true)}"
+                if (covered != null) return "покрыто родителем ${formatAmount(covered, AmountSign.None, wholeUnits = true)}"
             }
             EnvelopeRole.Plain -> Unit
         }

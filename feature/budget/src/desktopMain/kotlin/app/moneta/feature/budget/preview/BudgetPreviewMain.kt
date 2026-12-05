@@ -220,6 +220,17 @@ private fun screensOf(
                 },
             )
         }
+        PreviewScenario.TreeOwnMinus -> {
+            val group = checkNotNull(categories.treeGroup)
+            listOf(
+                screen("budget-tree-own-minus") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+                screen("budget-tree-own-minus-collapsed") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialCollapsed = setOf(group)) },
+                screen("group-sheet-own-minus") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(group)) },
+                screen("allocate-tree-own-minus") { vm ->
+                    BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = group)
+                },
+            )
+        }
         PreviewScenario.TreeNotice -> listOf(
             screen("budget-tree-notice") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
         )

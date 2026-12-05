@@ -36,8 +36,6 @@ data class OperationNote(
 /** Place of an envelope in the tree of 6.9: a category without subcategories, the group's own envelope or a subcategory. */
 enum class EnvelopeRole { Plain, Pool, Child }
 
-internal const val POOL_NAME = "Общий"
-
 /**
  * One envelope row. Before the budget start month (P6) only [allocated] and [activity] are known,
  * so [carryover], [available] and [expected] are null.
@@ -58,7 +56,7 @@ data class EnvelopeUi(
     /** What the category avatar draws: a subcategory follows its parent. */
     val visual: CategoryVisual,
     val role: EnvelopeRole = EnvelopeRole.Plain,
-    /** Name of the parent category for [EnvelopeRole.Pool] and [EnvelopeRole.Child], whose own [name] is «Общий» or theirs. */
+    /** Name of the parent category for [EnvelopeRole.Pool] and [EnvelopeRole.Child]. */
     val groupName: String? = null,
     /** Group coverage (child: plus, own envelope: minus); null before the budget start. */
     val covered: Figure? = null,
@@ -67,7 +65,7 @@ data class EnvelopeUi(
     val expectedNeedsGroup: Boolean = false,
 )
 
-/** A top-level category with its own envelope (if shown) and its subcategories' envelopes. */
+/** A top-level category: its subcategories' envelopes in [envelopes] and the parent's own money in [own]. */
 data class EnvelopeGroupUi(
     val categoryId: CategoryId,
     val name: String,
@@ -87,6 +85,8 @@ data class EnvelopeGroupUi(
     val uncovered: List<EnvelopeUi>,
     /** The sum of [uncovered] minuses, positive. */
     val uncoveredTotal: Money,
+    /** The parent's own money; never among [envelopes] of a group with subcategories. */
+    val own: EnvelopeUi? = null,
 )
 
 /** Reference line under «Свободные»: incomes expected up to the end of the month; never part of the budget (P14). */
@@ -137,7 +137,7 @@ sealed interface BudgetUiState {
         /** Months before the start are reference only: no free money and no actions. */
         val isBeforeStart: Boolean,
         val free: Figure?,
-        /** For the list; the top category's empty envelope is left out here, see [envelopes]. */
+        /** For the list; the parent's own envelope is not in the list, see [EnvelopeGroupUi.own]. */
         val groups: List<EnvelopeGroupUi>,
         /** Every envelope of the month, including those [groups] hides; for choosing and for breakdowns. */
         val envelopes: List<EnvelopeUi>,

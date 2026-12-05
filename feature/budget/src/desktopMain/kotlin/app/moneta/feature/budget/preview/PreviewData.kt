@@ -62,7 +62,7 @@ internal enum class PreviewScenario(val argument: String) {
     /** The data of [Plain] without expected operations, but with recurring rules: the expected ones of December. */
     Recurring("recurring"),
 
-    /** The group «Коммуналка»: «Интернет» overspent by 1 500 ֏ and covered by the group's own envelope. */
+    /** The group «Коммуналка»: «Интернет» overspent by 1 500 ֏ and covered by the parent's own money. */
     Tree("tree"),
 
     /** The group «Коммуналка»: «Интернет» overspent by 6 000 ֏, the own envelope covers 5 000 ֏ and 1 000 ֏ remain. */
@@ -70,9 +70,12 @@ internal enum class PreviewScenario(val argument: String) {
 
     /** The data of [Tree] with the one-time notice about the recalculated history still unseen. */
     TreeNotice("tree-notice"),
+
+    /** The group «Коммуналка»: the parent's own money is 1 500 ֏ below zero (direct spending), the group stays at +2 000 ֏. */
+    TreeOwnMinus("tree-own-minus"),
     ;
 
-    val isTree: Boolean get() = this == Tree || this == TreeShort || this == TreeNotice
+    val isTree: Boolean get() = this == Tree || this == TreeShort || this == TreeNotice || this == TreeOwnMinus
 }
 
 /** The categories the screens of the snapshot open. */
@@ -80,7 +83,7 @@ internal class PreviewCategories(
     val cafe: CategoryId,
     val subscriptions: CategoryId,
     val archivedWithRemainder: CategoryId? = null,
-    /** The group «Коммуналка» (its own envelope «Общий» has the same id) and its subcategory «Интернет». */
+    /** The group «Коммуналка» (the parent's own money has the same id) and its subcategory «Интернет». */
     val treeGroup: CategoryId? = null,
     val treeInternet: CategoryId? = null,
 )
@@ -221,7 +224,13 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
             ),
         )
         expense(LocalDate(2026, 11, 9), card, amd(1_000), intercom)
-        expense(LocalDate(2026, 11, 14), card, amd(if (scenario == PreviewScenario.TreeShort) 14_000 else 9_500), internetChild)
+        val internetSpent = when (scenario) {
+            PreviewScenario.TreeShort -> 14_000L
+            PreviewScenario.TreeOwnMinus -> 5_000L
+            else -> 9_500L
+        }
+        expense(LocalDate(2026, 11, 14), card, amd(internetSpent), internetChild)
+        if (scenario == PreviewScenario.TreeOwnMinus) expense(LocalDate(2026, 11, 20), card, amd(6_500), group)
         treeGroup = group
         treeInternet = internetChild
     }
@@ -261,7 +270,9 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
             income(payday, card, amd(850_000), salary, employer)
         }
         PreviewScenario.Short -> income(payday, card, amd(3_200), cashback)
-        PreviewScenario.None, PreviewScenario.Tree, PreviewScenario.TreeShort, PreviewScenario.TreeNotice -> Unit
+        PreviewScenario.None, PreviewScenario.Tree, PreviewScenario.TreeShort, PreviewScenario.TreeNotice,
+        PreviewScenario.TreeOwnMinus,
+        -> Unit
         PreviewScenario.Recurring -> {
             fun monthly(start: LocalDate) = RecurrenceRule(start, null, PeriodUnit.MONTH, 1)
             // Музыка and Облако wait in December; «Зарплата» is overdue since 15 November and comes again on 15 December.

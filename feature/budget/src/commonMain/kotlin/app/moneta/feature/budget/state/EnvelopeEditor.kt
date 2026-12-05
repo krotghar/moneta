@@ -120,7 +120,7 @@ internal object EnvelopeEditor {
             if (!figures.spent.isZero) add("− расход ${AllocateEditor.plain(figures.spent)}")
             if (!figures.refunds.isZero) add("+ возвраты ${AllocateEditor.plain(figures.refunds)}")
             if (figures.role == EnvelopeRole.Child && figures.covered.amountMinor > 0) {
-                add("+ покрыто из общего ${AllocateEditor.plain(figures.covered)}")
+                add("+ покрыто родителем ${AllocateEditor.plain(figures.covered)}")
             }
             if (figures.role == EnvelopeRole.Pool && figures.covered.amountMinor < 0) {
                 add("− покрыл перерасход ${AllocateEditor.plain(-figures.covered)}")

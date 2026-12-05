@@ -353,7 +353,7 @@ private fun MonthContent(
                     }
                     if (treeNoticeShown) {
                         InfoPlate(
-                            "Перерасход подкатегорий теперь покрывается из общего конверта родителя — «Свободно» могло измениться",
+                            "Перерасход подкатегорий теперь покрывается из денег родительской категории — «Свободно» могло измениться",
                             inset = 0.dp,
                             actionLabel = "Понятно",
                             onAction = onDismissTreeNotice,
@@ -382,8 +382,8 @@ private fun MonthContent(
 private const val QUIET_SECTION_TITLE = "Без движения"
 
 /**
- * Groups of one list section. In the main list a group with subcategories is the parent row (the sum of its own envelope and
- * the subcategories, with the expand button) and, expanded, its rows as a tree; in «Без движения» ([tree] is off) it is a
+ * Groups of one list section. In the main list a group with subcategories is the parent row (the sum of its own money and
+ * the subcategories, with the expand button unless no subcategory is listed) and, expanded, its rows as a tree; in «Без движения» ([tree] is off) it is a
  * plain title. [keyPrefix] keeps keys unique across sections.
  */
 private fun LazyListScope.envelopeSection(
@@ -418,18 +418,20 @@ private fun LazyListScope.envelopeSection(
                     caption = caption,
                     available = available,
                     onClick = { onOpenGroup(group.categoryId) },
-                    note = if (isCollapsed) groupNote(group) else null,
-                    nameTrailing = {
-                        Box(
-                            Modifier.size(40.dp).clip(MtShapes.full).clickable(role = Role.Button) { onToggleGroup(group.categoryId) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            MtIcon(
-                                if (isCollapsed) "expand_more" else "expand_less",
-                                size = 20.dp,
-                                contentDescription = if (isCollapsed) "Показать подкатегории" else "Свернуть подкатегории",
-                                tint = MonetaTheme.colors.onSurfaceVariant,
-                            )
+                    note = groupNote(group, collapsed = isCollapsed),
+                    nameTrailing = if (section.envelopes.isEmpty()) null else {
+                        {
+                            Box(
+                                Modifier.size(40.dp).clip(MtShapes.full).clickable(role = Role.Button) { onToggleGroup(group.categoryId) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                MtIcon(
+                                    if (isCollapsed) "expand_more" else "expand_less",
+                                    size = 20.dp,
+                                    contentDescription = if (isCollapsed) "Показать подкатегории" else "Свернуть подкатегории",
+                                    tint = MonetaTheme.colors.onSurfaceVariant,
+                                )
+                            }
                         }
                     },
                 )
@@ -630,7 +632,7 @@ internal fun envelopeNote(envelope: EnvelopeUi): EnvelopeNote? {
     return when {
         available.amountMinor < 0 && covered != null -> EnvelopeNote(
             EnvelopeNoteKind.Overspent,
-            "перерасход · покрыто из общего ${formatAmount(covered, AmountSign.None)} из ${formatAmount(covered - available, AmountSign.None)}",
+            "перерасход · покрыто родителем ${formatAmount(covered, AmountSign.None)} из ${formatAmount(covered - available, AmountSign.None)}",
         )
         available.amountMinor < 0 -> EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход")
         expected != null && envelope.expectedExceedsAvailable -> EnvelopeNote(
@@ -639,11 +641,11 @@ internal fun envelopeNote(envelope: EnvelopeUi): EnvelopeNote? {
         )
         expected != null && envelope.expectedNeedsGroup -> EnvelopeNote(
             EnvelopeNoteKind.Planned,
-            "ожидается ${formatAmount(expected, AmountSign.None)} — докроет общий",
+            "ожидается ${formatAmount(expected, AmountSign.None)} — докроет родитель",
         )
         covered != null -> EnvelopeNote(
             EnvelopeNoteKind.Covered,
-            "перерасход ${formatAmount(covered, AmountSign.None)} покрыт из общего",
+            "перерасход ${formatAmount(covered, AmountSign.None)} покрыт родителем",
         )
         expected != null && expected.amountMinor > 0 -> EnvelopeNote(
             EnvelopeNoteKind.Planned,
@@ -653,17 +655,22 @@ internal fun envelopeNote(envelope: EnvelopeUi): EnvelopeNote? {
     }
 }
 
-/** Note of a collapsed group row: the own envelope's minus and the uncovered overspending of subcategories, or what was covered. */
-internal fun groupNote(group: EnvelopeGroupUi): EnvelopeNote? {
-    val pool = group.envelopes.firstOrNull { it.role == EnvelopeRole.Pool }
-    val poolMinus = Money(maxOf(0L, -(pool?.available?.total?.amountMinor ?: 0L)), group.allocated.currency)
-    val missing = group.uncoveredTotal + poolMinus
+/**
+ * Note under the parent's row. Expanded: only the parent's own minus («перерасход напрямую»), the subcategories' minuses
+ * show under their own rows. Collapsed: also the uncovered overspending of subcategories, or what the parent covered.
+ */
+internal fun groupNote(group: EnvelopeGroupUi, collapsed: Boolean): EnvelopeNote? {
+    val ownMinus = Money(maxOf(0L, -(group.own?.available?.total?.amountMinor ?: 0L)), group.allocated.currency)
+    val missing = group.uncoveredTotal + ownMinus
+    val direct = EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход напрямую · ${formatAmount(ownMinus, AmountSign.None)}")
+    if (!collapsed) return direct.takeIf { ownMinus.amountMinor > 0 }
     return when {
-        poolMinus.amountMinor == 0L && group.uncovered.size == 1 -> EnvelopeNote(
+        ownMinus.amountMinor > 0 && group.uncovered.isEmpty() -> direct
+        ownMinus.amountMinor == 0L && group.uncovered.size == 1 -> EnvelopeNote(
             EnvelopeNoteKind.Overspent,
-            "${group.uncovered.single().name} в минусе на ${formatAmount(missing, AmountSign.None)}, общий пуст",
+            "${group.uncovered.single().name} в минусе на ${formatAmount(missing, AmountSign.None)}, родителю нечем покрыть",
         )
-        poolMinus.amountMinor == 0L && missing.amountMinor > 0 -> EnvelopeNote(
+        ownMinus.amountMinor == 0L && missing.amountMinor > 0 -> EnvelopeNote(
             EnvelopeNoteKind.Overspent,
             "перерасход подкатегорий · ${formatAmount(missing, AmountSign.None)}",
         )
@@ -673,7 +680,7 @@ internal fun groupNote(group: EnvelopeGroupUi): EnvelopeNote? {
         )
         group.coveredTotal.amountMinor > 0 -> EnvelopeNote(
             EnvelopeNoteKind.Covered,
-            "общий покрыл · ${formatAmount(group.coveredTotal, AmountSign.None)}",
+            "покрыл перерасход · ${formatAmount(group.coveredTotal, AmountSign.None)}",
         )
         else -> null
     }

@@ -94,7 +94,7 @@ internal fun EnvelopeEditSheet(
         ) {
             CategoryAvatar(envelope.visual.icon, envelope.visual.color, size = 32.dp, iconSize = 18.dp)
             Text(
-                (if (envelope.role == EnvelopeRole.Pool) "${envelope.name} · ${envelope.groupName.orEmpty()}" else "${envelope.name} · ${RuDates.nominative(month)}"),
+                (if (envelope.role == EnvelopeRole.Pool) "${envelope.name} · свои деньги" else "${envelope.name} · ${RuDates.nominative(month)}"),
                 style = MonetaTheme.typography.titleMedium,
                 color = colors.onSurface,
                 maxLines = 1,
