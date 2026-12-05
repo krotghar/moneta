@@ -1,31 +1,52 @@
 package app.moneta.server.report
 
 import app.moneta.server.ApiException
+import app.moneta.server.BODY_LIMIT_BYTES
 import app.moneta.server.ServerDeps
 import app.moneta.server.auth.AUTH_RATE_LIMIT
 import app.moneta.server.auth.DeviceAuth
 import app.moneta.server.auth.checkBootstrapSecret
 import app.moneta.server.db.query
+import app.moneta.server.isTooLarge
 import app.moneta.server.db.update
 import app.moneta.server.millis
 import app.moneta.server.ts
 import app.moneta.sync.protocol.api.ApiErrors
 import app.moneta.sync.protocol.api.ReportLoginApproveRequest
+import app.moneta.sync.protocol.api.SyncJson
 import app.moneta.sync.protocol.api.SyncPaths
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.ContentDisposition
+import io.ktor.http.HttpHeaders
+import io.ktor.http.cio.MultipartEvent
+import io.ktor.http.cio.parseMultipart
+import io.ktor.server.http.content.LocalPathContent
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
+import io.ktor.server.request.contentType
 import io.ktor.server.request.receive
+import io.ktor.server.request.contentLength
+import io.ktor.server.request.header
+import io.ktor.server.request.receiveChannel
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readAvailable
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.Base64
+import kotlin.coroutines.cancellation.CancellationException
 
 val REPORT_RATE_LIMIT = RateLimitName("reports")
 val REPORT_READ_RATE_LIMIT = RateLimitName("reports-read")
@@ -33,6 +54,7 @@ val REPORT_READ_RATE_LIMIT = RateLimitName("reports-read")
 object ReportPaths {
     const val REPORTS = "/v1/reports"
     const val SCREENSHOT = "/v1/reports/{id}/screenshots/{n}"
+    const val VIDEO = "/v1/reports/{id}/videos/{n}"
     const val REPORT = "/v1/reports/{id}"
     const val WHOAMI = "/v1/reports/link/whoami"
     const val LOGIN = "/v1/reports/login"
@@ -44,6 +66,7 @@ object ReportPaths {
 
 object ReportLimits {
     const val MAX_SCREENSHOTS = 3
+    const val MAX_VIDEOS = 1
     const val MAX_SCREENSHOT_BYTES = 1_500_000
     const val MAX_TEXT = 5_000
     const val MAX_SHORT_TEXT = 200
@@ -66,6 +89,9 @@ data class CreateReportResponse(val id: Long)
 data class ScreenshotDto(val n: Int, val mime: String, val size: Int)
 
 @Serializable
+data class VideoDto(val n: Int, val mime: String, val size: Long)
+
+@Serializable
 data class ReportDto(
     val id: Long,
     val createdAt: Long,
@@ -74,6 +100,7 @@ data class ReportDto(
     val appVersion: String,
     val reporter: String,
     val screenshots: List<ScreenshotDto>,
+    val videos: List<VideoDto> = emptyList(),
 )
 
 @Serializable
@@ -96,12 +123,16 @@ data class LoginStatusResponse(val status: String, val session: String? = null, 
 
 private class Screenshot(val mime: String, val data: ByteArray)
 
+private class ReceivedVideo(val tmp: Path, val mime: String, val size: Long)
+
+private fun badRequest(message: String) = ApiException(HttpStatusCode.BadRequest, ApiErrors.BAD_REQUEST, message)
+
 /**
  * Форма баг-репорта: приём под личным кодом из `MONETA_REPORT_CODES`, одноразовой ссылкой, которую устройство семьи
  * берёт под своим токеном, или входом на сайт, подтверждённым из приложения (кто сообщил — по коду или «участник
  * (устройство)»); чтение и удаление — под секретом бутстрапа.
  */
-fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess) {
+fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess, videos: ReportVideos) {
     val db = deps.db
     val config = deps.config
 
@@ -111,6 +142,48 @@ fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess)
     fun requireReader(call: ApplicationCall) = checkBootstrapSecret(call, config.bootstrapSecret)
 
     fun tooBusy(): Nothing = throw ApiException(HttpStatusCode.ServiceUnavailable, ApiErrors.RATE_LIMITED)
+
+    suspend fun saveReport(call: ApplicationCall, known: String, request: CreateReportRequest, videoTmp: Path?) {
+        val what = request.what.trim().take(ReportLimits.MAX_TEXT)
+        if (what.isEmpty()) throw badRequest("Empty description")
+        if (request.screenshots.size > ReportLimits.MAX_SCREENSHOTS) throw badRequest("Too many screenshots")
+        val screenshots = request.screenshots.map(::decodeScreenshot)
+        val video = videoTmp?.let { tmp ->
+            val mime = videos.sniff(tmp) ?: throw badRequest("Unsupported video")
+            ReceivedVideo(tmp, mime, Files.size(tmp))
+        }
+        // Ссылка гасится до записи: из одновременных отправок по одной ссылке проходит одна.
+        val linkToken = call.request.headers[ReportPaths.TOKEN_HEADER]
+        val reporter = if (linkToken != null) access.links.take(linkToken) else known
+        if (reporter == null) throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
+        var committed: Long? = null
+        // Запись и перенос файла не прерываются отменой запроса: иначе файл мог бы остаться без строки.
+        val id = try {
+            withContext(NonCancellable) { db.inTx { c ->
+                val id = c.query(
+                    "insert into bug_report (created_at, what, steps, app_version, reporter) values (?, ?, ?, ?, ?) returning id",
+                    ts(deps.clock.millis()),
+                    what,
+                    request.steps.trim().take(ReportLimits.MAX_TEXT),
+                    request.appVersion.trim().take(ReportLimits.MAX_SHORT_TEXT),
+                    reporter,
+                ) { it.getLong(1) }.single()
+                screenshots.forEachIndexed { i, s ->
+                    c.update("insert into bug_report_screenshot (report_id, n, mime, data) values (?, ?, ?, ?)", id, i + 1, s.mime, s.data)
+                }
+                if (video != null) {
+                    c.update("insert into bug_report_video (report_id, n, mime, size) values (?, ?, ?, ?)", id, 1, video.mime, video.size)
+                    videos.commit(video.tmp, id, 1)
+                    committed = id
+                }
+                id
+            } }
+        } catch (e: Throwable) {
+            committed?.let { videos.delete(it, listOf(1)) }
+            throw e
+        }
+        call.respond(HttpStatusCode.Created, CreateReportResponse(id))
+    }
 
     post(SyncPaths.REPORT_LINK) {
         val principal = auth.authenticate(call)
@@ -159,32 +232,16 @@ fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess)
 
         post(ReportPaths.REPORTS) {
             val known = requireReporter(call)
-            val request = call.receive<CreateReportRequest>()
-            val what = request.what.trim().take(ReportLimits.MAX_TEXT)
-            if (what.isEmpty()) throw ApiException(HttpStatusCode.BadRequest, ApiErrors.BAD_REQUEST, "Empty description")
-            if (request.screenshots.size > ReportLimits.MAX_SCREENSHOTS) {
-                throw ApiException(HttpStatusCode.BadRequest, ApiErrors.BAD_REQUEST, "Too many screenshots")
-            }
-            val screenshots = request.screenshots.map(::decodeScreenshot)
-            // Ссылка гасится до записи: из одновременных отправок по одной ссылке проходит одна.
-            val linkToken = call.request.headers[ReportPaths.TOKEN_HEADER]
-            val reporter = if (linkToken != null) access.links.take(linkToken) else known
-            if (reporter == null) throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
-            val id = db.inTx { c ->
-                val id = c.query(
-                    "insert into bug_report (created_at, what, steps, app_version, reporter) values (?, ?, ?, ?, ?) returning id",
-                    ts(deps.clock.millis()),
-                    what,
-                    request.steps.trim().take(ReportLimits.MAX_TEXT),
-                    request.appVersion.trim().take(ReportLimits.MAX_SHORT_TEXT),
-                    reporter,
-                ) { it.getLong(1) }.single()
-                screenshots.forEachIndexed { i, s ->
-                    c.update("insert into bug_report_screenshot (report_id, n, mime, data) values (?, ?, ?, ?)", id, i + 1, s.mime, s.data)
+            if (call.request.contentType().match(ContentType.MultiPart.FormData)) {
+                val (request, tmp) = receiveMultipartReport(call, videos, config.reportVideoMaxBytes + BODY_LIMIT_BYTES)
+                try {
+                    saveReport(call, known, request, tmp)
+                } finally {
+                    tmp?.let(Files::deleteIfExists)
                 }
-                id
+            } else {
+                saveReport(call, known, call.receive<CreateReportRequest>(), null)
             }
-            call.respond(HttpStatusCode.Created, CreateReportResponse(id))
         }
     }
 
@@ -210,7 +267,12 @@ fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess)
                     rows.first().id, rows.last().id,
                 ) { it.getLong(1) to ScreenshotDto(it.getInt(2), it.getString(3), it.getInt(4)) }
                     .groupBy({ it.first }, { it.second })
-                rows.map { it.copy(screenshots = shots[it.id].orEmpty()) }
+                val clips = c.query(
+                    "select report_id, n, mime, size from bug_report_video where report_id between ? and ? order by report_id, n",
+                    rows.first().id, rows.last().id,
+                ) { it.getLong(1) to VideoDto(it.getInt(2), it.getString(3), it.getLong(4)) }
+                    .groupBy({ it.first }, { it.second })
+                rows.map { it.copy(screenshots = shots[it.id].orEmpty(), videos = clips[it.id].orEmpty()) }
             }
             call.respond(ReportsResponse(reports))
         }
@@ -231,11 +293,29 @@ fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess)
             call.respondBytes(shot.data, ContentType.parse(shot.mime))
         }
 
+        get(ReportPaths.VIDEO) {
+            requireReader(call)
+            val id = call.parameters["id"]?.toLongOrNull()
+            val n = call.parameters["n"]?.toIntOrNull()
+            val mime = if (id == null || n == null) {
+                null
+            } else {
+                db.inTx { c -> c.query("select mime from bug_report_video where report_id = ? and n = ?", id, n) { it.getString(1) }.singleOrNull() }
+            }
+            val file = if (id != null && n != null && mime != null) videos.file(id, n).takeIf(Files::exists) else null
+            if (file == null || mime == null) throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
+            call.respond(LocalPathContent(file, ContentType.parse(mime)))
+        }
+
         delete(ReportPaths.REPORT) {
             requireReader(call)
             val id = call.parameters["id"]?.toLongOrNull() ?: throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
-            val deleted = db.inTx { c -> c.update("delete from bug_report where id = ?", id) }
+            val (deleted, clips) = db.inTx { c ->
+                val clips = c.query("select n from bug_report_video where report_id = ?", id) { it.getInt(1) }
+                c.update("delete from bug_report where id = ?", id) to clips
+            }
             if (deleted == 0) throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
+            videos.delete(id, clips)
             call.respond(HttpStatusCode.NoContent)
         }
     }
@@ -266,4 +346,91 @@ private fun imageMime(data: ByteArray): String? {
         at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50) -> "image/webp"
         else -> null
     }
+}
+
+/**
+ * Разбирает multipart-отчёт сами, по заголовкам частей, чтобы ни одна часть не буферизовалась целиком в памяти
+ * (`receiveMultipart` читает текстовые части без filename до [partLimit]): `report` — до [BODY_LIMIT_BYTES], `video` —
+ * потоком во временный файл, остальные части — отказ. [partLimit] — предел парсера на тело любой части.
+ */
+private suspend fun receiveMultipartReport(call: ApplicationCall, videos: ReportVideos, partLimit: Long): Pair<CreateReportRequest, Path?> {
+    var request: CreateReportRequest? = null
+    var video: Path? = null
+    var videoCount = 0
+    // Наша ошибка, брошенная первой: после неё продюсер парсера может упасть от отмены, и наружу ушла бы уже его ошибка.
+    var ours: Exception? = null
+    try {
+        coroutineScope {
+            val events = parseMultipart(
+                call.receiveChannel(), call.request.header(HttpHeaders.ContentType).orEmpty(), call.request.contentLength(), partLimit,
+            )
+            try {
+                for (event in events) {
+                    if (event !is MultipartEvent.MultipartPart) {
+                        event.release()
+                        continue
+                    }
+                    try {
+                        // Тело части дочитывается до конца ниже; release() не зовём: он сливает тело блокирующим вызовом на Netty-потоке.
+                        val headers = event.headers.await()
+                        val name = headers[HttpHeaders.ContentDisposition]?.toString()?.let { ContentDisposition.parse(it).name }
+                        val type = headers[HttpHeaders.ContentType]?.toString()?.let { ContentType.parse(it) }
+                        headers.release()
+                        when (name) {
+                            "report" -> {
+                                if (request != null) throw badRequest("Duplicate report")
+                                val text = readBounded(event.body, BODY_LIMIT_BYTES)
+                                request = try {
+                                    SyncJson.decodeFromString<CreateReportRequest>(text)
+                                } catch (e: SerializationException) {
+                                    throw badRequest("Invalid report")
+                                }
+                            }
+                            "video" -> {
+                                if (videoCount >= ReportLimits.MAX_VIDEOS) throw badRequest("Too many videos")
+                                videoCount++
+                                video = videos.receive(type, event.body)
+                            }
+                            else -> throw badRequest("Unexpected part")
+                        }
+                    } catch (e: Exception) {
+                        if (e is ApiException || e is VideoStorageException) ours = e
+                        throw e
+                    }
+                }
+            } finally {
+                events.cancel()
+            }
+        }
+    } catch (e: CancellationException) {
+        video?.let(Files::deleteIfExists)
+        ours?.let { throw it }
+        throw e
+    } catch (e: Throwable) {
+        video?.let(Files::deleteIfExists)
+        ours?.let { throw it }
+        when {
+            e is ApiException || e is VideoStorageException -> throw e
+            e.isTooLarge() -> throw ApiException(HttpStatusCode.PayloadTooLarge, ApiErrors.BATCH_TOO_LARGE)
+            else -> throw badRequest("Invalid multipart body")
+        }
+    }
+    val parsed = request
+    if (parsed == null) {
+        video?.let(Files::deleteIfExists)
+        throw badRequest("Missing report")
+    }
+    return parsed to video
+}
+
+private suspend fun readBounded(channel: ByteReadChannel, maxBytes: Long): String {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    while (true) {
+        val read = channel.readAvailable(buffer)
+        if (read < 0) break
+        if (out.size() + read > maxBytes) throw ApiException(HttpStatusCode.PayloadTooLarge, ApiErrors.BATCH_TOO_LARGE, "Report too large")
+        out.write(buffer, 0, read)
+    }
+    return out.toString(Charsets.UTF_8)
 }

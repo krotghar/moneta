@@ -40,6 +40,17 @@ object TestDatabase {
     }
 }
 
+/** Временные каталоги файлов отчётов: свой на каждую фикстуру, все удаляются при выходе JVM. */
+object TestFiles {
+    private val root: java.nio.file.Path by lazy {
+        java.nio.file.Files.createTempDirectory("moneta-report-files").also { dir ->
+            Runtime.getRuntime().addShutdownHook(Thread { dir.toFile().deleteRecursively() })
+        }
+    }
+
+    fun newDir(): java.nio.file.Path = java.nio.file.Files.createTempDirectory(root, "case")
+}
+
 class TestClock(var millis: Long = 1_900_000_000_000L) : Clock {
     override fun now(): Instant = Instant.fromEpochMilliseconds(millis)
 }
@@ -53,7 +64,9 @@ class ServerFixture(
     val reportCode: String? = UUID.randomUUID().toString(),
     val reporterName: String = "Мама",
     reportFailedAttemptsPerHour: Int = 1_000,
+    reportVideoMaxBytes: Long = 50L * 1024 * 1024,
 ) {
+    val filesDir: java.nio.file.Path = TestFiles.newDir()
     val clock = TestClock()
     val db = Db(TestDatabase.create())
     val config = ServerConfig(
@@ -65,6 +78,8 @@ class ServerFixture(
         authRateLimitPerMinute = rateLimitPerMinute,
         reportCodes = reportCode?.let { mapOf(reporterName to it) }.orEmpty(),
         reportFailedAttemptsPerHour = reportFailedAttemptsPerHour,
+        reportFilesDir = filesDir.toString(),
+        reportVideoMaxBytes = reportVideoMaxBytes,
     )
     val deps = ServerDeps(db, clock, config, rates, TokenGenerator(java.util.Random(1)))
 }

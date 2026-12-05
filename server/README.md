@@ -223,8 +223,14 @@ scripts/publish-android.sh --dry-run changes.txt  # только собрать 
   `MONETA_BOOTSTRAP_SECRET`, 90 дней, продлевается через whoami; запросы на вход — в памяти, 10 минут). Отзыв устройства
   гасит и его вход на сайте; смена секрета бутстрапа гасит все входы. Подтверждения ссылкой нет нарочно — иначе вход,
   начатый кем угодно, подтверждался бы одним нажатием.
-- `GET /v1/reports?since=N` (по 100 штук), `GET /v1/reports/{id}/screenshots/{n}`, `DELETE /v1/reports/{id}` — под
-  `X-Bootstrap-Secret`.
+- Видео: тот же `POST /v1/reports` с `Content-Type: multipart/form-data` — поле `report` (JSON той же схемы, файловая часть `application/json`, не больше 8 МиБ, больше — 413) и поле
+  `video` (файл, одно). До 50 МБ, размер считается по факту потока, а не по заголовку; тип `video/*` и сигнатура
+  (mp4/mov/webm/3gp). Тело принимается потоком, ссылка из приложения гасится только после принятого видео. Файлы лежат
+  на томе `report_files` (`MONETA_REPORT_FILES_DIR`, в compose `/var/lib/moneta/reports`), в базе — метаданные
+  (`bug_report_video`); в `pg_dump`-бэкап видео не попадают, и это нарочно. Старые клиенты (JSON без видео) работают как
+  раньше.
+- `GET /v1/reports?since=N` (по 100 штук), `GET /v1/reports/{id}/screenshots/{n}`, `GET /v1/reports/{id}/videos/{n}`,
+  `DELETE /v1/reports/{id}` (удаляет и файл видео) — под `X-Bootstrap-Secret`.
 - `MONETA_REPORT_CODES` пуст — отправить можно только по ссылке из приложения. Новый член семьи без приложения —
   дописать код и `docker compose up -d server`.
 
@@ -241,6 +247,10 @@ scripts/publish-android.sh --dry-run changes.txt  # только собрать 
 3. `mkdir -p ~/moneta/issue`, обновить `Caddyfile` и `compose.yaml`, пересобрать сервер (`./gradlew :server:installDist`,
    `rsync`), `docker compose up -d --build`.
 4. Залить страницу — `web/issue/README.md`.
+
+Обновление с поддержкой видео: сервер выкатывать до формы. После обновления `Caddyfile`, `compose.yaml` и `Dockerfile` —
+`docker compose up -d --build` (том `report_files` создастся сам); Caddyfile применяется перезапуском caddy
+(`docker compose restart caddy`).
 
 ### Как забирать отчёты
 
