@@ -57,6 +57,9 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
   position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 50%;
   border: 0; background: rgba(0,0,0,.6); color: #fff; font-size: 18px; line-height: 28px; cursor: pointer; padding: 0;
 }
+.shot video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.clip { flex: 1; min-width: 0; align-self: center; font-size: 14px; }
+.clip .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add {
   width: 88px; height: 88px; border-radius: 12px; border: 1.5px dashed var(--outline-variant);
   display: flex; align-items: center; justify-content: center; color: var(--primary); cursor: pointer;
@@ -120,6 +123,15 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
         </label>
       </div>
     </div>
+    <div class="field">
+      <span class="label">Видео <span class="hint">Запись экрана, одна, до 50 МБ</span></span>
+      <div class="shots" id="videoBox">
+        <label class="add" id="videoAdd" aria-label="Добавить видео">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          <input type="file" id="videoFile" accept="video/*">
+        </label>
+      </div>
+    </div>
     <div class="field" id="codeField" hidden>
       <label for="code">Код доступа <span class="hint">Ваш личный код — его прислали вместе со ссылкой. Нужен один раз</span></label>
       <input type="text" id="code" name="code" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -147,7 +159,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
 </main>
 <script>
 (function () {
-  var MAX_SHOTS = 3, MAX_SIDE = 1600, MAX_BYTES = 1000000;
+  var MAX_SHOTS = 3, MAX_SIDE = 1600, MAX_BYTES = 1000000, MAX_VIDEO_BYTES = 50 * 1024 * 1024;
   var form = document.getElementById("form");
   var shotsBox = document.getElementById("shots");
   var addLabel = document.getElementById("add");
@@ -155,6 +167,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
   var errorBox = document.getElementById("error");
   var submit = document.getElementById("submit");
   var shots = [];
+  var video = null;
   var pending = 0;
 
   function el(id) { return document.getElementById(id); }
@@ -343,6 +356,65 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
     });
   }
 
+  function formatSize(bytes) { return (bytes / 1048576).toFixed(1).replace(".", ",") + " МБ"; }
+  function formatDuration(sec) {
+    var total = Math.round(sec);
+    var s = total % 60;
+    return Math.floor(total / 60) + ":" + (s < 10 ? "0" : "") + s;
+  }
+
+  function renderVideo() {
+    var box = el("videoBox");
+    Array.prototype.slice.call(box.querySelectorAll(".shot, .clip")).forEach(function (n) { n.remove(); });
+    el("videoAdd").hidden = !!video;
+    if (!video) return;
+    var current = video;
+    var tile = document.createElement("div");
+    tile.className = "shot";
+    var player = document.createElement("video");
+    player.muted = true; player.setAttribute("playsinline", ""); player.preload = "metadata";
+    player.addEventListener("loadedmetadata", function () {
+      if (video !== current || !isFinite(player.duration)) return;
+      current.duration = player.duration;
+      info.textContent = details(current);
+    });
+    player.src = current.url;
+    var del = document.createElement("button");
+    del.type = "button"; del.textContent = "×"; del.setAttribute("aria-label", "Убрать видео");
+    del.onclick = function () { clearVideo(); renderVideo(); };
+    tile.appendChild(player); tile.appendChild(del);
+    var caption = document.createElement("div");
+    caption.className = "clip";
+    var name = document.createElement("span");
+    name.className = "name"; name.textContent = current.file.name;
+    var info = document.createElement("span");
+    info.className = "hint";
+    function details(v) { return (v.duration ? formatDuration(v.duration) + " · " : "") + formatSize(v.file.size); }
+    info.textContent = details(current);
+    caption.appendChild(name); caption.appendChild(info);
+    box.insertBefore(tile, el("videoAdd")); box.insertBefore(caption, el("videoAdd"));
+  }
+
+  function clearVideo() {
+    if (video) URL.revokeObjectURL(video.url);
+    video = null;
+  }
+
+  el("videoFile").addEventListener("change", function () {
+    var file = el("videoFile").files && el("videoFile").files[0];
+    el("videoFile").value = "";
+    showError("");
+    if (!file) return;
+    if (!file.type || file.type.indexOf("video/") !== 0) { showError("Формат не поддерживается — выберите запись экрана (mp4, mov, webm)."); return; }
+    if (file.size > MAX_VIDEO_BYTES) {
+      showError("Видео больше 50 МБ (" + formatSize(file.size) + "). Обрежьте запись или снимите покороче.");
+      return;
+    }
+    clearVideo();
+    video = { file: file, url: URL.createObjectURL(file), duration: 0 };
+    renderVideo();
+  });
+
   filesInput.addEventListener("change", function () {
     var files = Array.prototype.slice.call(filesInput.files || []).slice(0, MAX_SHOTS - shots.length);
     filesInput.value = "";
@@ -360,6 +432,23 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
     }, Promise.resolve());
   });
 
+  // Один разбор ответа для обеих отправок (JSON и multipart с видео): успех — тело, иначе исключение с текстом ошибки.
+  function handleResponse(res, used, withVideo) {
+    if (res.status >= 200 && res.status < 300) return res.json;
+    if (res.status === 403) {
+      if (used === "link") { dropLink(); whoami(); throw { userMessage: LINK_EXPIRED }; }
+      if (used === "session") { dropSession(); throw { userMessage: SESSION_EXPIRED }; }
+      store("code", ""); savedCode = ""; renderAuth();
+      throw { userMessage: "Код доступа не подошёл — проверьте его." };
+    }
+    if (withVideo && res.status === 400) throw { userMessage: "Сервер не принял видео — это должна быть запись экрана (mp4, mov, webm). Уберите видео или выберите другое." };
+    var messages = {
+      413: withVideo ? "Видео слишком большое — до 50 МБ." : "Скриншоты слишком большие — уберите один и попробуйте снова.",
+      429: used === "code" ? "Слишком много попыток с неверным кодом. Попробуйте через час." : "Слишком много попыток. Попробуйте через час."
+    };
+    throw { userMessage: messages[res.status] || "Не получилось отправить (" + res.status + "). Попробуйте ещё раз." };
+  }
+
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     showError("");
@@ -367,7 +456,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
     if (!what) { showError("Опишите, что случилось."); el("what").focus(); return; }
     var used = mode();
     var code = "";
-    var headers = { "Content-Type": "application/json" };
+    var headers = {};
     if (used === "link") {
       headers["X-Report-Token"] = link;
     } else if (used === "session") {
@@ -383,33 +472,45 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
     }
     store("appVersion", el("appVersion").value);
     submit.disabled = true; submit.textContent = "Отправляем…";
+    var sentVideo = video;
     Promise.all(shots.map(function (s) { return base64(s.blob); }))
       .then(function (encoded) {
-        return fetch("v1/reports", {
-          method: "POST",
-          headers: headers,
-          body: JSON.stringify({
-            what: what,
-            steps: el("steps").value,
-            appVersion: el("appVersion").value,
-            screenshots: encoded
-          })
+        var payload = JSON.stringify({
+          what: what,
+          steps: el("steps").value,
+          appVersion: el("appVersion").value,
+          screenshots: encoded
+        });
+        if (!sentVideo) {
+          headers["Content-Type"] = "application/json";
+          return fetch("v1/reports", { method: "POST", headers: headers, body: payload }).then(function (r) {
+            return r.json().catch(function () { return null; }).then(function (j) { return { status: r.status, json: j }; });
+          });
+        }
+        // Файл браузер читает с диска сам, в памяти страницы он не лежит; Content-Type с границей ставит браузер.
+        var data = new FormData();
+        data.append("report", new Blob([payload], { type: "application/json" }), "report.json");
+        data.append("video", sentVideo.file, sentVideo.file.name);
+        return new Promise(function (resolve, reject) {
+          var xhr = new XMLHttpRequest();
+          xhr.open("POST", "v1/reports");
+          Object.keys(headers).forEach(function (k) { xhr.setRequestHeader(k, headers[k]); });
+          xhr.upload.onprogress = function (ev) {
+            if (ev.lengthComputable) submit.textContent = "Отправляем… " + Math.floor(ev.loaded * 100 / ev.total) + "%";
+          };
+          xhr.onload = function () {
+            var j = null;
+            try { j = JSON.parse(xhr.responseText); } catch (e) {}
+            resolve({ status: xhr.status, json: j });
+          };
+          var failed = function () {
+            reject({ userMessage: "Не получилось отправить видео — проверьте интернет и попробуйте ещё раз." });
+          };
+          xhr.onerror = failed; xhr.onabort = failed;
+          xhr.send(data);
         });
       })
-      .then(function (r) {
-        if (r.ok) return r.json();
-        if (r.status === 403) {
-          if (used === "link") { dropLink(); whoami(); throw { userMessage: LINK_EXPIRED }; }
-          if (used === "session") { dropSession(); throw { userMessage: SESSION_EXPIRED }; }
-          store("code", ""); savedCode = ""; renderAuth();
-          throw { userMessage: "Код доступа не подошёл — проверьте его." };
-        }
-        var messages = {
-          413: "Скриншоты слишком большие — уберите один и попробуйте снова.",
-          429: used === "code" ? "Слишком много попыток с неверным кодом. Попробуйте через час." : "Слишком много попыток. Попробуйте через час."
-        };
-        throw { userMessage: messages[r.status] || "Не получилось отправить (" + r.status + "). Попробуйте ещё раз." };
-      })
+      .then(function (res) { return handleResponse(res, used, !!sentVideo); })
       .then(function (j) {
         if (used === "link") {
           dropLink();
@@ -431,6 +532,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary);
     el("what").value = ""; el("steps").value = "";
     shots.forEach(function (s) { URL.revokeObjectURL(s.url); });
     shots = []; render();
+    clearVideo(); renderVideo();
     el("done").hidden = true; form.hidden = false;
     el("what").focus();
   });

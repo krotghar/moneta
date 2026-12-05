@@ -10,6 +10,8 @@ import app.moneta.server.auth.secretMatches
 import app.moneta.server.report.REPORT_READ_RATE_LIMIT
 import app.moneta.server.report.REPORT_RATE_LIMIT
 import app.moneta.server.report.ReportAccess
+import app.moneta.server.report.ReportPaths
+import app.moneta.server.report.ReportVideos
 import app.moneta.server.report.reportRoutes
 import app.moneta.server.sync.SyncService
 import app.moneta.server.sync.syncRoutes
@@ -39,19 +41,22 @@ import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders
 import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.ratelimit.RateLimit
 import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.request.contentType
+import io.ktor.server.request.path
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.nio.file.Path
 import org.slf4j.LoggerFactory
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 /** Лимит действует и на сжатое тело, и на распакованное. */
-private const val BODY_LIMIT_BYTES = 8L * 1024 * 1024
+internal const val BODY_LIMIT_BYTES = 8L * 1024 * 1024
 
 fun Application.module(deps: ServerDeps) {
     val log = LoggerFactory.getLogger("app.moneta.server")
@@ -59,7 +64,16 @@ fun Application.module(deps: ServerDeps) {
     install(XForwardedHeaders) { useLastProxy() }
     install(ProtocolVersion)
     install(CallLogging)
-    install(RequestBodyLimit) { bodyLimit { BODY_LIMIT_BYTES } }
+    install(RequestBodyLimit) {
+        bodyLimit { call ->
+            // Видео в multipart-отчёте: до своего лимита плюс запас под текст, скриншоты и служебные байты.
+            if (call.request.path() == ReportPaths.REPORTS && call.request.contentType().match(ContentType.MultiPart.FormData)) {
+                deps.config.reportVideoMaxBytes + BODY_LIMIT_BYTES
+            } else {
+                BODY_LIMIT_BYTES
+            }
+        }
+    }
     install(Compression) {
         mode = CompressionConfig.Mode.DecompressRequest
         gzip()
@@ -106,13 +120,14 @@ fun Application.module(deps: ServerDeps) {
     }
 
     val auth = DeviceAuth(deps.db, deps.clock)
+    val reportVideos = ReportVideos(Path.of(deps.config.reportFilesDir), deps.config.reportVideoMaxBytes)
     val ratesRepository = RatesRepository(deps.db)
     routing {
         get(SyncPaths.HEALTH) { call.respondText("""{"status":"ok"}""", ContentType.Application.Json) }
         authRoutes(deps, auth)
         syncRoutes(auth, SyncService(deps.db, deps.clock))
         ratesRoutes(auth, ratesRepository)
-        reportRoutes(deps, auth, reportAccess)
+        reportRoutes(deps, auth, reportAccess, reportVideos)
     }
 
     val sources = deps.rates
@@ -137,8 +152,7 @@ fun Application.module(deps: ServerDeps) {
 
 /** The size guard of a gzip body fires inside the body reader, so the 413 may arrive wrapped in a 400. */
 private suspend fun ApplicationCall.respondBadRequestOrTooLarge(e: Throwable) {
-    val tooLarge = generateSequence(e) { it.cause }.any { it is io.ktor.server.plugins.PayloadTooLargeException }
-    if (tooLarge) respond(HttpStatusCode.PayloadTooLarge, ApiError(ApiErrors.BATCH_TOO_LARGE))
+    if (e.isTooLarge()) respond(HttpStatusCode.PayloadTooLarge, ApiError(ApiErrors.BATCH_TOO_LARGE))
     else respond(HttpStatusCode.BadRequest, ApiError(ApiErrors.BAD_REQUEST))
 }
 

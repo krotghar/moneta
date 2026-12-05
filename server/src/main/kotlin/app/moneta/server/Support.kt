@@ -22,3 +22,7 @@ fun parseUuid(text: String?): UUID? = try {
 } catch (_: IllegalArgumentException) {
     null
 }
+
+/** Лимит тела срабатывает внутри чтения, так что 413 может прийти обёрнутым в другое исключение. */
+internal fun Throwable.isTooLarge(): Boolean =
+    generateSequence(this) { it.cause }.any { it is io.ktor.server.plugins.PayloadTooLargeException }

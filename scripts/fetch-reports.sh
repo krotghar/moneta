@@ -8,7 +8,7 @@
 # Настройки — файл ${MONETA_REPORTS_ENV:-$HOME/.moneta-private/reports.env} (вне git), переменные:
 #   MONETA_REPORTS_URL       — базовый https-адрес сервера синхронизации;
 #   MONETA_BOOTSTRAP_SECRET  — секрет бутстрапа (тот же, что в .env на VPS).
-# Отчёты — в ${MONETA_REPORTS_DIR:-$HOME/.moneta-private/reports}/<N>/: report.json и screenshot-<n>.<ext>;
+# Отчёты — в ${MONETA_REPORTS_DIR:-$HOME/.moneta-private/reports}/<N>/: report.json, screenshot-<n>.<ext> и video-<n>.<ext>;
 # номер последнего забранного — в .last-id там же.
 set -euo pipefail
 
@@ -93,6 +93,26 @@ while :; do
             [[ "$ext" == "jpeg" ]] && ext="jpg"
             api -o "$dir/screenshot-$n.$ext" "$BASE_URL/v1/reports/$id/screenshots/$n"
         done < <(jq -r '.screenshots[] | "\(.n) \(.mime)"' <<<"$report")
+        while read -r n mime; do
+            [[ -n "$n" ]] || continue
+            case "$mime" in
+                video/mp4) ext="mp4" ;;
+                video/quicktime) ext="mov" ;;
+                video/webm) ext="webm" ;;
+                video/3gpp) ext="3gp" ;;
+                *) ext="bin" ;;
+            esac
+            # 404 — видео уже нет на сервере: предупреждаем и идём дальше; любой другой сбой — выход до записи .last-id.
+            status="$(curl -sS -H @"$HEADERS" -o "$dir/video-$n.$ext" -w '%{http_code}' "$BASE_URL/v1/reports/$id/videos/$n")"
+            if [[ "$status" == "404" ]]; then
+                rm -f "$dir/video-$n.$ext"
+                echo "Предупреждение: видео $n отчёта №$id не найдено на сервере" >&2
+            elif [[ "$status" != "200" ]]; then
+                rm -f "$dir/video-$n.$ext"
+                echo "Сервер ответил $status на видео $n отчёта №$id" >&2
+                exit 1
+            fi
+        done < <(jq -r '(.videos // [])[] | "\(.n) \(.mime)"' <<<"$report")
         # Управляющие символы из текста отчёта в терминал не пускаем.
         jq -r '
             def clean: gsub("[\u0001-\u001f\u007f-\u009f]"; "");
@@ -100,6 +120,7 @@ while :; do
             + " · \(.reporter | clean)"
             + (if .appVersion == "" then "" else " · \(.appVersion | clean)" end)
             + (if (.screenshots | length) > 0 then " · скриншотов: \(.screenshots | length)" else "" end)
+            + (if ((.videos // []) | length) > 0 then " · видео: \(.videos | length)" else "" end)
             + "\n   " + (.what | split("\n")[0] | clean | if length > 100 then .[0:100] + "…" else . end)
         ' <<<"$report"
         last="$id"
