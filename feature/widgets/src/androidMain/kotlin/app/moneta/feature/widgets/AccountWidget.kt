@@ -148,7 +148,7 @@ internal fun AccountContent(ui: AccountWidgetUi, wide: Boolean, pillHeight: Dp) 
                 }
             }
             Spacer(modifier = GlanceModifier.width(4.dp))
-            Box(modifier = GlanceModifier.width(1.dp).height(pillHeight / 2).background(colors.outline)) {}
+            Box(modifier = GlanceModifier.width(1.dp).height(pillHeight / 2).background(colors.onSurfaceVariant)) {}
             Box(
                 modifier = GlanceModifier.width(52.dp).height(pillHeight).withCorners(pillHeight / 2)
                     .clickable(actionStartActivity(WidgetIntents.newExpense(context, shown?.accountId?.value?.toString())))
@@ -167,7 +167,7 @@ internal fun AccountContent(ui: AccountWidgetUi, wide: Boolean, pillHeight: Dp) 
 }
 
 /** Rounds the ripple of a tap zone: Glance supports it on Android 12+ only. */
-private fun GlanceModifier.withCorners(radius: androidx.compose.ui.unit.Dp): GlanceModifier =
+private fun GlanceModifier.withCorners(radius: Dp): GlanceModifier =
     if (Build.VERSION.SDK_INT >= 31) cornerRadius(radius) else this
 
 /** The drawable of the same glyph «Счета» show for the type. */
