@@ -41,6 +41,7 @@ import app.moneta.core.designsystem.component.EnvelopeGroupHeader
 import app.moneta.core.designsystem.component.EnvelopeNote
 import app.moneta.core.designsystem.component.EnvelopeNoteKind
 import app.moneta.core.designsystem.component.EnvelopeRow
+import app.moneta.core.designsystem.component.TreeLine
 import app.moneta.core.designsystem.component.FieldGroup
 import app.moneta.core.designsystem.component.CalcKeypad
 import app.moneta.core.designsystem.component.Keypad
@@ -68,6 +69,7 @@ import app.moneta.core.designsystem.component.TextInputField
 import app.moneta.core.designsystem.component.ToAssign
 import app.moneta.core.designsystem.component.iconName
 import app.moneta.core.designsystem.theme.CategoryColor
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.TagColor
@@ -415,6 +417,19 @@ private fun EnvelopeSection() {
     )
     EnvelopeRow("Аренда", "key", CategoryColor.Terracotta, "расход 200 000 из 200 000", amd(0), onClick = {})
     EnvelopeRow("Отпуск", "beach_access", CategoryColor.Teal, "перенос 180 000 + 50 000", amd(230_000), onClick = {}, chevron = false)
+    EnvelopeRow(
+        "Коммуналка", "home", CategoryColor.Terracotta, "расход 10 500 из 14 000", amd(4_000), onClick = {},
+        nameTrailing = { MtIcon("expand_less", size = 20.dp, tint = MonetaTheme.colors.onSurfaceVariant) },
+    )
+    EnvelopeRow(
+        "Общий", "home", CategoryColor.Terracotta, "покрыл перерасход · 1 500 ֏", amd(3_500), onClick = {},
+        treeChild = TreeLine.Middle,
+    )
+    EnvelopeRow(
+        "Интернет", "wifi", CategoryColor.Terracotta, "расход 9 500 из 8 000", amd(0), onClick = {},
+        note = EnvelopeNote(EnvelopeNoteKind.Covered, "перерасход 1 500 ֏ покрыт из общего"),
+        treeChild = TreeLine.Last,
+    )
 }
 
 @Composable

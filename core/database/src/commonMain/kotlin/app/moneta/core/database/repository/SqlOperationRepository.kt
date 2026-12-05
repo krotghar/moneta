@@ -14,6 +14,7 @@ import app.moneta.core.database.internal.toUuid
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.IdGenerator
+import app.moneta.core.model.common.shareLatest
 import app.moneta.core.model.operation.NewOperation
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationFilter
@@ -23,6 +24,8 @@ import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.tag.TagId
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -33,26 +36,32 @@ internal class SqlOperationRepository(
     private val writer: RecordWriter,
     private val idGenerator: IdGenerator,
     private val dispatcher: CoroutineDispatcher,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
 ) : OperationRepository {
     private val queries get() = database.operationQueries
 
-    override fun observeOperations(filter: OperationFilter): Flow<List<Operation>> {
-        val rows = queries.selectFiltered(
-            accountId = filter.accountId?.value?.toString(),
-            categoryId = filter.categoryId?.value?.toString(),
-            onlyUncategorized = filter.onlyUncategorized.toDb(),
-            payeeId = filter.payeeId?.value?.toString(),
-            fromDate = filter.from?.toDbDate(),
-            toDate = filter.to?.toDbDate(),
-            kind = filter.kind?.name,
-            tagId = filter.tagId?.value?.toString(),
-        ).asFlow().mapToList(dispatcher)
-        val tags = queries.selectAllTags().asFlow().mapToList(dispatcher)
-        return combine(rows, tags) { operationRows, tagRows ->
-            val tagsByOperation = tagRows.groupBy({ it.operation_id }, { TagId(it.tag_id.toUuid()) })
-            operationRows.map { it.toDomain(tagsByOperation[it.id].orEmpty().toSet()) }
+    private fun query(filter: OperationFilter): Flow<List<Operation>> = queries.selectFiltered(
+        accountId = filter.accountId?.value?.toString(),
+        categoryId = filter.categoryId?.value?.toString(),
+        onlyUncategorized = filter.onlyUncategorized.toDb(),
+        payeeId = filter.payeeId?.value?.toString(),
+        fromDate = filter.from?.toDbDate(),
+        toDate = filter.to?.toDbDate(),
+        kind = filter.kind?.name,
+        tagId = filter.tagId?.value?.toString(),
+    ).asFlow().map { query ->
+        withContext(dispatcher) {
+            val rows = query.executeAsList()
+            val tagsByOperation = queries.selectAllTags().executeAsList()
+                .groupBy({ it.operation_id }, { TagId(it.tag_id.toUuid()) })
+            rows.map { it.toDomain(tagsByOperation[it.id].orEmpty().toSet()) }
         }
     }
+
+    private val all: Flow<List<Operation>> by lazy { query(OperationFilter()).shareLatest(scope) }
+
+    override fun observeOperations(filter: OperationFilter): Flow<List<Operation>> =
+        if (filter == OperationFilter()) all else query(filter)
 
     override fun observeOperation(id: OperationId): Flow<Operation?> {
         val key = id.value.toString()

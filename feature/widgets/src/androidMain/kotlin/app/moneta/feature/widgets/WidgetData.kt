@@ -3,9 +3,6 @@ package app.moneta.feature.widgets
 import android.content.Context
 import app.moneta.core.budget.BudgetHealth
 import app.moneta.core.budget.BudgetService
-import app.moneta.core.budget.PlannerExpectedRecurring
-import app.moneta.core.database.AndroidDatabasePlatform
-import app.moneta.core.database.databaseModule
 import app.moneta.core.model.common.AppCalendar
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.repository.AccountRepository
@@ -23,50 +20,18 @@ import kotlinx.datetime.YearMonth
 import kotlinx.datetime.todayIn
 import org.koin.core.Koin
 import org.koin.core.context.GlobalContext
-import org.koin.dsl.koinApplication
 import kotlin.time.Clock
 
-/**
- * Runs [block] with the Koin graph: the one of the app while it is alive, otherwise (the process was started for a
- * widget, no activity) a private graph over its own database connection, closed right after the read.
- */
-private suspend fun <T> withGraph(context: Context, block: suspend (Koin) -> T): T {
-    val shared = GlobalContext.getOrNull()
-    if (shared != null) return block(shared)
-    val app = koinApplication { modules(databaseModule(AndroidDatabasePlatform(context.applicationContext))) }
-    try {
-        return block(app.koin)
-    } finally {
-        app.close()
-    }
-}
+/** The app graph: started by the `Application` of the process, also when it was started for a widget. */
+private val graph: Koin get() = GlobalContext.get()
 
-/**
- * Runs [block] with the budget service: the one of the app graph while it is alive, otherwise one over the private
- * graph of [withGraph].
- */
-internal suspend fun <T> withBudget(context: Context, block: suspend (BudgetService, TodaySource) -> T): T =
-    withGraph(context) { k ->
-        val today = k.get<TodaySource>()
-        val service = k.getOrNull<BudgetService>() ?: BudgetService(
-            settings = k.get(),
-            accounts = k.get(),
-            categories = k.get(),
-            operations = k.get(),
-            budget = k.get(),
-            rates = k.get(),
-            expectedRecurring = PlannerExpectedRecurring(k.get(), k.get()),
-            recurringPlanner = k.get(),
-            today = today,
-            computeDispatcher = Dispatchers.Default,
-        )
-        block(service, today)
-    }
+private suspend fun <T> withBudget(block: suspend (BudgetService, TodaySource) -> T): T =
+    block(graph.get(), graph.get())
 
 private suspend fun todayOf(today: TodaySource): LocalDate = today.observeToday().first()
 
-internal suspend fun loadPace(context: Context): PaceInput = try {
-    withBudget(context) { service, today ->
+internal suspend fun loadPace(): PaceInput = try {
+    withBudget { service, today ->
         val day = todayOf(today)
         paceInputOf(service.observeMonth(YearMonth(day.year, day.month)).first(), day)
     }
@@ -76,20 +41,18 @@ internal suspend fun loadPace(context: Context): PaceInput = try {
     emptyPace()
 }
 
-internal suspend fun loadFree(context: Context): Pair<BudgetHealth, LocalDate> = try {
-    withBudget(context) { service, today -> service.observeHealth().first() to todayOf(today) }
+internal suspend fun loadFree(): Pair<BudgetHealth, LocalDate> = try {
+    withBudget { service, today -> service.observeHealth().first() to todayOf(today) }
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
     BudgetHealth.NotStarted to currentDay()
 }
 
-internal suspend fun loadAccounts(context: Context): List<AccountLine> = try {
-    withGraph(context) { k ->
-        val day = todayOf(k.get())
-        val repo = k.get<AccountRepository>()
-        accountLinesOf(repo.observeAccounts(includeArchived = false).first(), repo.observeBalances(asOf = day).first())
-    }
+internal suspend fun loadAccounts(): List<AccountLine> = try {
+    val day = todayOf(graph.get())
+    val repo = graph.get<AccountRepository>()
+    accountLinesOf(repo.observeAccounts(includeArchived = false).first(), repo.observeBalances(asOf = day).first())
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
@@ -113,13 +76,11 @@ private val freeCache = StampedCache<Pair<BudgetHealth, LocalDate>>(cacheScope, 
 
 private val accountsCache = StampedCache<List<AccountLine>>(cacheScope, CACHE_TTL_MILLIS, System::currentTimeMillis)
 
-internal suspend fun paceFor(context: Context, stamp: Long): PaceInput = paceCache.get(stamp) { loadPace(context) }
+internal suspend fun paceFor(stamp: Long): PaceInput = paceCache.get(stamp) { loadPace() }
 
-internal suspend fun freeFor(context: Context, stamp: Long): Pair<BudgetHealth, LocalDate> =
-    freeCache.get(stamp) { loadFree(context) }
+internal suspend fun freeFor(stamp: Long): Pair<BudgetHealth, LocalDate> = freeCache.get(stamp) { loadFree() }
 
-internal suspend fun accountsFor(context: Context, stamp: Long): List<AccountLine> =
-    accountsCache.get(stamp) { loadAccounts(context) }
+internal suspend fun accountsFor(stamp: Long): List<AccountLine> = accountsCache.get(stamp) { loadAccounts() }
 
 internal suspend fun stampOf(context: Context, id: GlanceId): Long =
     getAppWidgetState<Preferences>(context, PreferencesGlanceStateDefinition, id)[REFRESH_STAMP] ?: 0L

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Loading skeleton of «Счёт»: the Glance widget background (wallpaper on 12+, Moneta secondaryContainer below). -->
+<resources>
+    <color name="widget_account_loading">#FFCEE9DF</color>
+</resources>

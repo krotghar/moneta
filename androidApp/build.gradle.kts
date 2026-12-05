@@ -58,8 +58,8 @@ android {
         applicationId = "app.moneta"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 15
-        versionName = "0.4.0"
+        versionCode = 16
+        versionName = "0.5.0"
         buildConfigField("String", "DEFAULT_SERVER_URL", "null")
     }
 
@@ -107,6 +107,7 @@ dependencies {
     implementation(project.dependencies.platform(libs.koin.bom))
     implementation(libs.koin.core)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.work.runtime)
 }
 
 // Release допускает только https://; debug — и http:// (эмулятор на хосте). Падаем при сборке release, а не при настройке.

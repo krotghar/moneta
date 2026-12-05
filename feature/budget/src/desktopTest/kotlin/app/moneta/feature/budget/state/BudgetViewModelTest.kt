@@ -191,4 +191,84 @@ class BudgetViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    private fun viewModel(month: YearMonth) =
+        BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, application.koin.get(), month, treeNotice = application.koin.get())
+
+    @Test
+    fun `WHEN budget started and has a group with subcategories and notice not seen EXPECT notice shown`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val parent = categories.create(foodInput)
+        categories.create(CategoryInput(parent, "Cafe", CategoryKind.EXPENSE, false, null, null))
+        val viewModel = viewModel(november)
+        backgroundScope.launch { viewModel.treeNoticeShown.collect {} }
+        val expected = true
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.treeNoticeShown.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN no category has subcategories EXPECT notice not shown`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        categories.create(foodInput)
+        val viewModel = viewModel(november)
+        backgroundScope.launch { viewModel.treeNoticeShown.collect {} }
+        val expected = false
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.treeNoticeShown.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN month is before the start EXPECT notice not shown`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val parent = categories.create(foodInput)
+        categories.create(CategoryInput(parent, "Cafe", CategoryKind.EXPENSE, false, null, null))
+        val viewModel = viewModel(september)
+        backgroundScope.launch { viewModel.treeNoticeShown.collect {} }
+        val expected = false
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.treeNoticeShown.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN notice dismissed EXPECT it is not shown any more`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val parent = categories.create(foodInput)
+        categories.create(CategoryInput(parent, "Cafe", CategoryKind.EXPENSE, false, null, null))
+        val viewModel = viewModel(november)
+        backgroundScope.launch { viewModel.treeNoticeShown.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.dismissTreeNotice()
+        advanceUntilIdle()
+        val actual = viewModel.treeNoticeShown.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

@@ -16,9 +16,13 @@ data class ServerConfig(
     val reportCodes: Map<String, String> = emptyMap(),
     /** Попыток с неверным кодом с одного IP в час; с верным кодом отправки не ограничены. */
     val reportFailedAttemptsPerHour: Int = 10,
+    /** Каталог файлов видео баг-репортов; относительный путь — от рабочего каталога. */
+    val reportFilesDir: String = "report-files",
+    /** Предел одного видео в отчёте. */
+    val reportVideoMaxBytes: Long = 50L * 1024 * 1024,
 ) {
     // Секрет в логи не попадает.
-    override fun toString(): String = "ServerConfig(dbUrl=$dbUrl, dbUser=$dbUser, port=$port, ratesEnabled=$ratesEnabled)"
+    override fun toString(): String = "ServerConfig(dbUrl=$dbUrl, dbUser=$dbUser, port=$port, ratesEnabled=$ratesEnabled, reportFilesDir=$reportFilesDir)"
 
     companion object {
         fun fromEnv(env: Map<String, String> = System.getenv()): ServerConfig {
@@ -39,6 +43,7 @@ data class ServerConfig(
                 authRateLimitPerMinute = number("MONETA_AUTH_RATE_LIMIT_PER_MINUTE", 10).toInt(),
                 reportCodes = parseReportCodes(env["MONETA_REPORT_CODES"].orEmpty()),
                 reportFailedAttemptsPerHour = number("MONETA_REPORT_FAILED_ATTEMPTS_PER_HOUR", 10).toInt(),
+                reportFilesDir = env["MONETA_REPORT_FILES_DIR"]?.takeIf { it.isNotBlank() } ?: "report-files",
             )
         }
     }

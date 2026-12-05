@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.moneta.core.budget.BreakdownLine
+import app.moneta.core.designsystem.component.ButtonVariant
+import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcon
@@ -75,7 +77,14 @@ internal fun BreakdownGroup(title: String, amount: Money, color: Color = Color.U
 
 /** Grey information plate under a breakdown. */
 @Composable
-internal fun InfoPlate(text: String, icon: String = "info", modifier: Modifier = Modifier, inset: Dp = Spacing.space4) {
+internal fun InfoPlate(
+    text: String,
+    icon: String = "info",
+    modifier: Modifier = Modifier,
+    inset: Dp = Spacing.space4,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     val colors = MonetaTheme.colors
     Row(
         modifier
@@ -87,7 +96,12 @@ internal fun InfoPlate(text: String, icon: String = "info", modifier: Modifier =
         horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
     ) {
         MtIcon(icon, size = 18.dp, tint = colors.onSurfaceVariant)
-        Text(withCurrencyGlyphs(text), style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        Column(Modifier.weight(1f)) {
+            Text(withCurrencyGlyphs(text), style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            if (actionLabel != null && onAction != null) {
+                MtButton(actionLabel, onAction, variant = ButtonVariant.Text)
+            }
+        }
     }
 }
 

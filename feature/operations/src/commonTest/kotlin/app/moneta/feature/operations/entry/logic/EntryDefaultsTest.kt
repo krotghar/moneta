@@ -61,10 +61,6 @@ private val expenseOnCash = Operation(
     OperationId(Uuid.parse("00000000-0000-0000-0000-000000000032")), date, OperationDetails.Expense(cashId, 100, taxiId, null),
     null, emptySet(), null, null, null, late,
 )
-private val expenseOnOld = Operation(
-    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000033")), date, OperationDetails.Expense(oldId, 100, null, null),
-    null, emptySet(), null, null, null, late,
-)
 private val transferCardToDeposit = Operation(
     OperationId(Uuid.parse("00000000-0000-0000-0000-000000000034")), date, OperationDetails.Transfer(cardId, 100, depositId, 100, null),
     null, emptySet(), null, null, null, early,
@@ -82,66 +78,6 @@ private val anotherGivenDebtFromFood = Operation(
 )
 
 class EntryDefaultsTest {
-
-    @Test
-    fun `WHEN no operations EXPECT first budget account by name`() {
-        // Prepare
-        val expected = card
-
-        // Do
-        val actual = EntryDefaults.defaultAccount(accounts, emptyList())
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN last operation is on cash EXPECT cash`() {
-        // Prepare
-        val expected = cash
-
-        // Do
-        val actual = EntryDefaults.defaultAccount(accounts, listOf(expenseOnCard, expenseOnCash))
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN last operation is a transfer EXPECT account it was sent from`() {
-        // Prepare
-        val expected = card
-
-        // Do
-        val actual = EntryDefaults.defaultAccount(accounts, listOf(transferCardToDeposit.copy(meta = late), expenseOnCash))
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN last operation account is archived EXPECT first budget account`() {
-        // Prepare
-        val expected = card
-
-        // Do
-        val actual = EntryDefaults.defaultAccount(accounts, listOf(expenseOnOld))
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN no budget accounts EXPECT first account by name`() {
-        // Prepare
-        val expected = deposit
-
-        // Do
-        val actual = EntryDefaults.defaultAccount(listOf(old, deposit), emptyList())
-
-        // Check
-        assertEquals(expected, actual)
-    }
 
     @Test
     fun `WHEN accounts ordered EXPECT most used first, ties by name, archived dropped`() {

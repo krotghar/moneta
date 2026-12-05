@@ -94,6 +94,12 @@ UPDATE change_log SET synced = 1 WHERE seq <= :seq;
 markEntityChangesSynced:
 UPDATE change_log SET synced = 1 WHERE entity_type = :entityType AND entity_id = :entityId AND seq <= :seq;
 
+hasSyncedChanges:
+SELECT EXISTS(SELECT 1 FROM change_log WHERE synced = 1);
+
+deleteSyncedChanges:
+DELETE FROM change_log WHERE synced = 1;
+
 countUnsyncedChanges:
 SELECT COUNT(*) FROM change_log WHERE synced = 0;
 

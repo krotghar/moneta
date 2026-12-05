@@ -16,4 +16,10 @@ object LocalStateKeys {
 
     /** versionCode of a downloaded file that waits for the install permission. */
     const val UPDATE_AWAITING_PERMISSION = "update.awaiting_permission"
+
+    /** Id of the account a new operation starts from (6.10); absent — the first budget account. */
+    const val DEFAULT_ACCOUNT = "entry.default_account"
+
+    /** Set to "1" once the notice about the recalculated envelope tree (6.9) was dismissed on this device. */
+    const val BUDGET_TREE_NOTICE_SEEN = "budget.tree_notice_seen"
 }

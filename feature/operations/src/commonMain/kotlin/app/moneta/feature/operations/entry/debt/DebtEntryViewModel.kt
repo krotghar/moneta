@@ -25,7 +25,8 @@ import app.moneta.feature.operations.entry.logic.debtPostDraft
 import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.entry.logic.AmountExpression
-import app.moneta.feature.operations.entry.logic.EntryDefaults
+import app.moneta.core.model.account.DefaultAccount
+import app.moneta.core.model.common.DefaultAccountPreference
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +55,7 @@ internal class DebtEntryViewModel(
     private val payees: PayeeRepository,
     private val todaySource: TodaySource,
     private val deletion: OperationDeletion,
+    private val defaultAccount: DefaultAccountPreference = DefaultAccountPreference.None,
 ) : ViewModel() {
 
     private sealed interface Load {
@@ -136,7 +138,7 @@ internal class DebtEntryViewModel(
             return
         }
         if (editId == null) {
-            val account = EntryDefaults.defaultAccount(loaded.accounts, loaded.operations)
+            val account = DefaultAccount.of(loaded.accounts, defaultAccount.observe().first())
             val kind = (target as DebtEntryTarget.New).kind ?: DebtEntryKind.GIVE
             draft.value = DebtDraft(kind, firstPerson, null, account?.id, AmountExpression(), day, null)
             load.value = Load.Ready

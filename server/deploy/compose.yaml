@@ -24,6 +24,9 @@ services:
       MONETA_DB_URL: jdbc:postgresql://postgres:5432/moneta
       MONETA_DB_USER: ${MONETA_DB_USER:-moneta}
       MONETA_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      MONETA_REPORT_FILES_DIR: /var/lib/moneta/reports
+    volumes:
+      - report_files:/var/lib/moneta/reports
     depends_on:
       postgres:
         condition: service_healthy
@@ -52,5 +55,6 @@ services:
 
 volumes:
   pgdata:
+  report_files:
   caddy_data:
   caddy_config:

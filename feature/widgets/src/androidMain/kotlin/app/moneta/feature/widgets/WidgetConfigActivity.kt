@@ -136,8 +136,8 @@ private fun ConfigScreen(
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     // The room is the screen minus the screen padding (20 + 20) and the padding of the preview box (20 + 20).
     val size = if (isPace) DpSize(screenWidth - 80.dp, 184.dp) else DpSize(220.dp, 88.dp)
-    val pace by produceState<PaceInput?>(null) { value = if (isPace) loadPace(context) else null }
-    val free by produceState<Pair<BudgetHealth, LocalDate>?>(null) { value = if (isPace) null else loadFree(context) }
+    val pace by produceState<PaceInput?>(null) { value = if (isPace) loadPace() else null }
+    val free by produceState<Pair<BudgetHealth, LocalDate>?>(null) { value = if (isPace) null else loadFree() }
     val preview by produceState<RemoteViews?>(null, hidden, pace, free) {
         val state = mutablePreferencesOf(HIDE_AMOUNTS to hidden)
         val paceInput = pace

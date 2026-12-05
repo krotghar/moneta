@@ -180,11 +180,59 @@ private val uncategorizedVisual = CategoryVisual("category", categoryColorOf(nul
 private val homeVisual = CategoryVisual("category", categoryColorOf(null, home))
 private val foodVisual = CategoryVisual("category", categoryColorOf(null, food))
 
-private val uncategorizedUi = EnvelopeUi(uncategorized, "Без категории", null, false, true, zero, zero, zero, zero, zero, false, false, uncategorizedVisual)
-private val homeUi = EnvelopeUi(home, "Home", null, false, false, zero, zero, zero, zero, zero, false, false, homeVisual)
-private val rentUi = EnvelopeUi(rent, "Rent", home, false, false, zero, rentAllocation, zero, rentAllocation, zero, false, false, homeVisual)
-private val rentBeforeStartUi = EnvelopeUi(rent, "Rent", home, false, false, null, rentAllocation, zero, null, null, false, false, homeVisual)
-private val foodUi = EnvelopeUi(food, "Food", null, true, false, zero, zero, zero, zero, zero, false, false, foodVisual)
+private val noMoney = Money(0, AMD)
+private val uncategorizedUi = EnvelopeUi(
+    uncategorized, "Без категории", null, false, true, zero, zero, zero, zero, zero, false, false, uncategorizedVisual,
+    covered = zero, groupReserve = noMoney,
+)
+private val homeUi = EnvelopeUi(
+    home, "Общий", null, false, false, zero, zero, zero, zero, zero, false, false, homeVisual,
+    role = EnvelopeRole.Pool, groupName = "Home", covered = zero, groupReserve = noMoney,
+)
+private val rentUi = EnvelopeUi(
+    rent, "Rent", home, false, false, zero, rentAllocation, zero, rentAllocation, zero, false, false, homeVisual,
+    role = EnvelopeRole.Child, groupName = "Home", covered = zero, groupReserve = noMoney,
+)
+private val rentBeforeStartUi = EnvelopeUi(
+    rent, "Rent", home, false, false, null, rentAllocation, zero, null, null, false, false, homeVisual,
+    role = EnvelopeRole.Child, groupName = "Home",
+)
+private val foodUi = EnvelopeUi(
+    food, "Food", null, true, false, zero, zero, zero, zero, zero, false, false, foodVisual,
+    covered = zero, groupReserve = noMoney,
+)
+private val rentAllocated30 = Money(30_000, AMD)
+
+private val intercom = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000036"))
+private val treeCategories = categoryList + Category(intercom, home, "Intercom", CategoryKind.EXPENSE, false, false, null, null, null, meta)
+private val treeSpendingLine = BreakdownLine.OperationLine(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000301")), LocalDate(2026, 10, 12), OperationKind.EXPENSE, card, rent,
+    Money(95_000, AMD), null, Money(-95_000, AMD),
+)
+private val rentSpent = Figure(Money(-95_000, AMD), listOf(treeSpendingLine))
+private val rentAllocated80 = Figure(Money(80_000, AMD), listOf(BreakdownLine.AllocationLine(rent, october, Money(80_000, AMD))))
+private val homeAllocated50 = Figure(Money(50_000, AMD), listOf(BreakdownLine.AllocationLine(home, october, Money(50_000, AMD))))
+private val intercomAllocated = Figure(Money(10_000, AMD), listOf(BreakdownLine.AllocationLine(intercom, october, Money(10_000, AMD))))
+private val intercomLeft = Figure(Money(5_000, AMD), emptyList())
+
+private fun treeMonth(rentAvailable: Long, rentCovered: Long, homeAvailable: Long) = BudgetMonth.Active(
+    month = october,
+    mainCurrency = AMD,
+    startMonth = october,
+    free = free,
+    envelopes = listOf(
+        Envelope(
+            home, zero, homeAllocated50, zero, Figure(Money(homeAvailable, AMD), emptyList()), zero,
+            covered = Figure(Money(-rentCovered, AMD), listOf(BreakdownLine.CoveredChildLine(home, rent, october, Money(-rentCovered, AMD)))),
+        ),
+        Envelope(
+            rent, zero, rentAllocated80, rentSpent, Figure(Money(rentAvailable, AMD), emptyList()), zero,
+            covered = Figure(Money(rentCovered, AMD), listOf(BreakdownLine.CoveredFromGroupLine(rent, home, october, Money(rentCovered, AMD)))),
+        ),
+        Envelope(intercom, zero, intercomAllocated, zero, intercomLeft, zero),
+    ),
+    warnings = emptyList(),
+)
 
 class BudgetUiMapperTest {
 
@@ -198,9 +246,9 @@ class BudgetUiMapperTest {
             isBeforeStart = false,
             free = free,
             groups = listOf(
-                EnvelopeGroupUi(food, "Food", listOf(foodUi), hasSubcategories = false),
-                EnvelopeGroupUi(home, "Home", listOf(rentUi), hasSubcategories = true),
-                EnvelopeGroupUi(uncategorized, "Без категории", listOf(uncategorizedUi), hasSubcategories = false),
+                EnvelopeGroupUi(food, "Food", listOf(foodUi), false, foodVisual, noMoney, noMoney, noMoney, noMoney, emptyList(), noMoney),
+                EnvelopeGroupUi(home, "Home", listOf(rentUi), true, homeVisual, rentAllocated30, rentAllocated30, noMoney, noMoney, emptyList(), noMoney),
+                EnvelopeGroupUi(uncategorized, "Без категории", listOf(uncategorizedUi), false, uncategorizedVisual, noMoney, noMoney, noMoney, noMoney, emptyList(), noMoney),
             ),
             envelopes = listOf(uncategorizedUi, homeUi, rentUi, foodUi),
             warnings = emptyList(),
@@ -231,11 +279,7 @@ class BudgetUiMapperTest {
             isBeforeStart = true,
             free = null,
             groups = listOf(
-                EnvelopeGroupUi(
-                    home, "Home",
-                    listOf(rentBeforeStartUi),
-                    hasSubcategories = true,
-                ),
+                EnvelopeGroupUi(home, "Home", listOf(rentBeforeStartUi), true, homeVisual, null, rentAllocated30, noMoney, noMoney, emptyList(), noMoney),
             ),
             envelopes = listOf(rentBeforeStartUi),
             warnings = emptyList(),
@@ -609,6 +653,87 @@ class BudgetUiMapperTest {
             BudgetSnapshot.Ready(activeOctober), rent, categoryList, accountList, emptyList(), emptyList(), listOf(rentRule),
         ) as EnvelopeUiState.Ready
         val actual = state.names.recurring[rentRule.id]?.accountId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspending is covered EXPECT group available is own envelope plus subcategories`() {
+        // Prepare: own 35 000 after giving 15 000, rent 0, intercom 5 000
+        val expected = Money(40_000, AMD)
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(treeMonth(0, 15_000, 35_000)), treeCategories, accountList) as BudgetUiState.Ready
+        val actual = state.groups.first { it.categoryId == home }.available
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspending is not covered to the end EXPECT group available negative and subcategory uncovered`() {
+        // Prepare: own 0 after giving 5 000, rent −10 000, intercom 5 000
+        val expected = listOf(Money(-5_000, AMD), listOf(rent))
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(treeMonth(-10_000, 5_000, 0)), treeCategories, accountList) as BudgetUiState.Ready
+        val group = state.groups.first { it.categoryId == home }
+        val actual = listOf(group.available, group.uncovered.map { it.categoryId })
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN group mapped EXPECT spent allocated and covered totals of the whole group`() {
+        // Prepare
+        val expected = listOf(Money(95_000, AMD), Money(140_000, AMD), Money(15_000, AMD))
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(treeMonth(0, 15_000, 35_000)), treeCategories, accountList) as BudgetUiState.Ready
+        val group = state.groups.first { it.categoryId == home }
+        val actual = listOf(group.spent, group.allocated, group.coveredTotal)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope of a group has money EXPECT it is called general and listed first`() {
+        // Prepare
+        val expected = listOf("Общий" to EnvelopeRole.Pool, "Intercom" to EnvelopeRole.Child, "Rent" to EnvelopeRole.Child)
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(treeMonth(0, 15_000, 35_000)), treeCategories, accountList) as BudgetUiState.Ready
+        val actual = state.groups.first { it.categoryId == home }.envelopes.map { it.name to it.role }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope of a group is empty EXPECT it is hidden from the group but kept among envelopes`() {
+        // Prepare
+        val expected = listOf(listOf(rent), true)
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(activeOctober), categoryList, accountList) as BudgetUiState.Ready
+        val actual = listOf(state.groups.first { it.categoryId == home }.envelopes.map { it.categoryId }, state.envelopes.any { it.categoryId == home })
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category has no subcategories EXPECT plain envelope with its own name`() {
+        // Prepare
+        val expected = EnvelopeRole.Plain to "Food"
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(activeOctober), categoryList, accountList) as BudgetUiState.Ready
+        val envelope = state.envelopes.first { it.categoryId == food }
+        val actual = envelope.role to envelope.name
 
         // Check
         assertEquals(expected, actual)

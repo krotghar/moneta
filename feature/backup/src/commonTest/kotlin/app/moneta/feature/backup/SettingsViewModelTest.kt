@@ -14,6 +14,7 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.AuthorId
+import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.SignInResult
@@ -125,6 +126,13 @@ class SettingsViewModelTest {
     private val tracked = MutableStateFlow<Set<CurrencyCode>>(emptySet())
     private val storedRates = MutableStateFlow<List<ExchangeRate>>(emptyList())
     private val mainCurrencyCalls = mutableListOf<CurrencyCode>()
+    private val chosenAccount = MutableStateFlow<AccountId?>(null)
+    private val defaultAccountPreference = object : DefaultAccountPreference {
+        override fun observe(): Flow<AccountId?> = chosenAccount
+        override suspend fun set(id: AccountId) {
+            chosenAccount.value = id
+        }
+    }
 
     private val settingsRepository = object : SettingsRepository {
         override fun observeBudgetSettings(): Flow<BudgetSettings> = budgetSettings
@@ -261,6 +269,8 @@ class SettingsViewModelTest {
             themeMode = ThemeMode.Dark,
             colorSource = ColorSource.Moneta,
             dynamicColorAvailable = true,
+            defaultAccount = euroAccount,
+            accountOptions = listOf(euroAccount),
         )
 
         // Do
@@ -578,5 +588,66 @@ class SettingsViewModelTest {
         // Check
         val expected = emptyList<String>()
         assertEquals(expected, opened)
+    }
+
+    @Test
+    fun `WHEN no default account chosen EXPECT first budget account in order of accounts`() = runTest {
+        // Prepare
+        val offBudget = euroAccount.copy(id = AccountId(Uuid.fromLongs(1, 4)), name = "Cash", inBudget = false)
+        accounts.value = listOf(poundAccount, offBudget, euroAccount)
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+            defaultAccountPreference = defaultAccountPreference,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = euroAccount
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as SettingsUiState.Loaded).defaultAccount
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN default account selected EXPECT it saved and shown`() = runTest {
+        // Prepare
+        accounts.value = listOf(euroAccount, poundAccount)
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+            defaultAccountPreference = defaultAccountPreference,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = poundAccount.id to poundAccount
+
+        // Do
+        viewModel.setDefaultAccount(poundAccount.id)
+        advanceUntilIdle()
+        val actual = chosenAccount.value to (viewModel.state.value as SettingsUiState.Loaded).defaultAccount
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN chosen default account is archived EXPECT first budget account shown`() = runTest {
+        // Prepare
+        accounts.value = listOf(euroAccount, archivedFrancAccount)
+        chosenAccount.value = archivedFrancAccount.id
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+            defaultAccountPreference = defaultAccountPreference,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = euroAccount
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as SettingsUiState.Loaded).defaultAccount
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

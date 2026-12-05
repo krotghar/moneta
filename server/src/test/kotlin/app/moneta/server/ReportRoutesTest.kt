@@ -5,6 +5,7 @@ import app.moneta.server.report.ReportDto
 import app.moneta.server.report.ReportPaths
 import app.moneta.server.report.ReportsResponse
 import app.moneta.server.report.ScreenshotDto
+import app.moneta.server.report.VideoDto
 import app.moneta.server.report.LoginStartResponse
 import app.moneta.server.report.LoginStatusResponse
 import app.moneta.server.report.ReportLinks
@@ -28,6 +29,11 @@ import io.ktor.client.statement.bodyAsBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.content.ByteArrayContent
+import io.ktor.http.content.OutgoingContent
+import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.writeFully
+import java.io.File
 import io.ktor.server.testing.testApplication
 import java.util.Base64
 import kotlin.test.Test
@@ -86,6 +92,60 @@ private suspend fun HttpClient.signIn(deviceToken: String): String {
 
 private suspend fun HttpClient.listReports(secret: String, since: Long? = null): HttpResponse =
     get(ReportPaths.REPORTS + (since?.let { "?since=$it" } ?: "")) { header(SyncHeaders.BOOTSTRAP_SECRET, secret) }
+
+private val mp4Head = byteArrayOf(0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6F, 0x6D, 0, 0, 2, 0)
+private fun mp4(size: Int): ByteArray = mp4Head.copyOf(size)
+
+private const val multipartBoundary = "test-boundary"
+
+private class Clip(val type: String, val bytes: ByteArray)
+
+private fun multipartBody(reportJson: String?, clips: List<Clip>, reportAsFile: Boolean = true): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    fun text(value: String) = out.write(value.toByteArray())
+    if (reportJson != null) {
+        val file = if (reportAsFile) "; filename=\"report.json\"\r\nContent-Type: application/json" else ""
+        text("--$multipartBoundary\r\nContent-Disposition: form-data; name=\"report\"$file\r\n\r\n$reportJson\r\n")
+    }
+    clips.forEach {
+        text("--$multipartBoundary\r\nContent-Disposition: form-data; name=\"video\"; filename=\"rec.mp4\"\r\nContent-Type: ${it.type}\r\n\r\n")
+        out.write(it.bytes)
+        text("\r\n")
+    }
+    text("--$multipartBoundary--\r\n")
+    return out.toByteArray()
+}
+
+/** Multipart-отчёт; [chunked] — без Content-Length, как стрим неизвестной длины. */
+private suspend fun HttpClient.postMultipart(
+    header: String,
+    value: String,
+    reportJson: String?,
+    clips: List<Clip>,
+    chunked: Boolean = false,
+    reportAsFile: Boolean = true,
+): HttpResponse {
+    val body = multipartBody(reportJson, clips, reportAsFile)
+    val type = ContentType.MultiPart.FormData.withParameter("boundary", multipartBoundary)
+    return post(ReportPaths.REPORTS) {
+        header(header, value)
+        if (chunked) {
+            setBody(
+                object : OutgoingContent.WriteChannelContent() {
+                    override val contentType = type
+                    override suspend fun writeTo(channel: ByteWriteChannel) = channel.writeFully(body)
+                },
+            )
+        } else {
+            setBody(ByteArrayContent(body, type))
+        }
+    }
+}
+
+private fun java.nio.file.Path.fileNames(): List<String> = File(toString()).list().orEmpty().sorted()
+
+private suspend fun HttpClient.readVideo(secret: String, id: Long): HttpResponse =
+    get("/v1/reports/$id/videos/1") { header(SyncHeaders.BOOTSTRAP_SECRET, secret) }
 
 class ReportRoutesTest {
 
@@ -753,5 +813,257 @@ class ReportRoutesTest {
         // Check
         val expected: ReportLogins.Start? = null
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN posting a report with a video EXPECT the list has it and the download returns the bytes`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val video = mp4(2_000)
+        val id = client.postMultipart(ReportPaths.CODE_HEADER, fixture.reportCode!!, """{"what":"x"}""", listOf(Clip("video/mp4", video)))
+            .body<CreateReportResponse>().id
+
+        // Do
+        val actualList = client.listReports(fixture.bootstrapSecret).body<ReportsResponse>().reports.single().videos
+        val actualBytes = client.readVideo(fixture.bootstrapSecret, id).bodyAsBytes()
+
+        // Check
+        assertEquals(listOf(VideoDto(1, "video/mp4", video.size.toLong())), actualList)
+        assertContentEquals(video, actualBytes)
+    }
+
+    @Test
+    fun `WHEN a video is bigger than the plain body limit EXPECT 201`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+
+        // Do
+        val actual = client.postMultipart(
+            ReportPaths.CODE_HEADER, fixture.reportCode!!, """{"what":"x"}""", listOf(Clip("video/mp4", mp4(10 * 1024 * 1024))),
+        ).status
+
+        // Check
+        assertEquals(HttpStatusCode.Created, actual)
+    }
+
+    @Test
+    fun `WHEN an old client posts JSON without a video EXPECT the report has no videos`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        client.postReport(fixture.reportCode!!, """{"what":"x"}""")
+
+        // Do
+        val actual = client.listReports(fixture.bootstrapSecret).body<ReportsResponse>().reports.single().videos
+
+        // Check
+        assertEquals(emptyList(), actual)
+    }
+
+    @Test
+    fun `WHEN a chunked video is one byte over the limit EXPECT 413 and no report and no files`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture(reportVideoMaxBytes = 1000)
+        application { module(fixture.deps) }
+        val client = jsonClient()
+
+        // Do
+        val status = client.postMultipart(
+            ReportPaths.CODE_HEADER, fixture.reportCode!!, """{"what":"x"}""", listOf(Clip("video/mp4", mp4(1001))), chunked = true,
+        ).status
+
+        // Check
+        val actual = Triple(
+            status,
+            client.listReports(fixture.bootstrapSecret).body<ReportsResponse>().reports,
+            fixture.filesDir.fileNames(),
+        )
+        assertEquals(Triple(HttpStatusCode.PayloadTooLarge, emptyList<ReportDto>(), emptyList<String>()), actual)
+    }
+
+    @Test
+    fun `WHEN a video is exactly at the limit EXPECT 201`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture(reportVideoMaxBytes = 1000)
+        application { module(fixture.deps) }
+        val client = jsonClient()
+
+        // Do
+        val actual = client.postMultipart(
+            ReportPaths.CODE_HEADER, fixture.reportCode!!, """{"what":"x"}""", listOf(Clip("video/mp4", mp4(1000))), chunked = true,
+        ).status
+
+        // Check
+        assertEquals(HttpStatusCode.Created, actual)
+    }
+
+    @Test
+    fun `WHEN the video part is declared as an image EXPECT 400`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+
+        // Do
+        val actual = client.postMultipart(
+            ReportPaths.CODE_HEADER, fixture.reportCode!!, """{"what":"x"}""", listOf(Clip("image/png", mp4(100))),
+        ).status
+
+        // Check
+        assertEquals(HttpStatusCode.BadRequest, actual)
+    }
+
+    @Test
+    fun `WHEN the video part has video type but not video bytes EXPECT 400 and no files`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+
+        // Do
+        val status = client.postMultipart(
+            ReportPaths.CODE_HEADER, fixture.reportCode!!, """{"what":"x"}""", listOf(Clip("video/mp4", ByteArray(100) { 7 })),
+        ).status
+
+        // Check
+        val actual = status to fixture.filesDir.fileNames()
+        assertEquals(HttpStatusCode.BadRequest to emptyList<String>(), actual)
+    }
+
+    @Test
+    fun `WHEN posting two videos EXPECT 400 and no files`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+
+        // Do
+        val status = client.postMultipart(
+            ReportPaths.CODE_HEADER, fixture.reportCode!!, """{"what":"x"}""",
+            listOf(Clip("video/mp4", mp4(100)), Clip("video/mp4", mp4(100))),
+        ).status
+
+        // Check
+        val actual = status to fixture.filesDir.fileNames()
+        assertEquals(HttpStatusCode.BadRequest to emptyList<String>(), actual)
+    }
+
+    @Test
+    fun `WHEN a video comes without the report part EXPECT 400 and no files`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+
+        // Do
+        val status = client.postMultipart(ReportPaths.CODE_HEADER, fixture.reportCode!!, null, listOf(Clip("video/mp4", mp4(100)))).status
+
+        // Check
+        val actual = status to fixture.filesDir.fileNames()
+        assertEquals(HttpStatusCode.BadRequest to emptyList<String>(), actual)
+    }
+
+    @Test
+    fun `WHEN a plain text report part is over 8 MiB EXPECT 413 and no files`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val bigReport = """{"what":"x","steps":"${"a".repeat(8 * 1024 * 1024)}"}"""
+
+        // Do
+        val status = client.postMultipart(
+            ReportPaths.CODE_HEADER, fixture.reportCode!!, bigReport, listOf(Clip("video/mp4", mp4(100))), reportAsFile = false,
+        ).status
+
+        // Check
+        val actual = status to fixture.filesDir.fileNames()
+        assertEquals(HttpStatusCode.PayloadTooLarge to emptyList<String>(), actual)
+    }
+
+    @Test
+    fun `WHEN the video directory is not writable EXPECT 500 and no files`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        File(fixture.filesDir.toString()).setWritable(false)
+
+        // Do
+        val status = client.postMultipart(ReportPaths.CODE_HEADER, fixture.reportCode!!, """{"what":"x"}""", listOf(Clip("video/mp4", mp4(100)))).status
+
+        // Check
+        val actual = status to fixture.filesDir.fileNames()
+        assertEquals(HttpStatusCode.InternalServerError to emptyList<String>(), actual)
+    }
+
+    @Test
+    fun `WHEN the report part is over 8 MiB EXPECT 413`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val bigReport = """{"what":"x","steps":"${"a".repeat(8 * 1024 * 1024)}"}"""
+
+        // Do
+        val actual = client.postMultipart(ReportPaths.CODE_HEADER, fixture.reportCode!!, bigReport, listOf(Clip("video/mp4", mp4(100)))).status
+
+        // Check
+        assertEquals(HttpStatusCode.PayloadTooLarge, actual)
+    }
+
+    @Test
+    fun `WHEN a linked report has a too large video EXPECT the same link still sends a JSON report`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture(reportVideoMaxBytes = 1000)
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val link = client.reportLink(client.createFamily(fixture.bootstrapSecret).token)
+        client.postMultipart(ReportPaths.TOKEN_HEADER, link.token, """{"what":"x"}""", listOf(Clip("video/mp4", mp4(1001))), chunked = true)
+
+        // Do
+        val actual = client.postLinked(link.token, """{"what":"x"}""").status
+
+        // Check
+        assertEquals(HttpStatusCode.Created, actual)
+    }
+
+    @Test
+    fun `WHEN deleting a report with a video EXPECT the download is 404 and the file is gone`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val id = client.postMultipart(ReportPaths.CODE_HEADER, fixture.reportCode!!, """{"what":"x"}""", listOf(Clip("video/mp4", mp4(100))))
+            .body<CreateReportResponse>().id
+        client.delete("/v1/reports/$id") { header(SyncHeaders.BOOTSTRAP_SECRET, fixture.bootstrapSecret) }
+
+        // Do
+        val status = client.readVideo(fixture.bootstrapSecret, id).status
+
+        // Check
+        val actual = status to fixture.filesDir.fileNames()
+        assertEquals(HttpStatusCode.NotFound to emptyList<String>(), actual)
+    }
+
+    @Test
+    fun `WHEN downloading a video without the bootstrap secret EXPECT 403`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val id = client.postMultipart(ReportPaths.CODE_HEADER, fixture.reportCode!!, """{"what":"x"}""", listOf(Clip("video/mp4", mp4(100))))
+            .body<CreateReportResponse>().id
+
+        // Do
+        val actual = client.readVideo("wrong", id).status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
     }
 }

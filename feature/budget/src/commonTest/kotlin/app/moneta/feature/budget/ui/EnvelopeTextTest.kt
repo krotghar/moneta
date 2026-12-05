@@ -18,6 +18,8 @@ import app.moneta.feature.budget.state.EnvelopeUi
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
+import app.moneta.feature.budget.state.EnvelopeGroupUi
+import app.moneta.feature.budget.state.EnvelopeRole
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
@@ -155,4 +157,155 @@ class EnvelopeTextTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN subcategory overspending is partly covered EXPECT overspent note with what was covered`() {
+        // Prepare
+        val envelope = overspent.copy(
+            role = EnvelopeRole.Child,
+            covered = Figure(Money(50_000, AMD), emptyList()),
+        )
+        val expected = EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход · покрыто из общего 500\u00A0֏ из 1\u2009\u2060800\u00A0֏")
+
+        // Do
+        val actual = envelopeNote(envelope)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspending is fully covered EXPECT covered note`() {
+        // Prepare
+        val envelope = untouched.copy(role = EnvelopeRole.Child, covered = Figure(Money(150_000, AMD), emptyList()))
+        val expected = EnvelopeNote(EnvelopeNoteKind.Covered, "перерасход 1\u2009\u2060500\u00A0֏ покрыт из общего")
+
+        // Do
+        val actual = envelopeNote(envelope)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expected recurring exceeds available but the group envelope covers it EXPECT planned note about the group`() {
+        // Prepare
+        val envelope = untouched.copy(
+            role = EnvelopeRole.Child,
+            available = Figure(Money(50_000, AMD), emptyList()),
+            expected = expected800,
+            groupReserve = Money(100_000, AMD),
+            expectedNeedsGroup = true,
+        )
+        val expected = EnvelopeNote(EnvelopeNoteKind.Planned, "ожидается 800\u00A0֏ — докроет общий")
+
+        // Do
+        val actual = envelopeNote(envelope)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expected recurring exceeds available and the group envelope EXPECT shortfall without the group money`() {
+        // Prepare
+        val envelope = untouched.copy(
+            role = EnvelopeRole.Child,
+            available = Figure(Money(50_000, AMD), emptyList()),
+            expected = expected800,
+            groupReserve = Money(10_000, AMD),
+            expectedExceedsAvailable = true,
+        )
+        val expected = EnvelopeNote(EnvelopeNoteKind.Warning, "не хватит 200\u00A0֏ на регулярные")
+
+        // Do
+        val actual = envelopeNote(envelope)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN covered subcategory also lacks money for expected recurring EXPECT the shortfall warning wins`() {
+        // Prepare
+        val envelope = untouched.copy(
+            role = EnvelopeRole.Child,
+            available = Figure(Money(0, AMD), emptyList()),
+            covered = Figure(Money(150_000, AMD), emptyList()),
+            expected = expected800,
+            groupReserve = Money(10_000, AMD),
+            expectedExceedsAvailable = true,
+        )
+        val expected = EnvelopeNote(EnvelopeNoteKind.Warning, "не хватит 700\u00A0֏ на регулярные")
+
+        // Do
+        val actual = envelopeNote(envelope)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN covered subcategory has expected recurring that the group covers EXPECT planned note about the group`() {
+        // Prepare
+        val envelope = untouched.copy(
+            role = EnvelopeRole.Child,
+            covered = Figure(Money(150_000, AMD), emptyList()),
+            expected = expected800,
+            groupReserve = Money(100_000, AMD),
+            expectedNeedsGroup = true,
+        )
+        val expected = EnvelopeNote(EnvelopeNoteKind.Planned, "ожидается 800\u00A0֏ — докроет общий")
+
+        // Do
+        val actual = envelopeNote(envelope)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one subcategory stays overspent in a collapsed group EXPECT note names it`() {
+        // Prepare
+        val child = overspent.copy(name = "Интернет", role = EnvelopeRole.Child, available = Figure(Money(-100_000, AMD), emptyList()))
+        val expected = EnvelopeNote(EnvelopeNoteKind.Overspent, "Интернет в минусе на 1\u2009\u2060000\u00A0֏, общий пуст")
+
+        // Do
+        val actual = groupNote(collapsedGroup(listOf(child), uncovered = listOf(child), uncoveredTotal = 100_000))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope is negative in a collapsed group EXPECT note counts its minus with the subcategories`() {
+        // Prepare
+        val pool = untouched.copy(role = EnvelopeRole.Pool, available = Figure(Money(-50_000, AMD), emptyList()))
+        val child = overspent.copy(role = EnvelopeRole.Child, available = Figure(Money(-100_000, AMD), emptyList()))
+        val expected = EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход группы · 1\u2009\u2060500\u00A0֏")
+
+        // Do
+        val actual = groupNote(collapsedGroup(listOf(pool, child), uncovered = listOf(child), uncoveredTotal = 100_000))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope covered subcategories in a collapsed group EXPECT covered note`() {
+        // Prepare
+        val expected = EnvelopeNote(EnvelopeNoteKind.Covered, "общий покрыл · 1\u2009\u2060500\u00A0֏")
+
+        // Do
+        val actual = groupNote(collapsedGroup(listOf(untouched), uncovered = emptyList(), uncoveredTotal = 0, coveredTotal = 150_000))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun collapsedGroup(envelopes: List<EnvelopeUi>, uncovered: List<EnvelopeUi>, uncoveredTotal: Long, coveredTotal: Long = 0) =
+        EnvelopeGroupUi(
+            cafe, "Группа", envelopes, true, greenVisual, null, Money(0, AMD), Money(0, AMD),
+            Money(coveredTotal, AMD), uncovered, Money(uncoveredTotal, AMD),
+        )
 }

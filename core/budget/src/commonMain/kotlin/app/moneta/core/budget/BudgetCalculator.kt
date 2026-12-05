@@ -40,6 +40,13 @@ data class BudgetInput(
  * - free (cumulative) = free of M-1 + inflows of M - allocations to M + overspending of M-1;
  *   the shown free money also subtracts allocations to months after M.
  *
+ * Group coverage: a category with subcategories keeps its own money as the group's own envelope ("Общий"). After the
+ * raw available of the month is known, a positive own envelope covers the negative available of its subcategories
+ * (by calculation, no records), the one that went negative earlier first, then by name. Neighbours' plus is never
+ * touched and an own envelope that is empty or negative covers nothing. Only the uncovered remainder goes to free
+ * money of the next month; carryover is taken from the covered remainders. The tree is the current one, archived
+ * subcategories included; months before the start are not covered.
+ *
  * Inflows are incomes, received debts and transfers from tracking accounts to budget accounts.
  * An income with an expense category is a refund (P8): it goes to that envelope, not to free money;
  * a category of kind "both" counts as an income category for incomes.
@@ -182,6 +189,9 @@ object BudgetCalculator {
         val last = maxOf(through, start)
         val active = HashMap<YearMonth, ActiveMonthData>()
         val main = input.mainCurrency
+        val children: Map<CategoryId, List<Category>> = input.categories
+            .filter { it.parentId != null }
+            .groupBy { it.parentId!! }
         var previousAvailable: Map<CategoryId, Long> = emptyMap()
         var previousFree = 0L
         var month = start
@@ -212,6 +222,24 @@ object BudgetCalculator {
                 val data = EnvelopeData(carryLines, allocationLines, activityLines)
                 envelopes[categoryId] = data
                 available[categoryId] = data.available(main)
+            }
+
+            for ((parentId, kids) in children) {
+                if (parentId !in envelopes) continue
+                val members = kids.filter { it.id in envelopes }.map { kid ->
+                    val data = envelopes.getValue(kid.id)
+                    val opening = Figure.of(main, data.carryover + data.allocated).total.amountMinor
+                    CoverageMember(
+                        kid.id, kid.name, available.getValue(kid.id),
+                        GroupCoverage.wentNegative(month, opening, data.activity),
+                    )
+                }
+                val lines = GroupCoverage.cover(month, parentId, available.getValue(parentId), members, main)
+                for ((categoryId, coverage) in lines) {
+                    val data = envelopes.getValue(categoryId).let { it.copy(coverage = it.coverage + coverage) }
+                    envelopes[categoryId] = data
+                    available[categoryId] = data.available(main)
+                }
             }
 
             val freeLines = mutableListOf<BreakdownLine>()
@@ -301,8 +329,10 @@ class BudgetLedger internal constructor(
             data.envelopes.filterValues { !it.isEmpty }.keys.forEach(::add)
             addAll(expectedLines.keys)
         }
+        val parentOf = input.categories.filter { it.parentId != null }.associate { it.id to it.parentId!! }
         val envelopes = shown.map { categoryId ->
             val envelope = data.envelopes[categoryId] ?: EnvelopeData.EMPTY
+            val reserve = parentOf[categoryId]?.let { data.envelopes[it]?.available(main) }?.coerceAtLeast(0L) ?: 0L
             val carryover = Figure.of(main, envelope.carryover)
             val allocated = Figure.of(main, envelope.allocated)
             val activity = Figure.of(main, envelope.activity)
@@ -311,8 +341,10 @@ class BudgetLedger internal constructor(
                 carryover = carryover,
                 allocated = allocated,
                 activity = activity,
-                available = Figure.of(main, envelope.carryover + envelope.allocated + envelope.activity),
+                available = Figure.of(main, envelope.carryover + envelope.allocated + envelope.activity + envelope.coverage),
                 expected = Figure.of(main, expectedLines[categoryId].orEmpty()),
+                covered = Figure.of(main, envelope.coverage),
+                groupReserve = Money(reserve, main),
             )
         }
         val warnings = buckets.entries
@@ -337,14 +369,17 @@ internal class MonthBucket {
     val warnings = mutableListOf<BudgetWarning>()
 }
 
-internal class EnvelopeData(
+internal data class EnvelopeData(
     val carryover: List<BreakdownLine>,
     val allocated: List<BreakdownLine>,
     val activity: List<BreakdownLine>,
+    val coverage: List<BreakdownLine> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = carryover.isEmpty() && allocated.isEmpty() && activity.isEmpty()
+    val isEmpty: Boolean
+        get() = carryover.isEmpty() && allocated.isEmpty() && activity.isEmpty() && coverage.isEmpty()
 
-    fun available(currency: CurrencyCode): Long = Figure.of(currency, carryover + allocated + activity).total.amountMinor
+    fun available(currency: CurrencyCode): Long =
+        Figure.of(currency, carryover + allocated + activity + coverage).total.amountMinor
 
     companion object {
         val EMPTY = EnvelopeData(emptyList(), emptyList(), emptyList())

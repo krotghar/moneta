@@ -37,6 +37,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import org.koin.dsl.koinApplication
 import java.util.Properties
+import app.moneta.core.model.common.DefaultAccountPreference
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -67,8 +68,10 @@ class DebtEntryViewModelTest {
     private val payees = application.koin.get<PayeeRepository>()
     private val deletion = RepositoryOperationDeletion(operations, CoroutineScope(SupervisorJob() + dispatcher))
 
+    private val defaultAccount = application.koin.get<DefaultAccountPreference>()
+
     private fun viewModel(target: DebtEntryTarget) =
-        DebtEntryViewModel(target, operations, recurring, accounts, categories, payees, { flowOf(today) }, deletion)
+        DebtEntryViewModel(target, operations, recurring, accounts, categories, payees, { flowOf(today) }, deletion, defaultAccount)
 
     private fun DebtEntryViewModel.type(vararg digits: Int) = digits.forEach { onKey(KeypadKey.Digit(it)) }
 
@@ -95,6 +98,29 @@ class DebtEntryViewModelTest {
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         val expected = OperationDetails.Debt(card, 2_000, DebtDirection.GIVEN, person)
+
+        // Do
+        viewModel.type(2, 0)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single { it.amountMinor == 2_000L }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN default account chosen and last operation on another EXPECT new debt saved on the default account`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cardInput.copy(name = "Cash"))
+        val person = payees.create("Арам")
+        operations.create(OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), null, emptySet()))
+        defaultAccount.set(cash)
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.GIVE))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = OperationDetails.Debt(cash, 2_000, DebtDirection.GIVEN, person)
 
         // Do
         viewModel.type(2, 0)

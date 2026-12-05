@@ -2,6 +2,8 @@ package app.moneta.core.database
 
 import app.cash.sqldelight.db.SqlDriver
 import app.moneta.core.database.internal.LocalAuthorProvider
+import app.moneta.core.database.internal.LocalBudgetTreeNotice
+import app.moneta.core.database.internal.LocalDefaultAccountPreference
 import app.moneta.core.database.internal.RandomIdGenerator
 import app.moneta.core.database.internal.RecordWriter
 import app.moneta.core.database.repository.SqlAccountRepository
@@ -17,7 +19,9 @@ import app.moneta.core.database.repository.SqlSettingsRepository
 import app.moneta.core.database.repository.SqlTagRepository
 import app.moneta.core.model.common.AppCalendar
 import app.moneta.core.model.common.AuthorProvider
+import app.moneta.core.model.common.BudgetTreeNotice
 import app.moneta.core.model.common.ClockTodaySource
+import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.common.IdGenerator
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.recurring.RecurringPlanner
@@ -58,4 +62,6 @@ fun databaseModule(platform: DatabasePlatform): Module = module {
     single<BankRateRepository> { SqlBankRateRepository(get(), platform.dispatcher) }
     single<HiddenRecurringPatternRepository> { SqlHiddenRecurringPatternRepository(get(), get(), platform.dispatcher) }
     single<SettingsRepository> { SqlSettingsRepository(get(), get(), platform.dispatcher) }
+    single<DefaultAccountPreference> { LocalDefaultAccountPreference(get(), platform.dispatcher) }
+    single<BudgetTreeNotice> { LocalBudgetTreeNotice(get(), platform.dispatcher) }
 }

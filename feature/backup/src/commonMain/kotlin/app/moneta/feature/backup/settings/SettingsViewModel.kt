@@ -3,9 +3,12 @@ package app.moneta.feature.backup.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.designsystem.theme.dynamicColorAvailable
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.DefaultAccount
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.AppUpdateRow
 import app.moneta.core.model.common.AppUpdates
+import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.SignInResult
 import app.moneta.core.model.common.SyncSummary
@@ -53,6 +56,7 @@ class SettingsViewModel(
     syncSummary: SyncSummary = SyncSummary.None,
     private val problemReports: ProblemReports = ProblemReports.None,
     private val dynamicColorAvailable: Boolean = dynamicColorAvailable(),
+    private val defaultAccountPreference: DefaultAccountPreference = DefaultAccountPreference.None,
 ) : ViewModel() {
 
     private val ratesUpdatedAt: Flow<Instant?> = tracked.observe().flatMapLatest { currencies ->
@@ -68,11 +72,11 @@ class SettingsViewModel(
 
     val state: StateFlow<SettingsUiState> = combine(
         combine(settings.observeBudgetSettings(), settings.observeLastImportAt(), ratesUpdatedAt, ::Triple),
-        accounts.observeAccounts(includeArchived = false),
+        combine(accounts.observeAccounts(includeArchived = false), defaultAccountPreference.observe(), ::Pair),
         categories.observeCategories(includeArchived = false),
         tags.observeTags(includeArchived = false),
         combine(themePreference.observe(), colorSourcePreference.observe(), ::Pair),
-    ) { (budgetSettings, lastImportAt, ratesUpdatedAt), activeAccounts, activeCategories, activeTags, (themeMode, colorSource) ->
+    ) { (budgetSettings, lastImportAt, ratesUpdatedAt), (activeAccounts, chosenAccount), activeCategories, activeTags, (themeMode, colorSource) ->
         val main = budgetSettings.mainCurrency
         val options = (ALWAYS_OFFERED + activeAccounts.map { it.currency } + listOfNotNull(main))
             .toSet()
@@ -87,6 +91,8 @@ class SettingsViewModel(
             themeMode = themeMode,
             colorSource = colorSource,
             dynamicColorAvailable = dynamicColorAvailable,
+            defaultAccount = DefaultAccount.of(activeAccounts, chosenAccount),
+            accountOptions = activeAccounts.sortedByDescending { it.inBudget },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SettingsUiState.Loading)
 
@@ -138,6 +144,10 @@ class SettingsViewModel(
         val current = state.value as? SettingsUiState.Loaded ?: return
         if (!current.canChangeMainCurrency) return
         viewModelScope.launch { settings.setMainCurrency(currency) }
+    }
+
+    fun setDefaultAccount(id: AccountId) {
+        viewModelScope.launch { defaultAccountPreference.set(id) }
     }
 
     fun setThemeMode(mode: ThemeMode) {

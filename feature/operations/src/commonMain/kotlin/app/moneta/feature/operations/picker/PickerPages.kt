@@ -67,8 +67,8 @@ import kotlin.uuid.Uuid
 
 internal enum class CategoryPickMode { Expense, Income, TransferOptional }
 
-/** Result of the payee picker; [categoryId] is already chosen by the picker for the operation kind. */
-internal data class PayeePick(val id: PayeeId, val name: String, val categoryId: CategoryId?)
+/** Result of the payee picker. */
+internal data class PayeePick(val id: PayeeId, val name: String)
 
 /** Arguments of the payee picker: the operation [kind] and the category chosen on the form, if any. */
 internal data class PayeePickerArgs(val kind: OperationKind, val categoryId: CategoryId?)
@@ -216,7 +216,7 @@ internal fun PayeePickerPage(
                         onClick = { scope.launch { viewModel.create(name)?.let(onPick) } },
                         leading = { IconCircle("add") },
                         title = "Создать «$name»",
-                        subtitle = "новый получатель, категорию выберете на вводе",
+                        subtitle = "новый получатель",
                     )
                 }
             }
@@ -230,17 +230,6 @@ internal fun PayeePickerPage(
                 item(key = "empty") { EmptyText(if (state.isSearch) "Ничего не найдено" else "Получателей пока нет") }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.space4, vertical = Spacing.space3),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
-        ) {
-            MtIcon("info", size = 18.dp, tint = colors.onSurfaceVariant)
-            Text(
-                "Получатель запоминает свою категорию: при выборе она подставится на экране ввода, её можно поменять.",
-                style = MonetaTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-        }
         SnackbarHost(snackbar)
     }
 }
@@ -249,11 +238,7 @@ internal fun PayeePickerPage(
 private fun PayeeRow(item: PayeeItem, today: kotlinx.datetime.LocalDate?, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
     val operations = "${item.count} ${ruPlural(item.count, "операция", "операции", "операций")}"
-    val subtitle = when {
-        item.count == 0 -> "нет операций"
-        item.category != null -> "подставит «${item.category.name}» · $operations"
-        else -> operations
-    }
+    val subtitle = if (item.count == 0) "нет операций" else operations
     PickRow(
         onClick = onClick,
         leading = {

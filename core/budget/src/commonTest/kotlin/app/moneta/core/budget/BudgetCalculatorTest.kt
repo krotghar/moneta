@@ -267,6 +267,116 @@ private val baseInput = BudgetInput(
 
 private val cardOpening = BreakdownLine.OpeningBalanceLine(card, october.firstDay, Money(100_000, AMD), null, Money(100_000, AMD))
 
+private val january = YearMonth(2027, 1)
+private val february = YearMonth(2027, 2)
+
+private val utilities = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000401"))
+private val internet = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000402"))
+private val intercom = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000403"))
+private val groupMembers = listOf(utilities, internet, intercom)
+
+private val utilitiesCategory = Category(utilities, null, "Utilities", CategoryKind.EXPENSE, false, false, null, null, null, meta)
+private val internetCategory = Category(internet, utilities, "Internet", CategoryKind.EXPENSE, false, false, null, null, null, meta)
+private val intercomCategory = Category(intercom, utilities, "Intercom", CategoryKind.EXPENSE, false, false, null, null, null, meta)
+private val groupCategories = categoryList + listOf(utilitiesCategory, internetCategory, intercomCategory)
+private val groupCategoriesWithArchivedInternet = categoryList +
+    listOf(utilitiesCategory, internetCategory.copy(archived = true), intercomCategory)
+
+private val novemberIntercom500 = BudgetAllocation(
+    BudgetAllocationId(Uuid.fromLongs(0, 0x501)), intercom, november, Money(500, AMD), null, meta,
+)
+private val decemberUtilities5000 = BudgetAllocation(
+    BudgetAllocationId(Uuid.fromLongs(0, 0x502)), utilities, december, Money(5_000, AMD), null, meta,
+)
+private val decemberInternet8000 = BudgetAllocation(
+    BudgetAllocationId(Uuid.fromLongs(0, 0x503)), internet, december, Money(8_000, AMD), null, meta,
+)
+private val decemberIntercom1000 = BudgetAllocation(
+    BudgetAllocationId(Uuid.fromLongs(0, 0x504)), intercom, december, Money(1_000, AMD), null, meta,
+)
+private val novemberUtilities5000 = BudgetAllocation(
+    BudgetAllocationId(Uuid.fromLongs(0, 0x505)), utilities, november, Money(5_000, AMD), null, meta,
+)
+private val novemberInternet8000 = BudgetAllocation(
+    BudgetAllocationId(Uuid.fromLongs(0, 0x506)), internet, november, Money(8_000, AMD), null, meta,
+)
+private val novemberIntercom1000 = BudgetAllocation(
+    BudgetAllocationId(Uuid.fromLongs(0, 0x507)), intercom, november, Money(1_000, AMD), null, meta,
+)
+private val decemberRent1000 = BudgetAllocation(
+    BudgetAllocationId(Uuid.fromLongs(0, 0x508)), rent, december, Money(1_000, AMD), null, meta,
+)
+private val februaryIntercom700 = BudgetAllocation(
+    BudgetAllocationId(Uuid.fromLongs(0, 0x509)), intercom, february, Money(700, AMD), null, meta,
+)
+
+private val decemberIntercomSpending1000 = Operation(
+    OperationId(Uuid.fromLongs(0, 0x601)), LocalDate(2026, 12, 10),
+    OperationDetails.Expense(card, 1_000, intercom, null), null, emptySet(), null, null, null, meta,
+)
+private val decemberInternetSpending9500 = Operation(
+    OperationId(Uuid.fromLongs(0, 0x602)), LocalDate(2026, 12, 12),
+    OperationDetails.Expense(card, 9_500, internet, null), null, emptySet(), null, null, null, meta,
+)
+private val decemberInternetSpending14000 = Operation(
+    OperationId(Uuid.fromLongs(0, 0x603)), LocalDate(2026, 12, 12),
+    OperationDetails.Expense(card, 14_000, internet, null), null, emptySet(), null, null, null, meta,
+)
+private val decemberIntercomSpending8000On20th = Operation(
+    OperationId(Uuid.fromLongs(0, 0x604)), LocalDate(2026, 12, 20),
+    OperationDetails.Expense(card, 8_000, intercom, null), null, emptySet(), null, null, null, meta,
+)
+private val decemberInternetSpending10000On3rd = Operation(
+    OperationId(Uuid.fromLongs(0, 0x605)), LocalDate(2026, 12, 3),
+    OperationDetails.Expense(card, 10_000, internet, null), null, emptySet(), null, null, null, meta,
+)
+private val decemberIntercomSpending8000On10th = Operation(
+    OperationId(Uuid.fromLongs(0, 0x606)), LocalDate(2026, 12, 10),
+    OperationDetails.Expense(card, 8_000, intercom, null), null, emptySet(), null, null, null, meta,
+)
+private val decemberInternetSpending10000On10th = Operation(
+    OperationId(Uuid.fromLongs(0, 0x607)), LocalDate(2026, 12, 10),
+    OperationDetails.Expense(card, 10_000, internet, null), null, emptySet(), null, null, null, meta,
+)
+private val decemberIntercomSpending1000On1st = Operation(
+    OperationId(Uuid.fromLongs(0, 0x608)), LocalDate(2026, 12, 1),
+    OperationDetails.Expense(card, 1_000, intercom, null), null, emptySet(), null, null, null, meta,
+)
+private val decemberIntercomSpending5000On25th = Operation(
+    OperationId(Uuid.fromLongs(0, 0x609)), LocalDate(2026, 12, 25),
+    OperationDetails.Expense(card, 5_000, intercom, null), null, emptySet(), null, null, null, meta,
+)
+private val decemberInternetSpending10000On10thAgain = Operation(
+    OperationId(Uuid.fromLongs(0, 0x60a)), LocalDate(2026, 12, 10),
+    OperationDetails.Expense(card, 10_000, internet, null), null, emptySet(), null, null, null, meta,
+)
+private val decemberUtilitiesSpending7000 = Operation(
+    OperationId(Uuid.fromLongs(0, 0x60b)), LocalDate(2026, 12, 15),
+    OperationDetails.Expense(card, 7_000, utilities, null), null, emptySet(), null, null, null, meta,
+)
+private val decemberRentSpending3000 = Operation(
+    OperationId(Uuid.fromLongs(0, 0x60c)), LocalDate(2026, 12, 15),
+    OperationDetails.Expense(card, 3_000, rent, null), null, emptySet(), null, null, null, meta,
+)
+private val novemberInternetSpending9500 = Operation(
+    OperationId(Uuid.fromLongs(0, 0x60d)), LocalDate(2026, 11, 12),
+    OperationDetails.Expense(card, 9_500, internet, null), null, emptySet(), null, null, null, meta,
+)
+private val decemberInternetSpending18000 = Operation(
+    OperationId(Uuid.fromLongs(0, 0x60e)), LocalDate(2026, 12, 12),
+    OperationDetails.Expense(card, 18_000, internet, null), null, emptySet(), null, null, null, meta,
+)
+
+private val groupInput = baseInput.copy(
+    startMonth = november,
+    categories = groupCategories,
+    operations = listOf(novemberSalary, decemberIntercomSpending1000),
+    allocations = listOf(novemberIntercom500, decemberUtilities5000, decemberInternet8000, decemberIntercom1000),
+)
+private val groupInputC1 = groupInput.copy(operations = groupInput.operations + decemberInternetSpending9500)
+private val groupInputC2 = groupInput.copy(operations = groupInput.operations + decemberInternetSpending14000)
+private val groupRecurringRule = RecurringOperationId(Uuid.parse("00000000-0000-0000-0000-000000000451"))
+
 class BudgetCalculatorTest {
 
     @Test
@@ -1067,6 +1177,369 @@ class BudgetCalculatorTest {
         // Do
         val month = BudgetCalculator.calculate(input, october).month(october, listOf(expectedRent)) as BudgetMonth.Active
         val actual = month.envelopes.first { it.categoryId == rent }.expectedExceedsAvailable
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspent and own envelope has enough EXPECT it is covered and group keeps the rest`() {
+        // Prepare
+        val expected = listOf(0L, 3_500L, 500L, 4_000L)
+
+        // Do
+        val month = (BudgetCalculator.calculate(groupInputC1, december).month(december) as BudgetMonth.Active)
+        val actual = listOf(
+            month.envelopes.first { it.categoryId == internet }.available.total.amountMinor,
+            month.envelopes.first { it.categoryId == utilities }.available.total.amountMinor,
+            month.envelopes.first { it.categoryId == intercom }.available.total.amountMinor,
+            groupMembers.sumOf { month.envelopes.first { e -> e.categoryId == it }.available.total.amountMinor },
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspent and covered EXPECT coverage lines on both sides`() {
+        // Prepare
+        val expected = listOf(
+            listOf(BreakdownLine.CoveredFromGroupLine(internet, utilities, december, Money(1_500, AMD))),
+            listOf(BreakdownLine.CoveredChildLine(utilities, internet, december, Money(-1_500, AMD))),
+        )
+
+        // Do
+        val month = (BudgetCalculator.calculate(groupInputC1, december).month(december) as BudgetMonth.Active)
+        val actual = listOf(month.envelopes.first { it.categoryId == internet }.covered.lines, month.envelopes.first { it.categoryId == utilities }.covered.lines)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspending covered EXPECT coverage is not part of its activity`() {
+        // Prepare
+        val expected = Money(-9_500, AMD)
+
+        // Do
+        val month = (BudgetCalculator.calculate(groupInputC1, december).month(december) as BudgetMonth.Active)
+        val actual = month.envelopes.first { it.categoryId == internet }.activity.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspending covered EXPECT next month carries remainders of the group`() {
+        // Prepare
+        val expected = listOf(3_500L, 500L, 0L)
+
+        // Do
+        val month = (BudgetCalculator.calculate(groupInputC1, january).month(january) as BudgetMonth.Active)
+        val actual = listOf(utilities, intercom, internet).map { month.envelopes.first { e -> e.categoryId == it }.carryover.total.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspending covered EXPECT free money of next month has no overspending line`() {
+        // Prepare
+        val expected = emptyList<BreakdownLine.OverspendingLine>()
+
+        // Do
+        val month = (BudgetCalculator.calculate(groupInputC1, january).month(january) as BudgetMonth.Active)
+        val actual = month.free.lines.filterIsInstance<BreakdownLine.OverspendingLine>()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspent more than own envelope has EXPECT own envelope is emptied and rest stays negative`() {
+        // Prepare
+        val expected = listOf(-1_000L, 0L, 500L, -500L)
+
+        // Do
+        val month = (BudgetCalculator.calculate(groupInputC2, december).month(december) as BudgetMonth.Active)
+        val actual = listOf(
+            month.envelopes.first { it.categoryId == internet }.available.total.amountMinor,
+            month.envelopes.first { it.categoryId == utilities }.available.total.amountMinor,
+            month.envelopes.first { it.categoryId == intercom }.available.total.amountMinor,
+            groupMembers.sumOf { month.envelopes.first { e -> e.categoryId == it }.available.total.amountMinor },
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspent more than own envelope has EXPECT coverage lines hold what was given`() {
+        // Prepare
+        val expected = listOf(
+            listOf(BreakdownLine.CoveredFromGroupLine(internet, utilities, december, Money(5_000, AMD))),
+            listOf(BreakdownLine.CoveredChildLine(utilities, internet, december, Money(-5_000, AMD))),
+        )
+
+        // Do
+        val month = (BudgetCalculator.calculate(groupInputC2, december).month(december) as BudgetMonth.Active)
+        val actual = listOf(month.envelopes.first { it.categoryId == internet }.covered.lines, month.envelopes.first { it.categoryId == utilities }.covered.lines)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory stays overspent after coverage EXPECT only the rest goes to free money of next month`() {
+        // Prepare
+        val expected = listOf(BreakdownLine.OverspendingLine(internet, december, Money(-1_000, AMD)))
+
+        // Do
+        val month = (BudgetCalculator.calculate(groupInputC2, january).month(january) as BudgetMonth.Active)
+        val actual = month.free.lines.filterIsInstance<BreakdownLine.OverspendingLine>()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory stays overspent after coverage EXPECT neighbour carries over and own envelope does not`() {
+        // Prepare
+        val expected = listOf(500L, 0L)
+
+        // Do
+        val month = (BudgetCalculator.calculate(groupInputC2, january).month(january) as BudgetMonth.Active)
+        val actual = listOf(intercom, utilities).map { month.envelopes.first { e -> e.categoryId == it }.carryover.total.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two subcategories overspent and own envelope is short EXPECT the one that went negative earlier is covered first`() {
+        // Prepare
+        val input = groupInput.copy(
+            operations = listOf(novemberSalary, decemberIntercomSpending8000On20th, decemberInternetSpending10000On3rd),
+        )
+        val expected = listOf(internet to 2_000L, intercom to 3_000L)
+
+        // Do
+        val month = (BudgetCalculator.calculate(input, december).month(december) as BudgetMonth.Active)
+        val actual = listOf(internet, intercom).map { it to month.envelopes.first { e -> e.categoryId == it }.covered.total.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two subcategories went negative on the same date EXPECT the one with the smaller name is covered first`() {
+        // Prepare
+        val input = groupInput.copy(
+            operations = listOf(novemberSalary, decemberInternetSpending10000On10th, decemberIntercomSpending8000On10th),
+        )
+        val expected = listOf(internet to 0L, intercom to 5_000L)
+
+        // Do
+        val month = (BudgetCalculator.calculate(input, december).month(december) as BudgetMonth.Active)
+        val actual = listOf(internet, intercom).map { it to month.envelopes.first { e -> e.categoryId == it }.covered.total.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory has carryover and first spending keeps it positive EXPECT queue uses the date it went negative`() {
+        // Prepare
+        val input = groupInput.copy(
+            operations = listOf(
+                novemberSalary, decemberIntercomSpending1000On1st, decemberIntercomSpending5000On25th,
+                decemberInternetSpending10000On10thAgain,
+            ),
+        )
+        val expected = 2_000L
+
+        // Do
+        val month = (BudgetCalculator.calculate(input, december).month(december) as BudgetMonth.Active)
+        val actual = month.envelopes.first { it.categoryId == internet }.covered.total.amountMinor
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope is negative EXPECT subcategories get no coverage`() {
+        // Prepare
+        val input = groupInputC1.copy(operations = groupInputC1.operations + decemberUtilitiesSpending7000)
+        val expected = List(3) { emptyList<BreakdownLine>() }
+
+        // Do
+        val month = (BudgetCalculator.calculate(input, december).month(december) as BudgetMonth.Active)
+        val actual = groupMembers.map { month.envelopes.first { e -> e.categoryId == it }.covered.lines }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope is negative EXPECT overspent subcategory stays negative`() {
+        // Prepare
+        val input = groupInputC1.copy(operations = groupInputC1.operations + decemberUtilitiesSpending7000)
+        val expected = listOf(-1_500L, -2_000L)
+
+        // Do
+        val month = (BudgetCalculator.calculate(input, december).month(december) as BudgetMonth.Active)
+        val actual = listOf(internet, utilities).map { month.envelopes.first { e -> e.categoryId == it }.available.total.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope is empty and neighbour has plus EXPECT neighbour does not cover`() {
+        // Prepare
+        val input = groupInputC1.copy(allocations = groupInputC1.allocations - decemberUtilities5000)
+        val expected = listOf(-1_500L, 500L)
+
+        // Do
+        val month = (BudgetCalculator.calculate(input, december).month(december) as BudgetMonth.Active)
+        val actual = listOf(internet, intercom).map { month.envelopes.first { e -> e.categoryId == it }.available.total.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN overspent subcategory is archived EXPECT it is still covered`() {
+        // Prepare
+        val input = groupInputC1.copy(categories = groupCategoriesWithArchivedInternet)
+        val expected = Money(1_500, AMD)
+
+        // Do
+        val month = (BudgetCalculator.calculate(input, december).month(december) as BudgetMonth.Active)
+        val actual = month.envelopes.first { it.categoryId == internet }.covered.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN overspent category has no parent EXPECT overspending goes to free money as before`() {
+        // Prepare
+        val input = groupInputC1.copy(
+            allocations = groupInputC1.allocations + decemberRent1000,
+            operations = groupInputC1.operations + decemberRentSpending3000,
+        )
+        val expected = listOf(BreakdownLine.OverspendingLine(rent, december, Money(-2_000, AMD)))
+
+        // Do
+        val month = (BudgetCalculator.calculate(input, january).month(january) as BudgetMonth.Active)
+        val actual = month.free.lines.filterIsInstance<BreakdownLine.OverspendingLine>()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN group child was overspent before budget start EXPECT reference month has the real spending and the first active month gets no carryover or coverage`() {
+        // Prepare
+        val input = groupInput.copy(
+            startMonth = december,
+            operations = listOf(novemberInternetSpending9500),
+            allocations = listOf(novemberUtilities5000, novemberInternet8000),
+        )
+        val expected = listOf(Money(0, AMD), emptyList<BreakdownLine>(), Money(-9_500, AMD))
+
+        // Do
+        val ledger = BudgetCalculator.calculate(input, december)
+        val active = ledger.month(december) as BudgetMonth.Active
+        val reference = ledger.month(november) as BudgetMonth.BeforeStart
+        val actual = listOf(
+            active.envelopes.first { it.categoryId == utilities }.carryover.total,
+            active.envelopes.first { it.categoryId == internet }.covered.lines,
+            reference.envelopes.first { it.categoryId == internet }.activity.total,
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN months pass with coverage and overspending EXPECT free plus envelopes plus set aside equals budget balance`() {
+        // Prepare
+        val input = groupInput.copy(
+            operations = listOf(novemberSalary, novemberInternetSpending9500, decemberInternetSpending18000),
+            allocations = listOf(
+                novemberUtilities5000, novemberInternet8000, novemberIntercom1000,
+                decemberUtilities5000, decemberInternet8000, februaryIntercom700,
+            ),
+        )
+        val ledger = BudgetCalculator.calculate(input, january)
+        // card 100 000 + 250 000 - 9 500 in November, - 18 000 in December, nothing in January
+        val expected = listOf(Money(340_500, AMD), Money(322_500, AMD), Money(322_500, AMD))
+
+        // Do
+        val actual = listOf(november, december, january).map { month ->
+            val shown = (ledger.month(month) as BudgetMonth.Active)
+            val setAside = shown.free.lines.filterIsInstance<BreakdownLine.FutureAllocationsLine>()
+                .fold(Money(0, AMD)) { sum, line -> sum - line.amount }
+            shown.envelopes.fold(shown.free.total + setAside) { sum, envelope -> sum + envelope.available.total }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory lacks money for expected recurring but own envelope has it EXPECT group is flagged and the warning is not`() {
+        // Prepare
+        val expectedInternet = ExpectedRecurring(groupRecurringRule, internet, LocalDate(2026, 12, 25), Money(3_000, AMD))
+        val expected = listOf(false, true)
+
+        // Do
+        val envelope = (BudgetCalculator.calculate(groupInputC1, december).month(december, listOf(expectedInternet))
+            as BudgetMonth.Active).envelopes.first { it.categoryId == internet }
+        val actual = listOf(envelope.expectedExceedsAvailable, envelope.expectedNeedsGroup)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory lacks money for expected recurring even with own envelope EXPECT it is flagged`() {
+        // Prepare
+        val expectedInternet = ExpectedRecurring(groupRecurringRule, internet, LocalDate(2026, 12, 25), Money(4_000, AMD))
+        val expected = listOf(true, false)
+
+        // Do
+        val envelope = (BudgetCalculator.calculate(groupInputC1, december).month(december, listOf(expectedInternet))
+            as BudgetMonth.Active).envelopes.first { it.categoryId == internet }
+        val actual = listOf(envelope.expectedExceedsAvailable, envelope.expectedNeedsGroup)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspending is covered EXPECT health shows no overspend`() {
+        // Prepare
+        val expected = Money(0, AMD)
+
+        // Do
+        val month = (BudgetCalculator.calculate(groupInputC1, december).month(december) as BudgetMonth.Active)
+        val actual = (BudgetSnapshot.Ready(month).toHealth() as BudgetHealth.Tracked).overspend
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspending is not covered to the end EXPECT health shows the rest as overspend`() {
+        // Prepare
+        val expected = Money(1_000, AMD)
+
+        // Do
+        val month = (BudgetCalculator.calculate(groupInputC2, december).month(december) as BudgetMonth.Active)
+        val actual = (BudgetSnapshot.Ready(month).toHealth() as BudgetHealth.Tracked).overspend
 
         // Check
         assertEquals(expected, actual)

@@ -19,7 +19,7 @@ import kotlinx.datetime.minus
 internal data class PayeeItem(
     val id: PayeeId,
     val name: String,
-    /** Category to put on the entry screen together with this payee. */
+    /** The payee's usual category; it is never put on the operation (6.8). */
     val category: Category?,
     val categoryVisual: CategoryVisual?,
     val count: Int,

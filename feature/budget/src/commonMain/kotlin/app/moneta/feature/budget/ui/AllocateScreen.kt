@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import app.moneta.core.designsystem.component.DialogSystemBars
@@ -68,7 +70,9 @@ import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.feature.budget.state.AllocateDone
 import app.moneta.feature.budget.state.AllocateEditor
+import app.moneta.core.designsystem.component.TreeLine
 import app.moneta.feature.budget.state.AllocateGroupHeader
+import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.AllocateRow
 import app.moneta.feature.budget.state.AllocateUiState
 import app.moneta.feature.budget.state.BudgetUiState
@@ -170,7 +174,7 @@ internal fun AllocateScreen(
             items.forEach { entry ->
                 when (entry) {
                     is AllocateGroupHeader -> item(key = "group-${entry.categoryId.value}") {
-                        AllocateGroupTitle(entry.name, onClick = { breakdownKey = entry.categoryId.value.toString() })
+                        AllocateGroupTitle(entry, onClick = { breakdownKey = entry.categoryId.value.toString() })
                     }
                     is AllocateRow -> item(key = "row-${entry.categoryId.value}") {
                         val isFocused = entry.categoryId == focused
@@ -187,7 +191,7 @@ internal fun AllocateScreen(
                             },
                             onOpen = { breakdownKey = entry.categoryId.value.toString() },
                             onLastMonth = { commit(AllocateEditor.lastMonthText(entry)) },
-                            onCover = { entry.overspending?.let { commit(AllocateEditor.coverText(text, it)) } },
+                            onCover = { AllocateEditor.coverAmount(entry)?.let { commit(AllocateEditor.coverText(text, it)) } },
                         )
                     }
                 }
@@ -256,6 +260,7 @@ internal fun AllocateScreen(
                 state = budget,
                 categoryId = opened,
                 onEdit = null,
+                onOpen = { breakdownKey = it.value.toString() },
             )
         }
     }
@@ -326,25 +331,36 @@ private fun AllocateFreeCard(free: Money) {
     }
 }
 
+/** Row of a group: avatar, name with an arrow (opens the breakdown) and the sum allocated in the group; read-only. */
 @Composable
-private fun AllocateGroupTitle(name: String, onClick: () -> Unit) {
+private fun AllocateGroupTitle(header: AllocateGroupHeader, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClickLabel = "Открыть конверт $name", role = Role.Button, onClick = onClick)
-            .padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3, bottom = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            .clickable(onClickLabel = "Открыть конверт ${header.name}", role = Role.Button, onClick = onClick)
+            .padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3, bottom = Spacing.space1),
+        horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        CategoryAvatar(header.visual.icon, header.visual.color, size = 32.dp, iconSize = 18.dp)
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                header.name,
+                style = MonetaTheme.typography.titleSmall,
+                color = MonetaTheme.colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            MtIcon("chevron_right", size = 18.dp, tint = MonetaTheme.colors.onSurfaceVariant)
+        }
         Text(
-            name,
-            style = MonetaTheme.typography.titleSmall,
-            color = MonetaTheme.colors.onSurface,
+            withCurrencyGlyphs("всего ${formatAmount(header.total, AmountSign.None, wholeUnits = true)}"),
+            style = MonetaTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = MonetaTheme.colors.onSurfaceVariant,
+            softWrap = false,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
         )
-        MtIcon("chevron_right", size = 18.dp, tint = MonetaTheme.colors.onSurfaceVariant)
     }
 }
 
@@ -371,7 +387,23 @@ private fun AllocateRowItem(
     } else {
         Modifier.padding(horizontal = Spacing.space4, vertical = 6.dp)
     }
-    Column(Modifier.fillMaxWidth().then(container)) {
+    val lineColor = colors.outlineVariant
+    val tree = row.treeLine
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (tree == null) {
+                    Modifier
+                } else {
+                    Modifier.drawBehind {
+                        val x = 31.dp.toPx()
+                        drawLine(lineColor, Offset(x, 0f), Offset(x, if (tree == TreeLine.Last) size.height / 2 else size.height), strokeWidth = 1.dp.toPx())
+                    }.padding(start = 42.dp)
+                },
+            )
+            .then(container),
+    ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = if (focused) 44.dp else 48.dp),
             horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
@@ -404,7 +436,7 @@ private fun AllocateRowItem(
                 Text(
                     withCurrencyGlyphs(AllocateEditor.spentCaption(row, previousMonth)),
                     style = MonetaTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.onSurfaceVariant,
+                    color = if (row.role == EnvelopeRole.Child && row.overspending != null) MonetaTheme.extendedColors.budgetOver else colors.onSurfaceVariant,
                     softWrap = false,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

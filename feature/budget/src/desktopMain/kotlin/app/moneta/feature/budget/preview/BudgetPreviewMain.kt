@@ -189,6 +189,40 @@ private fun screensOf(
         PreviewScenario.None -> listOf(
             screen("budget-none") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
         )
+        PreviewScenario.Tree -> {
+            val group = checkNotNull(categories.treeGroup)
+            val internet = checkNotNull(categories.treeInternet)
+            listOf(
+                screen("budget-tree") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+                screen("budget-tree-collapsed") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialCollapsed = setOf(group)) },
+                screen("group-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(group)) },
+                screen("child-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(internet)) },
+                screen("allocate-tree") { vm ->
+                    BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = group)
+                },
+                screen("edit-pool") { vm ->
+                    BudgetScreen(vm, PREVIEW_MONTH, allocate, initialEdit = EnvelopeEdit(group, PREVIEW_MONTH, "5000", fresh = false))
+                },
+            )
+        }
+        PreviewScenario.TreeShort -> {
+            val group = checkNotNull(categories.treeGroup)
+            val internet = checkNotNull(categories.treeInternet)
+            listOf(
+                screen("budget-tree-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+                screen("group-sheet-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(group)) },
+                screen("child-sheet-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(internet)) },
+                screen("allocate-tree-short") { vm ->
+                    BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = internet)
+                },
+                screen("free-tree-short-dec", PREVIEW_NEXT_MONTH) { vm ->
+                    BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate, initialSheet = BudgetSheet.Free)
+                },
+            )
+        }
+        PreviewScenario.TreeNotice -> listOf(
+            screen("budget-tree-notice") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+        )
         PreviewScenario.Recurring -> listOf(
             screen("budget-recurring", PREVIEW_NEXT_MONTH) { vm -> BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate) },
             screen("envelope-expected", PREVIEW_NEXT_MONTH) { vm ->

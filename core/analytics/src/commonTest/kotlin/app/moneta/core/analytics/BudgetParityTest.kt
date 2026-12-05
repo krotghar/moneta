@@ -113,4 +113,21 @@ class BudgetParityTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN sample has overspent subcategory with a refunded parent EXPECT budget covers it outside of activity`() {
+        // Prepare
+        val ledger = BudgetCalculator.calculate(
+            BudgetInput(AMD, september, parityInput.accounts, parityInput.categories, paritySample, emptyList(), parityInput.rates, today),
+            september,
+        )
+        val expected = true
+
+        // Do
+        val envelope = (ledger.month(september) as BudgetMonth.Active).envelopes.first { it.categoryId == cafe }
+        val actual = envelope.covered.lines.isNotEmpty() && envelope.activity.lines.none { it !is BreakdownLine.OperationLine }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

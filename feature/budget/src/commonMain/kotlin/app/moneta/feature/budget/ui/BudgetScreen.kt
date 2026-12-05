@@ -15,7 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -56,6 +56,7 @@ import app.moneta.core.designsystem.component.EnvelopeGroupHeader
 import app.moneta.core.designsystem.component.EnvelopeNote
 import app.moneta.core.designsystem.component.EnvelopeNoteKind
 import app.moneta.core.designsystem.component.EnvelopeRow
+import app.moneta.core.designsystem.component.TreeLine
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFullScreenDialog
 import app.moneta.core.designsystem.component.ToAssign
@@ -79,6 +80,8 @@ import app.moneta.feature.budget.state.AllocateUiState
 import app.moneta.feature.budget.state.AllocateViewModel
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.BudgetViewModel
+import app.moneta.feature.budget.state.EnvelopeGroupUi
+import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeSection
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.envelopeSections
@@ -106,6 +109,7 @@ internal fun BudgetScreen(
     initialAllocate: YearMonth? = null,
     initialAllocateFocus: CategoryId? = null,
     initialQuietOpen: Boolean = false,
+    initialCollapsed: Set<CategoryId> = emptySet(),
     onBack: (() -> Unit)? = null,
     onOpenOperation: (OperationId) -> Unit = {},
     onPostRecurring: (RecurringOperationId, LocalDate) -> Unit = { _, _ -> },
@@ -117,6 +121,9 @@ internal fun BudgetScreen(
     var allocate by rememberSaveable(saver = AllocateMonthStateSaver) { mutableStateOf(initialAllocate) }
     // Collapsed sections of the list: one flag for all months.
     var quietOpen by rememberSaveable { mutableStateOf(initialQuietOpen) }
+    // Collapsed groups (ids, comma-separated): one set for all months, everything is expanded by default.
+    var collapsedGroups by rememberSaveable { mutableStateOf(initialCollapsed.joinToString(",") { it.value.toString() }) }
+    val treeNoticeShown by viewModel.treeNoticeShown.collectAsStateWithLifecycle()
     // Set while the amount is being saved, so a second ✓ cannot write it twice.
     var saving by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -158,6 +165,16 @@ internal fun BudgetScreen(
                 listState = listState,
                 quietOpen = quietOpen,
                 onToggleQuiet = { quietOpen = !quietOpen },
+                collapsed = collapsedGroups.split(',').filter { it.isNotEmpty() }.toSet(),
+                onToggleGroup = { id ->
+                    val key = id.value.toString()
+                    val set = collapsedGroups.split(',').filter { it.isNotEmpty() }.toMutableSet()
+                    if (!set.remove(key)) set += key
+                    collapsedGroups = set.joinToString(",")
+                },
+                onOpenGroup = { sheet = BudgetSheet.Envelope(it) },
+                treeNoticeShown = treeNoticeShown,
+                onDismissTreeNotice = viewModel::dismissTreeNotice,
                 onBack = onBack,
                 onPrevious = viewModel::showPreviousMonth,
                 onNext = viewModel::showNextMonth,
@@ -192,6 +209,8 @@ internal fun BudgetScreen(
                     onEdit = { edit = it },
                     onOpenBreakdown = { sheet = BudgetSheet.Envelope(opened.categoryId) },
                     onSave = { save(opened.categoryId, it) },
+                    childrenUncovered = ready.groups.firstOrNull { it.categoryId == opened.categoryId }?.uncoveredTotal
+                        ?: Money.zero(free.currency),
                 )
             }
         }
@@ -215,6 +234,7 @@ internal fun BudgetScreen(
                         state = ready,
                         categoryId = openSheet.categoryId,
                         onPostRecurring = onPostRecurring,
+                        onOpen = { sheet = BudgetSheet.Envelope(it) },
                         // The release works on the current month, so past months do not offer it.
                         onRelease = if (ready.month >= maxOf(currentMonth, ready.startMonth)) {
                             { viewModel.releaseToFree(openSheet.categoryId) { sheet = null; closeEdit() } }
@@ -298,6 +318,11 @@ private fun MonthContent(
     listState: LazyListState,
     quietOpen: Boolean,
     onToggleQuiet: () -> Unit,
+    collapsed: Set<String>,
+    onToggleGroup: (CategoryId) -> Unit,
+    onOpenGroup: (CategoryId) -> Unit,
+    treeNoticeShown: Boolean,
+    onDismissTreeNotice: () -> Unit,
     onBack: (() -> Unit)?,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -326,6 +351,14 @@ private fun MonthContent(
                         )
                         state.expected?.let { ExpectedRow(it, onOpenExpected) }
                     }
+                    if (treeNoticeShown) {
+                        InfoPlate(
+                            "Перерасход подкатегорий теперь покрывается из общего конверта родителя — «Свободно» могло измениться",
+                            inset = 0.dp,
+                            actionLabel = "Понятно",
+                            onAction = onDismissTreeNotice,
+                        )
+                    }
                 } else {
                     InfoPlate(
                         "Бюджет ведётся с ${RuDates.genitive(state.startMonth)} ${state.startMonth.year}. " +
@@ -337,10 +370,10 @@ private fun MonthContent(
             }
         }
         item { Totals(envelopes, main, state.isBeforeStart) }
-        envelopeSection(sections.main, "main", state, onOpenEnvelope, showTotal = true)
+        envelopeSection(sections.main, "main", state, onOpenEnvelope, onOpenGroup, onToggleGroup, collapsed, tree = true)
         if (sections.quietCount > 0) {
             item(key = "section-quiet") { SectionToggle("$QUIET_SECTION_TITLE · ${sections.quietCount}", quietOpen, onToggleQuiet) }
-            if (quietOpen) envelopeSection(sections.quiet, "quiet", state, onOpenEnvelope, showTotal = false)
+            if (quietOpen) envelopeSection(sections.quiet, "quiet", state, onOpenEnvelope, onOpenGroup, onToggleGroup, collapsed, tree = false)
         }
         item(key = "new-category") { NewCategoryRow(onNewCategory) }
     }
@@ -348,31 +381,73 @@ private fun MonthContent(
 
 private const val QUIET_SECTION_TITLE = "Без движения"
 
-/** Groups of one list section: a title for a group with subcategories, then its envelopes; [keyPrefix] keeps keys unique across sections; [showTotal] is off for «Без движения», where the sum is always zero. */
+/**
+ * Groups of one list section. In the main list a group with subcategories is the parent row (the sum of its own envelope and
+ * the subcategories, with the expand button) and, expanded, its rows as a tree; in «Без движения» ([tree] is off) it is a
+ * plain title. [keyPrefix] keeps keys unique across sections.
+ */
 private fun LazyListScope.envelopeSection(
     sections: List<EnvelopeSection>,
     keyPrefix: String,
     state: BudgetUiState.Ready,
     onOpenEnvelope: (CategoryId) -> Unit,
-    showTotal: Boolean,
+    onOpenGroup: (CategoryId) -> Unit,
+    onToggleGroup: (CategoryId) -> Unit,
+    collapsed: Set<String>,
+    tree: Boolean,
 ) {
-    val main = state.mainCurrency
     sections.forEach { section ->
         val group = section.group
-        if (group.hasSubcategories) item(key = "group-$keyPrefix-${group.categoryId.value}") {
-            val available = section.envelopes.mapNotNull { it.available?.total }
-            // The group title opens the parent's own envelope, which is hidden from the list while empty.
+        val isCollapsed = group.categoryId.value.toString() in collapsed
+        if (group.hasSubcategories && !tree) item(key = "group-$keyPrefix-${group.categoryId.value}") {
             EnvelopeGroupHeader(
-                modifier = Modifier.clickable { onOpenEnvelope(group.categoryId) },
+                modifier = Modifier.clickable { onOpenGroup(group.categoryId) },
                 name = group.name,
-                trailing = if (!showTotal || available.isEmpty()) "" else "доступно " + formatAmount(available.sum(main), AmountSign.Auto),
+                trailing = "",
                 icon = "chevron_right",
             )
         }
-        items(section.envelopes, key = { "env-${it.categoryId.value}" }) { envelope ->
-            val available = envelope.available?.total ?: (envelope.allocated.total + envelope.activity.total)
+        if (group.hasSubcategories && tree) item(key = "group-$keyPrefix-${group.categoryId.value}") {
+            val available = group.available ?: (group.allocated - group.spent)
             BoxWithConstraints {
-                val caption = fittingCaption(envelopeCaptionVariants(envelope), available, maxWidth, chevron = !state.canEdit)
+                val caption = fittingCaption(groupCaptionVariants(group), available, maxWidth, chevron = true)
+                EnvelopeRow(
+                    name = group.name,
+                    icon = group.visual.icon,
+                    color = group.visual.color,
+                    caption = caption,
+                    available = available,
+                    onClick = { onOpenGroup(group.categoryId) },
+                    note = if (isCollapsed) groupNote(group) else null,
+                    nameTrailing = {
+                        Box(
+                            Modifier.size(40.dp).clip(MtShapes.full).clickable(role = Role.Button) { onToggleGroup(group.categoryId) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MtIcon(
+                                if (isCollapsed) "expand_more" else "expand_less",
+                                size = 20.dp,
+                                contentDescription = if (isCollapsed) "Показать подкатегории" else "Свернуть подкатегории",
+                                tint = MonetaTheme.colors.onSurfaceVariant,
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        if (group.hasSubcategories && tree && isCollapsed) return@forEach
+        itemsIndexed(section.envelopes, key = { _, it -> "env-${it.categoryId.value}" }) { index, envelope ->
+            val available = envelope.available?.total ?: (envelope.allocated.total + envelope.activity.total)
+            val treeLine = if (group.hasSubcategories && tree) {
+                if (index == section.envelopes.lastIndex) TreeLine.Last else TreeLine.Middle
+            } else {
+                null
+            }
+            BoxWithConstraints {
+                val caption = fittingCaption(
+                    envelopeCaptionVariants(envelope), available, maxWidth, chevron = !state.canEdit,
+                    indent = if (treeLine != null) 42.dp else 0.dp,
+                )
                 EnvelopeRow(
                     name = envelope.name,
                     icon = envelope.visual.icon,
@@ -382,6 +457,7 @@ private fun LazyListScope.envelopeSection(
                     onClick = { onOpenEnvelope(envelope.categoryId) },
                     note = envelopeNote(envelope),
                     chevron = !state.canEdit,
+                    treeChild = treeLine,
                 )
             }
         }
@@ -457,7 +533,7 @@ private fun ExpectedRow(expected: ExpectedIncomeUi, onClick: () -> Unit) {
 
 /** First caption variant that fits the row's one line next to «Доступно»; the shortest one otherwise. Measured, never cut. */
 @Composable
-private fun fittingCaption(variants: List<String>, available: Money, rowWidth: Dp, chevron: Boolean): String {
+private fun fittingCaption(variants: List<String>, available: Money, rowWidth: Dp, chevron: Boolean, indent: Dp = 0.dp): String {
     val measurer = rememberTextMeasurer()
     val captionStyle = MonetaTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
     val availableStyle = MonetaTheme.amountTypography.medium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -465,7 +541,7 @@ private fun fittingCaption(variants: List<String>, available: Money, rowWidth: D
     val availableWidth = measurer.measure(withCurrencyGlyphs(formatAmount(available, AmountSign.Auto)), availableStyle, softWrap = false, maxLines = 1).size.width
     // row paddings 16 + 16, avatar 32 and gap 10, gap 10 before «Доступно» and, with the arrow, 20 and gap 2.
     val arrow = if (chevron) 22.dp else 0.dp
-    val reserved = with(density) { (Spacing.space4 * 2 + 32.dp + 10.dp + 10.dp + arrow).toPx() } + availableWidth
+    val reserved = with(density) { (Spacing.space4 * 2 + 32.dp + 10.dp + 10.dp + arrow + indent).toPx() } + availableWidth
     val limit = with(density) { rowWidth.toPx() } - reserved
     return variants.firstOrNull { variant ->
         measurer.measure(withCurrencyGlyphs(variant), captionStyle, softWrap = false, maxLines = 1).size.width <= limit
@@ -550,15 +626,54 @@ private fun WarningsPlate(warnings: List<BudgetWarning>) {
 internal fun envelopeNote(envelope: EnvelopeUi): EnvelopeNote? {
     val available = envelope.available?.total ?: return null
     val expected = envelope.expected?.total
+    val covered = envelope.covered?.total?.takeIf { envelope.role == EnvelopeRole.Child && it.amountMinor > 0 }
     return when {
+        available.amountMinor < 0 && covered != null -> EnvelopeNote(
+            EnvelopeNoteKind.Overspent,
+            "перерасход · покрыто из общего ${formatAmount(covered, AmountSign.None)} из ${formatAmount(covered - available, AmountSign.None)}",
+        )
         available.amountMinor < 0 -> EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход")
         expected != null && envelope.expectedExceedsAvailable -> EnvelopeNote(
             EnvelopeNoteKind.Warning,
-            "не хватит ${formatAmount(expected - available, AmountSign.None)} на регулярные",
+            "не хватит ${formatAmount(expected - available - (envelope.groupReserve ?: Money.zero(available.currency)), AmountSign.None)} на регулярные",
+        )
+        expected != null && envelope.expectedNeedsGroup -> EnvelopeNote(
+            EnvelopeNoteKind.Planned,
+            "ожидается ${formatAmount(expected, AmountSign.None)} — докроет общий",
+        )
+        covered != null -> EnvelopeNote(
+            EnvelopeNoteKind.Covered,
+            "перерасход ${formatAmount(covered, AmountSign.None)} покрыт из общего",
         )
         expected != null && expected.amountMinor > 0 -> EnvelopeNote(
             EnvelopeNoteKind.Planned,
             "ожидается ${formatAmount(expected, AmountSign.None)}",
+        )
+        else -> null
+    }
+}
+
+/** Note of a collapsed group row: the own envelope's minus and the uncovered overspending of subcategories, or what was covered. */
+internal fun groupNote(group: EnvelopeGroupUi): EnvelopeNote? {
+    val pool = group.envelopes.firstOrNull { it.role == EnvelopeRole.Pool }
+    val poolMinus = Money(maxOf(0L, -(pool?.available?.total?.amountMinor ?: 0L)), group.allocated.currency)
+    val missing = group.uncoveredTotal + poolMinus
+    return when {
+        poolMinus.amountMinor == 0L && group.uncovered.size == 1 -> EnvelopeNote(
+            EnvelopeNoteKind.Overspent,
+            "${group.uncovered.single().name} в минусе на ${formatAmount(missing, AmountSign.None)}, общий пуст",
+        )
+        poolMinus.amountMinor == 0L && missing.amountMinor > 0 -> EnvelopeNote(
+            EnvelopeNoteKind.Overspent,
+            "перерасход подкатегорий · ${formatAmount(missing, AmountSign.None)}",
+        )
+        missing.amountMinor > 0 -> EnvelopeNote(
+            EnvelopeNoteKind.Overspent,
+            "перерасход группы · ${formatAmount(missing, AmountSign.None)}",
+        )
+        group.coveredTotal.amountMinor > 0 -> EnvelopeNote(
+            EnvelopeNoteKind.Covered,
+            "общий покрыл · ${formatAmount(group.coveredTotal, AmountSign.None)}",
         )
         else -> null
     }

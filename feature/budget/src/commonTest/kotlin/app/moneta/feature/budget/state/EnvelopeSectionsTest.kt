@@ -33,6 +33,8 @@ private val gifts = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000048"
 private val uncategorized = CategoryId.UNCATEGORIZED
 
 private val zero = Figure(Money(0, AMD), emptyList())
+private val noMoney = Money(0, AMD)
+private val dailyVisual = CategoryVisual("category", categoryColorOf(null, daily))
 private val allocation5000 = Figure.of(AMD, listOf(BreakdownLine.AllocationLine(food, november, Money(5_000, AMD))))
 private val carryover700 = Figure.of(AMD, listOf(BreakdownLine.CarryoverLine(food, october, Money(700, AMD))))
 private val carryover1500 = Figure.of(AMD, listOf(BreakdownLine.CarryoverLine(gym, october, Money(1_500, AMD))))
@@ -91,7 +93,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN envelope has no lines EXPECT it in quiet section`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(emptyCleaning), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(emptyCleaning), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = EnvelopeSections(main = emptyList(), quiet = listOf(EnvelopeSection(groups[0], listOf(emptyCleaning))))
 
         // Do
@@ -104,7 +106,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN envelope has only allocation EXPECT it in main section`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(onlyAllocated), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(onlyAllocated), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = EnvelopeSections(main = listOf(EnvelopeSection(groups[0], listOf(onlyAllocated))), quiet = emptyList())
 
         // Do
@@ -117,7 +119,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN envelope has only carryover EXPECT it in main section`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(onlyCarryover), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(onlyCarryover), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = EnvelopeSections(main = listOf(EnvelopeSection(groups[0], listOf(onlyCarryover))), quiet = emptyList())
 
         // Do
@@ -130,7 +132,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN envelope has only expected regular operation EXPECT it in main section`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(onlyExpected), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(onlyExpected), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = EnvelopeSections(main = listOf(EnvelopeSection(groups[0], listOf(onlyExpected))), quiet = emptyList())
 
         // Do
@@ -143,7 +145,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN envelope has spending fully refunded EXPECT it in main section`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(spentAndRefunded), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(spentAndRefunded), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = EnvelopeSections(main = listOf(EnvelopeSection(groups[0], listOf(spentAndRefunded))), quiet = emptyList())
 
         // Do
@@ -156,7 +158,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN envelope is overspent EXPECT it in main section`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(overspent), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(overspent), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = EnvelopeSections(main = listOf(EnvelopeSection(groups[0], listOf(overspent))), quiet = emptyList())
 
         // Do
@@ -169,7 +171,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN archived envelope was allocated and spent to zero EXPECT it is hidden`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(archivedSpentToZero), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(archivedSpentToZero), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = EnvelopeSections(main = emptyList(), quiet = emptyList())
 
         // Do
@@ -182,7 +184,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN archived envelope is before the budget start EXPECT it is hidden`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(archivedBeforeStart), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(archivedBeforeStart), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = EnvelopeSections(main = emptyList(), quiet = emptyList())
 
         // Do
@@ -195,7 +197,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN archived envelope has carryover EXPECT it in main section`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(archivedWithCarryover), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(archivedWithCarryover), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = EnvelopeSections(main = listOf(EnvelopeSection(groups[0], listOf(archivedWithCarryover))), quiet = emptyList())
 
         // Do
@@ -208,7 +210,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN archived envelope has only expected regular operation EXPECT it in main section`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(archivedOnlyExpected), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(archivedOnlyExpected), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = EnvelopeSections(main = listOf(EnvelopeSection(groups[0], listOf(archivedOnlyExpected))), quiet = emptyList())
 
         // Do
@@ -221,7 +223,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN archived envelope is overspent EXPECT it in main section`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(archivedOverspent), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(archivedOverspent), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = EnvelopeSections(main = listOf(EnvelopeSection(groups[0], listOf(archivedOverspent))), quiet = emptyList())
 
         // Do
@@ -234,7 +236,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN group has empty and live subcategories EXPECT group in both sections with own envelopes and subcategories flag`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(onlyAllocated, emptyCleaning), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(onlyAllocated, emptyCleaning), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = EnvelopeSections(
             main = listOf(EnvelopeSection(groups[0], listOf(onlyAllocated))),
             quiet = listOf(EnvelopeSection(groups[0], listOf(emptyCleaning))),
@@ -251,9 +253,9 @@ class EnvelopeSectionsTest {
     fun `WHEN groups mapped EXPECT order of groups and envelopes kept and empty uncategorized last in quiet section`() {
         // Prepare
         val groups = listOf(
-            EnvelopeGroupUi(daily, "daily", listOf(emptyCleaning, onlyAllocated, onlyExpected), true),
-            EnvelopeGroupUi(gifts, "gifts", listOf(emptyGifts), false),
-            EnvelopeGroupUi(uncategorized, "uncategorized", listOf(emptyUncategorized), false),
+            EnvelopeGroupUi(daily, "daily", listOf(emptyCleaning, onlyAllocated, onlyExpected), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney),
+            EnvelopeGroupUi(gifts, "gifts", listOf(emptyGifts), false, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney),
+            EnvelopeGroupUi(uncategorized, "uncategorized", listOf(emptyUncategorized), false, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney),
         )
         val expected = listOf(
             listOf(emptyCleaning.categoryId),
@@ -271,7 +273,7 @@ class EnvelopeSectionsTest {
     @Test
     fun `WHEN groups mapped EXPECT main section keeps envelope order of the group`() {
         // Prepare
-        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(onlyExpected, emptyCleaning, onlyAllocated), true))
+        val groups = listOf(EnvelopeGroupUi(daily, "daily", listOf(onlyExpected, emptyCleaning, onlyAllocated), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney))
         val expected = listOf(music, food)
 
         // Do
@@ -285,8 +287,8 @@ class EnvelopeSectionsTest {
     fun `WHEN groups mapped EXPECT every envelope in exactly one section and available sum unchanged`() {
         // Prepare
         val groups = listOf(
-            EnvelopeGroupUi(daily, "daily", listOf(onlyAllocated, emptyCleaning, overspent, archivedWithCarryover, archivedSpentToZero), true),
-            EnvelopeGroupUi(uncategorized, "uncategorized", listOf(emptyUncategorized), false),
+            EnvelopeGroupUi(daily, "daily", listOf(onlyAllocated, emptyCleaning, overspent, archivedWithCarryover, archivedSpentToZero), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney),
+            EnvelopeGroupUi(uncategorized, "uncategorized", listOf(emptyUncategorized), false, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney),
         )
         val expected = listOf(food, cleaning, cafe, gym, uncategorized).map { it.value.toString() }.sorted() to 5_600L
 
