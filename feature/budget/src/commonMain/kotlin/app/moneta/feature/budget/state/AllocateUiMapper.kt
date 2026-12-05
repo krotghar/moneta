@@ -36,12 +36,13 @@ internal object AllocateUiMapper {
             val children = group.envelopes.filter { it.categoryId != group.categoryId && (!it.isHiddenArchived() || it.categoryId in kept) }
             val own = budget.envelopes.firstOrNull { it.categoryId == group.categoryId }
             // The own envelope of a group is always shown, the money is allocated here; but not an archived one without money.
+            val parent = own?.takeIf { group.hasSubcategories && (!it.isHiddenArchived() || it.categoryId in kept) }
             val shown = if (group.hasSubcategories) {
-                listOfNotNull(own?.takeIf { !it.isHiddenArchived() || it.categoryId in kept }) + children
+                listOfNotNull(parent) + children
             } else {
                 group.envelopes.filter { !it.isHiddenArchived() || it.categoryId in kept }
             }
-            val rows = shown.mapIndexed { index, envelope ->
+            val rows = shown.map { envelope ->
                 val service = envelope.allocated.total
                 val draft = drafts[envelope.categoryId]?.takeIf { it != service }
                 if (draft != null) shift += draft - service
@@ -56,8 +57,8 @@ internal object AllocateUiMapper {
                     pending = draft != null,
                     typed = (draft ?: service) in typed[envelope.categoryId].orEmpty(),
                     role = envelope.role,
-                    treeLine = if (group.hasSubcategories) {
-                        if (index == shown.lastIndex) TreeLine.Last else TreeLine.Middle
+                    treeLine = if (group.hasSubcategories && envelope.role == EnvelopeRole.Child) {
+                        if (envelope.categoryId == children.last().categoryId) TreeLine.Last else TreeLine.Middle
                     } else {
                         null
                     },
@@ -75,10 +76,13 @@ internal object AllocateUiMapper {
                     },
                 )
             }
+            val total = rows.map { it.allocated }.sum(currency)
             if (rows.isEmpty()) {
                 emptyList()
+            } else if (parent != null) {
+                rows.map { if (it.categoryId == parent.categoryId) it.copy(groupTotal = total) else it }
             } else if (group.hasSubcategories) {
-                listOf(AllocateGroupHeader(group.categoryId, group.name, group.visual, rows.map { it.allocated }.sum(currency))) + rows
+                listOf(AllocateGroupHeader(group.categoryId, group.name, group.visual, total)) + rows
             } else {
                 rows
             }

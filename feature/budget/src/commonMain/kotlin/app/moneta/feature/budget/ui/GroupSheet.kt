@@ -54,7 +54,6 @@ import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.EnvelopeGroupUi
 import app.moneta.feature.budget.state.EnvelopeUi
-import app.moneta.feature.budget.state.POOL_NAME
 import app.moneta.feature.budget.state.SpendingWindow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -65,7 +64,7 @@ import app.moneta.core.designsystem.component.BreakdownLine as BreakdownRow
 private const val GROUP_LOAD_AHEAD_ITEMS = 20
 
 /**
- * Breakdown of a group (the parent category with subcategories): its own envelope «Общий» and the subcategories. [onEdit]
+ * Breakdown of a group (the parent category with subcategories): the parent's own money and the subcategories. [onEdit]
  * edits the own envelope (the amount to start from, null — as allocated); [onOpenChild] opens a subcategory.
  */
 @Composable
@@ -79,7 +78,7 @@ internal fun GroupSheet(
 ) {
     var tab by remember { mutableIntStateOf(0) }
     val scroll = rememberScrollState()
-    val pool = state.envelopes.firstOrNull { it.categoryId == group.categoryId }
+    val pool = group.own ?: state.envelopes.firstOrNull { it.categoryId == group.categoryId }
     val children = state.envelopes.filter { it.parentId == group.categoryId }.sortedBy { it.name.lowercase() }
     BreakdownSheet(if (tab == 2) Modifier else Modifier.verticalScroll(scroll)) {
         Row(
@@ -144,12 +143,12 @@ private fun GroupAvailableTab(
         val gave = pool.covered?.lines?.filterIsInstance<BreakdownLine.CoveredChildLine>().orEmpty()
         BreakdownRow(
             icon = group.visual.icon,
-            title = POOL_NAME,
+            title = group.name,
             amount = pool.available?.total ?: (pool.allocated.total + pool.activity.total),
             caption = if (gave.isNotEmpty()) {
-                "покрыл перерасход · ${formatAmount(-gave.map { it.amount }.sum(main), AmountSign.None)}"
+                "свои деньги · покрыл перерасход ${formatAmount(-gave.map { it.amount }.sum(main), AmountSign.None)}"
             } else {
-                "свои деньги группы"
+                "свои деньги, без подкатегорий"
             },
         )
     }
@@ -163,7 +162,7 @@ private fun GroupAvailableTab(
             caption = when {
                 covered != null && available != null && available.amountMinor < 0 ->
                     "перерасход ${formatAmount(covered - available, AmountSign.None)}, покрыто ${formatAmount(covered, AmountSign.None)}"
-                covered != null -> "перерасход ${formatAmount(covered, AmountSign.None)} покрыт из общего"
+                covered != null -> "перерасход ${formatAmount(covered, AmountSign.None)} покрыт родителем"
                 else -> envelopeCaptionVariants(child).first()
             },
             onClick = { onOpenChild(child.categoryId) },
@@ -186,7 +185,7 @@ private fun GroupAvailableTab(
     val nextMonth = state.month.plusMonth()
     if (missing.amountMinor > 0) {
         val parts = listOfNotNull(
-            "Общий в минусе на ${formatAmount(poolMinus, AmountSign.None)}".takeIf { poolMinus.amountMinor > 0 },
+            "перерасход напрямую на ${formatAmount(poolMinus, AmountSign.None)}".takeIf { poolMinus.amountMinor > 0 },
             if (uncovered.isEmpty()) {
                 null
             } else {
@@ -194,9 +193,9 @@ private fun GroupAvailableTab(
                 "$who на ${formatAmount(group.uncoveredTotal, AmountSign.None)}"
             },
         )
-        val lead = if (uncovered.isNotEmpty()) "Общего не хватило: " else ""
+        val lead = if (uncovered.isNotEmpty()) "Родителю не хватило: " else ""
         BreakdownAlert(
-            lead + parts.joinToString(", ") + ". Если не покрыть до конца " +
+            (lead + parts.joinToString(", ")).replaceFirstChar { it.uppercase() } + ". Если не покрыть до конца " +
                 "${RuDates.genitive(state.month)}, сумма спишется из Свободных ${RuDates.genitive(nextMonth)}.",
             modifier = Modifier.padding(top = Spacing.space4),
         )
@@ -206,20 +205,20 @@ private fun GroupAvailableTab(
             verticalArrangement = Arrangement.spacedBy(Spacing.space2),
         ) {
             MtButton(
-                "В общий из Свободных · ${AllocateEditor.plain(missing)}",
+                "Покрыть из Свободных · ${AllocateEditor.plain(missing)}",
                 { onEdit(pool.allocated.total + missing) },
                 icon = "input",
             )
-            MtButton("Изменить общий", { onEdit(null) }, variant = ButtonVariant.Outlined, icon = "edit")
+            MtButton("Изменить сумму", { onEdit(null) }, variant = ButtonVariant.Outlined, icon = "edit")
         }
     } else {
         Row(Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4)) {
-            MtButton("Изменить общий", { onEdit(null) }, variant = ButtonVariant.Outlined, icon = "edit")
+            MtButton("Изменить сумму", { onEdit(null) }, variant = ButtonVariant.Outlined, icon = "edit")
         }
     }
 }
 
-/** «Общий — свои деньги «Коммуналки»»: carryover, allocation, direct spending and what it gave to the subcategories. */
+/** «Свои деньги «Коммуналка»»: carryover, allocation, direct spending and what it gave to the subcategories. */
 @Composable
 private fun PoolBlock(
     state: BudgetUiState.Ready,
@@ -229,7 +228,7 @@ private fun PoolBlock(
     onPostRecurring: ((RecurringOperationId, LocalDate) -> Unit)?,
 ) {
     val main = state.mainCurrency
-    ListHeader(title = "Общий — свои деньги «${group.name}»")
+    ListHeader(title = "Свои деньги «${group.name}»")
     val carry = pool.carryover
     if (carry != null) {
         val previous = state.month.minusMonth()
@@ -273,7 +272,7 @@ private fun PoolBlock(
         )
     }
     val sum = pool.available?.total ?: (pool.allocated.total + pool.activity.total)
-    BreakdownSum("Общий", sum, color = if (sum.amountMinor < 0) MonetaTheme.extendedColors.budgetOver else Color.Unspecified)
+    BreakdownSum("Свои деньги", sum, color = if (sum.amountMinor < 0) MonetaTheme.extendedColors.budgetOver else Color.Unspecified)
     val expected = pool.expected
     val expectedLines = expected?.lines?.filterIsInstance<BreakdownLine.ExpectedRecurringLine>().orEmpty()
     if (expected != null && expectedLines.isNotEmpty()) {
@@ -302,12 +301,12 @@ private fun GroupAllocatedTab(
     onEdit: ((Money?) -> Unit)?,
 ) {
     BreakdownTotal(group.allocated, negativeIsOver = false)
-    if (pool != null) BreakdownRow(icon = group.visual.icon, title = POOL_NAME, amount = pool.allocated.total)
+    if (pool != null) BreakdownRow(icon = group.visual.icon, title = group.name, caption = "свои деньги", amount = pool.allocated.total)
     children.forEach { BreakdownRow(icon = it.visual.icon, title = it.name, amount = it.allocated.total) }
     BreakdownSum("Распределено в ${RuDates.nominative(state.month)}", group.allocated)
     if (state.canEdit && onEdit != null && pool != null) {
         Row(Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4)) {
-            MtButton("Изменить общий", { onEdit(null) }, variant = ButtonVariant.Outlined, icon = "edit")
+            MtButton("Изменить сумму", { onEdit(null) }, variant = ButtonVariant.Outlined, icon = "edit")
         }
     }
 }

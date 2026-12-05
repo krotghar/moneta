@@ -223,12 +223,12 @@ private fun AvailableTab(
         val reserve = envelope.groupReserve
         BreakdownRow(
             icon = "shield",
-            title = "Покрыто из общего «${envelope.groupName.orEmpty()}»",
+            title = "Покрыто родителем «${envelope.groupName.orEmpty()}»",
             amount = covered,
             caption = if (reserve != null && reserve.amountMinor > 0) {
-                "сам, по перерасходу · в общем осталось ${formatAmount(reserve, AmountSign.None)}"
+                "сам, по перерасходу · у родителя осталось ${formatAmount(reserve, AmountSign.None)}"
             } else {
-                "всё, что было в общем"
+                "всё, что было у родителя"
             },
             amountColor = MonetaTheme.extendedColors.amountIncome,
             onClick = onOpen?.let { open -> { open(envelope.parentId) } },
@@ -249,7 +249,7 @@ private fun AvailableTab(
     if (!state.canEdit) return
     val nextMonth = state.month.plusMonth()
     if (total.amountMinor < 0) {
-        val prefix = if (covered != null) "Общий отдал всё, что было. " else ""
+        val prefix = if (covered != null) "Родитель отдал всё, что было. " else ""
         val tail = if (covered != null) {
             ", а конверт начнёт ${RuDates.nominative(nextMonth)} с нуля."
         } else {
@@ -262,7 +262,7 @@ private fun AvailableTab(
         )
     } else if (covered != null) {
         InfoPlate(
-            "Перерасход подкатегории сначала покрывается из общего конверта родителя. Плюсы соседних подкатегорий не трогаются.",
+            "Перерасход подкатегории сначала покрывается из своих денег родителя. Плюсы соседних подкатегорий не трогаются.",
             modifier = Modifier.padding(top = Spacing.space4),
         )
     }

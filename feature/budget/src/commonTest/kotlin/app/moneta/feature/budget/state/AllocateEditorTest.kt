@@ -470,8 +470,8 @@ class AllocateEditorTest {
     @Test
     fun `WHEN own envelope covered one subcategory EXPECT caption names it`() {
         // Prepare
-        val row = firstRow.copy(role = EnvelopeRole.Pool, covered = Money(150_000, AMD), coveredChildren = listOf("Интернет"))
-        val expected = "покрыл Интернет · 1${SEP}500\u00A0֏"
+        val row = firstRow.copy(role = EnvelopeRole.Pool, covered = Money(150_000, AMD), coveredChildren = listOf("Интернет"), groupTotal = Money(1_400_000, AMD))
+        val expected = "всего 14${SEP}000\u00A0֏ · покрыл Интернет 1${SEP}500\u00A0֏"
 
         // Do
         val actual = AllocateEditor.spentCaption(row, october)
@@ -483,8 +483,34 @@ class AllocateEditorTest {
     @Test
     fun `WHEN own envelope covered several subcategories EXPECT caption without names`() {
         // Prepare
-        val row = firstRow.copy(role = EnvelopeRole.Pool, covered = Money(150_000, AMD), coveredChildren = listOf("Интернет", "Домофон"))
-        val expected = "покрыл перерасход · 1${SEP}500\u00A0֏"
+        val row = firstRow.copy(role = EnvelopeRole.Pool, covered = Money(150_000, AMD), coveredChildren = listOf("Интернет", "Домофон"), groupTotal = Money(1_400_000, AMD))
+        val expected = "всего 14${SEP}000\u00A0֏ · покрыл перерасход 1${SEP}500\u00A0֏"
+
+        // Do
+        val actual = AllocateEditor.spentCaption(row, october)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parent covered nothing EXPECT caption is the group total`() {
+        // Prepare
+        val row = firstRow.copy(role = EnvelopeRole.Pool, groupTotal = Money(1_400_000, AMD))
+        val expected = "всего 14${SEP}000\u00A0֏"
+
+        // Do
+        val actual = AllocateEditor.spentCaption(row, october)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parent's own money is negative EXPECT caption about direct overspending`() {
+        // Prepare
+        val row = firstRow.copy(role = EnvelopeRole.Pool, available = Money(-150_000, AMD), groupTotal = Money(1_400_000, AMD))
+        val expected = "перерасход напрямую · 1${SEP}500\u00A0֏"
 
         // Do
         val actual = AllocateEditor.spentCaption(row, october)
@@ -510,7 +536,7 @@ class AllocateEditorTest {
     fun `WHEN subcategory was covered EXPECT caption says so`() {
         // Prepare
         val row = firstRow.copy(role = EnvelopeRole.Child, covered = Money(150_000, AMD))
-        val expected = "покрыто из общего 1${SEP}500\u00A0֏"
+        val expected = "покрыто родителем 1${SEP}500\u00A0֏"
 
         // Do
         val actual = AllocateEditor.spentCaption(row, october)
