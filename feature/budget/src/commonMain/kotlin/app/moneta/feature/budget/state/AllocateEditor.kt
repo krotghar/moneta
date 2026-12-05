@@ -77,8 +77,27 @@ internal object AllocateEditor {
         return rows[lastIndex.coerceIn(0, rows.lastIndex)].categoryId
     }
 
-    /** «в октябре потрачено 14 200 ֏». */
+    /**
+     * «в октябре потрачено 14 200 ֏»; a group's own envelope tells what it covered, a subcategory — what is covered or not.
+     */
     fun spentCaption(row: AllocateRow, previousMonth: YearMonth): String {
+        when (row.role) {
+            EnvelopeRole.Pool -> {
+                val covered = row.covered
+                return when {
+                    covered != null && row.coveredChildren.size == 1 -> "покрыл ${row.coveredChildren.single()} · ${formatAmount(covered, AmountSign.None, wholeUnits = true)}"
+                    covered != null -> "покрыл перерасход · ${formatAmount(covered, AmountSign.None, wholeUnits = true)}"
+                    else -> "покрывает перерасход подкатегорий"
+                }
+            }
+            EnvelopeRole.Child -> {
+                val uncovered = row.overspending
+                val covered = row.covered
+                if (uncovered != null) return "не покрыто ${formatAmount(uncovered, AmountSign.None, wholeUnits = true)}"
+                if (covered != null) return "покрыто из общего ${formatAmount(covered, AmountSign.None, wholeUnits = true)}"
+            }
+            EnvelopeRole.Plain -> Unit
+        }
         val month = RuDates.prepositional(previousMonth)
         val spent = row.lastMonthSpent ?: return "в $month трат не было"
         return "в $month потрачено ${formatAmount(spent, AmountSign.None, wholeUnits = true)}"
@@ -90,9 +109,25 @@ internal object AllocateEditor {
         return "как в ${RuDates.prepositional(previousMonth)} · ${plain(spent)}"
     }
 
+    /**
+     * How much to add to cover the overspending: a subcategory's uncovered remainder; the group's own envelope — what the
+     * subcategories could not get plus its own minus, if any. Null when there is nothing to cover.
+     */
+    fun coverAmount(row: AllocateRow): Money? {
+        val own = row.overspending
+        val children = row.childrenUncovered
+        return when {
+            row.role == EnvelopeRole.Pool && children != null -> children + (own ?: Money.zero(children.currency))
+            else -> own
+        }
+    }
+
     /** «покрыть перерасход · 6 300»; the exact sum, so the field zeroes «Доступно». */
-    fun coverChip(row: AllocateRow): String? =
-        row.overspending?.let { "покрыть перерасход · ${plain(it)}" }
+    fun coverChip(row: AllocateRow): String? {
+        val amount = coverAmount(row) ?: return null
+        val label = if (row.role == EnvelopeRole.Pool && row.childrenUncovered != null) "покрыть перерасход подкатегорий" else "покрыть перерасход"
+        return "$label · ${plain(amount)}"
+    }
 
     private fun textOf(amountMinor: Long, minorDigits: Int): String = when {
         amountMinor > 0 -> AmountExpression.of(amountMinor, minorDigits).text

@@ -10,6 +10,7 @@ import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.common.BudgetTreeNotice
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.FixedDecimal
@@ -60,10 +61,29 @@ internal enum class PreviewScenario(val argument: String) {
 
     /** The data of [Plain] without expected operations, but with recurring rules: the expected ones of December. */
     Recurring("recurring"),
+
+    /** The group «Коммуналка»: «Интернет» overspent by 1 500 ֏ and covered by the group's own envelope. */
+    Tree("tree"),
+
+    /** The group «Коммуналка»: «Интернет» overspent by 6 000 ֏, the own envelope covers 5 000 ֏ and 1 000 ֏ remain. */
+    TreeShort("tree-short"),
+
+    /** The data of [Tree] with the one-time notice about the recalculated history still unseen. */
+    TreeNotice("tree-notice"),
+    ;
+
+    val isTree: Boolean get() = this == Tree || this == TreeShort || this == TreeNotice
 }
 
 /** The categories the screens of the snapshot open. */
-internal class PreviewCategories(val cafe: CategoryId, val subscriptions: CategoryId, val archivedWithRemainder: CategoryId? = null)
+internal class PreviewCategories(
+    val cafe: CategoryId,
+    val subscriptions: CategoryId,
+    val archivedWithRemainder: CategoryId? = null,
+    /** The group «Коммуналка» (its own envelope «Общий» has the same id) and its subcategory «Интернет». */
+    val treeGroup: CategoryId? = null,
+    val treeInternet: CategoryId? = null,
+)
 
 private const val OVER_DRAMS = 11_190L
 
@@ -186,6 +206,27 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
         ),
     )
 
+    var treeGroup: CategoryId? = null
+    var treeInternet: CategoryId? = null
+    if (scenario.isTree) {
+        val group = category("Коммуналка", null, "home", 6)
+        val internetChild = category("Интернет", group, "wifi", 2)
+        val intercom = category("Домофон", group, "doorbell", 3)
+        budget.setAllocations(listOf(AllocationChange(intercom, PREVIEW_START, Money(amd(500), AMD))))
+        budget.setAllocations(
+            listOf(
+                AllocationChange(group, PREVIEW_MONTH, Money(amd(5_000), AMD)),
+                AllocationChange(internetChild, PREVIEW_MONTH, Money(amd(8_000), AMD)),
+                AllocationChange(intercom, PREVIEW_MONTH, Money(amd(1_000), AMD)),
+            ),
+        )
+        expense(LocalDate(2026, 11, 9), card, amd(1_000), intercom)
+        expense(LocalDate(2026, 11, 14), card, amd(if (scenario == PreviewScenario.TreeShort) 14_000 else 9_500), internetChild)
+        treeGroup = group
+        treeInternet = internetChild
+    }
+    if (scenario != PreviewScenario.TreeNotice) koin.get<BudgetTreeNotice>().markSeen()
+
     // After «today»: neither of these may reach the expected incomes.
     expense(LocalDate(2026, 11, 30), card, amd(5_000), cafe, coffee)
     operations.create(
@@ -220,7 +261,7 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
             income(payday, card, amd(850_000), salary, employer)
         }
         PreviewScenario.Short -> income(payday, card, amd(3_200), cashback)
-        PreviewScenario.None -> Unit
+        PreviewScenario.None, PreviewScenario.Tree, PreviewScenario.TreeShort, PreviewScenario.TreeNotice -> Unit
         PreviewScenario.Recurring -> {
             fun monthly(start: LocalDate) = RecurrenceRule(start, null, PeriodUnit.MONTH, 1)
             // Музыка and Облако wait in December; «Зарплата» is overdue since 15 November and comes again on 15 December.
@@ -239,7 +280,7 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
         }
     }
 
-    if (scenario != PreviewScenario.Plain && scenario != PreviewScenario.Recurring) {
+    if (scenario != PreviewScenario.Plain && scenario != PreviewScenario.Recurring && !scenario.isTree) {
         // Allocate more to «Отпуск» until the free money of November is −11 190 ֏, as on the canvas.
         val snapshot = koin.get<BudgetService>().observeMonth(PREVIEW_MONTH).first() as BudgetSnapshot.Ready
         val free = (snapshot.month as BudgetMonth.Active).free.total.amountMinor
@@ -247,6 +288,6 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
             listOf(AllocationChange(vacation, PREVIEW_MONTH, Money(VACATION_ALLOCATED + free + amd(OVER_DRAMS), AMD))),
         )
     }
-    return PreviewCategories(cafe, subscriptions, archivedWithRemainder)
+    return PreviewCategories(cafe, subscriptions, archivedWithRemainder, treeGroup, treeInternet)
 }
 

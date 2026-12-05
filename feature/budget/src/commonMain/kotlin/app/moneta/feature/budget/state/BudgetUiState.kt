@@ -33,6 +33,11 @@ data class OperationNote(
     val accountId: AccountId? = null,
 )
 
+/** Place of an envelope in the tree of 6.9: a category without subcategories, the group's own envelope or a subcategory. */
+enum class EnvelopeRole { Plain, Pool, Child }
+
+internal const val POOL_NAME = "Общий"
+
 /**
  * One envelope row. Before the budget start month (P6) only [allocated] and [activity] are known,
  * so [carryover], [available] and [expected] are null.
@@ -52,6 +57,14 @@ data class EnvelopeUi(
     val expectedExceedsAvailable: Boolean,
     /** What the category avatar draws: a subcategory follows its parent. */
     val visual: CategoryVisual,
+    val role: EnvelopeRole = EnvelopeRole.Plain,
+    /** Name of the parent category for [EnvelopeRole.Pool] and [EnvelopeRole.Child], whose own [name] is «Общий» or theirs. */
+    val groupName: String? = null,
+    /** Group coverage (child: plus, own envelope: minus); null before the budget start. */
+    val covered: Figure? = null,
+    /** Child: what the group's own envelope has left after coverage. */
+    val groupReserve: Money? = null,
+    val expectedNeedsGroup: Boolean = false,
 )
 
 /** A top-level category with its own envelope (if shown) and its subcategories' envelopes. */
@@ -61,6 +74,19 @@ data class EnvelopeGroupUi(
     val envelopes: List<EnvelopeUi>,
     /** Without subcategories the group is just its own envelope: the list shows it without a title. */
     val hasSubcategories: Boolean,
+    /** The parent's avatar. */
+    val visual: CategoryVisual,
+    /** The group's own envelope plus all subcategories; null before the budget start. */
+    val available: Money?,
+    val allocated: Money,
+    /** Spending of the whole group, positive. */
+    val spent: Money,
+    /** How much of the subcategories' overspending the own envelope covered. */
+    val coveredTotal: Money,
+    /** Subcategories that stay below zero after coverage. */
+    val uncovered: List<EnvelopeUi>,
+    /** The sum of [uncovered] minuses, positive. */
+    val uncoveredTotal: Money,
 )
 
 /** Reference line under «Свободные»: incomes expected up to the end of the month; never part of the budget (P14). */

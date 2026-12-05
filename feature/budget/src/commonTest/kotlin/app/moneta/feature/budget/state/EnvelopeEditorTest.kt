@@ -4,6 +4,7 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
+import app.moneta.feature.budget.state.EnvelopeRole
 import kotlin.test.assertEquals
 
 private val AMD = CurrencyCode("AMD")
@@ -249,6 +250,69 @@ class EnvelopeEditorTest {
 
         // Do
         val actual = EnvelopeEditor.formula(figures, amd(-500).amountMinor)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspent by group coverage and amount lowered EXPECT available after counts the group reserve`() {
+        // Prepare: raw −1 500, covered 1 500, the group has 3 500 more; lowering by 2 000 makes raw −3 500
+        val child = vacation.copy(
+            was = amd(8_000), available = amd(0), carryover = amd(0), role = EnvelopeRole.Child,
+            covered = amd(1_500), reserve = amd(3_500),
+        )
+        val expected = amd(0)
+
+        // Do
+        val actual = EnvelopeEditor.availableAfter(child, amd(6_000).amountMinor)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN group own envelope raised EXPECT available after is reduced by what it gives to subcategories`() {
+        // Prepare
+        val pool = vacation.copy(
+            was = amd(5_000), available = amd(3_500), carryover = amd(0), role = EnvelopeRole.Pool,
+            covered = amd(-1_500), childrenUncovered = amd(1_000),
+        )
+        val expected = amd(7_500)
+
+        // Do
+        val actual = EnvelopeEditor.availableAfter(pool, amd(10_000).amountMinor)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope gave money EXPECT formula has the coverage term`() {
+        // Prepare
+        val pool = vacation.copy(
+            was = amd(5_000), available = amd(3_500), carryover = amd(0), role = EnvelopeRole.Pool, covered = amd(-1_500),
+        )
+        val expected = "распределено 5${SEP}000 − покрыл перерасход 1${SEP}500"
+
+        // Do
+        val actual = EnvelopeEditor.formula(pool, amd(5_000).amountMinor)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope has uncovered subcategories EXPECT cover children chip with their sum and own minus`() {
+        // Prepare
+        val pool = vacation.copy(
+            was = amd(5_000), available = amd(0), carryover = amd(0), role = EnvelopeRole.Pool,
+            covered = amd(-5_000), childrenUncovered = amd(1_000), lastMonthSpent = null,
+        )
+        val expected = EditChip(EditChipKind.CoverChildren, "покрыть перерасход подкатегорий · 1${SEP}000", amd(6_000))
+
+        // Do
+        val actual = EnvelopeEditor.chips(pool, october, null).first()
 
         // Check
         assertEquals(expected, actual)

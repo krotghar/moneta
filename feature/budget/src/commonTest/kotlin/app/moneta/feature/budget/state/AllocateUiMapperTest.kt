@@ -1,5 +1,6 @@
 package app.moneta.feature.budget.state
 
+import app.moneta.core.designsystem.component.TreeLine
 import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.designsystem.mapping.categoryColorOf
 import app.moneta.core.budget.BreakdownLine
@@ -125,7 +126,12 @@ private val foodVisual = CategoryVisual("category", categoryColorOf(null, food))
 private val homeVisual = CategoryVisual("category", categoryColorOf(null, home))
 private val uncategorizedVisual = CategoryVisual("category", categoryColorOf(null, uncategorized))
 private val foodRow = AllocateRow(food, "Food", foodVisual, Money(1_000_000, AMD), Money(-630_000, AMD), Money(1_420_000, AMD))
-private val rentRow = AllocateRow(rent, "Rent", homeVisual, Money(3_000_000, AMD), Money(3_000_000, AMD), null)
+private val rentRow = AllocateRow(
+    rent, "Rent", homeVisual, Money(3_000_000, AMD), Money(3_000_000, AMD), null, role = EnvelopeRole.Child, treeLine = TreeLine.Last,
+)
+private val homePoolRow = AllocateRow(
+    home, "Общий", homeVisual, Money(0, AMD), Money(0, AMD), null, role = EnvelopeRole.Pool, treeLine = TreeLine.Middle,
+)
 private val uncategorizedRow = AllocateRow(uncategorized, "Без категории", uncategorizedVisual, Money(0, AMD), Money(0, AMD), null)
 private val gymVisual = CategoryVisual("category", categoryColorOf(null, gym))
 private val gymEmptyRow = AllocateRow(gym, "Gym", gymVisual, Money(0, AMD), Money(0, AMD), null)
@@ -135,7 +141,29 @@ private val readyNovember = AllocateUiState.Ready(
     previousMonth = october,
     mainCurrency = AMD,
     free = Money(7_000_000, AMD),
-    items = listOf(foodRow, AllocateGroupHeader(home, "Home"), rentRow, uncategorizedRow),
+    items = listOf(foodRow, AllocateGroupHeader(home, "Home", homeVisual, Money(3_000_000, AMD)), homePoolRow, rentRow, uncategorizedRow),
+)
+
+private val coverage1500 = Figure(Money(1_500, AMD), listOf(BreakdownLine.CoveredFromGroupLine(rent, home, november, Money(1_500, AMD))))
+private val gave1500 = Figure(Money(-1_500, AMD), listOf(BreakdownLine.CoveredChildLine(home, rent, november, Money(-1_500, AMD))))
+private val homeAllocated5000 = Figure(Money(5_000, AMD), emptyList())
+private val homeLeft3500 = Figure(Money(3_500, AMD), emptyList())
+private val rentMinus1000 = Figure(Money(-1_000, AMD), emptyList())
+private val novemberCovered = BudgetSnapshot.Ready(
+    activeNovember.copy(
+        envelopes = listOf(
+            Envelope(home, zero, homeAllocated5000, zero, homeLeft3500, zero, covered = gave1500),
+            Envelope(rent, zero, rentAllocated, zero, zero, zero, covered = coverage1500),
+        ),
+    ),
+)
+private val novemberShort = BudgetSnapshot.Ready(
+    activeNovember.copy(
+        envelopes = listOf(
+            Envelope(home, zero, homeAllocated5000, zero, zero, zero, covered = Figure(Money(-5_000, AMD), emptyList())),
+            Envelope(rent, zero, rentAllocated, zero, rentMinus1000, zero, covered = Figure(Money(5_000, AMD), emptyList())),
+        ),
+    ),
 )
 
 class AllocateUiMapperTest {
@@ -199,7 +227,13 @@ class AllocateUiMapperTest {
         // Prepare
         val expected = readyNovember.copy(
             free = Money(5_000_000, AMD),
-            items = readyNovember.items.map { if (it == rentRow) rentRow.copy(allocated = Money(5_000_000, AMD), pending = true) else it },
+            items = readyNovember.items.map {
+                when (it) {
+                    rentRow -> rentRow.copy(allocated = Money(5_000_000, AMD), pending = true)
+                    is AllocateGroupHeader -> it.copy(total = Money(5_000_000, AMD))
+                    else -> it
+                }
+            },
         )
 
         // Do
@@ -210,15 +244,13 @@ class AllocateUiMapperTest {
     }
 
     @Test
-    fun `WHEN empty parent envelope is pinned EXPECT it stays in the list`() {
+    fun `WHEN group has subcategories EXPECT its own envelope first even while empty`() {
         // Prepare
-        val homeRow = AllocateRow(home, "Home", homeVisual, Money(0, AMD), Money(0, AMD), null)
-        val expected = readyNovember.copy(
-            items = listOf(foodRow, AllocateGroupHeader(home, "Home"), homeRow, rentRow, uncategorizedRow),
-        )
+        val expected = homePoolRow
 
         // Do
-        val actual = AllocateUiMapper.allocate(current, previous, categoryList, emptyMap(), setOf(home))
+        val actual = (AllocateUiMapper.allocate(current, previous, categoryList, emptyMap()) as AllocateUiState.Ready)
+            .rows.first { it.categoryId == home }
 
         // Check
         assertEquals(expected, actual)
@@ -240,7 +272,7 @@ class AllocateUiMapperTest {
     fun `WHEN archived envelope has no money but is pinned EXPECT its row stays`() {
         // Prepare
         val expected = readyNovember.copy(
-            items = listOf(foodRow, gymEmptyRow, AllocateGroupHeader(home, "Home"), rentRow, uncategorizedRow),
+            items = listOf(foodRow, gymEmptyRow, AllocateGroupHeader(home, "Home", homeVisual, Money(3_000_000, AMD)), homePoolRow, rentRow, uncategorizedRow),
         )
 
         // Do
@@ -266,7 +298,7 @@ class AllocateUiMapperTest {
     fun `WHEN archived envelope has a remainder EXPECT its row is in the list`() {
         // Prepare
         val expected = readyNovember.copy(
-            items = listOf(foodRow, gymRemainderRow, AllocateGroupHeader(home, "Home"), rentRow, uncategorizedRow),
+            items = listOf(foodRow, gymRemainderRow, AllocateGroupHeader(home, "Home", homeVisual, Money(3_000_000, AMD)), homePoolRow, rentRow, uncategorizedRow),
         )
 
         // Do
@@ -322,6 +354,45 @@ class AllocateUiMapperTest {
 
         // Do
         val actual = AllocateUiMapper.allocate(BudgetSnapshot.Ready(beforeStartSeptember), previous, categoryList, emptyMap())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory overspending is covered EXPECT own envelope row shows what it gave and the subcategory what it got`() {
+        // Prepare
+        val expected = listOf(Money(1_500, AMD), Money(1_500, AMD))
+
+        // Do
+        val rows = (AllocateUiMapper.allocate(novemberCovered, previous, categoryList, emptyMap()) as AllocateUiState.Ready).rows
+        val actual = listOf(rows.first { it.categoryId == home }.covered, rows.first { it.categoryId == rent }.covered)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory stays overspent EXPECT own envelope row carries the uncovered sum`() {
+        // Prepare
+        val expected = Money(1_000, AMD)
+
+        // Do
+        val rows = (AllocateUiMapper.allocate(novemberShort, previous, categoryList, emptyMap()) as AllocateUiState.Ready).rows
+        val actual = rows.first { it.categoryId == home }.childrenUncovered
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN draft typed for a subcategory EXPECT group total is the sum of allocated with drafts`() {
+        // Prepare
+        val expected = Money(5_000 + 4_000, AMD)
+
+        // Do
+        val state = AllocateUiMapper.allocate(novemberCovered, previous, categoryList, mapOf(rent to Money(4_000, AMD))) as AllocateUiState.Ready
+        val actual = state.items.filterIsInstance<AllocateGroupHeader>().single().total
 
         // Check
         assertEquals(expected, actual)

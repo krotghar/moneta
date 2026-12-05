@@ -6,7 +6,7 @@ import kotlinx.datetime.YearMonth
 sealed interface BudgetHealth {
     data object NotStarted : BudgetHealth
 
-    /** [toAssign] — the shown «Свободно» of [month]; [overspend] — Σ of negative available of its envelopes, ≥ 0. */
+    /** [toAssign] — the shown «Свободно» of [month]; [overspend] — Σ of negative available of its envelopes after coverage from the group's own envelope, ≥ 0. */
     data class Tracked(val month: YearMonth, val toAssign: Money, val overspend: Money) : BudgetHealth {
         val status: Status get() = if (overspend.amountMinor > toAssign.amountMinor) Status.Short else Status.Ok
     }

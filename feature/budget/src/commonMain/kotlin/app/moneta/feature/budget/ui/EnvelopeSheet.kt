@@ -2,6 +2,7 @@ package app.moneta.feature.budget.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -58,6 +59,7 @@ import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.BudgetUiState
+import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.SpendingWindow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -80,7 +82,13 @@ internal fun EnvelopeSheet(
     onEdit: ((Money?) -> Unit)?,
     onPostRecurring: ((RecurringOperationId, LocalDate) -> Unit)? = null,
     onRelease: (() -> Unit)? = null,
+    onOpen: ((CategoryId) -> Unit)? = null,
 ) {
+    val group = state.groups.firstOrNull { it.categoryId == categoryId && it.hasSubcategories }
+    if (group != null) {
+        GroupSheet(state, group, onEdit, onOpenChild = { onOpen?.invoke(it) }, onPostRecurring = onPostRecurring, onRelease = onRelease)
+        return
+    }
     val envelope = state.envelopes.firstOrNull { it.categoryId == categoryId }
     var tab by remember { mutableIntStateOf(0) }
     val scroll = rememberScrollState()
@@ -103,7 +111,7 @@ internal fun EnvelopeSheet(
             modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
         )
         when (tab) {
-            0 -> AvailableTab(envelope, state, onShowAllocated = { tab = 1 }, onShowSpent = { tab = 2 }, onEdit = onEdit, onPostRecurring = onPostRecurring)
+            0 -> AvailableTab(envelope, state, onShowAllocated = { tab = 1 }, onShowSpent = { tab = 2 }, onEdit = onEdit, onPostRecurring = onPostRecurring, onOpen = onOpen)
             1 -> AllocatedTab(envelope, state, onEdit)
             else -> SpentTab(envelope, state)
         }
@@ -123,12 +131,20 @@ private fun SheetTitle(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CategoryAvatar(envelope.visual.icon, envelope.visual.color, size = 32.dp, iconSize = 18.dp)
-        Text(
-            "${envelope.name} · ${RuDates.nominative(state.month)}",
-            style = MonetaTheme.typography.titleMedium,
-            color = MonetaTheme.colors.onSurface,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                "${envelope.name} · ${RuDates.nominative(state.month)}",
+                style = MonetaTheme.typography.titleMedium,
+                color = MonetaTheme.colors.onSurface,
+            )
+            if (envelope.role == EnvelopeRole.Child && envelope.groupName != null) {
+                Text(
+                    "в группе «${envelope.groupName}»",
+                    style = MonetaTheme.typography.bodySmall,
+                    color = MonetaTheme.colors.onSurfaceVariant,
+                )
+            }
+        }
         val available = envelope.available?.total
         if (available != null) {
             val extended = MonetaTheme.extendedColors
@@ -156,6 +172,7 @@ private fun AvailableTab(
     onShowSpent: () -> Unit,
     onEdit: ((Money?) -> Unit)?,
     onPostRecurring: ((RecurringOperationId, LocalDate) -> Unit)?,
+    onOpen: ((CategoryId) -> Unit)?,
 ) {
     val main = state.mainCurrency
     val spending = envelope.activity.lines.filter { it.amount.amountMinor < 0 }
@@ -201,6 +218,22 @@ private fun AvailableTab(
             amountColor = MonetaTheme.extendedColors.amountIncome,
         )
     }
+    val covered = envelope.covered?.total?.takeIf { envelope.role == EnvelopeRole.Child && it.amountMinor > 0 }
+    if (covered != null && envelope.parentId != null) {
+        val reserve = envelope.groupReserve
+        BreakdownRow(
+            icon = "shield",
+            title = "Покрыто из общего «${envelope.groupName.orEmpty()}»",
+            amount = covered,
+            caption = if (reserve != null && reserve.amountMinor > 0) {
+                "сам, по перерасходу · в общем осталось ${formatAmount(reserve, AmountSign.None)}"
+            } else {
+                "всё, что было в общем"
+            },
+            amountColor = MonetaTheme.extendedColors.amountIncome,
+            onClick = onOpen?.let { open -> { open(envelope.parentId) } },
+        )
+    }
     BreakdownSum(
         label = if (available != null) "Доступно" else "Осталось по плану",
         amount = total,
@@ -216,9 +249,20 @@ private fun AvailableTab(
     if (!state.canEdit) return
     val nextMonth = state.month.plusMonth()
     if (total.amountMinor < 0) {
+        val prefix = if (covered != null) "Общий отдал всё, что было. " else ""
+        val tail = if (covered != null) {
+            ", а конверт начнёт ${RuDates.nominative(nextMonth)} с нуля."
+        } else {
+            " отдельной строкой, а конверт начнёт ${RuDates.nominative(nextMonth)} с нуля."
+        }
         BreakdownAlert(
-            "Если не покрыть до конца ${RuDates.genitive(state.month)}, ${formatAmount(-total, AmountSign.None)} спишутся " +
-                "из Свободных ${RuDates.genitive(nextMonth)} отдельной строкой, а конверт начнёт ${RuDates.nominative(nextMonth)} с нуля.",
+            prefix + "Если не покрыть до конца ${RuDates.genitive(state.month)}, ${formatAmount(-total, AmountSign.None)} спишутся " +
+                "из Свободных ${RuDates.genitive(nextMonth)}$tail",
+            modifier = Modifier.padding(top = Spacing.space4),
+        )
+    } else if (covered != null) {
+        InfoPlate(
+            "Перерасход подкатегории сначала покрывается из общего конверта родителя. Плюсы соседних подкатегорий не трогаются.",
             modifier = Modifier.padding(top = Spacing.space4),
         )
     }
@@ -241,7 +285,7 @@ private fun AvailableTab(
 
 /** «Ожидается в декабре · 2 ≈ 2 750 ֏»: awaited occurrences of recurring rules, for reference only. */
 @Composable
-private fun ExpectedRecurringBlock(
+internal fun ExpectedRecurringBlock(
     envelope: EnvelopeUi,
     total: Money,
     lines: List<BreakdownLine.ExpectedRecurringLine>,

@@ -86,6 +86,25 @@ sealed interface BreakdownLine {
         override val amount: Money,
     ) : BreakdownLine
 
+    /**
+     * Overspending of the subcategory [categoryId] in [month] that the group's own envelope ("Общий" of [parentId])
+     * covered; positive. A calculation, not a record.
+     */
+    data class CoveredFromGroupLine(
+        val categoryId: CategoryId,
+        val parentId: CategoryId,
+        val month: YearMonth,
+        override val amount: Money,
+    ) : BreakdownLine
+
+    /** The own envelope of the group [categoryId] gave this to cover the overspending of [childId]; negative. */
+    data class CoveredChildLine(
+        val categoryId: CategoryId,
+        val childId: CategoryId,
+        val month: YearMonth,
+        override val amount: Money,
+    ) : BreakdownLine
+
     data class ExpectedRecurringLine(
         val recurringOperationId: RecurringOperationId,
         val date: LocalDate,
@@ -124,7 +143,10 @@ sealed interface BudgetWarning {
     ) : BudgetWarning
 }
 
-/** available = carryover + allocated + activity; activity is negative for spending. */
+/**
+ * available = carryover + allocated + activity + covered; activity is negative for spending. [covered] is the
+ * group coverage (positive for a subcategory, negative for the group's own envelope) and is never part of [activity].
+ */
 data class Envelope(
     val categoryId: CategoryId,
     val carryover: Figure,
@@ -133,9 +155,16 @@ data class Envelope(
     val available: Figure,
     /** Reference only (P4): never part of [available]. */
     val expected: Figure,
+    val covered: Figure = Figure.of(available.total.currency, emptyList()),
+    /** Subcategory: what is left in the group's own envelope after coverage (>= 0); 0 for the rest. */
+    val groupReserve: Money = Money(0, available.total.currency),
 ) {
     val isOverspent: Boolean get() = available.total.amountMinor < 0
-    val expectedExceedsAvailable: Boolean get() = expected.total.amountMinor > available.total.amountMinor
+    val expectedExceedsAvailable: Boolean
+        get() = expected.total.amountMinor > available.total.amountMinor + groupReserve.amountMinor
+    val expectedNeedsGroup: Boolean
+        get() = expected.total.amountMinor > available.total.amountMinor &&
+            expected.total.amountMinor <= available.total.amountMinor + groupReserve.amountMinor
 }
 
 /** Allocations and spending of a month before the budget start, kept for "plan vs fact" (P6). */

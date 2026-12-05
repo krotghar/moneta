@@ -1,5 +1,6 @@
 package app.moneta.feature.budget.state
 
+import app.moneta.core.designsystem.component.TreeLine
 import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
@@ -27,8 +28,13 @@ sealed interface AllocateUiState {
 
 sealed interface AllocateItem
 
-/** Title of a group with subcategories; its tap opens the parent envelope. */
-data class AllocateGroupHeader(val categoryId: CategoryId, val name: String) : AllocateItem
+/** Title of a group with subcategories; its tap opens the group's breakdown. [total] — what is allocated in the group, drafts included. */
+data class AllocateGroupHeader(
+    val categoryId: CategoryId,
+    val name: String,
+    val visual: CategoryVisual,
+    val total: Money,
+) : AllocateItem
 
 data class AllocateRow(
     val categoryId: CategoryId,
@@ -44,6 +50,15 @@ data class AllocateRow(
     val pending: Boolean = false,
     /** [allocated] is a value typed on this screen at some point: not an outside change, even when it arrives late. */
     val typed: Boolean = false,
+    val role: EnvelopeRole = EnvelopeRole.Plain,
+    /** Row of a group: the line of the tree is drawn next to it. */
+    val treeLine: TreeLine? = null,
+    /** Subcategory: covered from the group's own envelope; own envelope: given out to the subcategories; positive; null when none. */
+    val covered: Money? = null,
+    /** Own envelope: the overspending of the subcategories that it could not cover. */
+    val childrenUncovered: Money? = null,
+    /** Own envelope: names of the subcategories it covered. */
+    val coveredChildren: List<String> = emptyList(),
 ) : AllocateItem {
     /** How much is missing to bring [available] back to zero; null unless it is negative. */
     val overspending: Money? get() = if (available.amountMinor < 0) -available else null

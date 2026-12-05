@@ -12,6 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
+private const val SEP = "\u2009\u2060"
 private val september = YearMonth(2026, 9)
 private val october = YearMonth(2026, 10)
 private val may = YearMonth(2026, 5)
@@ -435,6 +436,84 @@ class AllocateEditorTest {
 
         // Do
         val actual = AllocateEditor.press("", KeypadKey.Digit(7), fresh = true, minorDigits = 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope has uncovered subcategories EXPECT cover chip for them plus its own minus`() {
+        // Prepare
+        val row = firstRow.copy(role = EnvelopeRole.Pool, available = Money(-200_000, AMD), childrenUncovered = Money(100_000, AMD))
+        val expected = "покрыть перерасход подкатегорий · 3${SEP}000"
+
+        // Do
+        val actual = AllocateEditor.coverChip(row)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope has no uncovered subcategories but its own minus EXPECT plain cover chip`() {
+        // Prepare
+        val row = firstRow.copy(role = EnvelopeRole.Pool, available = Money(-200_000, AMD))
+        val expected = "покрыть перерасход · 2${SEP}000"
+
+        // Do
+        val actual = AllocateEditor.coverChip(row)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope covered one subcategory EXPECT caption names it`() {
+        // Prepare
+        val row = firstRow.copy(role = EnvelopeRole.Pool, covered = Money(150_000, AMD), coveredChildren = listOf("Интернет"))
+        val expected = "покрыл Интернет · 1${SEP}500\u00A0֏"
+
+        // Do
+        val actual = AllocateEditor.spentCaption(row, october)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope covered several subcategories EXPECT caption without names`() {
+        // Prepare
+        val row = firstRow.copy(role = EnvelopeRole.Pool, covered = Money(150_000, AMD), coveredChildren = listOf("Интернет", "Домофон"))
+        val expected = "покрыл перерасход · 1${SEP}500\u00A0֏"
+
+        // Do
+        val actual = AllocateEditor.spentCaption(row, october)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory stays overspent EXPECT caption says it is not covered`() {
+        // Prepare
+        val row = firstRow.copy(role = EnvelopeRole.Child, available = Money(-100_000, AMD), covered = Money(500_000, AMD))
+        val expected = "не покрыто 1${SEP}000\u00A0֏"
+
+        // Do
+        val actual = AllocateEditor.spentCaption(row, october)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory was covered EXPECT caption says so`() {
+        // Prepare
+        val row = firstRow.copy(role = EnvelopeRole.Child, covered = Money(150_000, AMD))
+        val expected = "покрыто из общего 1${SEP}500\u00A0֏"
+
+        // Do
+        val actual = AllocateEditor.spentCaption(row, october)
 
         // Check
         assertEquals(expected, actual)

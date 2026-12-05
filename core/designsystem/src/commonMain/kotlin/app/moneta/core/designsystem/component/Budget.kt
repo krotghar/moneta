@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -129,7 +131,13 @@ enum class EnvelopeNoteKind {
 
     /** «перерасход». */
     Overspent,
+
+    /** «перерасход N ֏ покрыт из общего» — the overspending is covered by the group's own envelope. */
+    Covered,
 }
+
+/** Position of a subcategory row in the tree of its group: the vertical line goes down the whole row or to its middle. */
+enum class TreeLine { Middle, Last }
 
 data class EnvelopeNote(val kind: EnvelopeNoteKind, val text: String)
 
@@ -138,7 +146,8 @@ data class EnvelopeNote(val kind: EnvelopeNoteKind, val text: String)
  * above zero `budget-ok`, zero `on-surface-variant`, below zero `budget-over` with `−`. Under the name —
  * [caption] («расход 98 600 из 110 000»), one line. [note] — one more line, [goal] — the slot for a goal (В2).
  * «Доступно» is followed by a `chevron_right` unless [chevron] is off (the row tap edits the amount, not a
- * breakdown).
+ * breakdown). [nameTrailing] — a slot after the name (the expand button of a group row); [treeChild] — the row of a
+ * subcategory: shifted to the right with the group's tree line (1 dp `outline-variant` at 31 dp).
  */
 @Composable
 fun EnvelopeRow(
@@ -152,9 +161,12 @@ fun EnvelopeRow(
     note: EnvelopeNote? = null,
     goal: (@Composable () -> Unit)? = null,
     chevron: Boolean = true,
+    nameTrailing: (@Composable () -> Unit)? = null,
+    treeChild: TreeLine? = null,
 ) {
     val colors = MonetaTheme.colors
     val extended = MonetaTheme.extendedColors
+    val lineColor = colors.outlineVariant
     val availableColor = when {
         available.amountMinor > 0 -> extended.budgetOk
         available.amountMinor == 0L -> colors.onSurfaceVariant
@@ -167,19 +179,39 @@ fun EnvelopeRow(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = Spacing.space4, vertical = Spacing.space2),
+            .then(
+                if (treeChild == null) {
+                    Modifier
+                } else {
+                    Modifier.drawBehind {
+                        val x = 31.dp.toPx()
+                        val bottom = if (treeChild == TreeLine.Last) size.height / 2 else size.height
+                        drawLine(lineColor, Offset(x, 0f), Offset(x, bottom), strokeWidth = 1.dp.toPx())
+                    }
+                },
+            )
+            .padding(
+                start = if (treeChild == null) Spacing.space4 else 58.dp,
+                end = Spacing.space4,
+                top = Spacing.space2,
+                bottom = Spacing.space2,
+            ),
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
             CategoryAvatar(icon, color, size = 32.dp, iconSize = 18.dp)
             Column(Modifier.weight(1f)) {
-                Text(
-                    name,
-                    style = MonetaTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, lineHeight = 22.sp),
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        name,
+                        style = MonetaTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, lineHeight = 22.sp),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    nameTrailing?.invoke()
+                }
                 Text(
                     withCurrencyGlyphs(caption),
                     style = MonetaTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
@@ -211,6 +243,7 @@ fun EnvelopeRow(
                 EnvelopeNoteKind.Planned -> MtIcons.PLANNED to extended.planned
                 EnvelopeNoteKind.Warning -> MtIcons.WARNING to extended.budgetWarn
                 EnvelopeNoteKind.Overspent -> MtIcons.ERROR to extended.budgetOver
+                EnvelopeNoteKind.Covered -> "check_circle" to extended.budgetOk
             }
             Row(indent.padding(end = noteEnd), horizontalArrangement = Arrangement.spacedBy(Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
                 MtIcon(noteIcon, size = 14.dp, tint = noteColor)
