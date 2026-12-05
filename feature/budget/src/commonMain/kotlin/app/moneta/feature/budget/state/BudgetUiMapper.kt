@@ -196,8 +196,7 @@ internal object BudgetUiMapper {
         else -> EnvelopeRole.Plain
     }
 
-    private fun nameOf(role: EnvelopeRole, category: Category?): String =
-        if (role == EnvelopeRole.Pool) POOL_NAME else category?.displayName().orEmpty()
+    private fun nameOf(category: Category?): String = category?.displayName().orEmpty()
 
     private fun groupNameOf(role: EnvelopeRole, category: Category?, byId: Map<CategoryId, Category>): String? = when (role) {
         EnvelopeRole.Pool -> category?.displayName()
@@ -209,7 +208,7 @@ internal object BudgetUiMapper {
         val role = roleOf(envelope.categoryId, category, byId)
         return EnvelopeUi(
             categoryId = envelope.categoryId,
-            name = nameOf(role, category),
+            name = nameOf(category),
             parentId = category?.parentId,
             archived = category?.archived == true,
             isUncategorized = envelope.categoryId == CategoryId.UNCATEGORIZED,
@@ -233,7 +232,7 @@ internal object BudgetUiMapper {
         val role = roleOf(envelope.categoryId, category, byId)
         return EnvelopeUi(
             categoryId = envelope.categoryId,
-            name = nameOf(role, category),
+            name = nameOf(category),
             parentId = category?.parentId,
             archived = category?.archived == true,
             isUncategorized = envelope.categoryId == CategoryId.UNCATEGORIZED,
@@ -259,7 +258,7 @@ internal object BudgetUiMapper {
         val role = roleOf(category.id, category, byId)
         return EnvelopeUi(
             categoryId = category.id,
-            name = nameOf(role, category),
+            name = nameOf(category),
             parentId = category.parentId,
             archived = category.archived,
             isUncategorized = category.id == CategoryId.UNCATEGORIZED,
@@ -280,22 +279,24 @@ internal object BudgetUiMapper {
 
     /**
      * Groups by top-level category, ordered by name; "uncategorized" goes last. The top category's own envelope
-     * is left out of a group with subcategories while it holds no money: it only titles the group then.
+     * of a group with subcategories is the group's [EnvelopeGroupUi.own], not a row of the list; the totals
+     * count it anyway.
      */
     private fun group(envelopes: List<EnvelopeUi>, categories: Map<CategoryId, Category>): List<EnvelopeGroupUi> {
         val groups = envelopes.groupBy { it.parentId ?: it.categoryId }.map { (topId, members) ->
             val hasSubcategories = categories.values.any { it.parentId == topId }
-            val shown = if (members.size > 1) members.filterNot { it.categoryId == topId && it.isEmpty() } else members
+            val own = members.firstOrNull { it.categoryId == topId }
+            val shown = if (hasSubcategories) members.filterNot { it.categoryId == topId } else members
             val sorted = shown.sortedWith(compareBy<EnvelopeUi> { it.categoryId != topId }.thenBy { it.name.lowercase() })
             val currency = members.first().allocated.total.currency
             val children = members.filter { it.role == EnvelopeRole.Child }
-            val top = members.firstOrNull { it.categoryId == topId }
             EnvelopeGroupUi(
                 categoryId = topId,
                 name = categories[topId]?.displayName().orEmpty(),
                 envelopes = sorted,
+                own = own.takeIf { hasSubcategories },
                 hasSubcategories = hasSubcategories,
-                visual = top?.visual ?: categories[topId]?.let { categoryVisualOf(it, categories) } ?: members.first().visual,
+                visual = own?.visual ?: categories[topId]?.let { categoryVisualOf(it, categories) } ?: members.first().visual,
                 available = members.mapNotNull { it.available?.total }.takeIf { members.all { m -> m.available != null } }?.sum(currency),
                 allocated = members.map { it.allocated.total }.sum(currency),
                 spent = -members.flatMap { it.activity.lines }.map { it.amount }.filter { it.amountMinor < 0 }.sum(currency),
@@ -337,9 +338,6 @@ internal object BudgetUiMapper {
             purchase = (details as? OperationDetails.Expense)?.original ?: (details as? OperationDetails.Income)?.original,
         )
     }
-
-    private fun EnvelopeUi.isEmpty(): Boolean =
-        listOfNotNull(carryover, allocated, activity, available, expected).all { it.lines.isEmpty() && it.total.isZero }
 
     /** The system envelope keeps its stored name in the database; the screens always call it the same. */
     private fun Category.displayName(): String = if (id == CategoryId.UNCATEGORIZED) UNCATEGORIZED_NAME else name

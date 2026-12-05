@@ -288,6 +288,19 @@ class EnvelopeEditorTest {
     }
 
     @Test
+    fun `WHEN subcategory was covered EXPECT formula has the parent coverage term`() {
+        // Prepare
+        val child = vacation.copy(was = amd(8_000), available = amd(0), carryover = amd(0), role = EnvelopeRole.Child, covered = amd(1_500))
+        val expected = "распределено 8${SEP}000 + покрыто родителем 1${SEP}500"
+
+        // Do
+        val actual = EnvelopeEditor.formula(child, amd(8_000).amountMinor)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN own envelope gave money EXPECT formula has the coverage term`() {
         // Prepare
         val pool = vacation.copy(

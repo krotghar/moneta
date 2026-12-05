@@ -28,7 +28,10 @@ sealed interface AllocateUiState {
 
 sealed interface AllocateItem
 
-/** Title of a group with subcategories; its tap opens the group's breakdown. [total] — what is allocated in the group, drafts included. */
+/**
+ * Read-only title of a group whose parent has no row (archived without money or no envelope this month); its tap
+ * opens the group's breakdown. [total] — what is allocated in the group, drafts included.
+ */
 data class AllocateGroupHeader(
     val categoryId: CategoryId,
     val name: String,
@@ -53,12 +56,14 @@ data class AllocateRow(
     val role: EnvelopeRole = EnvelopeRole.Plain,
     /** Row of a group: the line of the tree is drawn next to it. */
     val treeLine: TreeLine? = null,
-    /** Subcategory: covered from the group's own envelope; own envelope: given out to the subcategories; positive; null when none. */
+    /** Subcategory: covered from the parent's own money; parent: given out to the subcategories; positive; null when none. */
     val covered: Money? = null,
-    /** Own envelope: the overspending of the subcategories that it could not cover. */
+    /** Parent: the overspending of the subcategories that its own money could not cover. */
     val childrenUncovered: Money? = null,
-    /** Own envelope: names of the subcategories it covered. */
+    /** Parent: names of the subcategories its own money covered. */
     val coveredChildren: List<String> = emptyList(),
+    /** Parent of a group with subcategories: what is allocated in the whole group, drafts included. */
+    val groupTotal: Money? = null,
 ) : AllocateItem {
     /** How much is missing to bring [available] back to zero; null unless it is negative. */
     val overspending: Money? get() = if (available.amountMinor < 0) -available else null

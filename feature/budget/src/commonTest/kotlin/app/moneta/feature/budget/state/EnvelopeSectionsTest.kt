@@ -87,6 +87,15 @@ private val archivedSpentToZero = EnvelopeUi(gym, "Абонемент", daily, t
 private val archivedBeforeStart = EnvelopeUi(gym, "Абонемент", daily, true, false, null, gymAllocated500, zero, null, null, false, false, CategoryVisual("category", categoryColorOf(null, gym)))
 private val archivedOnlyExpected = EnvelopeUi(gym, "Абонемент", daily, true, false, zero, zero, zero, zero, expectedRegular, false, false, CategoryVisual("category", categoryColorOf(null, gym)))
 private val archivedOverspent = EnvelopeUi(gym, "Абонемент", daily, true, false, zero, zero, gymActivity500, gymOverspent, zero, true, false, CategoryVisual("category", categoryColorOf(null, gym)))
+private val dailyOwnAllocation = Figure.of(AMD, listOf(BreakdownLine.AllocationLine(daily, november, Money(2_000, AMD))))
+private val dailyOwnWithMoney = EnvelopeUi(daily, "daily", null, false, false, zero, dailyOwnAllocation, zero, dailyOwnAllocation, zero, false, false, dailyVisual, role = EnvelopeRole.Pool)
+private val dailyOwnEmpty = EnvelopeUi(daily, "daily", null, false, false, zero, zero, zero, zero, zero, false, false, dailyVisual, role = EnvelopeRole.Pool)
+private val dailyOwnSpentToZeroActivity = Figure.of(AMD, listOf(BreakdownLine.OperationLine(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000065")), LocalDate(2026, 11, 9), OperationKind.EXPENSE, card, daily,
+    Money(-2_000, AMD), null, Money(-2_000, AMD),
+)))
+private val dailyOwnArchivedEmpty = EnvelopeUi(daily, "daily", null, true, false, zero, dailyOwnAllocation, dailyOwnSpentToZeroActivity, zero, zero, false, false, dailyVisual, role = EnvelopeRole.Pool)
+private val archivedEmptyCleaning = EnvelopeUi(cleaning, "Химчистка", daily, true, false, zero, zero, zero, zero, zero, false, false, CategoryVisual("category", categoryColorOf(null, cleaning)))
 
 class EnvelopeSectionsTest {
 
@@ -307,6 +316,62 @@ class EnvelopeSectionsTest {
 
         // Do
         val actual = envelopeSections(emptyList())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope of a group has money and all subcategories are quiet EXPECT group in main with no rows and subcategories in quiet`() {
+        // Prepare
+        val group = EnvelopeGroupUi(daily, "daily", listOf(emptyCleaning), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney, own = dailyOwnWithMoney)
+        val expected = EnvelopeSections(
+            main = listOf(EnvelopeSection(group, emptyList())),
+            quiet = listOf(EnvelopeSection(group, listOf(emptyCleaning))),
+        )
+
+        // Do
+        val actual = envelopeSections(listOf(group))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope of a group is empty and all subcategories are quiet EXPECT group only in quiet`() {
+        // Prepare
+        val group = EnvelopeGroupUi(daily, "daily", listOf(emptyCleaning), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney, own = dailyOwnEmpty)
+        val expected = EnvelopeSections(main = emptyList(), quiet = listOf(EnvelopeSection(group, listOf(emptyCleaning))))
+
+        // Do
+        val actual = envelopeSections(listOf(group))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own envelope is archived without money and subcategories hidden archived EXPECT group in neither section`() {
+        // Prepare
+        val group = EnvelopeGroupUi(daily, "daily", listOf(archivedEmptyCleaning), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney, own = dailyOwnArchivedEmpty)
+        val expected = EnvelopeSections(main = emptyList(), quiet = emptyList())
+
+        // Do
+        val actual = envelopeSections(listOf(group))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN all subcategories are hidden archived and own envelope has no movement EXPECT group only in quiet as the parent row and counted`() {
+        // Prepare
+        val group = EnvelopeGroupUi(daily, "daily", listOf(archivedEmptyCleaning), true, dailyVisual, null, noMoney, noMoney, noMoney, emptyList(), noMoney, own = dailyOwnEmpty)
+        val expected = EnvelopeSections(main = emptyList(), quiet = listOf(EnvelopeSection(group, emptyList()))) to 1
+
+        // Do
+        val sections = envelopeSections(listOf(group))
+        val actual = sections to sections.quietCount
 
         // Check
         assertEquals(expected, actual)

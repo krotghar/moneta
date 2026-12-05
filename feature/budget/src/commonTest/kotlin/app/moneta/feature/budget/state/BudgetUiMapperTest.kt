@@ -186,7 +186,7 @@ private val uncategorizedUi = EnvelopeUi(
     covered = zero, groupReserve = noMoney,
 )
 private val homeUi = EnvelopeUi(
-    home, "Общий", null, false, false, zero, zero, zero, zero, zero, false, false, homeVisual,
+    home, "Home", null, false, false, zero, zero, zero, zero, zero, false, false, homeVisual,
     role = EnvelopeRole.Pool, groupName = "Home", covered = zero, groupReserve = noMoney,
 )
 private val rentUi = EnvelopeUi(
@@ -237,7 +237,7 @@ private fun treeMonth(rentAvailable: Long, rentCovered: Long, homeAvailable: Lon
 class BudgetUiMapperTest {
 
     @Test
-    fun `WHEN active month mapped EXPECT envelopes grouped by top category without empty parent, uncategorized last and groups without subcategories marked`() {
+    fun `WHEN active month mapped EXPECT envelopes grouped by top category without the parent's own envelope, uncategorized last and groups without subcategories marked`() {
         // Prepare
         val expected = BudgetUiState.Ready(
             month = october,
@@ -247,7 +247,7 @@ class BudgetUiMapperTest {
             free = free,
             groups = listOf(
                 EnvelopeGroupUi(food, "Food", listOf(foodUi), false, foodVisual, noMoney, noMoney, noMoney, noMoney, emptyList(), noMoney),
-                EnvelopeGroupUi(home, "Home", listOf(rentUi), true, homeVisual, rentAllocated30, rentAllocated30, noMoney, noMoney, emptyList(), noMoney),
+                EnvelopeGroupUi(home, "Home", listOf(rentUi), true, homeVisual, rentAllocated30, rentAllocated30, noMoney, noMoney, emptyList(), noMoney, own = homeUi),
                 EnvelopeGroupUi(uncategorized, "Без категории", listOf(uncategorizedUi), false, uncategorizedVisual, noMoney, noMoney, noMoney, noMoney, emptyList(), noMoney),
             ),
             envelopes = listOf(uncategorizedUi, homeUi, rentUi, foodUi),
@@ -355,15 +355,16 @@ class BudgetUiMapperTest {
     }
 
     @Test
-    fun `WHEN top category of a group holds money EXPECT its own envelope stays first in the group`() {
+    fun `WHEN top category of a group holds money EXPECT its own envelope is the group's own and not in the list`() {
         // Prepare
         val homeWithMoney = Envelope(home, zero, rentAllocation.copy(lines = listOf(BreakdownLine.AllocationLine(home, october, Money(30_000, AMD)))), zero, rentAllocation, zero)
         val month = activeOctober.copy(envelopes = listOf(homeWithMoney, Envelope(rent, zero, rentAllocation, zero, rentAllocation, zero)))
-        val expected = listOf(home, rent)
+        val expected = listOf(rent) to home
 
         // Do
         val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(month), categoryList, accountList) as BudgetUiState.Ready
-        val actual = state.groups.single().envelopes.map { it.categoryId }
+        val group = state.groups.single()
+        val actual = group.envelopes.map { it.categoryId } to group.own?.categoryId
 
         // Check
         assertEquals(expected, actual)
@@ -700,26 +701,28 @@ class BudgetUiMapperTest {
     }
 
     @Test
-    fun `WHEN own envelope of a group has money EXPECT it is called general and listed first`() {
+    fun `WHEN own envelope of a group has money EXPECT it carries the parent's name and only subcategories are listed`() {
         // Prepare
-        val expected = listOf("Общий" to EnvelopeRole.Pool, "Intercom" to EnvelopeRole.Child, "Rent" to EnvelopeRole.Child)
+        val expected = listOf("Home" to EnvelopeRole.Pool) to listOf("Intercom" to EnvelopeRole.Child, "Rent" to EnvelopeRole.Child)
 
         // Do
         val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(treeMonth(0, 15_000, 35_000)), treeCategories, accountList) as BudgetUiState.Ready
-        val actual = state.groups.first { it.categoryId == home }.envelopes.map { it.name to it.role }
+        val group = state.groups.first { it.categoryId == home }
+        val actual = listOfNotNull(group.own).map { it.name to it.role } to group.envelopes.map { it.name to it.role }
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN own envelope of a group is empty EXPECT it is hidden from the group but kept among envelopes`() {
+    fun `WHEN own envelope of a group is empty EXPECT it is not in the list but is the group's own and kept among envelopes`() {
         // Prepare
-        val expected = listOf(listOf(rent), true)
+        val expected = listOf(listOf(rent), home, true)
 
         // Do
         val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(activeOctober), categoryList, accountList) as BudgetUiState.Ready
-        val actual = listOf(state.groups.first { it.categoryId == home }.envelopes.map { it.categoryId }, state.envelopes.any { it.categoryId == home })
+        val group = state.groups.first { it.categoryId == home }
+        val actual = listOf(group.envelopes.map { it.categoryId }, group.own?.categoryId, state.envelopes.any { it.categoryId == home })
 
         // Check
         assertEquals(expected, actual)

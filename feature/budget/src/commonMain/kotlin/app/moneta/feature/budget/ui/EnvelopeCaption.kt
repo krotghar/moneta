@@ -5,7 +5,6 @@ import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
 import app.moneta.feature.budget.state.EnvelopeGroupUi
-import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeUi
 
 /**
@@ -18,10 +17,7 @@ internal fun envelopeCaptionVariants(envelope: EnvelopeUi): List<String> {
     val carry = envelope.carryover?.total
     val allocated = envelope.allocated.total
     val prefix = if (envelope.archived) "в архиве · " else ""
-    val gave = envelope.covered?.total?.takeIf { envelope.role == EnvelopeRole.Pool && it.amountMinor < 0 }
-    val variants = if (gave != null) {
-        listOf("покрыл перерасход · ${formatAmount(-gave, AmountSign.None, wholeUnits = true)}")
-    } else if (spent.isZero && carry != null && carry.amountMinor > 0) {
+    val variants = if (spent.isZero && carry != null && carry.amountMinor > 0) {
         val head = "перенос ${formatAmount(carry, AmountSign.None, wholeUnits = true)}"
         listOf("$head + ${formatAmount(allocated, AmountSign.Auto, wholeUnits = true)}", head)
     } else {
