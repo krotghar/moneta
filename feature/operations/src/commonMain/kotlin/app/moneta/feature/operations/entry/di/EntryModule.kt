@@ -10,6 +10,6 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 internal val entryModule: Module = module {
-    viewModel { (target: DebtEntryTarget) -> DebtEntryViewModel(target, get(), get(), get(), get(), get(), get(), get()) }
-    viewModel { (target: EntryTarget) -> EntryViewModel(target, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), getOrNull() ?: AuthorDirectory.None) }
+    viewModel { (target: DebtEntryTarget) -> DebtEntryViewModel(target, get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { (target: EntryTarget) -> EntryViewModel(target, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), getOrNull() ?: AuthorDirectory.None, get()) }
 }

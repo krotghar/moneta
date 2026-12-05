@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
+import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.common.AppUpdateRow
 import app.moneta.core.model.common.RowProgress
 import app.moneta.core.model.common.RowTone
@@ -101,6 +102,7 @@ internal fun SettingsScreen(navigator: Navigator) {
         onOpenCurrencies = { navigator.navigateTo(CurrenciesRoute) },
         onOpenSync = { navigator.navigateTo(SyncRoute) },
         onSelectMainCurrency = settingsViewModel::setMainCurrency,
+        onSelectDefaultAccount = settingsViewModel::setDefaultAccount,
         onSelectThemeMode = settingsViewModel::setThemeMode,
         onSelectColorSource = settingsViewModel::setColorSource,
         backupSection = { BackupSection(backup) },
@@ -125,6 +127,7 @@ internal fun SettingsContent(
     onOpenCurrencies: () -> Unit,
     onOpenSync: () -> Unit,
     onSelectMainCurrency: (CurrencyCode) -> Unit,
+    onSelectDefaultAccount: (AccountId) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectColorSource: (ColorSource) -> Unit,
     backupSection: @Composable () -> Unit,
@@ -134,6 +137,7 @@ internal fun SettingsContent(
     var currencySheetVisible by rememberSaveable { mutableStateOf(false) }
     var pendingCurrency by rememberSaveable { mutableStateOf<String?>(null) }
     var themeSheetVisible by rememberSaveable { mutableStateOf(false) }
+    var accountSheetVisible by rememberSaveable { mutableStateOf(false) }
     var colorSheetVisible by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         containerColor = colors.surface,
@@ -177,6 +181,12 @@ internal fun SettingsContent(
                         )
                     }
                 },
+            )
+            SettingsRow(
+                icon = "account_balance_wallet",
+                title = "Счёт по умолчанию",
+                subtitle = loaded?.let { it.defaultAccount?.name ?: "нет счетов" },
+                onClick = if (loaded != null && loaded.accountOptions.isNotEmpty()) ({ accountSheetVisible = true }) else null,
             )
             SettingsRow(
                 icon = "sync",
@@ -249,6 +259,16 @@ internal fun SettingsContent(
                 pendingCurrency = null
             },
             onCancel = { pendingCurrency = null },
+        )
+    }
+    if (loaded != null && accountSheetVisible) {
+        OptionSheet(
+            title = "Счёт по умолчанию",
+            hint = "С него начинается новая операция. Другой счёт на вводе — только для этой операции",
+            options = loaded.accountOptions.map { it.id to it.name },
+            selected = loaded.defaultAccount?.id,
+            onSelect = onSelectDefaultAccount,
+            onDismiss = { accountSheetVisible = false },
         )
     }
     if (loaded != null && themeSheetVisible) {

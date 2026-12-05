@@ -32,6 +32,7 @@ val backupModule: Module = module {
             getOrNull() ?: AppUpdates.None,
             getOrNull() ?: SyncSummary.None,
             getOrNull() ?: ProblemReports.None,
+            defaultAccountPreference = get(),
         )
     }
 }

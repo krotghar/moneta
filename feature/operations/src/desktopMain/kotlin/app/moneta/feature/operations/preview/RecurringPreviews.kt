@@ -121,5 +121,5 @@ private suspend fun fillRent(koin: Koin, viewModel: RecurringFormViewModel) {
     val category = koin.get<CategoryRepository>().observeCategories().first().first { it.name == "Аренда" }
     viewModel.selectCategory(category.id)
     val payee = koin.get<PayeeRepository>().observePayees().first().first { it.name == "Арендодатель" }
-    viewModel.applyPayee(app.moneta.feature.operations.picker.PayeePick(payee.id, payee.name, null))
+    viewModel.applyPayee(app.moneta.feature.operations.picker.PayeePick(payee.id, payee.name))
 }

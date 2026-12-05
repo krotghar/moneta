@@ -210,7 +210,7 @@ class PickerViewModelsTest {
 
         // Do
         val pick = viewModel.create("  Pizza ")
-        val expected = PayeePick(payees.findByName("Pizza")!!, "Pizza", null)
+        val expected = PayeePick(payees.findByName("Pizza")!!, "Pizza")
 
         // Check
         assertEquals(expected, pick)

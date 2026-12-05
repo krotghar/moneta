@@ -77,7 +77,7 @@ internal class PayeePickerViewModel(
         query.value = text
     }
 
-    fun pickOf(item: PayeeItem): PayeePick = PayeePick(item.id, item.name, item.category?.id)
+    fun pickOf(item: PayeeItem): PayeePick = PayeePick(item.id, item.name)
 
     /** An existing payee with this name (case-insensitive) is returned instead of a duplicate. */
     suspend fun create(name: String): PayeePick? {
@@ -88,9 +88,9 @@ internal class PayeePickerViewModel(
             val existing = payees.findByName(clean)
             if (existing != null) {
                 val known = allItems.first().firstOrNull { it.id == existing }
-                return known?.let(::pickOf) ?: PayeePick(existing, clean, null)
+                return known?.let(::pickOf) ?: PayeePick(existing, clean)
             }
-            return PayeePick(payees.create(clean), clean, null)
+            return PayeePick(payees.create(clean), clean)
         } catch (error: DomainException.InvalidInput) {
             messageChannel.send(ENTER_NAME_MESSAGE)
             return null

@@ -1,6 +1,8 @@
 package app.moneta.feature.operations.entry
 
 import app.moneta.core.model.common.AuthorDirectory
+import app.moneta.core.model.common.DefaultAccountPreference
+import app.moneta.core.model.account.DefaultAccount
 import app.moneta.core.model.common.AuthorId
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -101,6 +103,7 @@ internal class EntryViewModel(
     private val amountPrefill: AmountPrefill,
     private val bankRatesRefresher: BankRatesRefresher,
     authors: AuthorDirectory = AuthorDirectory.None,
+    private val defaultAccount: DefaultAccountPreference = DefaultAccountPreference.None,
 ) : ViewModel() {
 
     private sealed interface Load {
@@ -246,7 +249,7 @@ internal class EntryViewModel(
         if (editId == null) {
             val wanted = (target as? EntryTarget.NewOfKind)?.accountId
             val account = loaded.accounts.firstOrNull { it.id == wanted && !it.archived }
-                ?: EntryDefaults.defaultAccount(loaded.accounts, loaded.operations)
+                ?: DefaultAccount.of(loaded.accounts, defaultAccount.observe().first())
             val category = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, CategoryMode.Expense)
             draft.value = EntryDraft.empty(today(), account?.id, category)
             (target as? EntryTarget.NewOfKind)?.let { setKind(it.kind) }
@@ -408,12 +411,8 @@ internal class EntryViewModel(
 
     fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id, categoryTouched = true, categorySuggested = false) }
 
-    fun applyPayee(pick: PayeePick) = change { old, loaded ->
-        val withPayee = old.copy(payeeId = pick.id)
-        val category = pick.categoryId?.let { id -> loaded.categories.firstOrNull { it.id == id } }
-        val mode = modeOf(old, loaded)
-        if (category != null && CategoryRule.allows(mode, category)) withPayee.copy(categoryId = category.id, categoryTouched = true, categorySuggested = false) else withPayee
-    }
+    /** The payee never changes the category (6.8). */
+    fun applyPayee(pick: PayeePick) = change { old, _ -> old.copy(payeeId = pick.id) }
 
     fun clearPayee() = change { old, _ -> old.copy(payeeId = null) }
 
