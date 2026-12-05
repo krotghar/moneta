@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -413,19 +413,11 @@ fun CategoryPicker(
     allLabel: String = "Все",
     maxItems: Int = 7,
 ) {
-    var touching by remember { mutableStateOf(false) }
-    var locked by remember { mutableStateOf(false) }
-    var held by remember { mutableStateOf(items) }
-    LaunchedEffect(touching) {
-        if (touching) {
-            locked = true
-        } else {
-            delay(TOUCH_HOLD_MILLIS)
-            locked = false
-        }
-    }
-    LaunchedEffect(locked, items) { if (!locked) held = items }
-    val shown = pickerOrder(items, held, locked).take(maxItems)
+    val scope = rememberCoroutineScope()
+    val unfrozen = remember { mutableStateOf(0) }
+    val freeze = remember { OrderFreeze(items, scope, TOUCH_HOLD_MILLIS) { unfrozen.value++ } }
+    unfrozen.value
+    val shown = freeze.order(items).take(maxItems)
     val tracker = remember { LeavingTracker() }
     remember(shown) { tracker.update(shown) }
     val started = remember { booleanArrayOf(false) }
@@ -465,11 +457,14 @@ fun CategoryPicker(
                     }
                 }
             },
-            modifier = modifier.fillMaxWidth().selectableGroup().pointerInput(Unit) {
+            modifier = modifier.fillMaxWidth().selectableGroup().pointerInput(freeze) {
                 awaitPointerEventScope {
+                    var down = false
                     while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        touching = event.changes.any { it.pressed }
+                        val pressed = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+                        if (pressed && !down) freeze.press()
+                        if (!pressed && down) freeze.release()
+                        down = pressed
                     }
                 }
             },
@@ -492,9 +487,6 @@ fun CategoryPicker(
         }
     }
 }
-
-/** The tiles to draw: [held] while the grid is [locked] by a touch, otherwise the [latest] ones. */
-internal fun <T> pickerOrder(latest: List<T>, held: List<T>, locked: Boolean): List<T> = if (locked) held else latest
 
 private const val PICKER_COLUMNS = 4
 private const val ALL_TILE_KEY = "__all__"

@@ -14,6 +14,9 @@ kotlin {
             api(projects.core.model)
             implementation(libs.compose.components.resources)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+        }
         getByName("desktopMain").dependencies {
             implementation(compose.desktop.currentOs)
         }
