@@ -6,9 +6,11 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.EnvelopeRelease
 import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.common.shareLatest
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.rate.ExchangeRate
+import app.moneta.core.model.recurring.PlannedView
 import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BudgetRepository
@@ -17,15 +19,20 @@ import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 
@@ -50,8 +57,17 @@ class BudgetService(
     private val recurringPlanner: RecurringPlanner,
     private val today: TodaySource,
     private val computeDispatcher: CoroutineDispatcher,
+    private val shareScope: CoroutineScope = CoroutineScope(SupervisorJob() + computeDispatcher),
 ) : EnvelopeRelease {
-    fun observeMonth(month: YearMonth): Flow<BudgetSnapshot> =
+    private val months = MutableStateFlow<Map<YearMonth, Lazy<Flow<BudgetSnapshot>>>>(emptyMap())
+
+    /** Shared per month between all subscribers; `.first()` gives the last computed snapshot. For actions use [computeMonth]. */
+    fun observeMonth(month: YearMonth): Flow<BudgetSnapshot> {
+        months.update { if (month in it) it else it + (month to lazy { computeMonth(month).shareLatest(shareScope) }) }
+        return months.value.getValue(month).value
+    }
+
+    private fun computeMonth(month: YearMonth): Flow<BudgetSnapshot> =
         settings.observeBudgetSettings().distinctUntilChanged().flatMapLatest { budgetSettings ->
             val mainCurrency = budgetSettings.mainCurrency
             val startMonth = budgetSettings.startMonth
@@ -97,8 +113,11 @@ class BudgetService(
                 )
             }
         }
-        val awaited = recurringPlanner.observe { month.lastDay }
-        return combine(inputOnDay, today.observeToday(), expectedRecurring.observeExpected(month), awaited) { input, day, expected, planned ->
+        val awaited = recurringPlanner.observe { month.lastDay }.distinctUntilChanged()
+        val expectedFlow = expectedRecurring.observeExpected(month).distinctUntilChanged()
+        return combine(inputOnDay, today.observeToday(), expectedFlow, awaited) { input, day, exp, planned ->
+            MonthInputs(input, day, exp, planned)
+        }.conflate().map { (input, day, expected, planned) ->
             val built = input(day)
             val ledger = BudgetCalculator.calculate(built, month)
             BudgetSnapshot.Ready(
@@ -137,7 +156,7 @@ class BudgetService(
         val startMonth = config.startMonth ?: return
         val day = today.observeToday().first()
         val month = maxOf(YearMonth(day.year, day.month), startMonth)
-        val envelope = ((observeMonth(month).first() as? BudgetSnapshot.Ready)?.month as? BudgetMonth.Active)
+        val envelope = ((computeMonth(month).first() as? BudgetSnapshot.Ready)?.month as? BudgetMonth.Active)
             ?.envelopes?.firstOrNull { it.categoryId == categoryId }
         val changes = mutableListOf<AllocationChange>()
         val available = envelope?.available?.total?.amountMinor ?: 0
@@ -169,6 +188,13 @@ class BudgetService(
     }
 
     private class Configured(val mainCurrency: CurrencyCode)
+
+    private data class MonthInputs(
+        val input: (LocalDate) -> BudgetInput,
+        val day: LocalDate,
+        val expected: List<ExpectedRecurring>,
+        val planned: PlannedView,
+    )
 
     private companion object {
         val RATES_FROM = LocalDate(1900, 1, 1)
