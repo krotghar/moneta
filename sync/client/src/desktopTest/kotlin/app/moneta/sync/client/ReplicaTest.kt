@@ -1,5 +1,6 @@
 package app.moneta.sync.client
 
+import app.cash.sqldelight.Query
 import app.cash.sqldelight.db.SqlDriver
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountGoal
@@ -93,6 +94,59 @@ class ReplicaTest {
         // Check
         val expected = mapOf("comment" to FieldValue(JsonPrimitive("dinner"), Hlc(client.clock.millis, 0, NODE)))
         assertEquals(expected, outboxFields(EntityType.OPERATION, operation.value.toString()))
+    }
+
+    @Test
+    fun `WHEN changes are captured EXPECT processed log rows removed and unsynced ones kept`() = runBlocking {
+        // Prepare
+        val good = client.accounts.create(AccountInput("Good", AccountType.CARD, AMD, true, false, 0, day, null))
+        val brokenId = "00000000-0000-0000-0000-00000000bad0"
+        client.get<SqlDriver>().execute(
+            null,
+            "INSERT INTO recurring_operation (id, kind, start_date, interval_unit, interval_step, created_at, updated_at, author_id, weekdays) " +
+                "VALUES ('$brokenId', 'EXPENSE', 20261201, 'WEEK', 1, 1, 1, '$AUTHOR', 'x')",
+            0,
+        )
+        client.database.changeLogQueries.insert(EntityType.RECURRING_OPERATION.name, brokenId, "INSERT", T0)
+        val expected = Pair(
+            setOf(brokenId),
+            listOf(good.value.toString()),
+        )
+
+        // Do
+        tx { replica.capture() }
+        val actual = Pair(
+            client.database.changeLogQueries.selectAll().executeAsList().map { it.entity_id }.toSet(),
+            tx { store.pendingOutbox().map { it.id } },
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a stuck log row is captured again EXPECT no change_log notification`() = runBlocking {
+        // Prepare
+        val brokenId = "00000000-0000-0000-0000-00000000bad0"
+        client.get<SqlDriver>().execute(
+            null,
+            "INSERT INTO recurring_operation (id, kind, start_date, interval_unit, interval_step, created_at, updated_at, author_id, weekdays) " +
+                "VALUES ('$brokenId', 'EXPENSE', 20261201, 'WEEK', 1, 1, 1, '$AUTHOR', 'x')",
+            0,
+        )
+        client.database.changeLogQueries.insert(EntityType.RECURRING_OPERATION.name, brokenId, "INSERT", T0)
+        tx { replica.capture() }
+        var notifications = 0
+        val listener = Query.Listener { notifications++ }
+        val query = q.countUnsyncedChanges()
+        query.addListener(listener)
+
+        // Do
+        tx { replica.capture() }
+        query.removeListener(listener)
+
+        // Check
+        assertEquals(0, notifications)
     }
 
     @Test

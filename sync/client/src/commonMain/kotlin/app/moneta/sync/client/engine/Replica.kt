@@ -41,11 +41,10 @@ internal class Replica(
 
     /**
      * Turns unsynced `change_log` entries into stamped outbox fields: fields that differ from what the server is
-     * known to have (shadow, overlaid with the outbox) get a stamp at the time of the change.
+     * known to have (shadow, overlaid with the outbox) get a stamp at the time of the change. Processed log rows are deleted.
      */
     fun capture() {
         val changes = q.selectUnsyncedChanges().executeAsList()
-        if (changes.isEmpty()) return
         for (change in changes) {
             val codec = Codecs.ofName(change.entity_type)
             if (codec == null) {
@@ -64,6 +63,8 @@ internal class Replica(
             }
             q.markEntityChangesSynced(change.entity_type, change.entity_id, change.seq)
         }
+        // Only when there is something to delete: the statement notifies `change_log` listeners even when it deletes nothing.
+        if (q.hasSyncedChanges().executeAsOne()) q.deleteSyncedChanges()
     }
 
     private fun stampDiff(local: LocalRecord, changedAt: Long) {

@@ -15,10 +15,9 @@ import app.moneta.server.auth.TokenGenerator
 import app.moneta.server.db.Db
 import app.moneta.server.module
 import app.moneta.sync.client.api.KtorSyncApi
+import app.moneta.sync.client.api.syncHttpClient
 import app.moneta.sync.client.api.SyncApi
 import app.moneta.sync.client.engine.SyncEngine
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
@@ -68,13 +67,18 @@ class MutableClock(var millis: Long) : Clock {
 }
 
 /** One device: its own database file, repositories, token store and engine. */
-class TestClient(val name: String, startMillis: Long, wrapApi: (SyncApi) -> SyncApi = { it }) : AutoCloseable {
+class TestClient(
+    val name: String,
+    startMillis: Long,
+    vacuumMinFreeBytes: Long = SyncEngine.DEFAULT_VACUUM_MIN_FREE_BYTES,
+    wrapApi: (SyncApi) -> SyncApi = { it },
+) : AutoCloseable {
     private val dir: File = Files.createTempDirectory("moneta-sync-$name").toFile()
     val clock = MutableClock(startMillis)
     val koin: Koin = koinApplication {
         modules(databaseModule(DesktopDatabasePlatform(File(dir, "moneta.db"))), module { single<Clock> { clock } })
     }.koin
-    private val http = HttpClient(OkHttp)
+    private val http = syncHttpClient()
     val tokens = InMemorySyncTokenStore()
     val database: MonetaDatabase = koin.get()
     val accounts: AccountRepository = koin.get()
@@ -82,7 +86,7 @@ class TestClient(val name: String, startMillis: Long, wrapApi: (SyncApi) -> Sync
     val payees: PayeeRepository = koin.get()
     val tags: TagRepository = koin.get()
     val operations: OperationRepository = koin.get()
-    val engine = SyncEngine(database, koin.get<SqlDriver>(), wrapApi(KtorSyncApi(http)), tokens, clock, Dispatchers.IO)
+    val engine = SyncEngine(database, koin.get<SqlDriver>(), wrapApi(KtorSyncApi(http)), tokens, clock, Dispatchers.IO, vacuumMinFreeBytes = vacuumMinFreeBytes)
 
     inline fun <reified T : Any> get(): T = koin.get()
 

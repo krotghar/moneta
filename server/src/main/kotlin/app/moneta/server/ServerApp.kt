@@ -23,12 +23,17 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.ApplicationStarted
 import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.application.install
 import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.bodylimit.RequestBodyLimit
 import io.ktor.server.plugins.calllogging.CallLogging
+import io.ktor.server.plugins.compression.Compression
+import io.ktor.server.plugins.compression.CompressionConfig
+import io.ktor.server.plugins.compression.gzip
+import io.ktor.server.plugins.compression.identity
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders
 import io.ktor.server.plugins.origin
@@ -45,6 +50,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
+/** Лимит действует и на сжатое тело, и на распакованное. */
 private const val BODY_LIMIT_BYTES = 8L * 1024 * 1024
 
 fun Application.module(deps: ServerDeps) {
@@ -54,6 +60,13 @@ fun Application.module(deps: ServerDeps) {
     install(ProtocolVersion)
     install(CallLogging)
     install(RequestBodyLimit) { bodyLimit { BODY_LIMIT_BYTES } }
+    install(Compression) {
+        mode = CompressionConfig.Mode.DecompressRequest
+        gzip()
+        identity()
+        maxDecodedContentLength = BODY_LIMIT_BYTES
+        maxEncodingChainLength = 1
+    }
     val reportAccess = ReportAccess(deps.db, deps.config.reportCodes, deps.config.bootstrapSecret, deps.clock, deps.tokens)
     install(RateLimit) {
         register(AUTH_RATE_LIMIT) {
@@ -78,10 +91,10 @@ fun Application.module(deps: ServerDeps) {
     install(StatusPages) {
         status(HttpStatusCode.TooManyRequests) { call, status -> call.respond(status, ApiError(ApiErrors.RATE_LIMITED)) }
         exception<ApiException> { call, e -> call.respond(e.status, ApiError(e.error, e.message?.takeIf { it != e.error })) }
-        exception<io.ktor.server.plugins.CannotTransformContentToTypeException> { call, _ ->
-            call.respond(HttpStatusCode.BadRequest, ApiError(ApiErrors.BAD_REQUEST))
+        exception<io.ktor.server.plugins.CannotTransformContentToTypeException> { call, e ->
+            call.respondBadRequestOrTooLarge(e)
         }
-        exception<BadRequestException> { call, _ -> call.respond(HttpStatusCode.BadRequest, ApiError(ApiErrors.BAD_REQUEST)) }
+        exception<BadRequestException> { call, e -> call.respondBadRequestOrTooLarge(e) }
         exception<io.ktor.server.plugins.PayloadTooLargeException> { call, _ ->
             call.respond(HttpStatusCode.PayloadTooLarge, ApiError(ApiErrors.BATCH_TOO_LARGE))
         }
@@ -120,6 +133,13 @@ fun Application.module(deps: ServerDeps) {
             }
         }
     }
+}
+
+/** The size guard of a gzip body fires inside the body reader, so the 413 may arrive wrapped in a 400. */
+private suspend fun ApplicationCall.respondBadRequestOrTooLarge(e: Throwable) {
+    val tooLarge = generateSequence(e) { it.cause }.any { it is io.ktor.server.plugins.PayloadTooLargeException }
+    if (tooLarge) respond(HttpStatusCode.PayloadTooLarge, ApiError(ApiErrors.BATCH_TOO_LARGE))
+    else respond(HttpStatusCode.BadRequest, ApiError(ApiErrors.BAD_REQUEST))
 }
 
 private val REFRESH_PERIOD = 3.hours

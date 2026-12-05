@@ -12,6 +12,7 @@ kotlin {
             implementation(project.dependencies.platform(libs.koin.bom))
             implementation(libs.koin.core)
             implementation(libs.ktor.client.core)
+            implementation(libs.ktor.client.encoding)
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)

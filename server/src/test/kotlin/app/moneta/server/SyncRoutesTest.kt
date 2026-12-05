@@ -9,6 +9,7 @@ import app.moneta.sync.protocol.api.PushRequest
 import app.moneta.sync.protocol.api.PushResponse
 import app.moneta.sync.protocol.api.RejectReason
 import app.moneta.sync.protocol.api.SyncHeaders
+import app.moneta.sync.protocol.api.SyncJson
 import app.moneta.sync.protocol.api.SyncPaths
 import app.moneta.sync.protocol.merge.EntityType
 import app.moneta.sync.protocol.merge.FieldValue
@@ -21,6 +22,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
@@ -29,7 +31,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import java.io.ByteArrayOutputStream
 import java.util.UUID
+import java.util.zip.GZIPOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -73,6 +77,18 @@ private suspend fun HttpClient.push(token: String, vararg records: SyncRecord) =
 
 private suspend fun HttpClient.pull(token: String, query: String = ""): PullResponse =
     get(SyncPaths.PULL + query) { bearer(token) }.body()
+
+private fun gzip(bytes: ByteArray, times: Int = 1): ByteArray =
+    (1..times).fold(bytes) { acc, _ ->
+        ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(acc) } }.toByteArray()
+    }
+
+private suspend fun HttpClient.pushRaw(token: String, body: ByteArray, encoding: String) = post(SyncPaths.PUSH) {
+    bearer(token)
+    contentType(ContentType.Application.Json)
+    header(HttpHeaders.ContentEncoding, encoding)
+    setBody(body)
+}
 
 class SyncRoutesTest {
 
@@ -178,6 +194,58 @@ class SyncRoutesTest {
 
         // Check
         assertEquals(HttpStatusCode.PayloadTooLarge, actual)
+    }
+
+    @Test
+    fun `WHEN a push body is gzip compressed EXPECT the record stored and pulled`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val body = gzip(SyncJson.encodeToString(PushRequest.serializer(), PushRequest(listOf(payee(1)))).toByteArray())
+        val expected = listOf(payee(1).copy(revision = 1))
+
+        // Do
+        client.pushRaw(owner.token, body, "gzip")
+        val actual = client.pull(owner.token).records
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a gzip push unpacks beyond the body limit EXPECT 413`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val json = """{"records":[]""" + " ".repeat(9 * 1024 * 1024) + "}"
+        val expected = HttpStatusCode.PayloadTooLarge to ApiError(ApiErrors.BATCH_TOO_LARGE)
+
+        // Do
+        val response = client.pushRaw(owner.token, gzip(json.toByteArray()), "gzip")
+        val actual = response.status to response.body<ApiError>()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a push declares a chain of encodings EXPECT 400`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val body = gzip("""{"records":[]}""".toByteArray(), times = 2)
+
+        // Do
+        val actual = client.pushRaw(owner.token, body, "gzip, gzip").status
+
+        // Check
+        assertEquals(HttpStatusCode.BadRequest, actual)
     }
 
     @Test

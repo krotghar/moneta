@@ -17,6 +17,7 @@ import app.moneta.sync.protocol.api.SyncPaths
 import app.moneta.sync.protocol.api.ReportLinkResponse
 import app.moneta.sync.protocol.api.ReportLoginApproveRequest
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.compression.compress
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
@@ -89,6 +90,7 @@ class KtorSyncApi(private val http: HttpClient) : SyncApi {
         http.post(server + SyncPaths.PUSH) {
             common(token)
             json(SyncJson.encodeToString(PushRequest.serializer(), request))
+            compress("gzip")
         }
     }
 
