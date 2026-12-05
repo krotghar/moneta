@@ -1,6 +1,7 @@
 package app.moneta.app.navigation
 
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.lifecycle.ViewModelStore
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.ComposeNavigator
@@ -55,6 +56,8 @@ class TabStacksTest {
         navigatorProvider.addNavigator(ComposeNavigator())
         graph = createGraph(startDestination = AccountsRoute, builder = destinations)
     }
+    private val restoredTab = NavHostController().apply { navigatorProvider.addNavigator(ComposeNavigator()) }
+    private val viewModelStore = ViewModelStore()
     private val accountsIndex = 1
     private val selected = mutableIntStateOf(FIRST_TAB)
     private val stacks = TabStacks(listOf(operationsTab, accountsTab), selected)
@@ -301,5 +304,64 @@ class TabStacksTest {
 
         // Check
         assertFalse(actual)
+    }
+
+    @Test
+    fun `WHEN a restored tab gets its graph before its NavHost EXPECT its saved stack`() {
+        // Prepare
+        operationsTab.navigate(OperationEditorRoute("op"))
+        restoredTab.restoreState(operationsTab.saveState())
+        val expected = operationsTab.routes
+
+        // Do
+        restoredTab.ensureGraph(viewModelStore, OperationsRoute, destinations)
+
+        // Check
+        val actual = restoredTab.routes
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a tab with nothing saved gets its graph EXPECT its start screen`() {
+        // Prepare
+
+        // Do
+        restoredTab.ensureGraph(viewModelStore, AccountsRoute, destinations)
+
+        // Check
+        val expected = accountsTab.routes
+        val actual = restoredTab.routes
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the NavHost sets the graph after it was set ahead EXPECT the restored stack is kept`() {
+        // Prepare
+        operationsTab.navigate(OperationEditorRoute("op"))
+        restoredTab.restoreState(operationsTab.saveState())
+        restoredTab.ensureGraph(viewModelStore, OperationsRoute, destinations)
+        val expected = restoredTab.routes
+
+        // Do
+        restoredTab.setViewModelStore(viewModelStore)
+        restoredTab.graph = restoredTab.createGraph(startDestination = OperationsRoute, builder = destinations)
+
+        // Check
+        val actual = restoredTab.routes
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a tab that has its graph is ensured again EXPECT its stack is left as it is`() {
+        // Prepare
+        accountsTab.navigate(AccountEditorRoute("acc"))
+        val expected = accountsTab.routes
+
+        // Do
+        accountsTab.ensureGraph(viewModelStore, OperationsRoute, destinations)
+
+        // Check
+        val actual = accountsTab.routes
+        assertEquals(expected, actual)
     }
 }

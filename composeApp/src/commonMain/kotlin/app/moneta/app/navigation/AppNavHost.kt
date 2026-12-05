@@ -1,6 +1,7 @@
 package app.moneta.app.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -22,18 +23,20 @@ import app.moneta.feature.sync.navigation.syncGraph
 
 @Composable
 internal fun AppNavHost(navController: NavHostController, navigator: Navigator, startDestination: Route) {
-    NavHost(navController = navController, startDestination = startDestination) {
-        composable<HomeRoute> { HomeScreen(navigator) }
-        operationsGraph(navigator)
-        accountsGraph(navigator)
-        debtsGraph(navigator)
-        categoriesGraph(navigator)
-        currencyGraph(navigator)
-        budgetGraph(navigator)
-        analyticsGraph(navigator)
-        importGraph(navigator)
-        reconcileGraph(navigator)
-        backupGraph(navigator)
-        syncGraph(navigator)
-    }
+    NavHost(navController = navController, startDestination = startDestination) { appDestinations(navigator) }
+}
+
+internal fun NavGraphBuilder.appDestinations(navigator: Navigator) {
+    composable<HomeRoute> { HomeScreen(navigator) }
+    operationsGraph(navigator)
+    accountsGraph(navigator)
+    debtsGraph(navigator)
+    categoriesGraph(navigator)
+    currencyGraph(navigator)
+    budgetGraph(navigator)
+    analyticsGraph(navigator)
+    importGraph(navigator)
+    reconcileGraph(navigator)
+    backupGraph(navigator)
+    syncGraph(navigator)
 }
