@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -113,6 +114,12 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val stacks = remember(controllers) { TabStacks(controllers, selected) }
     val navigators = remember(controllers) { controllers.map(::NavControllerNavigator) }
     val navigator = navigators[stacks.selected]
+    // Every tab gets its graph and restored stack now, not when its NavHost is first composed: after the activity is
+    // recreated on another tab, «Операции» would have no stack for its first frame, and so no FAB.
+    val viewModelStore = checkNotNull(LocalViewModelStoreOwner.current).viewModelStore
+    controllers.forEachIndexed { index, controller ->
+        controller.ensureGraph(viewModelStore, tabs[index].route) { appDestinations(navigators[index]) }
+    }
     // Keyed by the tab: unkeyed, the collected state keeps the previous tab's stack for a frame after a switch (FAB blink).
     val screens = key(stacks.current) { stacks.current.currentBackStack.collectAsState().value }.screens
     val destination = screens.lastOrNull()?.destination

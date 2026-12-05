@@ -4,9 +4,13 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.Stable
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.lifecycle.ViewModelStore
 import androidx.navigation.NavGraph
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import androidx.navigation.createGraph
+import app.moneta.core.navigation.Route
 import app.moneta.core.navigation.CurrencyCalculatorRoute
 import app.moneta.core.navigation.DebtEntryRoute
 import app.moneta.core.navigation.ImportRoute
@@ -53,6 +57,20 @@ internal class TabStacks(
     fun onBackAtTabRoot() {
         selectedState.intValue = FIRST_TAB
     }
+}
+
+/**
+ * Sets the tab's graph, restoring its saved stack, before the tab's NavHost is composed. The NavHost later sets an
+ * equal graph, which keeps the stack. A controller that already has its graph is left as it is.
+ */
+internal fun NavHostController.ensureGraph(
+    viewModelStore: ViewModelStore,
+    startDestination: Route,
+    builder: NavGraphBuilder.() -> Unit,
+) {
+    if (currentBackStack.value.isNotEmpty()) return
+    setViewModelStore(viewModelStore)
+    graph = createGraph(startDestination = startDestination, builder = builder)
 }
 
 internal val List<NavBackStackEntry>.screens: List<NavBackStackEntry>
