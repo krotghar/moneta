@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 
@@ -32,7 +33,7 @@ class AnalyticsSession(
     private val scope: CoroutineScope,
 ) {
     val book: SharedFlow<AnalyticsState> = service.observeBook()
-        .shareIn(scope, SharingStarted.WhileSubscribed(KEEP_BOOK_MILLIS), replay = 1)
+        .shareIn(scope, SharingStarted.WhileSubscribed(KEEP_BOOK_MILLIS, replayExpirationMillis = 0), replay = 1)
 
     val refs: SharedFlow<AnalyticsRefs> = combine(
         categories.observeCategories(includeArchived = true),
@@ -40,7 +41,18 @@ class AnalyticsSession(
         payees.observePayees(),
         tags.observeTags(includeArchived = true),
     ) { categoryList, accountList, payeeList, tagList -> AnalyticsRefs(categoryList, accountList, payeeList, tagList) }
-        .shareIn(scope, SharingStarted.WhileSubscribed(KEEP_BOOK_MILLIS), replay = 1)
+        .shareIn(scope, SharingStarted.WhileSubscribed(KEEP_BOOK_MILLIS, replayExpirationMillis = 0), replay = 1)
+
+    private val prewarmed = MutableStateFlow(false)
+
+    /**
+     * Builds the book ahead of the first visit, once per process. The replay is dropped when the sharing stops, so a
+     * visit never shows old numbers; the service gives the built book back at once while the data is unchanged.
+     */
+    fun prewarm() {
+        if (!prewarmed.compareAndSet(expect = false, update = true)) return
+        scope.launch { book.first() }
+    }
 
     private val chosenPeriod = MutableStateFlow<AnalyticsPeriod?>(null)
     val period: StateFlow<AnalyticsPeriod?> = chosenPeriod.asStateFlow()
@@ -62,7 +74,7 @@ class AnalyticsSession(
         scope.launch { accounts.updateCountInSavings(id, value) }
     }
 
-    private companion object {
+    internal companion object {
         const val KEEP_BOOK_MILLIS = 30_000L
     }
 }

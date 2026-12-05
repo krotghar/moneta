@@ -62,7 +62,12 @@ class ReportViewModel<P, T>(
                 ReportState.Ready(ReportData(book, period, period.clip(book.today), refs, compute(book, period, params)))
             }
         }
-    }.flowOn(computeDispatcher).stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), ReportState.Loading)
+    }.flowOn(computeDispatcher).stateIn(
+        viewModelScope,
+        // Watched as long as the session keeps its book, then started again from loading: never an old report.
+        SharingStarted.WhileSubscribed(AnalyticsSession.KEEP_BOOK_MILLIS, replayExpirationMillis = 0),
+        ReportState.Loading,
+    )
 
     fun updateParams(change: (P) -> P) = paramsState.update(change)
 
@@ -78,10 +83,6 @@ class ReportViewModel<P, T>(
 
     fun setCountInSavings(id: AccountId, value: Boolean) {
         session.setCountInSavings(id, value)
-    }
-
-    private companion object {
-        const val STOP_MILLIS = 5_000L
     }
 }
 

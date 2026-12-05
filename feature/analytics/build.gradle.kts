@@ -7,6 +7,9 @@ kotlin {
         commonMain.dependencies {
             implementation(projects.core.analytics)
         }
+        getByName("desktopTest").dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+        }
         getByName("desktopMain").dependencies {
             // Only for the preview app with an in-memory database (`./gradlew :feature:analytics:run`).
             implementation(projects.core.database)
