@@ -89,6 +89,7 @@ class SyncEngine(
     private val clock: Clock,
     private val dispatcher: CoroutineDispatcher,
     private val newId: () -> String = { Uuid.random().toString() },
+    private val vacuumMinFreeBytes: Long = DEFAULT_VACUUM_MIN_FREE_BYTES,
 ) {
     private val lock = processLock
     private val q = database.syncQueries
@@ -109,6 +110,7 @@ class SyncEngine(
     /** In memory only: an updated app must try again instead of staying stopped. */
     private var outdated = false
     private var running = false
+    private var compactionFailed = false
 
     /** Reads the stored state; call once at start. */
     suspend fun load() = lock.withLock {
@@ -256,6 +258,7 @@ class SyncEngine(
             received += pullAndApply(url, token)
             runCatching { refreshFamilyLocked(url, token) }
             db { local.lastSyncAt = clock.now().toEpochMilliseconds() }
+            compact()
             if (problem !is SyncProblem.Skipped) problem = null
             outdated = false
             SyncResult(ok = true, received = received)
@@ -273,6 +276,19 @@ class SyncEngine(
         } finally {
             running = false
             publish()
+        }
+    }
+
+    /** Best effort, outside any transaction and off the main thread; a failure stops further attempts in this process. */
+    private suspend fun compact() = withContext(dispatcher) {
+        if (compactionFailed) return@withContext
+        try {
+            DatabaseCompaction(driver, vacuumMinFreeBytes).compactIfNeeded()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A failing VACUUM would rewrite the whole file every cycle: not before the process restarts.
+            compactionFailed = true
         }
     }
 
@@ -504,10 +520,11 @@ class SyncEngine(
 
     private fun normalize(server: String): String = server.trim().trimEnd('/')
 
-    private companion object {
+    internal companion object {
         /** One sync at a time per process: the UI engine and a WorkManager worker may both exist. */
         val processLock = Mutex()
         const val REVOKED = "REVOKED"
+        const val DEFAULT_VACUUM_MIN_FREE_BYTES = 4L * 1024 * 1024
         val PULL_SCOPE = "${SyncLimits.PROTOCOL_VERSION}:" + app.moneta.sync.protocol.merge.EntityType.entries.joinToString(",") { it.name } +
             ":f${FieldRevisions.CURRENT}"
     }

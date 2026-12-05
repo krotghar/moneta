@@ -35,6 +35,7 @@ dependencies {
     implementation(libs.ktor.server.rate.limit)
     implementation(libs.ktor.server.forwarded.header)
     implementation(libs.ktor.server.body.limit)
+    implementation(libs.ktor.server.compression)
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
