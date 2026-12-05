@@ -27,50 +27,49 @@ import app.moneta.feature.update.UpdateController
 import app.moneta.imports.zenmoney.di.zenmoneyModule
 import app.moneta.sync.client.SyncScheduler
 import app.moneta.sync.client.di.syncModule
-import org.koin.compose.KoinApplication
 import org.koin.compose.koinInject
+import org.koin.core.context.startKoin
 import org.koin.core.module.Module
-import org.koin.dsl.koinConfiguration
 
+/** Starts the app graph once per process, before any UI or background work: Android `Application`, desktop `main`. */
+fun startAppKoin(databasePlatform: DatabasePlatform, platformModules: List<Module> = emptyList()) {
+    startKoin {
+        modules(listOf(appModule, databaseModule(databasePlatform), ratesModule, zenmoneyModule, syncModule) + featureModules + platformModules)
+    }
+}
+
+/** Needs the graph of [startAppKoin]. */
 @Composable
 fun App(
-    databasePlatform: DatabasePlatform,
-    platformModules: List<Module> = emptyList(),
     darkTheme: Boolean? = null,
     onDarkThemeResolved: (Boolean) -> Unit = {},
     quickEntries: QuickEntryInbox? = null,
     screenEntries: ScreenEntryInbox? = null,
 ) {
-    KoinApplication(
-        configuration = koinConfiguration {
-            modules(listOf(appModule, databaseModule(databasePlatform), ratesModule, zenmoneyModule, syncModule) + featureModules + platformModules)
-        },
-    ) {
-        val ratesRefresher = koinInject<RatesRefresher>()
-        LaunchedEffect(ratesRefresher) { ratesRefresher.refreshIfStale() }
-        val syncScheduler = koinInject<SyncScheduler>()
-        LaunchedEffect(syncScheduler) { syncScheduler.run() }
-        val updates = koinInject<UpdateController>()
-        LaunchedEffect(updates) { updates.checkOnStart() }
-        val themePreference = koinInject<ThemePreference>()
-        val themeMode by remember(themePreference) { themePreference.observe() }
-            .collectAsState(themePreference.cached())
-        val colorSourcePreference = koinInject<ColorSourcePreference>()
-        val colorSource by remember(colorSourcePreference) { colorSourcePreference.observe() }
-            .collectAsState(colorSourcePreference.cached())
-        val systemDark = isSystemInDarkTheme()
-        // An explicit `darkTheme` (the desktop `--theme` option) overrides the stored choice.
-        val dark = darkTheme ?: when (themeMode) {
-            null, ThemeMode.System -> systemDark
-            ThemeMode.Light -> false
-            ThemeMode.Dark -> true
-        }
-        SideEffect { onDarkThemeResolved(dark) }
-        MonetaTheme(darkTheme = dark, dynamicColor = (colorSource ?: ColorSource.Wallpaper) == ColorSource.Wallpaper) {
-            Surface(modifier = Modifier.fillMaxSize(), color = MonetaTheme.colors.surface) {
-                // Until the stored mode and colors are read, show only the background: no flash of the wrong theme.
-                if (darkTheme != null || (themeMode != null && colorSource != null)) AppShell(quickEntries, screenEntries)
-            }
+    val ratesRefresher = koinInject<RatesRefresher>()
+    LaunchedEffect(ratesRefresher) { ratesRefresher.refreshIfStale() }
+    val syncScheduler = koinInject<SyncScheduler>()
+    LaunchedEffect(syncScheduler) { syncScheduler.run() }
+    val updates = koinInject<UpdateController>()
+    LaunchedEffect(updates) { updates.checkOnStart() }
+    val themePreference = koinInject<ThemePreference>()
+    val themeMode by remember(themePreference) { themePreference.observe() }
+        .collectAsState(themePreference.cached())
+    val colorSourcePreference = koinInject<ColorSourcePreference>()
+    val colorSource by remember(colorSourcePreference) { colorSourcePreference.observe() }
+        .collectAsState(colorSourcePreference.cached())
+    val systemDark = isSystemInDarkTheme()
+    // An explicit `darkTheme` (the desktop `--theme` option) overrides the stored choice.
+    val dark = darkTheme ?: when (themeMode) {
+        null, ThemeMode.System -> systemDark
+        ThemeMode.Light -> false
+        ThemeMode.Dark -> true
+    }
+    SideEffect { onDarkThemeResolved(dark) }
+    MonetaTheme(darkTheme = dark, dynamicColor = (colorSource ?: ColorSource.Wallpaper) == ColorSource.Wallpaper) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MonetaTheme.colors.surface) {
+            // Until the stored mode and colors are read, show only the background: no flash of the wrong theme.
+            if (darkTheme != null || (themeMode != null && colorSource != null)) AppShell(quickEntries, screenEntries)
         }
     }
 }

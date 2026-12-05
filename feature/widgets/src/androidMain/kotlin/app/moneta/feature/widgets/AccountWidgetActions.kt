@@ -9,7 +9,7 @@ import androidx.glance.appwidget.state.updateAppWidgetState
 /** A tap on the name: the widget shows the next budget account, round. */
 class NextAccountAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val lines = accountsFor(context, stampOf(context, glanceId))
+        val lines = accountsFor(stampOf(context, glanceId))
         updateAppWidgetState(context, glanceId) { prefs ->
             nextAccountId(lines, prefs[ACCOUNT_ID])?.let { prefs[ACCOUNT_ID] = it.value.toString() }
         }

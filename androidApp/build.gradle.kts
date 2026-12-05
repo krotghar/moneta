@@ -107,6 +107,7 @@ dependencies {
     implementation(project.dependencies.platform(libs.koin.bom))
     implementation(libs.koin.core)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.work.runtime)
 }
 
 // Release допускает только https://; debug — и http:// (эмулятор на хосте). Падаем при сборке release, а не при настройке.

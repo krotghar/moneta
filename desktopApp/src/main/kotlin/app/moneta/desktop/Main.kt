@@ -9,9 +9,12 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.moneta.app.App
+import app.moneta.app.startAppKoin
 import app.moneta.core.database.DesktopDatabasePlatform
 import org.jetbrains.skia.Image
+import org.koin.core.context.stopKoin
 import java.io.File
+import kotlin.system.exitProcess
 
 /**
  * Launch options for manual checks: `--theme=dark|light` (default: system theme), `--phone` (390×844 window),
@@ -27,13 +30,17 @@ fun main(args: Array<String>) {
     val database = args.optionValue("--db")
         ?.let(::File)
         ?: File(System.getProperty("user.home"), ".moneta/moneta.db")
-    application {
+    startAppKoin(DesktopDatabasePlatform(database))
+    // Not the default exit: the graph closes (database, HTTP client) after the window, then the process ends.
+    application(exitProcessOnExit = false) {
         val windowState = if (phone) rememberWindowState(size = DpSize(390.dp, 844.dp)) else rememberWindowState()
         val icon = remember { BitmapPainter(loadIcon()) }
         Window(onCloseRequest = ::exitApplication, title = "moneta.", icon = icon, state = windowState) {
-            App(DesktopDatabasePlatform(database), darkTheme = darkTheme)
+            App(darkTheme = darkTheme)
         }
     }
+    stopKoin()
+    exitProcess(0)
 }
 
 private fun Array<String>.optionValue(name: String): String? =
