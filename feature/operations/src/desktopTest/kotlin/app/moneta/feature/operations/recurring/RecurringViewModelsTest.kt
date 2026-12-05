@@ -9,6 +9,10 @@ import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.account.LoanTerms
+import app.moneta.core.model.category.CategoryInput
+import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.feature.operations.picker.PayeePick
 import app.moneta.core.model.money.FixedDecimal
 import app.moneta.feature.operations.recurring.logic.RecurringFormState
 import app.moneta.feature.operations.recurring.logic.RuleKind
@@ -105,6 +109,31 @@ class RecurringViewModelsTest {
         advanceUntilIdle()
         val saved = rules.observeRecurringOperations().first().single()
         val actual = RecurringOperationInput(saved.details, saved.comment, saved.rule, saved.trackFrom)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN payee with own category picked after category chosen EXPECT rule saved with the chosen category`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null))
+        val taxi = categories.create(CategoryInput(null, "Taxi", CategoryKind.EXPENSE, false, null, null))
+        val shop = payees.create("Shop")
+        operations.create(OperationInput(today, OperationDetails.Expense(card, 150_000, taxi, shop), null, emptySet()))
+        val viewModel = formViewModel(RecurringFormRoute())
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectCategory(food)
+        val expected = OperationDetails.Expense(card, 1_200_000, food, shop)
+
+        // Do
+        viewModel.applyPayee(PayeePick(shop, "Shop"))
+        listOf(1, 2, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = rules.observeRecurringOperations().first().single().details
 
         // Check
         assertEquals(expected, actual)

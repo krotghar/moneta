@@ -11,7 +11,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.use
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.model.account.Account
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.AppUpdateRow
+import app.moneta.core.model.common.AuthorId
+import app.moneta.core.model.common.RecordMeta
+import app.moneta.core.model.money.Money
 import app.moneta.core.model.common.RowTone
 import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.core.model.money.CurrencyCode
@@ -34,6 +40,7 @@ import kotlinx.datetime.TimeZone
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 private const val WIDTH_DP = 390
 private const val HEIGHT_DP = 844
@@ -47,6 +54,10 @@ private val amd = CurrencyCode("AMD")
 private val importedAt = Instant.parse("2026-11-28T10:05:00Z")
 private val eur = CurrencyCode("EUR")
 
+private val sampleMeta = RecordMeta(importedAt, importedAt, null, AuthorId(Uuid.fromLongs(0, 1)))
+private val ameria = Account(AccountId(Uuid.fromLongs(1, 1)), "Ameria Visa", AccountType.CARD, amd, true, false, Money(0, amd), today, null, null, sampleMeta)
+private val cash = ameria.copy(id = AccountId(Uuid.fromLongs(1, 2)), name = "Наличные", type = AccountType.CASH)
+
 private val sampleSettings = SettingsUiState.Loaded(
     mainCurrency = amd,
     currencyOptions = listOf(amd, eur, CurrencyCode("RUB"), CurrencyCode("USD")),
@@ -57,6 +68,8 @@ private val sampleSettings = SettingsUiState.Loaded(
     themeMode = ThemeMode.System,
     colorSource = ColorSource.Wallpaper,
     dynamicColorAvailable = false,
+    defaultAccount = ameria,
+    accountOptions = listOf(ameria, cash),
 )
 
 private val availableRow = AppUpdateRow(
@@ -110,6 +123,7 @@ private fun SettingsSample(
         onOpenCurrencies = {},
         onOpenSync = {},
         onSelectMainCurrency = {},
+        onSelectDefaultAccount = {},
         onSelectThemeMode = {},
         onSelectColorSource = {},
         backupSection = { BackupSectionSample(state, lastExport) },

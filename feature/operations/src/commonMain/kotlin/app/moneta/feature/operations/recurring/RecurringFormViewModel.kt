@@ -28,8 +28,7 @@ import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.navigation.RecurringFormRoute
 import app.moneta.feature.operations.entry.logic.AmountSlot
-import app.moneta.feature.operations.entry.logic.CategoryRule
-import app.moneta.feature.operations.entry.logic.EntryDefaults
+import app.moneta.core.model.account.DefaultAccount
 import app.moneta.feature.operations.picker.PayeePick
 import app.moneta.feature.operations.recurring.logic.RecurringFormState
 import app.moneta.feature.operations.recurring.logic.RecurringListMapper
@@ -164,7 +163,7 @@ internal class RecurringFormViewModel(
             load.value = Load.Ready(false, NEW_RULE_TITLE, today)
             return
         }
-        val account = EntryDefaults.defaultAccount(loaded.accounts, emptyList())
+        val account = DefaultAccount.of(loaded.accounts, null)
         form.value = RecurringFormState.new(today, account?.id)
         keypad.value = true
         load.value = Load.Ready(false, NEW_RULE_TITLE, today)
@@ -176,7 +175,7 @@ internal class RecurringFormViewModel(
         val plan = loan.loanPlan ?: loanPrincipalMinor(loan)?.let { LoanPlan(it, LoanPaymentKind.ANNUITY, null) } ?: return null
         val rows = (schedule(terms, plan) as? LoanSchedule.Rows)?.rows ?: return null
         val row = rows.nextIndex(today)?.let(rows::get) ?: return null
-        val source = EntryDefaults.defaultAccount(accounts.filter { it.inBudget && it.id != loan.id }, emptyList())
+        val source = DefaultAccount.of(accounts.filter { it.inBudget && it.id != loan.id }, null)
         return RecurringFormState.forLoan(loan, source, row.paymentMinor, row.date, terms.startDate.day)
     }
 
@@ -222,11 +221,7 @@ internal class RecurringFormViewModel(
 
     fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id) }
 
-    fun applyPayee(pick: PayeePick) = change { old, loaded ->
-        val withPayee = old.copy(payeeId = pick.id)
-        val category = pick.categoryId?.let { id -> loaded.categories.firstOrNull { it.id == id } }
-        if (category != null && CategoryRule.allows(old.categoryMode(loaded.accounts), category)) withPayee.copy(categoryId = category.id) else withPayee
-    }
+    fun applyPayee(pick: PayeePick) = change { old, _ -> old.copy(payeeId = pick.id) }
 
     fun clearPayee() = change { old, _ -> old.copy(payeeId = null) }
 
