@@ -19,6 +19,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -112,7 +113,8 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val stacks = remember(controllers) { TabStacks(controllers, selected) }
     val navigators = remember(controllers) { controllers.map(::NavControllerNavigator) }
     val navigator = navigators[stacks.selected]
-    val screens = stacks.current.currentBackStack.collectAsState().value.screens
+    // Keyed by the tab: unkeyed, the collected state keeps the previous tab's stack for a frame after a switch (FAB blink).
+    val screens = key(stacks.current) { stacks.current.currentBackStack.collectAsState().value }.screens
     val destination = screens.lastOrNull()?.destination
     val showFab = destination?.let { current -> fabRoutes.any { route -> current.hierarchy.any { it.hasRoute(route) } } } == true
     val liftSnackbar = destination?.let { current -> ownFabRoutes.any { route -> current.hierarchy.any { it.hasRoute(route) } } } == true
