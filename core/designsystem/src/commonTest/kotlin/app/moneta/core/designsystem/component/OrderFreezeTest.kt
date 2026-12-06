@@ -146,4 +146,57 @@ class OrderFreezeTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN thawed during a touch EXPECT latest order at once`() = runTest {
+        // Prepare
+        val freeze = freeze()
+        freeze.press()
+        freeze.order(old)
+        val expected = new
+
+        // Do
+        freeze.thaw()
+        val actual = freeze.order(new)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN thawed after release EXPECT pending unfreeze cancelled`() = runTest {
+        // Prepare
+        var calls = 0
+        val freeze = freeze { calls++ }
+        freeze.press()
+        freeze.release()
+        val expected = 0
+
+        // Do
+        freeze.thaw()
+        advanceTimeBy(HOLD * 3)
+        runCurrent()
+        val actual = calls
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN thawed and pressed again EXPECT frozen again`() = runTest {
+        // Prepare
+        val freeze = freeze()
+        freeze.press()
+        freeze.order(old)
+        freeze.thaw()
+        freeze.order(old)
+        val expected = old
+
+        // Do
+        freeze.press()
+        val actual = freeze.order(new)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

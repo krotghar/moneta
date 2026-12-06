@@ -420,7 +420,7 @@ private fun EntryForm(
             CategoryPicker(
                 items = state.categoryItems,
                 selectedKey = state.selectedCategoryKey,
-                onSelect = { viewModel.selectCategory(if (it.key == EntryUiMapper.NO_CATEGORY_KEY) null else CategoryId(Uuid.parse(it.key))) },
+                onSelect = { viewModel.toggleCategory(if (it.key == EntryUiMapper.NO_CATEGORY_KEY) null else CategoryId(Uuid.parse(it.key))) },
                 onShowAll = { onOpenPage(EntryPage.Categories) },
             )
             if (state.refundNote != null) {

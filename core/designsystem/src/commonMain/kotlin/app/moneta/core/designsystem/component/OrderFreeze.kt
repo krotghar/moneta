@@ -43,4 +43,11 @@ internal class OrderFreeze<T>(
             onUnfrozen()
         }
     }
+
+    /** Lifts the freeze at once and cancels the pause; the owner asks for [order] itself, [onUnfrozen] is not called. */
+    fun thaw() {
+        frozen = false
+        timer?.cancel()
+        timer = null
+    }
 }

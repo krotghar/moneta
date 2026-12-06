@@ -35,13 +35,6 @@ internal object EntryDefaults {
             .sortedWith(compareByDescending<Category> { usage[it.id] ?: 0 }.thenBy { it.name.lowercase() })
     }
 
-    /** The most used category; a transfer has none by default («Без категории»). */
-    fun defaultCategory(categories: List<Category>, operations: List<Operation>, mode: CategoryMode): CategoryId? = when (mode) {
-        CategoryMode.Expense, CategoryMode.Income ->
-            rankCategories(categories, operations, CategoryRule.allowedKinds(mode)).firstOrNull()?.id
-        CategoryMode.TransferOptional, CategoryMode.None -> null
-    }
-
     /** The most frequent destination of transfers from [from], else the first other account. */
     fun defaultTransferTarget(from: Account, accounts: List<Account>, operations: List<Operation>): Account? {
         val candidates = accounts.filter { !it.archived && it.id != from.id }
