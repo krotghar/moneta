@@ -116,6 +116,19 @@ class EntryDefaultsTest {
     }
 
     @Test
+    fun `WHEN debts are filed under a category EXPECT they do not count for the ranking`() {
+        // Prepare
+        val operations = listOf(expenseOnCard, givenDebtFromFood, anotherGivenDebtFromFood)
+        val expected = listOf(taxi, both, food)
+
+        // Do
+        val actual = EntryDefaults.rankCategories(categories, operations, CategoryRule.allowedKinds(CategoryMode.Expense))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN income categories ranked EXPECT income and both kinds`() {
         // Prepare
         val expected = listOf(both, salary)
@@ -125,30 +138,6 @@ class EntryDefaultsTest {
 
         // Check
         assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN default category for expense EXPECT most used`() {
-        // Prepare
-        val expected = taxiId
-
-        // Do
-        val actual = EntryDefaults.defaultCategory(categories, listOf(expenseOnCard), CategoryMode.Expense)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN default category for optional transfer category EXPECT none`() {
-        // Prepare
-        val operations = listOf(expenseOnCard)
-
-        // Do
-        val actual = EntryDefaults.defaultCategory(categories, operations, CategoryMode.TransferOptional)
-
-        // Check
-        assertNull(actual)
     }
 
     @Test
@@ -185,18 +174,5 @@ class EntryDefaultsTest {
 
         // Check
         assertNull(actual)
-    }
-
-    @Test
-    fun `WHEN debts are filed under a category EXPECT they do not count for the default category`() {
-        // Prepare
-        val operations = listOf(expenseOnCard, givenDebtFromFood, anotherGivenDebtFromFood)
-        val expected = taxiId
-
-        // Do
-        val actual = EntryDefaults.defaultCategory(categories, operations, CategoryMode.Expense)
-
-        // Check
-        assertEquals(expected, actual)
     }
 }

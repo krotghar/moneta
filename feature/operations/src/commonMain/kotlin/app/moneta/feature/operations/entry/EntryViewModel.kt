@@ -41,6 +41,7 @@ import app.moneta.feature.operations.entry.debt.DebtEntryTarget
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
+import app.moneta.feature.operations.entry.logic.CategoryGrid
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
 import app.moneta.feature.operations.entry.logic.EntryDefaults
@@ -263,8 +264,7 @@ internal class EntryViewModel(
             val wanted = (target as? EntryTarget.NewOfKind)?.accountId
             val account = loaded.accounts.firstOrNull { it.id == wanted && !it.archived }
                 ?: DefaultAccount.of(loaded.accounts, defaultAccount.observe().first())
-            val category = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, CategoryMode.Expense)
-            draft.value = EntryDraft.empty(today(), account?.id, category)
+            draft.value = EntryDraft.empty(today(), account?.id, null)
             (target as? EntryTarget.NewOfKind)?.let { setKind(it.kind) }
             markReady()
             return
@@ -292,7 +292,7 @@ internal class EntryViewModel(
 
     /**
      * The draft of a bank statement row: the account, the kind, the amounts and the date come from the row; the category
-     * is the default one. `null` when the account is gone or archived.
+     * is not chosen. `null` when the account is gone or archived.
      */
     private fun prefilledDraft(target: EntryTarget.Prefilled, loaded: EntryData): EntryDraft? {
         if (loaded.accounts.none { it.id == target.accountId && !it.archived }) return null
@@ -302,9 +302,7 @@ internal class EntryViewModel(
             EntryKind.Income -> OperationDetails.Income(target.accountId, target.amountMinor, null, null, target.original, source)
             EntryKind.Transfer -> return null
         }
-        val fromDetails = EntryDraft.fromDetails(details, target.date, target.comment, emptySet(), loaded.accounts) ?: return null
-        val mode = if (target.kind == EntryKind.Income) CategoryMode.Income else CategoryMode.Expense
-        return fromDetails.copy(categoryId = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, mode))
+        return EntryDraft.fromDetails(details, target.date, target.comment, emptySet(), loaded.accounts)
     }
 
     fun setKind(kind: EntryKind) = change { old, loaded ->
@@ -417,7 +415,29 @@ internal class EntryViewModel(
         )
     }
 
-    fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id) }
+    /**
+     * Chooses the category; on an expense or income it is pinned to the first place of the grid, so the typed amount
+     * no longer reorders the grid. Choosing the chosen one again changes nothing.
+     */
+    fun selectCategory(id: CategoryId?) = change { old, loaded -> old.selecting(id, loaded) }
+
+    /** A tap on a grid tile: on an expense or income a tap on the chosen category clears the choice. */
+    fun toggleCategory(id: CategoryId?) = change { old, loaded ->
+        val mode = modeOf(old, loaded)
+        if (id != null && old.categoryId == id && (mode == CategoryMode.Expense || mode == CategoryMode.Income)) {
+            old.copy(categoryId = null, categoryOrder = null)
+        } else {
+            old.selecting(id, loaded)
+        }
+    }
+
+    private fun EntryDraft.selecting(id: CategoryId?, loaded: EntryData): EntryDraft {
+        val mode = modeOf(this, loaded)
+        if (id == null || (mode != CategoryMode.Expense && mode != CategoryMode.Income)) return copy(categoryId = id)
+        if (categoryId == id) return this
+        val shown = EntryUiMapper.gridCategories(this, loaded, mode, gridAmount.value, accountOf(accountId, loaded), today()).map { it.id }
+        return copy(categoryId = id, categoryOrder = CategoryGrid.pin(shown, id, EntryUiMapper.PICKER_SLOTS))
+    }
 
     /** The payee never changes the category (6.8). */
     fun applyPayee(pick: PayeePick) = change { old, _ -> old.copy(payeeId = pick.id) }
@@ -673,12 +693,13 @@ internal class EntryViewModel(
         }
     }
 
-    /** A default category of the new mode when a change of kind or accounts switched the mode. */
+    /** No category and a grid by the amount when a change of kind or accounts switched the mode. */
     private fun EntryDraft.reconciled(old: EntryDraft, loaded: EntryData): EntryDraft {
         val newMode = modeOf(this, loaded)
         if (modeOf(old, loaded) == newMode) return this
         return copy(
-            categoryId = EntryDefaults.defaultCategory(loaded.categories, loaded.operations, newMode),
+            categoryId = null,
+            categoryOrder = null,
         )
     }
 

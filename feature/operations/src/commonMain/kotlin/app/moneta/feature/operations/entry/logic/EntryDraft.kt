@@ -56,6 +56,11 @@ internal data class EntryDraft(
     val conversionSource: ConversionSource? = null,
     /** A loaded operation whose original amount, currency, date, kind and account are not touched yet. */
     val pristine: Boolean = false,
+    /**
+     * Order of the quick category tiles pinned by a manual category choice; `null` — the grid follows the typed
+     * amount.
+     */
+    val categoryOrder: List<CategoryId>? = null,
 ) {
 
     /**

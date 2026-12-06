@@ -142,4 +142,76 @@ class CategoryGridTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN category from the middle is pinned EXPECT it first and the others in the same order`() {
+        // Prepare
+        val expected = listOf(c3.id, c1.id, c2.id, c4.id)
+
+        // Do
+        val actual = CategoryGrid.pin(listOf(c1.id, c2.id, c3.id, c4.id), c3.id, 4)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category outside the grid is pinned EXPECT it first and the last one gone`() {
+        // Prepare
+        val expected = listOf(c5.id, c1.id, c2.id)
+
+        // Do
+        val actual = CategoryGrid.pin(listOf(c1.id, c2.id, c3.id), c5.id, 3)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN first category is pinned EXPECT the order unchanged`() {
+        // Prepare
+        val expected = listOf(c1.id, c2.id, c3.id)
+
+        // Do
+        val actual = CategoryGrid.pin(listOf(c1.id, c2.id, c3.id), c1.id, 3)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN order is pinned EXPECT it as is`() {
+        // Prepare
+        val expected = listOf(c4, c1, c3)
+
+        // Do
+        val actual = CategoryGrid.pinned(ranked, listOf(c4.id, c1.id, c3.id), c4, slots)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN pinned category is gone EXPECT it skipped and the place filled from the ranked`() {
+        // Prepare
+        val expected = listOf(c4, c1, c2)
+
+        // Do
+        val actual = CategoryGrid.pinned(ranked, listOf(c4.id, archived.id, c1.id), c4, slots)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN selected is not ranked EXPECT pinned shows it first`() {
+        // Prepare
+        val expected = listOf(archived, c1, c2)
+
+        // Do
+        val actual = CategoryGrid.pinned(ranked, listOf(archived.id, c1.id, c2.id), archived, slots)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
