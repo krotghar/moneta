@@ -68,7 +68,7 @@ internal object EntryUiMapper {
     const val NO_CATEGORY_KEY = "none"
     private const val NO_CATEGORY_NAME = "Без категории"
     private const val NO_CATEGORY_ICON = "block"
-    private const val PICKER_SLOTS = 7
+    internal const val PICKER_SLOTS = 7
 
     fun ready(
         draft: EntryDraft,
@@ -303,6 +303,32 @@ internal object EntryUiMapper {
         else -> null
     }
 
+    internal fun gridCategories(
+        draft: EntryDraft,
+        data: EntryData,
+        mode: CategoryMode,
+        gridAmount: AmountExpression,
+        from: Account?,
+        today: LocalDate,
+    ): List<Category> {
+        if (mode == CategoryMode.None) return emptyList()
+        val optional = mode == CategoryMode.TransferOptional
+        val slots = if (optional) PICKER_SLOTS - 1 else PICKER_SLOTS
+        val ranked = EntryDefaults.rankCategories(data.categories, data.operations, CategoryRule.allowedKinds(mode))
+        val selected = draft.categoryId?.let { id -> data.categories.firstOrNull { it.id == id } }
+        if (draft.categoryOrder != null && !optional) {
+            return CategoryGrid.pinned(ranked, draft.categoryOrder, selected, slots)
+        }
+        val likely = if (optional || from == null) {
+            emptyList()
+        } else {
+            val typedCurrency = draft.currency ?: from.currency
+            val minor = (gridAmount.evaluate(CurrencyMinorUnits.of(typedCurrency)) as? AmountResult.Value)?.minor
+            if (minor == null) emptyList() else CategorySuggestion.likely(minor, typedCurrency, from, mode, data.operations, data.categories, today)
+        }
+        return CategoryGrid.order(ranked, likely, selected, slots)
+    }
+
     private fun categoryItems(
         draft: EntryDraft,
         data: EntryData,
@@ -312,21 +338,9 @@ internal object EntryUiMapper {
         today: LocalDate,
     ): List<CategoryPickerItem> {
         if (mode == CategoryMode.None) return emptyList()
-        val optional = mode == CategoryMode.TransferOptional
-        val slots = if (optional) PICKER_SLOTS - 1 else PICKER_SLOTS
-        val ranked = EntryDefaults.rankCategories(data.categories, data.operations, CategoryRule.allowedKinds(mode))
-        val likely = if (optional || from == null) {
-            emptyList()
-        } else {
-            val typedCurrency = draft.currency ?: from.currency
-            val minor = (gridAmount.evaluate(CurrencyMinorUnits.of(typedCurrency)) as? AmountResult.Value)?.minor
-            if (minor == null) emptyList() else CategorySuggestion.likely(minor, typedCurrency, from, mode, data.operations, data.categories, today)
-        }
-        val selected = draft.categoryId?.let { id -> data.categories.firstOrNull { it.id == id } }
-        val shown = CategoryGrid.order(ranked, likely, selected, slots)
         val byId = data.categories.associateBy { it.id }
-        val items = shown.map { item(it, byId) }
-        return if (optional) listOf(CategoryPickerItem(NO_CATEGORY_KEY, NO_CATEGORY_NAME, NO_CATEGORY_ICON, CategoryColor.Graphite)) + items else items
+        val items = gridCategories(draft, data, mode, gridAmount, from, today).map { item(it, byId) }
+        return if (mode == CategoryMode.TransferOptional) listOf(CategoryPickerItem(NO_CATEGORY_KEY, NO_CATEGORY_NAME, NO_CATEGORY_ICON, CategoryColor.Graphite)) + items else items
     }
 
     /** An income on an expense category returns money to its envelope (P8). */

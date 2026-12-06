@@ -26,6 +26,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -50,6 +51,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.VisualTransformation
 import app.moneta.core.designsystem.format.toInputAmountText
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -401,7 +403,7 @@ data class CategoryPickerItem(val key: String, val name: String, val icon: Strin
  * most [maxItems] items (two rows with the last button), the last button «Все» opens the full list. Tiles are
  * rearranged with animation by [CategoryPickerItem.key]: they glide to the new places, new ones fade in, gone ones
  * fade out. While a finger is on the grid and [TOUCH_HOLD_MILLIS] after it is lifted the order does not change (the
- * selection does): the latest order is applied once the pause is over.
+ * selection does): the latest order is applied once the pause is over, or at once when a category gets selected.
  */
 @Composable
 fun CategoryPicker(
@@ -417,6 +419,11 @@ fun CategoryPicker(
     val unfrozen = remember { mutableStateOf(0) }
     val freeze = remember { OrderFreeze(items, scope, TOUCH_HOLD_MILLIS) { unfrozen.value++ } }
     unfrozen.value
+    val seenSelection = remember { arrayOf(selectedKey) }
+    if (seenSelection[0] != selectedKey) {
+        seenSelection[0] = selectedKey
+        if (selectedKey != null) freeze.thaw()
+    }
     val shown = freeze.order(items).take(maxItems)
     val tracker = remember { LeavingTracker() }
     remember(shown) { tracker.update(shown) }
@@ -547,8 +554,9 @@ private fun CategoryButton(
     modifier: Modifier,
 ) {
     val colors = MonetaTheme.colors
+    val interaction = remember { MutableInteractionSource() }
     Column(
-        modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+        modifier.selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.RadioButton, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -557,13 +565,15 @@ private fun CategoryButton(
             icon,
             color,
             size = 48.dp,
-            modifier = if (selected) {
-                Modifier.drawBehind {
-                    drawCircle(ring, radius = size.minDimension / 2 + 3.dp.toPx(), center = Offset(size.width / 2, size.height / 2), style = Stroke(2.dp.toPx()))
+            modifier = (
+                if (selected) {
+                    Modifier.drawBehind {
+                        drawCircle(ring, radius = size.minDimension / 2 + 3.dp.toPx(), center = Offset(size.width / 2, size.height / 2), style = Stroke(2.dp.toPx()))
+                    }
+                } else {
+                    Modifier
                 }
-            } else {
-                Modifier
-            },
+                ).clip(MtShapes.full).indication(interaction, ripple()),
         )
         CategoryLabel(name, selected)
     }
@@ -572,12 +582,13 @@ private fun CategoryButton(
 @Composable
 private fun MoreCategoryButton(label: String, onClick: () -> Unit, modifier: Modifier) {
     val colors = MonetaTheme.colors
+    val interaction = remember { MutableInteractionSource() }
     Column(
-        modifier.clip(MtShapes.sm).clickable(role = Role.Button, onClick = onClick),
+        modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(48.dp).dashedBorder(1.5.dp, colors.outline, MtShapes.full), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).clip(MtShapes.full).indication(interaction, ripple()).dashedBorder(1.5.dp, colors.outline, MtShapes.full), contentAlignment = Alignment.Center) {
             MtIcon("more_horiz", tint = colors.onSurfaceVariant)
         }
         CategoryLabel(label, selected = false)

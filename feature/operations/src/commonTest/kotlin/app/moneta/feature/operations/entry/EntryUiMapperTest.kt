@@ -181,6 +181,41 @@ class EntryUiMapperTest {
     }
 
     @Test
+    fun `WHEN category order pinned and grid amount matches other categories EXPECT pinned order`() {
+        // Prepare
+        val draft = gridDraft.copy(categoryId = gridCafe.id, categoryOrder = listOf(gridCafe.id, food.id, gridTaxi.id))
+        val expected = listOf("Cafe", "Food", "Taxi")
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, gridData, false, null, date, true, gridAmount = gridAmountTaxi).categoryItems.map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN no category selected EXPECT no selected key`() {
+        // Do
+        val actual = EntryUiMapper.ready(gridDraft.copy(categoryId = null), gridData, false, null, date, true, gridAmount = AmountExpression()).selectedCategoryKey
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN pinned order set on transfer with optional category EXPECT usual transfer grid`() {
+        // Prepare
+        val draft = gridDraft.copy(kind = EntryKind.Transfer, toAccountId = depositId, categoryId = null, categoryOrder = listOf(gridTaxi.id, gridCafe.id, food.id))
+        val expected = listOf("Без категории") + usualGridNames
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, gridData, false, null, date, true, gridAmount = gridAmountTaxi).categoryItems.map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN foreign currency typed EXPECT matched against originals in it`() {
         // Prepare
         val original = AmountExpression.ofMinor(1_500, 2)
