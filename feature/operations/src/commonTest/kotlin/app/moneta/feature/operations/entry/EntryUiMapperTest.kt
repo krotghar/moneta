@@ -552,6 +552,26 @@ class EntryUiMapperTest {
     }
 
     @Test
+    fun `WHEN one-time rule is posted EXPECT planned badge without category and category name with it`() {
+        // Prepare
+        val expected = listOf("Запланированная", "Регулярная", "Food")
+        val noCategory = OperationDetails.Expense(cardId, 1_200_000, null, null)
+
+        // Do
+        val actual = listOf(
+            oneTimeRule.copy(details = noCategory),
+            postRule.copy(details = noCategory),
+            oneTimeRule,
+        ).map { rule ->
+            val draft = ruleDraft.copy(categoryId = (rule.details as OperationDetails.Expense).categoryId)
+            requireNotNull(EntryUiMapper.ready(draft, data, false, null, date, true, post = PostContext(rule, planDate, false)).post).badge
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN posting with switch on EXPECT caption with new amount`() {
         // Prepare
         val expected = "вкл. — следующие будут на 13\u2009\u2060450\u00A0֏"

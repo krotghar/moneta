@@ -73,7 +73,7 @@ class FeedMapperTest {
         val expected = listOf("Сегодня, 30 ноября", "Вчера, 29 ноября", "28 ноября, суббота")
 
         // Do
-        val actual = FeedMapper.map(operations, accounts, categories, payees, tags, AMD, noRates, today).map { it.header }
+        val actual = FeedMapper.map(operations, accounts, categories, payees, tags, AMD, noRates, today, emptySet()).map { it.header }
 
         // Check
         assertEquals(expected, actual)
@@ -97,7 +97,7 @@ class FeedMapperTest {
         )
 
         // Do
-        val actual = FeedMapper.map(listOf(cafeExpense), accounts, categories, payees, tags, AMD, noRates, today).single().rows.single()
+        val actual = FeedMapper.map(listOf(cafeExpense), accounts, categories, payees, tags, AMD, noRates, today, emptySet()).single().rows.single()
 
         // Check
         assertEquals(expected, actual)
@@ -109,7 +109,7 @@ class FeedMapperTest {
         val expected = true
 
         // Do
-        val actual = FeedMapper.map(listOf(cafeExpense.copy(reconciled = true)), accounts, categories, payees, tags, AMD, noRates, today)
+        val actual = FeedMapper.map(listOf(cafeExpense.copy(reconciled = true)), accounts, categories, payees, tags, AMD, noRates, today, emptySet())
             .single().rows.single().reconciled
 
         // Check
@@ -134,7 +134,7 @@ class FeedMapperTest {
         )
 
         // Do
-        val actual = FeedMapper.map(listOf(uncategorizedExpense), accounts, categories, payees, tags, AMD, noRates, today).single().rows.single()
+        val actual = FeedMapper.map(listOf(uncategorizedExpense), accounts, categories, payees, tags, AMD, noRates, today, emptySet()).single().rows.single()
 
         // Check
         assertEquals(expected, actual)
@@ -158,7 +158,7 @@ class FeedMapperTest {
         )
 
         // Do
-        val actual = FeedMapper.map(listOf(cafeRefund), accounts, categories, payees, tags, AMD, noRates, today).single().rows.single()
+        val actual = FeedMapper.map(listOf(cafeRefund), accounts, categories, payees, tags, AMD, noRates, today, emptySet()).single().rows.single()
 
         // Check
         assertEquals(expected, actual)
@@ -182,7 +182,7 @@ class FeedMapperTest {
         )
 
         // Do
-        val actual = FeedMapper.map(listOf(salaryIncome), accounts, categories, payees, tags, AMD, noRates, today).single().rows.single()
+        val actual = FeedMapper.map(listOf(salaryIncome), accounts, categories, payees, tags, AMD, noRates, today, emptySet()).single().rows.single()
 
         // Check
         assertEquals(expected, actual)
@@ -206,7 +206,7 @@ class FeedMapperTest {
         )
 
         // Do
-        val actual = FeedMapper.map(listOf(currencyTransfer), accounts, categories, payees, tags, AMD, noRates, today).single().rows.single()
+        val actual = FeedMapper.map(listOf(currencyTransfer), accounts, categories, payees, tags, AMD, noRates, today, emptySet()).single().rows.single()
 
         // Check
         assertEquals(expected, actual)
@@ -230,7 +230,7 @@ class FeedMapperTest {
         )
 
         // Do
-        val actual = FeedMapper.map(listOf(sameCurrencyTransfer), listOf(card, oldAccount), categories, payees, tags, AMD, noRates, today).single().rows.single()
+        val actual = FeedMapper.map(listOf(sameCurrencyTransfer), listOf(card, oldAccount), categories, payees, tags, AMD, noRates, today, emptySet()).single().rows.single()
 
         // Check
         assertEquals(expected, actual)
@@ -242,7 +242,7 @@ class FeedMapperTest {
         val expected = Money(310_000, AMD)
 
         // Do
-        val actual = FeedMapper.map(listOf(usdExpense), accounts, categories, payees, tags, AMD, convertedToDrams, today)
+        val actual = FeedMapper.map(listOf(usdExpense), accounts, categories, payees, tags, AMD, convertedToDrams, today, emptySet())
             .single().rows.single().secondary
 
         // Check
@@ -255,7 +255,7 @@ class FeedMapperTest {
         val expected: Money? = null
 
         // Do
-        val actual = FeedMapper.map(listOf(usdExpense), accounts, categories, payees, tags, AMD, missingRate, today)
+        val actual = FeedMapper.map(listOf(usdExpense), accounts, categories, payees, tags, AMD, missingRate, today, emptySet())
             .single().rows.single().secondary
 
         // Check
@@ -268,7 +268,7 @@ class FeedMapperTest {
         val expected: Money? = null
 
         // Do
-        val actual = FeedMapper.map(listOf(cafeExpense), accounts, categories, payees, tags, AMD, convertedToDrams, today)
+        val actual = FeedMapper.map(listOf(cafeExpense), accounts, categories, payees, tags, AMD, convertedToDrams, today, emptySet())
             .single().rows.single().secondary
 
         // Check
@@ -281,7 +281,7 @@ class FeedMapperTest {
         val expected = OperationAvatar.Category("restaurant", CategoryColor.Green)
 
         // Do
-        val actual = FeedMapper.map(listOf(cafeExpense), accounts, listOf(food, bareCafe), payees, tags, AMD, noRates, today)
+        val actual = FeedMapper.map(listOf(cafeExpense), accounts, listOf(food, bareCafe), payees, tags, AMD, noRates, today, emptySet())
             .single().rows.single().avatar
 
         // Check
@@ -306,7 +306,21 @@ class FeedMapperTest {
         )
 
         // Do
-        val actual = FeedMapper.map(listOf(recurringExpense), accounts, categories, payees, tags, AMD, noRates, today).single().rows.single()
+        val actual = FeedMapper.map(listOf(recurringExpense), accounts, categories, payees, tags, AMD, noRates, today, emptySet()).single().rows.single()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation posted from a one-time rule EXPECT an ordinary row without recurring mark`() {
+        // Prepare
+        val expected = "Карта Ameria" to null
+
+        // Do
+        val row = FeedMapper.map(listOf(recurringExpense), accounts, categories, payees, tags, AMD, noRates, today, oneTimeRules = setOf(recurringId))
+            .single().rows.single()
+        val actual = row.subtitle to row.subtitleIcon
 
         // Check
         assertEquals(expected, actual)
@@ -321,7 +335,7 @@ class FeedMapperTest {
         )
 
         // Do
-        val actual = FeedMapper.map(listOf(taggedExpense), accounts, categories, payees, tags, AMD, noRates, today).single().rows.single().tags
+        val actual = FeedMapper.map(listOf(taggedExpense), accounts, categories, payees, tags, AMD, noRates, today, emptySet()).single().rows.single().tags
 
         // Check
         assertEquals(expected, actual)
@@ -337,7 +351,7 @@ class FeedMapperTest {
         val expected = Triple(Money(2_500, USD), Money(972_500, AMD), "→")
 
         // Do
-        val row = FeedMapper.map(listOf(operation), accounts, categories, payees, tags, AMD, convertedToDrams, today).single().rows.single()
+        val row = FeedMapper.map(listOf(operation), accounts, categories, payees, tags, AMD, convertedToDrams, today, emptySet()).single().rows.single()
         val actual = Triple(row.amount, row.secondary, row.secondaryPrefix)
 
         // Check
@@ -354,7 +368,7 @@ class FeedMapperTest {
         val expected = Money(972_500, AMD)
 
         // Do
-        val actual = FeedMapper.planned(listOf(operation), accounts, categories, payees, tags, today).single().amount
+        val actual = FeedMapper.planned(listOf(operation), accounts, categories, payees, tags, today, emptySet()).single().amount
 
         // Check
         assertEquals(expected, actual)

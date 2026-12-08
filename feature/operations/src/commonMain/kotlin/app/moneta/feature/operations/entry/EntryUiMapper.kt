@@ -165,6 +165,7 @@ internal object EntryUiMapper {
 
     private const val POST_TITLE = "Провести"
     private const val PLANNED_TITLE = "Запланированная операция"
+    private const val PLANNED_BADGE = "Запланированная"
 
     private fun ruleAmount(rule: RecurringOperation, data: EntryData): Money? {
         val account = data.accounts.firstOrNull { it.id == payingAccount(rule.details) } ?: return null
@@ -186,7 +187,11 @@ internal object EntryUiMapper {
     private fun postUi(post: PostContext, draft: EntryDraft, data: EntryData, mode: CategoryMode): PostUi {
         val rule = post.rule
         val category = data.categories.firstOrNull { it.id == rule.details.categoryId() }
-        val badge = category?.name ?: rule.comment?.takeIf { it.isNotBlank() } ?: if (mode == CategoryMode.Income) "Доход" else "Регулярная"
+        val badge = category?.name ?: rule.comment?.takeIf { it.isNotBlank() } ?: when {
+            rule.isOneTime -> PLANNED_BADGE
+            mode == CategoryMode.Income -> "Доход"
+            else -> "Регулярная"
+        }
         val change = postChange(draft, data.accounts, rule)
         val ruleMoney = ruleAmount(rule, data)
         val typed = (draft.toInput(data.accounts) as? EntryResult.Valid)?.input?.details?.let(::fromMinor)

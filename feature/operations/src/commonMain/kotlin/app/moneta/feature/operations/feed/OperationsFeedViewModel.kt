@@ -2,6 +2,7 @@ package app.moneta.feature.operations.feed
 
 import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.operation.accountIds
+import app.moneta.core.model.recurring.isOneTime
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -211,6 +212,7 @@ internal class OperationsFeedViewModel(
         val categoryIds = current.categoryIds(ref.categories)
         val (future, matching) = filtered.filter { current.accepts(it, categoryIds) }.partition { it.date > today }
         val shown = if (current.month == null) firstDays(matching, shownLimit) else matching
+        val oneTimeRules = view.rules.filter { it.isOneTime }.mapTo(mutableSetOf()) { it.id }
         val days = FeedMapper.map(
             operations = shown,
             accounts = ref.accounts,
@@ -220,6 +222,7 @@ internal class OperationsFeedViewModel(
             mainCurrency = ref.mainCurrency,
             rates = ref.rates,
             today = today,
+            oneTimeRules = oneTimeRules,
         )
         val lookup = PlannedLookup.of(ref.accounts, ref.categories, ref.payees)
         val recurringItems = view.expected
@@ -231,7 +234,7 @@ internal class OperationsFeedViewModel(
             }
         val timeline = FeedTimelineBuilder.build(
             days = days,
-            future = FeedMapper.planned(future, ref.accounts, ref.categories, ref.payees, ref.tags, today),
+            future = FeedMapper.planned(future, ref.accounts, ref.categories, ref.payees, ref.tags, today, oneTimeRules),
             recurring = recurringItems,
             today = today,
             horizon = RecurringPlan.feedHorizon(today),

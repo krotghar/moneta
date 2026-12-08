@@ -254,4 +254,28 @@ class LiveBalanceTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN new expense dated after today EXPECT balance as is`() {
+        // Prepare
+        val expected = Money(41_285_000, AMD)
+
+        // Do
+        val actual = LiveBalance.of(cardId, expenseDraft.copy(date = tomorrow), accounts, balances, null, today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN counted operation is moved after today EXPECT balance without it and without the typed amount`() {
+        // Prepare
+        val expected = Money(41_285_000 + 630_000, AMD)
+
+        // Do
+        val actual = LiveBalance.of(cardId, expenseDraft.copy(date = tomorrow), accounts, balances, storedExpense, today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
