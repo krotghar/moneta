@@ -22,4 +22,13 @@ object LocalStateKeys {
 
     /** Set to "1" once the notice about the recalculated envelope tree (6.9) was dismissed on this device. */
     const val BUDGET_TREE_NOTICE_SEEN = "budget.tree_notice_seen"
+
+    /** "0" when the daily reminder about operations waiting for «Провести» is turned off (7.6); absent — on. */
+    const val REMINDER_ENABLED = "reminder.enabled"
+
+    /** Set to "1" once the notification permission was asked for the reminder. */
+    const val REMINDER_PERMISSION_ASKED = "reminder.permission_asked"
+
+    /** Stamp of what the last reminder notification showed. */
+    const val REMINDER_LAST_SHOWN = "reminder.last_shown"
 }

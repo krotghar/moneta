@@ -5,6 +5,7 @@ import app.moneta.core.database.internal.RecordWriter
 import app.moneta.core.database.repository.SqlAccountRepository
 import app.moneta.core.database.repository.SqlOperationRepository
 import app.moneta.core.database.repository.SqlRecurringOperationRepository
+import app.moneta.core.database.repository.SqlTagRepository
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
@@ -14,16 +15,21 @@ import app.moneta.core.model.common.ExternalSource
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.model.recurring.OneTimePlan
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.toInput
+import app.moneta.core.model.tag.TagInput
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -86,6 +92,7 @@ class RecurringOperationRepositoryTest {
     private val accounts = SqlAccountRepository(database, writer, nextId, dispatcher)
     private val repository = SqlRecurringOperationRepository(database, writer, nextId, dispatcher)
     private val operations = SqlOperationRepository(database, writer, nextId, dispatcher)
+    private val tags = SqlTagRepository(database, writer, nextId, dispatcher)
 
     @AfterTest
     fun tearDown() {
@@ -401,6 +408,102 @@ class RecurringOperationRepositoryTest {
         // Do
         repository.skip(id, plannedDate)
         val actual = repository.observeHandled().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation planned EXPECT one-time rule with the operation id and operation deleted`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val operationId = operations.create(rentOperation)
+        val expected = Pair(
+            listOf(RecurringOperationId(operationId.value) to OneTimePlan.input(rentOperation)),
+            null,
+        )
+
+        // Do
+        repository.plan(operationId, rentOperation)
+        val actual = Pair(
+            repository.observeRecurringOperations().first().map { it.id to it.toInput() },
+            operations.observeOperation(operationId).first(),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation with original amount and tags planned EXPECT rule without them`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val tag = tags.create(TagInput("trip", false))
+        val foreign = OperationInput(
+            postedDate,
+            OperationDetails.Expense(AccountId(accountUuid), 150_000, null, null, Money(400_00, CurrencyCode("USD")), ConversionSource.MANUAL),
+            null,
+            setOf(tag),
+        )
+        val operationId = operations.create(foreign)
+        val expected = OperationDetails.Expense(AccountId(accountUuid), 150_000, null, null)
+
+        // Do
+        repository.plan(operationId, foreign)
+        val actual = repository.observeRecurringOperations().first().single().details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN restored operation planned again EXPECT the same single rule`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val operationId = operations.create(rentOperation)
+        repository.plan(operationId, rentOperation)
+        operations.restore(operationId)
+        val expected = listOf(RecurringOperationId(operationId.value))
+
+        // Do
+        repository.plan(operationId, rentOperation)
+        val actual = repository.observeRecurringOperations().first().map { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deleted operation planned EXPECT not found and no rule`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val operationId = operations.create(rentOperation)
+        operations.delete(operationId)
+        val expected = 0
+
+        // Do
+        assertFailsWith<DomainException.NotFound> { repository.plan(operationId, rentOperation) }
+        val actual = repository.observeRecurringOperations().first().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation posted from a rule planned EXPECT conflict and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        val operationId = repository.post(id, plannedDate, rentOperation)
+        val expected = Triple(listOf(id), operationId, setOf(rentKey(id)))
+
+        // Do
+        assertFailsWith<DomainException.Conflict> { repository.plan(operationId, rentOperation) }
+        val actual = Triple(
+            repository.observeRecurringOperations().first().map { it.id },
+            operations.observeOperation(operationId).first()?.id,
+            repository.observeHandled().first(),
+        )
 
         // Check
         assertEquals(expected, actual)

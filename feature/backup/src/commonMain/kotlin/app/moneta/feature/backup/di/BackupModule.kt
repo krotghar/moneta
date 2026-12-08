@@ -33,6 +33,7 @@ val backupModule: Module = module {
             getOrNull() ?: SyncSummary.None,
             getOrNull() ?: ProblemReports.None,
             defaultAccountPreference = get(),
+            reminders = if (remindersOnPlatform) get() else null,
         )
     }
 }

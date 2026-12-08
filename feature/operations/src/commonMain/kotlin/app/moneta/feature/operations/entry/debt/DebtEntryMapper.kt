@@ -22,12 +22,14 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.core.model.recurring.isOneTime
 import app.moneta.feature.operations.entry.AccountChipUi
 import app.moneta.feature.operations.entry.AmountFieldUi
 import app.moneta.feature.operations.entry.EntryUiMapper
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.EntryDefaults
+import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.debtAmountDiffers
 import kotlinx.datetime.LocalDate
 
@@ -100,6 +102,10 @@ internal object DebtEntryMapper {
             envelope = if (budget && direction == DebtDirection.GIVEN) envelope(draft, data) else null,
             freeNote = if (budget && direction == DebtDirection.RECEIVED) FREE_NOTE else null,
             keypadVisible = keypadVisible,
+            futureNote = SaveWay.FUTURE_NOTE_DEBT.takeIf {
+                val editingPosted = data.operations.firstOrNull { it.id == editId }?.recurringOperationId != null
+                SaveWay.of(draft.date, today, isEdit, post?.rule, editingPosted).waits
+            },
             post = post?.let { postUi(it, typed, currency) },
         )
     }
@@ -107,7 +113,7 @@ internal object DebtEntryMapper {
     private fun postUi(post: DebtPostContext, typedMinor: Long, currency: CurrencyCode?): DebtPostUi {
         val debt = post.rule.details as OperationDetails.Debt
         val ruleCurrency = currency ?: return DebtPostUi("по плану ${RuDates.dayMonth(post.occurrenceDate)}, не проведена", false, post.rememberAmount, "")
-        val differs = debtAmountDiffers(post.rule, typedMinor)
+        val differs = debtAmountDiffers(post.rule, typedMinor) && !post.rule.isOneTime
         val subtitle = if (post.rememberAmount && typedMinor > 0) {
             "вкл. — следующие будут на ${money(typedMinor, ruleCurrency)}"
         } else {

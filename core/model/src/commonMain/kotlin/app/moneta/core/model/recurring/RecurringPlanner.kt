@@ -4,6 +4,8 @@ import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.repository.RecurringOperationRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.datetime.LocalDate
 
 /** A snapshot of what is awaited: the feed, the account card and the budget read it. */
@@ -28,4 +30,7 @@ class RecurringPlanner(
     }
 
     fun observeFeed(): Flow<PlannedView> = observe(RecurringPlan::feedHorizon)
+
+    /** Occurrences dated today or earlier that are neither posted nor skipped: they wait for «Провести». */
+    fun observeAwaiting(): Flow<List<PlannedOccurrence>> = observe { it }.map { it.expected }.distinctUntilChanged()
 }

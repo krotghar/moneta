@@ -20,6 +20,7 @@ import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.RecurringPatternKey
+import app.moneta.core.model.recurring.isOneTime
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
@@ -243,8 +244,11 @@ internal object RecurringDetector {
         }
 
         val accountAmount = accountAmounts[last.operationId]?.amountMinor ?: last.original.amountMinor
-        val ruleFromOperations = payments.mapNotNull { it.recurringOperationId }.lastOrNull()
+        // A one-time rule (a future operation of 7.6) says nothing about repeating.
+        val oneTime = input.recurringOperations.filter { it.isOneTime }.mapTo(mutableSetOf()) { it.id }
+        val ruleFromOperations = payments.mapNotNull { it.recurringOperationId }.lastOrNull { it !in oneTime }
         val ruleId: RecurringOperationId? = ruleFromOperations ?: input.recurringOperations.firstOrNull { rule ->
+            if (rule.isOneTime) return@firstOrNull false
             val details = rule.details as? OperationDetails.Expense ?: return@firstOrNull false
             val ruleAmount = details.original ?: currencyOfAccount[details.accountId]?.let { Money(details.amountMinor, it) }
             val sameAmount = ruleAmount != null && ruleAmount.currency == currency && isSimilar(typical.amountMinor, ruleAmount.amountMinor)

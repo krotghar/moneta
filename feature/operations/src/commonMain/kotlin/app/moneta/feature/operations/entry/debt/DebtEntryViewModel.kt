@@ -11,6 +11,7 @@ import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.OneTimePlan
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
@@ -18,10 +19,13 @@ import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.isOneTime
 import app.moneta.core.model.recurring.toInput
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.debtAmountDiffers
 import app.moneta.feature.operations.entry.logic.debtPostDraft
+import app.moneta.feature.operations.entry.logic.postDate
 import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.entry.logic.AmountExpression
@@ -127,7 +131,7 @@ internal class DebtEntryViewModel(
         today.value = day
         if (post != null) {
             val posted = recurring.observeRecurringOperation(post.recurringId).first()
-            val fromRule = posted?.let { debtPostDraft(it, day, loaded.accounts) }
+            val fromRule = posted?.let { debtPostDraft(it, postDate(it, post.occurrenceDate, day, post.editPlanned), loaded.accounts) }
             if (posted == null || fromRule == null) {
                 load.value = Load.NotFound
             } else {
@@ -219,6 +223,12 @@ internal class DebtEntryViewModel(
             viewModelScope.launch { messageChannel.send(error.text) }
             return
         }
+        val editingPosted = loaded.operations.firstOrNull { it.id == editId }?.recurringOperationId != null
+        val way = SaveWay.of(current.date, day, editing = editId != null, posting = rule.takeIf { post != null }, editingPosted)
+        if (way == SaveWay.FuturePostRefused) {
+            viewModelScope.launch { messageChannel.send(SaveWay.FUTURE_POST_MESSAGE) }
+            return
+        }
         busy = true
         viewModelScope.launch {
             try {
@@ -226,10 +236,16 @@ internal class DebtEntryViewModel(
                 val currency = loaded.accounts.first { it.id == current.accountId }.currency
                 val iOwe = DebtEntryMapper.saldo(loaded, person, currency, day, editId) < 0
                 val input = current.toInput(loaded.accounts, person, iOwe)
-                when {
-                    post != null -> recurring.post(post.recurringId, post.occurrenceDate, input, ruleUpdate(input))
-                    editId == null -> operations.create(input)
-                    else -> operations.update(editId, input)
+                when (way) {
+                    SaveWay.Create -> operations.create(input)
+                    SaveWay.Plan -> recurring.create(OneTimePlan.input(input))
+                    SaveWay.Update -> operations.update(requireNotNull(editId), input)
+                    SaveWay.Replan -> recurring.plan(requireNotNull(editId), input)
+                    SaveWay.Post -> requireNotNull(post).let {
+                        recurring.post(it.recurringId, it.occurrenceDate, input, ruleUpdate(input))
+                    }
+                    SaveWay.Reschedule -> recurring.update(requireNotNull(post).recurringId, OneTimePlan.input(input))
+                    SaveWay.FuturePostRefused -> Unit
                 }
                 closedChannel.send(Unit)
             } catch (error: DomainException) {
@@ -254,7 +270,7 @@ internal class DebtEntryViewModel(
 
     /** The rule with the typed amount, only while the switch is on and the amount really differs from the rule's. */
     private fun ruleUpdate(input: OperationInput): RecurringOperationInput? {
-        val posted = rule ?: return null
+        val posted = rule?.takeUnless { it.isOneTime } ?: return null
         if (!rememberAmount.value) return null
         if (!debtAmountDiffers(posted, (input.details as OperationDetails.Debt).amountMinor)) return null
         return posted.toInput().let { it.copy(details = it.details.withAmountsOf(input.details)) }

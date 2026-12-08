@@ -17,6 +17,7 @@ import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.app.navigation.AppShell
+import app.moneta.core.model.recurring.FutureOperationConverter
 import app.moneta.core.rates.RatesRefresher
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.analytics.state.AnalyticsSession
@@ -51,6 +52,8 @@ fun App(
     LaunchedEffect(ratesRefresher) { ratesRefresher.refreshIfStale() }
     val syncScheduler = koinInject<SyncScheduler>()
     LaunchedEffect(syncScheduler) { syncScheduler.run() }
+    val futureOperations = koinInject<FutureOperationConverter>()
+    LaunchedEffect(futureOperations) { futureOperations.run() }
     val updates = koinInject<UpdateController>()
     LaunchedEffect(updates) { updates.checkOnStart() }
     val analytics = koinInject<AnalyticsSession>()

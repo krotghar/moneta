@@ -20,6 +20,7 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.OccurrenceState
+import app.moneta.core.model.recurring.OneTimePlan
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
@@ -49,42 +50,63 @@ internal class SqlRecurringOperationRepository(
 
     override suspend fun create(input: RecurringOperationInput, externalRef: ExternalRef?): RecurringOperationId {
         val id = idGenerator.newId()
-        writer.write {
-            database.validateDetails(input.details)
-            val columns = input.details.toColumns()
-            if (columns.originalAmount != null) {
-                throw DomainException.InvalidInput("Recurring operations do not keep an original amount")
-            }
-            queries.insert(
-                RecurringOperationRow(
-                    id = id.toString(),
-                    kind = columns.kind,
-                    outcome_account_id = columns.outcomeAccountId,
-                    outcome_amount = columns.outcomeAmount,
-                    income_account_id = columns.incomeAccountId,
-                    income_amount = columns.incomeAmount,
-                    category_id = columns.categoryId,
-                    payee_id = columns.payeeId,
-                    comment = input.comment,
-                    start_date = input.rule.startDate.toDbDate(),
-                    end_date = input.rule.endDate?.toDbDate(),
-                    interval_unit = input.rule.unit.name,
-                    interval_step = input.rule.step.toLong(),
-                    external_source = externalRef?.source?.name,
-                    external_id = externalRef?.id,
-                    created_at = now,
-                    updated_at = now,
-                    deleted_at = null,
-                    author_id = authorId,
-                    weekdays = input.rule.weekdays.toDbWeekdays(),
-                    month_day = input.rule.monthDay?.toLong(),
-                    occurrence_count = input.rule.count?.toLong(),
-                    track_from = input.trackFrom?.toDbDate(),
-                ),
-            )
-            logChange(EntityType.RECURRING_OPERATION, id.toString(), ChangeType.CREATE)
-        }
+        writer.write { insertRule(id.toString(), input, externalRef) }
         return RecurringOperationId(id)
+    }
+
+    private fun WriteScope.insertRule(key: String, input: RecurringOperationInput, externalRef: ExternalRef?) {
+        database.validateDetails(input.details)
+        val columns = input.details.toColumns()
+        if (columns.originalAmount != null) {
+            throw DomainException.InvalidInput("Recurring operations do not keep an original amount")
+        }
+        queries.insert(
+            RecurringOperationRow(
+                id = key,
+                kind = columns.kind,
+                outcome_account_id = columns.outcomeAccountId,
+                outcome_amount = columns.outcomeAmount,
+                income_account_id = columns.incomeAccountId,
+                income_amount = columns.incomeAmount,
+                category_id = columns.categoryId,
+                payee_id = columns.payeeId,
+                comment = input.comment,
+                start_date = input.rule.startDate.toDbDate(),
+                end_date = input.rule.endDate?.toDbDate(),
+                interval_unit = input.rule.unit.name,
+                interval_step = input.rule.step.toLong(),
+                external_source = externalRef?.source?.name,
+                external_id = externalRef?.id,
+                created_at = now,
+                updated_at = now,
+                deleted_at = null,
+                author_id = authorId,
+                weekdays = input.rule.weekdays.toDbWeekdays(),
+                month_day = input.rule.monthDay?.toLong(),
+                occurrence_count = input.rule.count?.toLong(),
+                track_from = input.trackFrom?.toDbDate(),
+            ),
+        )
+        logChange(EntityType.RECURRING_OPERATION, key, ChangeType.CREATE)
+    }
+
+    override suspend fun plan(id: OperationId, input: OperationInput): RecurringOperationId {
+        val key = id.value.toString()
+        val rule = OneTimePlan.input(input)
+        writer.write {
+            val operation = database.operationQueries.selectById(key).executeAsOneOrNull() ?: throw DomainException.NotFound("Operation", key)
+            if (operation.recurring_operation_id != null) throw DomainException.Conflict("Operation $key was posted from a rule")
+            val existing = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+            if (existing == null) {
+                insertRule(key, rule, null)
+            } else {
+                if (existing.deleted_at != null) queries.restore(now, key)
+                updateRule(key, rule)
+            }
+            database.operationQueries.softDelete(now, now, key)
+            logChange(EntityType.OPERATION, key, ChangeType.DELETE)
+        }
+        return RecurringOperationId(id.value)
     }
 
     override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput) {

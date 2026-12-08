@@ -3,6 +3,7 @@ package app.moneta.feature.operations.entry
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.background
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.theme.Radius
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
@@ -430,6 +431,7 @@ private fun EntryForm(
                 }
             }
         }
+        if (state.futureNote != null) FutureNote(state.futureNote)
         FieldGroup {
             if (state.showPayee) {
                 LinkField("storefront", state.payeeName, onClick = { onOpenPage(EntryPage.Payee) }, placeholder = "Получатель", hint = "из последних")
@@ -524,5 +526,14 @@ private fun AccountRowLabel(label: String, balance: BalanceUi?) {
                 softWrap = false,
             )
         }
+    }
+}
+
+/** «Будущая дата: …» (7.6): the draft will wait for «Провести»; shared with the debt entry. */
+@Composable
+internal fun FutureNote(text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
+        MtIcon(MtIcons.PLANNED, size = 16.dp, tint = MonetaTheme.extendedColors.planned)
+        Text(text, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
     }
 }

@@ -178,6 +178,16 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                                 openedKey = null
                                 navigator.navigateTo(RecurringFormRoute(recurringId = opened.row.key.recurringOperationId.value.toString()))
                             },
+                            onEdit = {
+                                openedKey = null
+                                navigator.navigateTo(
+                                    OperationEditorRoute(
+                                        recurringId = opened.row.key.recurringOperationId.value.toString(),
+                                        occurrenceDate = opened.row.key.date.toString(),
+                                        editPlanned = true,
+                                    ),
+                                )
+                            },
                         )
                     }
                 }

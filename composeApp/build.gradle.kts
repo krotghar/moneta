@@ -25,6 +25,7 @@ kotlin {
             implementation(projects.feature.backup)
             implementation(projects.feature.sync)
             implementation(projects.feature.update)
+            implementation(projects.feature.reminders)
 
             implementation(projects.import.zenmoney)
             implementation(projects.sync.client)

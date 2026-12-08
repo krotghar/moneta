@@ -7,6 +7,7 @@ import app.moneta.app.startAppKoin
 import app.moneta.core.database.AndroidDatabasePlatform
 import app.moneta.core.model.common.DefaultServerAddress
 import app.moneta.core.model.common.JoinLinkInbox
+import app.moneta.feature.reminders.AwaitingReminderWorker
 import app.moneta.feature.widgets.di.widgetsModule
 import org.koin.dsl.module
 
@@ -34,5 +35,6 @@ class MonetaApplication : Application(), Configuration.Provider {
                 widgetsModule,
             ),
         )
+        AwaitingReminderWorker.schedule(appContext)
     }
 }

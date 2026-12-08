@@ -65,6 +65,7 @@ private val rentRule = RecurringOperation(
 private val transferRule = rentRule.copy(details = OperationDetails.Transfer(cardId, 50_000, depositId, 50_000, null))
 private val debtRule = rentRule.copy(details = OperationDetails.Debt(cardId, 250_000, DebtDirection.GIVEN, landlordId))
 private val incomeRule = rentRule.copy(details = OperationDetails.Income(cardId, 650_000, null, landlordId))
+private val oneTimeRule = rentRule.copy(rule = RecurrenceRule(december10, null, PeriodUnit.DAY, 1, count = 1))
 private val uncategorizedRule = rentRule.copy(details = OperationDetails.Expense(cardId, 250_000, null, null))
 
 class PlannedOccurrenceUiTest {
@@ -291,6 +292,35 @@ class PlannedOccurrenceUiTest {
 
         // Do
         val actual = PlannedOccurrenceUi.sheet(PlannedOccurrence(debtRule, november28), lookup)!!.hint
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one-time rule waits in the future EXPECT its date as badge`() {
+        // Prepare
+        val expected = "10 дек"
+
+        // Do
+        val actual = PlannedOccurrenceUi.row(PlannedOccurrence(oneTimeRule, december10), today, lookup)!!.badge
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sheet of a one-time rule is built EXPECT no rule caption and no rule link`() {
+        // Prepare
+        val expected = listOf(
+            PlannedSheetLine("event", "Дата", null, "10 декабря, чт"),
+            PlannedSheetLine("credit_card", "Счёт", null, "Карта Ameria"),
+            PlannedSheetLine("storefront", "Получатель", null, "Арендодатель"),
+        ) to null
+
+        // Do
+        val sheet = PlannedOccurrenceUi.sheet(PlannedOccurrence(oneTimeRule, december10), lookup)!!
+        val actual = sheet.lines to sheet.ruleText
 
         // Check
         assertEquals(expected, actual)

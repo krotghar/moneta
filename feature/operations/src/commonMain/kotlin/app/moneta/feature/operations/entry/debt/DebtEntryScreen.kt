@@ -59,6 +59,7 @@ import app.moneta.feature.operations.entry.EntryBottomRow
 import app.moneta.feature.operations.entry.EntryHeader
 import app.moneta.feature.operations.entry.EntryMessage
 import app.moneta.feature.operations.entry.EntryUiMapper
+import app.moneta.feature.operations.entry.FutureNote
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
 import kotlinx.coroutines.launch
@@ -203,6 +204,7 @@ private fun ColumnScope.DebtEntryContent(
                 Text(note, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
             }
         }
+        state.futureNote?.let { FutureNote(it) }
     }
     SnackbarHost(snackbar)
     if (!state.keypadVisible) {

@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import app.moneta.core.database.internal.LocalAuthorProvider
 import app.moneta.core.database.internal.LocalBudgetTreeNotice
 import app.moneta.core.database.internal.LocalDefaultAccountPreference
+import app.moneta.core.database.internal.LocalReminderStore
 import app.moneta.core.database.internal.RandomIdGenerator
 import app.moneta.core.database.internal.RecordWriter
 import app.moneta.core.database.repository.SqlAccountRepository
@@ -23,7 +24,9 @@ import app.moneta.core.model.common.BudgetTreeNotice
 import app.moneta.core.model.common.ClockTodaySource
 import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.common.IdGenerator
+import app.moneta.core.model.common.ReminderStore
 import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.recurring.FutureOperationConverter
 import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BankRateRepository
@@ -51,6 +54,7 @@ fun databaseModule(platform: DatabasePlatform): Module = module {
     single<AuthorProvider> { LocalAuthorProvider(get(), get()) }
     single { RecordWriter(get(), get(), get(), platform.dispatcher) }
     single { RecurringPlanner(get(), get()) }
+    single { FutureOperationConverter(get(), get(), get()) }
     single<AccountRepository> { SqlAccountRepository(get(), get(), get(), platform.dispatcher) }
     single<CategoryRepository> { SqlCategoryRepository(get(), get(), get(), platform.dispatcher) }
     single<PayeeRepository> { SqlPayeeRepository(get(), get(), get(), platform.dispatcher) }
@@ -63,5 +67,6 @@ fun databaseModule(platform: DatabasePlatform): Module = module {
     single<HiddenRecurringPatternRepository> { SqlHiddenRecurringPatternRepository(get(), get(), platform.dispatcher) }
     single<SettingsRepository> { SqlSettingsRepository(get(), get(), platform.dispatcher) }
     single<DefaultAccountPreference> { LocalDefaultAccountPreference(get(), platform.dispatcher) }
+    single<ReminderStore> { LocalReminderStore(get(), platform.dispatcher) }
     single<BudgetTreeNotice> { LocalBudgetTreeNotice(get(), platform.dispatcher) }
 }

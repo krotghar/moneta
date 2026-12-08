@@ -20,11 +20,13 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.rate.Bank
+import app.moneta.core.model.recurring.OneTimePlan
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.isOneTime
 import app.moneta.core.model.recurring.toInput
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
@@ -51,7 +53,9 @@ import app.moneta.feature.operations.entry.logic.EntryResult
 import app.moneta.feature.operations.entry.logic.PostChange
 import app.moneta.feature.operations.entry.logic.PrefillKey
 import app.moneta.feature.operations.entry.logic.PrefillState
+import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.postChange
+import app.moneta.feature.operations.entry.logic.postDate
 import app.moneta.feature.operations.entry.logic.postDraft
 import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.picker.PayeePick
@@ -236,11 +240,11 @@ internal class EntryViewModel(
         if (post != null) {
             val posted = recurring.observeRecurringOperation(post.recurringId).first()
             if (posted?.details is OperationDetails.Debt) {
-                debtTarget = DebtEntryTarget.Post(post.recurringId, post.occurrenceDate)
+                debtTarget = DebtEntryTarget.Post(post.recurringId, post.occurrenceDate, post.editPlanned)
                 load.value = Load.Debt
                 return
             }
-            val fromRule = posted?.let { postDraft(it, today(), loaded.accounts) }
+            val fromRule = posted?.let { postDraft(it, postDate(it, post.occurrenceDate, today(), post.editPlanned), loaded.accounts) }
             if (posted == null || fromRule == null) {
                 load.value = Load.NotFound
             } else {
@@ -465,16 +469,26 @@ internal class EntryViewModel(
         }
         when (val result = current.toInput(loaded.accounts, isEdit = editId != null)) {
             is EntryResult.Invalid -> viewModelScope.launch { messageChannel.send(result.error.text) }
-            is EntryResult.Valid -> run(failure = ::saveErrorText) {
-                when (target) {
-                    EntryTarget.New, is EntryTarget.NewOfKind, is EntryTarget.Prefilled -> operations.create(result.input)
-                    is EntryTarget.Edit -> operations.update(target.id, result.input)
-                    is EntryTarget.Post -> recurring.post(
-                        target.recurringId,
-                        target.occurrenceDate,
-                        result.input,
-                        ruleUpdate(current, loaded),
-                    )
+            is EntryResult.Valid -> {
+                val input = result.input
+                val editingPosted = loaded.operations.firstOrNull { it.id == editId }?.recurringOperationId != null
+                val way = SaveWay.of(input.date, today(), editing = editId != null, posting = rule.takeIf { post != null }, editingPosted)
+                if (way == SaveWay.FuturePostRefused) {
+                    viewModelScope.launch { messageChannel.send(SaveWay.FUTURE_POST_MESSAGE) }
+                    return
+                }
+                run(failure = ::saveErrorText) {
+                    when (way) {
+                        SaveWay.Create -> operations.create(input)
+                        SaveWay.Plan -> recurring.create(OneTimePlan.input(input))
+                        SaveWay.Update -> operations.update(requireNotNull(editId), input)
+                        SaveWay.Replan -> recurring.plan(requireNotNull(editId), input)
+                        SaveWay.Post -> requireNotNull(post).let {
+                            recurring.post(it.recurringId, it.occurrenceDate, input, ruleUpdate(current, loaded))
+                        }
+                        SaveWay.Reschedule -> recurring.update(requireNotNull(post).recurringId, OneTimePlan.input(input))
+                        SaveWay.FuturePostRefused -> Unit
+                    }
                 }
             }
         }
@@ -482,7 +496,7 @@ internal class EntryViewModel(
 
     /** The rule with the typed amounts, only while the switch is on and the amounts really differ from the rule's. */
     private fun ruleUpdate(current: EntryDraft, loaded: EntryData): RecurringOperationInput? {
-        val posted = rule ?: return null
+        val posted = rule?.takeUnless { it.isOneTime } ?: return null
         if (!rememberAmount.value || postChange(current, loaded.accounts, posted) !is PostChange.Differs) return null
         val typed = (current.toInput(loaded.accounts) as? EntryResult.Valid)?.input?.details ?: return null
         return posted.toInput().let { it.copy(details = it.details.withAmountsOf(typed)) }
