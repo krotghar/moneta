@@ -48,9 +48,23 @@ private val finished = overdue.copy(
     rule = RecurrenceRule(LocalDate(2026, 10, 1), null, PeriodUnit.MONTH, 1, count = 2),
 )
 private val finishedHandled = setOf(OccurrenceKey(finished.id, LocalDate(2026, 10, 1)), OccurrenceKey(finished.id, LocalDate(2026, 11, 1)))
+private val oneTime = overdue.copy(id = RecurringOperationId(Uuid.parse("00000000-0000-0000-0000-000000000077")), comment = "Подарок", rule = RecurrenceRule(LocalDate(2026, 12, 5), null, PeriodUnit.DAY, 1, count = 1))
 private val allRules = listOf(transferRule, dueLater, finished, dueTomorrow, overdue, dueToday)
 
 class RecurringListMapperTest {
+
+    @Test
+    fun `WHEN a one-time rule is among the rules EXPECT it is not listed`() {
+        // Prepare
+        val expected = listOf(overdue.id, dueToday.id) to emptyList<RecurringOperationId>()
+
+        // Do
+        val ui = RecurringListMapper.map(listOf(oneTime, dueToday, overdue), emptySet(), refs, today)
+        val actual = ui.active.map { it.id } to ui.finished.map { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 
     @Test
     fun `WHEN rules mapped EXPECT active ones by next date and finished ones apart`() {

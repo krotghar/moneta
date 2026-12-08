@@ -43,10 +43,11 @@ fun quickEntryOf(kind: String?, accountId: String?): QuickEntry? =
  */
 typealias QuickEntryInbox = LaunchInbox<QuickEntry>
 
-/** A screen a home-screen widget opens. */
+/** A screen a home-screen widget or the reminder notification (`FEED`, the feed at «Сегодня») opens. */
 enum class ScreenEntry {
     PACE,
     BUDGET,
+    FEED,
     ;
 
     companion object {

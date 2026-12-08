@@ -19,6 +19,7 @@ import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.PlannedOccurrence
+import app.moneta.core.model.recurring.isOneTime
 import kotlinx.datetime.LocalDate
 
 /** A row of a planned occurrence: the feed and the account card draw it with `PlannedOperationRow`. */
@@ -45,8 +46,8 @@ data class PlannedSheetUi(
     val amount: Money,
     val amountKind: AmountKind,
     val lines: List<PlannedSheetLine>,
-    /** The link line: `каждый месяц, 10-го · без окончания`. */
-    val ruleText: String,
+    /** The link line: `каждый месяц, 10-го · без окончания`; `null` for a one-time rule, which has «Изменить» instead. */
+    val ruleText: String?,
     val hint: String,
 )
 
@@ -90,7 +91,7 @@ object PlannedOccurrenceUi {
             date = occurrence.date,
             badge = when {
                 due -> RecurrenceText.dueBadge(occurrence.date, today)
-                forAccount != null -> RuDates.shortDate(occurrence.date, today)
+                forAccount != null || rule.isOneTime -> RuDates.shortDate(occurrence.date, today)
                 else -> RecurrenceText.frequencyBadge(rule.rule)
             },
             actionable = due,
@@ -103,7 +104,7 @@ object PlannedOccurrenceUi {
         val details = rule.details
         val shape = shape(details, rule.comment, lookup, forAccount = null) ?: return null
         val lines = buildList {
-            add(PlannedSheetLine("event", "Дата", "по правилу", RuDates.dayWithWeekday(occurrence.date)))
+            add(PlannedSheetLine("event", "Дата", if (rule.isOneTime) null else "по правилу", RuDates.dayWithWeekday(occurrence.date)))
             when (details) {
                 is OperationDetails.Transfer -> {
                     add(PlannedSheetLine("credit_card", "Со счёта", null, lookup.accounts.getValue(details.fromAccountId).name))
@@ -129,7 +130,7 @@ object PlannedOccurrenceUi {
             amount = shape.amount,
             amountKind = shape.kind,
             lines = lines,
-            ruleText = "${RecurrenceText.describe(rule.rule)}$SEPARATOR${RecurrenceText.ending(rule.rule)}",
+            ruleText = if (rule.isOneTime) null else "${RecurrenceText.describe(rule.rule)}$SEPARATOR${RecurrenceText.ending(rule.rule)}",
             hint = hint(details, lookup),
         )
     }

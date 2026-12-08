@@ -21,6 +21,7 @@ import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringPlan
+import app.moneta.core.model.recurring.isOneTime
 import kotlinx.datetime.LocalDate
 
 internal data class RecurringRowUi(
@@ -73,7 +74,8 @@ internal object RecurringListMapper {
         refs: RecurringRefs,
         today: LocalDate,
     ): RecurringListUi {
-        val live = rules.filter { it.meta.deletedAt == null }
+        // One-time rules are future operations (7.6): they wait in the feed, not among the repeating ones.
+        val live = rules.filter { it.meta.deletedAt == null && !it.isOneTime }
         val (finishedRules, activeRules) = live.partition { RecurringPlan.isFinished(it, handled, today) }
         val active = activeRules
             .map { rule ->

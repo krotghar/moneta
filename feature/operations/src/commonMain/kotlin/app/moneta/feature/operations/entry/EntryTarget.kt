@@ -21,8 +21,11 @@ internal sealed interface EntryTarget {
     /** Editing, and deleting, an existing operation. */
     data class Edit(val id: OperationId) : EntryTarget
 
-    /** «Провести»: the occurrence of a recurring rule planned for [occurrenceDate]. */
-    data class Post(val recurringId: RecurringOperationId, val occurrenceDate: LocalDate) : EntryTarget
+    /**
+     * «Провести»: the occurrence of a recurring rule planned for [occurrenceDate]. [editPlanned] starts a one-time rule
+     * on its planned date («Изменить»): saved after today it is moved, not posted.
+     */
+    data class Post(val recurringId: RecurringOperationId, val occurrenceDate: LocalDate, val editPlanned: Boolean = false) : EntryTarget
 
     /**
      * A new operation filled from a bank statement row. [amountMinor] is in the currency of [accountId]; [original] is

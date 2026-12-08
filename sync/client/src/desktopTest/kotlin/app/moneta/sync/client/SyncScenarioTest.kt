@@ -13,6 +13,10 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.recurring.OneTimePlan
+import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.core.model.recurring.toInput
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.client.store.SyncStore
 import app.moneta.sync.protocol.merge.EntityType
@@ -388,6 +392,37 @@ class SyncScenarioTest {
         member.database.transaction { memberStore.addInbox(listOf(accountRecord)) }
         member.engine.syncOnce()
         val actual = listOf(whileMissing, stillMissing, problem())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two devices turn the same future operation into a one-time rule offline EXPECT one rule and no operation on both`() = runBlocking {
+        // Prepare
+        val (account, _) = ownerWithFamily()
+        val input = OperationInput(LocalDate(2026, 12, 20), OperationDetails.Income(account, 300_000, null, null), "salary", emptySet())
+        val future = owner.operations.create(input)
+        memberJoined()
+        owner.engine.sync()
+        member.engine.sync()
+        val expected = listOf(
+            listOf(RecurringOperationId(future.value) to OneTimePlan.input(input)) to null,
+            listOf(RecurringOperationId(future.value) to OneTimePlan.input(input)) to null,
+        )
+
+        // Do
+        owner.advance(1)
+        owner.get<RecurringOperationRepository>().plan(future, input)
+        member.advance(2)
+        member.get<RecurringOperationRepository>().plan(future, input)
+        owner.engine.sync()
+        member.engine.sync()
+        owner.engine.sync()
+        val actual = listOf(owner, member).map { c ->
+            c.get<RecurringOperationRepository>().observeRecurringOperations().first().map { it.id to it.toInput() } to
+                c.operations.observeOperation(future).first()
+        }
 
         // Check
         assertEquals(expected, actual)

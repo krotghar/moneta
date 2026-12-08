@@ -252,6 +252,16 @@ private fun NavigationSection() {
         selectedIndex = selected,
         onSelect = { selected = it },
     )
+    MtNavigationBar(
+        items = listOf(
+            NavItem("Операции", "receipt_long", plannedCount = 3),
+            NavItem("Счета", "account_balance_wallet"),
+            NavItem("Бюджет", "donut_large", badge = NavBadge.Positive),
+            NavItem("Ещё", "menu"),
+        ),
+        selectedIndex = 2,
+        onSelect = {},
+    )
 }
 
 @Composable

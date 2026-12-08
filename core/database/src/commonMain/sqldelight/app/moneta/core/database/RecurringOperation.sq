@@ -64,3 +64,9 @@ SELECT * FROM recurring_operation WHERE id = :id AND deleted_at IS NULL;
 selectByExternal:
 SELECT * FROM recurring_operation
 WHERE external_source = :source AND external_id = :externalId;
+
+selectByIdIncludingDeleted:
+SELECT * FROM recurring_operation WHERE id = :id;
+
+restore:
+UPDATE recurring_operation SET deleted_at = NULL, updated_at = :updatedAt WHERE id = :id;

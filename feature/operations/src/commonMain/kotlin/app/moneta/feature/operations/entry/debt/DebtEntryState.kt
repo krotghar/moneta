@@ -18,7 +18,7 @@ internal sealed interface DebtEntryTarget {
     data class Edit(val id: OperationId) : DebtEntryTarget
 
     /** «Провести»: the occurrence of a debt rule planned for [occurrenceDate]. */
-    data class Post(val recurringId: RecurringOperationId, val occurrenceDate: LocalDate) : DebtEntryTarget
+    data class Post(val recurringId: RecurringOperationId, val occurrenceDate: LocalDate, val editPlanned: Boolean = false) : DebtEntryTarget
 }
 
 /** What «Провести» adds to the debt screen. */
@@ -64,6 +64,8 @@ internal sealed interface DebtEntryUiState {
         /** «Придёт в «Свободные для распределения»» for a received debt on a budget account. */
         val freeNote: String?,
         val keypadVisible: Boolean,
+        /** The debt is dated after today: it will wait for «Провести» (7.6). */
+        val futureNote: String? = null,
         /** «Провести» mode; `null` otherwise. The person, the direction and the account are the rule's own. */
         val post: DebtPostUi? = null,
     ) : DebtEntryUiState

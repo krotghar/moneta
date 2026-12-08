@@ -47,6 +47,7 @@ import app.moneta.core.designsystem.component.NavBadge
 import app.moneta.core.designsystem.component.NavItem
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
+import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.navigation.AccountsRoute
 import app.moneta.core.navigation.AnalyticsPaceRoute
 import app.moneta.core.navigation.AnalyticsRoute
@@ -61,12 +62,16 @@ import app.moneta.core.navigation.SyncRoute
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.feature.operations.deletion.OperationDeletion
+import app.moneta.feature.reminders.AwaitingReminder
+import app.moneta.feature.reminders.ReminderNotificationEffect
+import app.moneta.feature.reminders.ReminderPermissionEffect
 import app.moneta.sync.client.engine.SyncEngine
 import app.moneta.feature.update.UpdateController
 import app.moneta.feature.update.ui.UpdateSheetHost
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 
@@ -81,6 +86,10 @@ private class DeletionExitGuard(private val deletion: OperationDeletion) : ViewM
 }
 
 private class Tab(val item: NavItem, val route: Route)
+
+/** The count of occurrences that wait for «Провести» (7.6): one-time and repeating rules alike. */
+private fun NavItem.withAwaiting(count: Int): NavItem =
+    if (count > 0) copy(plannedCount = count, badgeDescription = "ждут проведения: $count") else this
 
 private fun NavItem.withHealth(health: BudgetHealth): NavItem = when (health) {
     BudgetHealth.NotStarted -> this
@@ -139,6 +148,14 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val updates = koinInject<UpdateController>()
     val hasUpdate by updates.hasUpdate.collectAsState()
     val budgetService = koinInject<BudgetService>()
+    val planner = koinInject<RecurringPlanner>()
+    // `null` until the planner answers: a zero of the first frame must not take the shown reminder away.
+    val awaitingKnown by remember(planner) { planner.observeAwaiting().map<_, Int?> { it.size } }.collectAsState(null)
+    val awaiting = awaitingKnown ?: 0
+    // A future operation was saved or something waits: the moment to ask for the notification permission (once).
+    val wantsReminders by remember(planner) { planner.observeFeed().map(AwaitingReminder::wantsPermission) }.collectAsState(false)
+    ReminderPermissionEffect(wantsReminders)
+    awaitingKnown?.let { ReminderNotificationEffect(it) }
     val health by remember(budgetService) { budgetService.observeHealth().catch { emit(BudgetHealth.NotStarted) } }.collectAsState(BudgetHealth.NotStarted)
     // One long-lived collector: resetting `nudge` in `onNudgeShown` must not restart (and cancel) the snackbar being shown.
     LaunchedEffect(updates) {
@@ -182,7 +199,12 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val pendingScreen by (screenEntries?.pending ?: remember { MutableStateFlow<ScreenEntry?>(null) }).collectAsState()
     LaunchedEffect(pendingScreen, stacks.selected) {
         val screen = pendingScreen ?: return@LaunchedEffect
-        val tab = tabs.indexOfFirst { it.route == if (screen == ScreenEntry.PACE) AnalyticsRoute else BudgetRoute() }
+        val tab = when (screen) {
+            ScreenEntry.PACE -> tabs.indexOfFirst { it.route == AnalyticsRoute }
+            ScreenEntry.BUDGET -> tabs.indexOfFirst { it.route is BudgetRoute }
+            // A tap on the selected tab brings its stack back to the feed.
+            ScreenEntry.FEED -> FIRST_TAB
+        }
         val onTab = stacks.selected == tab
         stacks.onTabTap(tab)
         if (!onTab) return@LaunchedEffect
@@ -203,6 +225,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                         when {
                             it.route == SettingsRoute -> it.item.copy(badge = if (hasUpdate) NavBadge.Error else NavBadge.None)
                             it.route is BudgetRoute -> it.item.withHealth(health)
+                            it.route == OperationsRoute -> it.item.withAwaiting(awaiting)
                             else -> it.item
                         }
                     },

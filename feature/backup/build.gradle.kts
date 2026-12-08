@@ -7,6 +7,7 @@ kotlin {
         commonMain.dependencies {
             implementation(projects.core.database)
             implementation(projects.core.rates)
+            implementation(projects.feature.reminders)
         }
         androidMain.dependencies {
             implementation(libs.sqldelight.android.driver)

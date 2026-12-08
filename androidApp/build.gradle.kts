@@ -104,6 +104,7 @@ dependencies {
     implementation(projects.composeApp)
     implementation(projects.core.database)
     implementation(projects.feature.widgets)
+    implementation(projects.feature.reminders)
     implementation(project.dependencies.platform(libs.koin.bom))
     implementation(libs.koin.core)
     implementation(libs.androidx.activity.compose)

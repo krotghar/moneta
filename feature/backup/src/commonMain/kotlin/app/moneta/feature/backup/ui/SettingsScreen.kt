@@ -12,6 +12,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -51,6 +52,7 @@ import app.moneta.feature.backup.ui.format.currencyLabel
 import app.moneta.feature.backup.ui.format.importSubtitle
 import app.moneta.feature.backup.ui.format.ratesSubtitle
 import app.moneta.feature.backup.ui.format.themeModeLabel
+import app.moneta.feature.reminders.rememberNotificationsBlocked
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -65,6 +67,7 @@ internal fun SettingsScreen(navigator: Navigator) {
     val settings by settingsViewModel.state.collectAsState()
     val updateRow by settingsViewModel.updateRow.collectAsState()
     val syncLine by settingsViewModel.syncLine.collectAsState()
+    val reminderEnabled by settingsViewModel.reminderEnabled.collectAsState()
     val reportAvailable by settingsViewModel.reportAvailable.collectAsState()
     val reportBusy by settingsViewModel.reportBusy.collectAsState()
     val signInIdentity by settingsViewModel.signInIdentity.collectAsState()
@@ -106,6 +109,8 @@ internal fun SettingsScreen(navigator: Navigator) {
         onSelectThemeMode = settingsViewModel::setThemeMode,
         onSelectColorSource = settingsViewModel::setColorSource,
         backupSection = { BackupSection(backup) },
+        reminderEnabled = reminderEnabled,
+        onReminderChange = settingsViewModel::setReminderEnabled,
     )
 }
 
@@ -131,6 +136,8 @@ internal fun SettingsContent(
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectColorSource: (ColorSource) -> Unit,
     backupSection: @Composable () -> Unit,
+    reminderEnabled: Boolean? = null,
+    onReminderChange: (Boolean) -> Unit = {},
 ) {
     val colors = MonetaTheme.colors
     val loaded = settings as? SettingsUiState.Loaded
@@ -205,6 +212,21 @@ internal fun SettingsContent(
             )
             SectionCaption("Резервная копия")
             backupSection()
+            if (reminderEnabled != null) {
+                val blocked = rememberNotificationsBlocked()
+                SectionCaption("Уведомления")
+                SettingsRow(
+                    icon = "notifications",
+                    title = "Ждут «Провести»",
+                    subtitle = if (reminderEnabled && blocked) {
+                        "Уведомления запрещены в системе"
+                    } else {
+                        "Раз в день, около 10:00, если есть неподтверждённые"
+                    },
+                    onClick = { onReminderChange(!reminderEnabled) },
+                    trailing = { Switch(checked = reminderEnabled, onCheckedChange = null) },
+                )
+            }
             SectionCaption("Вид")
             SettingsRow(
                 icon = "contrast",

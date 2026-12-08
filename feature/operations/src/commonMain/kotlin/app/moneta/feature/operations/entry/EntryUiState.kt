@@ -102,6 +102,8 @@ internal sealed interface EntryUiState {
         val tagIds: Set<TagId>,
         val tagLabels: List<TagLabel>,
         val comment: String,
+        /** Under the date of a draft dated after today: it will wait for «Провести» (7.6). */
+        val futureNote: String? = null,
         /** The row of accounts shows only budget ones: the «Ещё» chip opens the rest. */
         val showMoreAccounts: Boolean = false,
         /** The chip of the purchase currency on the amount field; `null` — a static account currency. */
