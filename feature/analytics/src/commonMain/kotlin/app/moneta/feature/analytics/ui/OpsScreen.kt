@@ -32,6 +32,7 @@ import app.moneta.core.analytics.AnalyticsFlowFilter
 import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.analytics.FlowSelection
 import app.moneta.core.analytics.FlowType
+import app.moneta.core.analytics.RecurringMark
 import app.moneta.core.analytics.flows
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.ListHeader
@@ -257,7 +258,7 @@ private fun FlowRow(flow: AnalyticsFlow, refs: AnalyticsRefs, onClick: () -> Uni
         secondaryAmount = flow.amount.takeIf { foreign },
         subtitleIcon = when {
             refund -> MtIcons.REFUND
-            flow.recurringOperationId != null -> MtIcons.PLANNED
+            flow.recurring == RecurringMark.RULE -> MtIcons.PLANNED
             else -> null
         },
         tags = flow.tagIds.mapNotNull { id -> refs.tagsById[id]?.let { TagLabel(it.name, tagColorOf(it.id)) } },

@@ -17,6 +17,7 @@ import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.isOneTime
 import kotlinx.datetime.LocalDate
 
 internal class MainConverter(private val main: CurrencyCode, private val rates: RateTable) {
@@ -43,6 +44,8 @@ internal object FlowExtractor {
         val converter = MainConverter(input.mainCurrency, input.rates)
         val accounts = input.accounts.associateBy { it.id }
         val parents = input.categories.associate { it.id to it.parentId }
+        // An operation posted from a one-time rule (7.6) is an ordinary one, not a repeating payment.
+        val oneTimeRules = input.recurringOperations.filter { it.isOneTime }.mapTo(mutableSetOf()) { it.id }
         val expenseCategories = input.categories.filter { it.kind == CategoryKind.EXPENSE }.map { it.id }.toSet()
         fun isBudget(id: AccountId) = accounts[id]?.inBudget == true
         fun topOf(id: CategoryId): CategoryId {
@@ -91,7 +94,7 @@ internal object FlowExtractor {
                 original = original ?: ownMoney,
                 amount = main,
                 isSavingsTransfer = savings,
-                recurring = if (operation.recurringOperationId != null) RecurringMark.RULE else null,
+                recurring = operation.recurringOperationId?.takeUnless { it in oneTimeRules }?.let { RecurringMark.RULE },
             )
         }
 

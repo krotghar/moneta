@@ -14,7 +14,8 @@ internal object LiveBalance {
     /**
      * The balance of [accountId] after [draft] is saved. [balances] count the operations dated on or before [today], so
      * [stored] (the operation being edited) is taken back only when it is among them. An account the draft gives no
-     * amount for (empty amount, no amount in the account currency yet) keeps its balance as it is.
+     * amount for (empty amount, no amount in the account currency yet) keeps its balance as it is. A draft dated after
+     * [today] counts nothing until «Провести» (7.6): only the edited operation it takes out of the balance is reflected.
      */
     fun of(
         accountId: AccountId,
@@ -25,8 +26,9 @@ internal object LiveBalance {
         today: LocalDate,
     ): Money? {
         val balance = balances[accountId] ?: return null
-        val typed = draftEffect(draft, accounts)[accountId] ?: return balance
         val counted = stored?.takeIf { it.date <= today }?.let { storedEffect(it.details)[accountId] } ?: 0L
+        if (draft.date > today) return Money(balance.amountMinor - counted, balance.currency)
+        val typed = draftEffect(draft, accounts)[accountId] ?: return balance
         return Money(balance.amountMinor - counted + typed, balance.currency)
     }
 

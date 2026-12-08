@@ -311,6 +311,34 @@ class OperationsFeedViewModelTest {
     }
 
     @Test
+    fun `WHEN occurrences of a repeating and a one-time rule are posted EXPECT recurring mark only on the repeating`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val repeating = monthlyRule(card)
+        val oneTime = recurringRules.create(
+            RecurringOperationInput(
+                OperationDetails.Expense(card, 5_000, null, null),
+                null,
+                RecurrenceRule(november30, null, PeriodUnit.DAY, 1, count = 1),
+            ),
+        )
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = mapOf(8_000L to true, 5_000L to false)
+
+        // Do
+        recurringRules.post(repeating, november30, OperationInput(november30, OperationDetails.Expense(card, 8_000, null, null), null, emptySet()))
+        recurringRules.post(oneTime, november30, OperationInput(november30, OperationDetails.Expense(card, 5_000, null, null), null, emptySet()))
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows
+            .associate { it.amount.amountMinor to (it.subtitleIcon != null) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN posted operation is deleted EXPECT the occurrence row is back`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
