@@ -13,14 +13,18 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.model.recurring.OneTimePlan
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.toInput
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.operations.deletion.RepositoryOperationDeletion
+import app.moneta.feature.operations.entry.logic.SaveWay
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +52,8 @@ private val today = LocalDate(2026, 11, 30)
 private val planDate = LocalDate(2026, 11, 28)
 private val cardInput = AccountInput("Card", AccountType.CARD, AMD, true, false, 0, today, null)
 private val monthly = RecurrenceRule(LocalDate(2026, 10, 28), null, PeriodUnit.MONTH, 1)
+private val futureDate = LocalDate(2026, 12, 5)
+private val laterDate = LocalDate(2026, 12, 12)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DebtEntryViewModelTest {
@@ -282,6 +288,118 @@ class DebtEntryViewModelTest {
         viewModel.save()
         advanceUntilIdle()
         val actual = viewModel.messages.first() to operations.observeOperations().first().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new debt dated after today is saved EXPECT a one-time rule and no operation`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.GIVE))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = Pair(
+            listOf(OneTimePlan.input(OperationInput(futureDate, OperationDetails.Debt(card, 2_000, DebtDirection.GIVEN, person), null, emptySet()))),
+            0,
+        )
+
+        // Do
+        viewModel.type(2, 0)
+        viewModel.setDate(futureDate)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = Pair(recurring.observeRecurringOperations().first().map { it.toInput() }, debts().size)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN existing debt moved after today EXPECT one-time rule with its id and operation deleted`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = Pair(listOf(id.value to OneTimePlan.rule(futureDate)), 0)
+
+        // Do
+        viewModel.setDate(futureDate)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = Pair(recurring.observeRecurringOperations().first().map { it.id.value to it.rule }, debts().size)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN debt posted from a rule moved after today EXPECT it stays an operation and the occurrence stays posted`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val details = OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person)
+        val rule = recurring.create(RecurringOperationInput(details, null, monthly))
+        val id = recurring.post(rule, planDate, OperationInput(planDate, details, null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = Triple(listOf(rule), futureDate, setOf(OccurrenceKey(rule, planDate)))
+
+        // Do
+        viewModel.setDate(futureDate)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = Triple(
+            recurring.observeRecurringOperations().first().map { it.id },
+            operations.observeOperation(id).first()?.date,
+            recurring.observeHandled().first(),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one-time debt edited to a later date EXPECT the rule moved and nothing posted`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val rule = recurring.create(RecurringOperationInput(OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), null, OneTimePlan.rule(futureDate)))
+        val viewModel = viewModel(DebtEntryTarget.Post(rule, futureDate, editPlanned = true))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = Pair(OneTimePlan.rule(laterDate), 0)
+
+        // Do
+        viewModel.setDate(laterDate)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = Pair(recurring.observeRecurringOperation(rule).first()?.rule, debts().size)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN repeating debt rule posted with a date after today EXPECT refusal message and nothing posted`() = runTest(dispatcher) {
+        // Prepare
+        val (target, _) = postTarget(1_000_000)
+        val viewModel = viewModel(target)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = SaveWay.FUTURE_POST_MESSAGE to 0
+
+        // Do
+        viewModel.setDate(futureDate)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = viewModel.messages.first() to debts().size
 
         // Check
         assertEquals(expected, actual)

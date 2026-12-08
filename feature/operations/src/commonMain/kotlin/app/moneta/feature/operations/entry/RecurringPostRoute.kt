@@ -17,18 +17,19 @@ import kotlin.uuid.Uuid
  * occurrence of today is meant, where today is the one of [TodaySource].
  */
 @Composable
-internal fun RecurringPostRoute(navigator: Navigator, recurringId: String, occurrenceDate: String?) {
+internal fun RecurringPostRoute(navigator: Navigator, recurringId: String, occurrenceDate: String?, editPlanned: Boolean = false) {
     val todaySource = koinInject<TodaySource>()
     val today by produceState<LocalDate?>(null, todaySource) { value = todaySource.observeToday().first() }
     val known = today
     if (occurrenceDate == null && known == null) return
-    val target = remember(recurringId, occurrenceDate, known) { postTarget(recurringId, occurrenceDate, known) }
+    val target = remember(recurringId, occurrenceDate, known, editPlanned) { postTarget(recurringId, occurrenceDate, known, editPlanned) }
     EntryScreen(navigator, target)
 }
 
 /** The target of the entry screen: the planned [occurrenceDate] or, without it, [today]. */
-internal fun postTarget(recurringId: String, occurrenceDate: String?, today: LocalDate?): EntryTarget.Post =
+internal fun postTarget(recurringId: String, occurrenceDate: String?, today: LocalDate?, editPlanned: Boolean = false): EntryTarget.Post =
     EntryTarget.Post(
         RecurringOperationId(Uuid.parse(recurringId)),
         occurrenceDate?.let(LocalDate::parse) ?: requireNotNull(today) { "Today is needed without an occurrence date" },
+        editPlanned,
     )

@@ -58,8 +58,8 @@ android {
         applicationId = "app.moneta"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 19
-        versionName = "0.5.3"
+        versionCode = 20
+        versionName = "0.5.4"
         buildConfigField("String", "DEFAULT_SERVER_URL", "null")
     }
 
@@ -104,6 +104,7 @@ dependencies {
     implementation(projects.composeApp)
     implementation(projects.core.database)
     implementation(projects.feature.widgets)
+    implementation(projects.feature.reminders)
     implementation(project.dependencies.platform(libs.koin.bom))
     implementation(libs.koin.core)
     implementation(libs.androidx.activity.compose)

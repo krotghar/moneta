@@ -15,6 +15,7 @@ kotlin {
             implementation(projects.core.budget)
             implementation(projects.core.analytics)
             implementation(projects.core.designsystem)
+            implementation(projects.core.navigation)
         }
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)

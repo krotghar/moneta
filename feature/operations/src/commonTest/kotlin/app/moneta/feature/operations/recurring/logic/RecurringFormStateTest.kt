@@ -134,6 +134,18 @@ class RecurringFormStateTest {
     }
 
     @Test
+    fun `WHEN count decreased below two EXPECT it stops at two`() {
+        // Prepare
+        val expected = 2
+
+        // Do
+        val actual = (1..20).fold(newForm.withEnding(RuleEnding.Count)) { form, _ -> form.withCountChange(-1) }.count
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN end date set EXPECT count null and end date stored`() {
         // Prepare
         val expected = LocalDate(2027, 6, 1) to null

@@ -11,6 +11,7 @@ import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.recurring.OneTimePlan
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.RecurringPlanner
@@ -73,6 +74,24 @@ class RecurringPlannerTest {
 
         // Do
         val actual = planner.observe { it.plus(DatePeriod(days = 3)) }.first().expected.map { it.date }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rules have past, today and future occurrences EXPECT only today and overdue ones awaited`() = runTest(dispatcher) {
+        // Prepare
+        val account = accounts.create(
+            AccountInput("Card", AccountType.CARD, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null),
+        )
+        val details = OperationDetails.Expense(account, 150_000, null, null)
+        repository.create(RecurringOperationInput(details, null, RecurrenceRule(LocalDate(2026, 11, 30), null, PeriodUnit.DAY, 1)))
+        repository.create(RecurringOperationInput(details, null, OneTimePlan.rule(dec2)))
+        val expected = listOf(LocalDate(2026, 11, 30), dec1)
+
+        // Do
+        val actual = planner.observeAwaiting().first().map { it.date }
 
         // Check
         assertEquals(expected, actual)

@@ -2,11 +2,15 @@ package app.moneta.core.analytics
 
 import app.moneta.core.analytics.internal.FlowExtractor
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.core.model.recurring.RecurringOperationId
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,6 +40,12 @@ private val futureExpense = cardExpense.copy(date = LocalDate(2026, 11, 19))
 private val usdExpense = cardExpense.copy(details = OperationDetails.Expense(usdCard, 1_000, taxi, null))
 private val usdCardToDeposit = cardExpense.copy(details = OperationDetails.Transfer(usdCard, 1_000, deposit, 390_000, null))
 private val usdExpenseBeforeFirstRate = usdExpense.copy(date = LocalDate(2026, 10, 20))
+
+private val monthlyRule = RecurringOperation(
+    RecurringOperationId(Uuid.fromLongs(0, 601)), OperationDetails.Expense(card, 2_000, cafe, null), null,
+    RecurrenceRule(LocalDate(2026, 10, 12), null, PeriodUnit.MONTH, 1), null, meta,
+)
+private val oneTimeRule = monthlyRule.copy(id = RecurringOperationId(Uuid.fromLongs(0, 602)), rule = RecurrenceRule(day, null, PeriodUnit.DAY, 1, count = 1))
 
 private fun shapes(operation: Operation) =
     FlowExtractor.extract(baseInput.copy(operations = listOf(operation))).flows.map {
@@ -241,6 +251,23 @@ class FlowExtractorTest {
 
         // Do
         val actual = FlowExtractor.extract(baseInput.copy(operations = listOf(cardExpense))).flows.single().topCategoryId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations posted from a repeating and a one-time rule extracted EXPECT recurring mark only for the repeating`() {
+        // Prepare
+        val expected = listOf(RecurringMark.RULE, null)
+        val operations = listOf(
+            cardExpense.copy(recurringOperationId = monthlyRule.id),
+            cardExpense.copy(id = OperationId(Uuid.fromLongs(0, 502)), recurringOperationId = oneTimeRule.id),
+        )
+
+        // Do
+        val actual = FlowExtractor.extract(baseInput.copy(operations = operations, recurringOperations = listOf(monthlyRule, oneTimeRule)))
+            .flows.map { it.recurring }
 
         // Check
         assertEquals(expected, actual)

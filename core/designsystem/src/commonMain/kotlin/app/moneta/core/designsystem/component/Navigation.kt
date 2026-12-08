@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
@@ -109,6 +110,7 @@ data class NavItem(
     val icon: String,
     val badge: NavBadge = NavBadge.None,
     val badgeDescription: String? = null,
+    val plannedCount: Int = 0,
 )
 
 /** Bottom navigation of the four sections; the active one gets a 64×32 indicator and a filled icon. */
@@ -166,7 +168,25 @@ private fun RowScope.NavBarItem(item: NavItem, selected: Boolean, onClick: () ->
                 filled = selected,
                 tint = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
             )
-            if (item.badge != NavBadge.None) {
+            if (item.plannedCount > 0) {
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .offset(x = 14.dp, y = (-9).dp)
+                        .background(colors.surfaceContainer, CircleShape)
+                        .padding(2.dp)
+                        .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                        .background(MonetaTheme.extendedColors.planned, CircleShape)
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (item.plannedCount > 99) "99+" else item.plannedCount.toString(),
+                        style = MonetaTheme.typography.labelSmall,
+                        color = colors.onTertiary,
+                    )
+                }
+            } else if (item.badge != NavBadge.None) {
                 Box(
                     Modifier
                         .align(Alignment.Center)

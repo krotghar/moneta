@@ -24,6 +24,7 @@ import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.categoryId
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.payee.Payee
+import app.moneta.core.model.recurring.isOneTime
 import app.moneta.core.model.tag.Tag
 import app.moneta.core.rates.PrefillDirection
 import app.moneta.feature.operations.entry.logic.AmountExpression
@@ -40,6 +41,7 @@ import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.LiveBalance
 import app.moneta.feature.operations.entry.logic.PrefillKey
 import app.moneta.feature.operations.entry.logic.PrefillState
+import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.SourceLine
 import app.moneta.feature.operations.entry.logic.TransferRate
 import app.moneta.feature.operations.entry.logic.currencySheet
@@ -86,6 +88,7 @@ internal object EntryUiMapper {
         val from = data.accounts.firstOrNull { it.id == draft.accountId }
         val to = if (draft.kind == EntryKind.Transfer) data.accounts.firstOrNull { it.id == draft.toAccountId } else null
         val isFx = from != null && to != null && from.currency != to.currency
+        val waits = SaveWay.of(draft.date, today, isEdit, post?.rule, editingPosted = stored?.recurringOperationId != null).waits
         val mode = CategoryRule.modeFor(draft.kind, from, to)
         val keep = setOfNotNull(draft.accountId, draft.toAccountId)
         val ordered = EntryDefaults.orderedAccounts(data.accounts, data.operations, keep)
@@ -110,6 +113,7 @@ internal object EntryUiMapper {
         return EntryUiState.Ready(
             isEdit = isEdit,
             title = when {
+                post != null && post.rule.isOneTime && draft.date > today -> PLANNED_TITLE
                 post != null -> POST_TITLE
                 isEdit -> "Изменить операцию"
                 else -> "Новая операция"
@@ -141,7 +145,8 @@ internal object EntryUiMapper {
             showPayee = draft.kind == EntryKind.Expense,
             payeeName = data.payees.firstOrNull { it.id == draft.payeeId }?.name.orEmpty(),
             hasPayee = draft.payeeId != null,
-            showTags = TAGS_ON_ENTRY,
+            showTags = TAGS_ON_ENTRY && !waits,
+            futureNote = SaveWay.FUTURE_NOTE.takeIf { waits },
             tagIds = draft.tagIds,
             tagLabels = data.tags.filter { it.id in draft.tagIds }.map { TagLabel(it.name, tagColorOf(it.id)) },
             comment = draft.comment,
@@ -159,6 +164,8 @@ internal object EntryUiMapper {
     }
 
     private const val POST_TITLE = "Провести"
+    private const val PLANNED_TITLE = "Запланированная операция"
+    private const val PLANNED_BADGE = "Запланированная"
 
     private fun ruleAmount(rule: RecurringOperation, data: EntryData): Money? {
         val account = data.accounts.firstOrNull { it.id == payingAccount(rule.details) } ?: return null
@@ -180,7 +187,11 @@ internal object EntryUiMapper {
     private fun postUi(post: PostContext, draft: EntryDraft, data: EntryData, mode: CategoryMode): PostUi {
         val rule = post.rule
         val category = data.categories.firstOrNull { it.id == rule.details.categoryId() }
-        val badge = category?.name ?: rule.comment?.takeIf { it.isNotBlank() } ?: if (mode == CategoryMode.Income) "Доход" else "Регулярная"
+        val badge = category?.name ?: rule.comment?.takeIf { it.isNotBlank() } ?: when {
+            rule.isOneTime -> PLANNED_BADGE
+            mode == CategoryMode.Income -> "Доход"
+            else -> "Регулярная"
+        }
         val change = postChange(draft, data.accounts, rule)
         val ruleMoney = ruleAmount(rule, data)
         val typed = (draft.toInput(data.accounts) as? EntryResult.Valid)?.input?.details?.let(::fromMinor)
@@ -192,7 +203,7 @@ internal object EntryUiMapper {
         return PostUi(
             badge = badge,
             planText = "по плану ${RuDates.dayMonth(post.occurrenceDate)}, не проведена",
-            switchVisible = change is PostChange.Differs,
+            switchVisible = change is PostChange.Differs && !rule.isOneTime,
             switchOn = post.rememberAmount,
             switchSubtitle = subtitle,
         )

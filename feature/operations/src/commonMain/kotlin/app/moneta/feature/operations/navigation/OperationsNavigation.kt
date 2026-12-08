@@ -29,7 +29,7 @@ fun NavGraphBuilder.operationsGraph(navigator: Navigator) {
         val recurringId = route.recurringId
         val prefilled = if (route.prefillAmountMinor != null) prefilledTarget(route) else null
         if (recurringId != null) {
-            RecurringPostRoute(navigator, recurringId, route.occurrenceDate)
+            RecurringPostRoute(navigator, recurringId, route.occurrenceDate, route.editPlanned)
         } else if (prefilled != null) {
             EntryScreen(navigator, prefilled)
         } else {

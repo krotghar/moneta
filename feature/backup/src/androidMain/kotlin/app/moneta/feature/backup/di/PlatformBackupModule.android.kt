@@ -9,3 +9,5 @@ import org.koin.dsl.module
 internal actual fun platformBackupModule(): Module = module {
     single<BackupPlatform> { AndroidBackupPlatform(get<Context>().applicationContext) }
 }
+
+internal actual val remindersOnPlatform: Boolean = true

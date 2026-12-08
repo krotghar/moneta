@@ -10,6 +10,7 @@ import app.moneta.core.model.common.AppUpdateRow
 import app.moneta.core.model.common.AppUpdates
 import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.common.ProblemReports
+import app.moneta.core.model.common.ReminderStore
 import app.moneta.core.model.common.SignInResult
 import app.moneta.core.model.common.SyncSummary
 import app.moneta.core.model.common.SyncSummaryLine
@@ -57,7 +58,17 @@ class SettingsViewModel(
     private val problemReports: ProblemReports = ProblemReports.None,
     private val dynamicColorAvailable: Boolean = dynamicColorAvailable(),
     private val defaultAccountPreference: DefaultAccountPreference = DefaultAccountPreference.None,
+    private val reminders: ReminderStore? = null,
 ) : ViewModel() {
+
+    /** The switch of the daily reminder about operations waiting for «Провести»; `null` — no notifications here (desktop). */
+    val reminderEnabled: StateFlow<Boolean?> = (reminders?.observeEnabled() ?: flowOf(null))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    fun setReminderEnabled(enabled: Boolean) {
+        val store = reminders ?: return
+        viewModelScope.launch { store.setEnabled(enabled) }
+    }
 
     private val ratesUpdatedAt: Flow<Instant?> = tracked.observe().flatMapLatest { currencies ->
         if (currencies.isEmpty()) {

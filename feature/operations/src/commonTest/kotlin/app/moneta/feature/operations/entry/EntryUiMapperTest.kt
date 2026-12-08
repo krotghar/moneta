@@ -29,6 +29,7 @@ import app.moneta.core.rates.Prefill
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.PrefillKey
 import app.moneta.feature.operations.entry.logic.PrefillState
+import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.SourceLine
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
@@ -81,6 +82,8 @@ private val postRule = RecurringOperation(
     meta,
 )
 private val planDate = LocalDate(2026, 11, 28)
+private val laterDay = LocalDate(2026, 12, 10)
+private val oneTimeRule = postRule.copy(rule = RecurrenceRule(laterDay, null, PeriodUnit.DAY, 1, count = 1))
 private val ruleDraft = EntryDraft.empty(date, cardId, foodId).copy(amount = AmountExpression.ofMinor(1_200_000, 2))
 private val higherDraft = ruleDraft.copy(amount = AmountExpression.ofMinor(1_345_000, 2))
 private val lowerDraft = ruleDraft.copy(amount = AmountExpression.ofMinor(1_000_000, 2))
@@ -502,6 +505,67 @@ class EntryUiMapperTest {
         // Do
         val post = EntryUiMapper.ready(higherDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false)).post
         val actual = requireNotNull(post).switchVisible to post.switchSubtitle
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one-time rule is edited to another amount EXPECT no switch for the following ones`() {
+        // Prepare
+        val expected = false
+
+        // Do
+        val post = EntryUiMapper.ready(higherDraft.copy(date = laterDay), data, false, null, date, true, post = PostContext(oneTimeRule, laterDay, false)).post
+        val actual = requireNotNull(post).switchVisible
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN future date is set on post of a repeating rule and of a one-time one EXPECT future note only for the one-time`() {
+        // Prepare
+        val expected = listOf(null, SaveWay.FUTURE_NOTE)
+
+        // Do
+        val actual = listOf(postRule, oneTimeRule).map { rule ->
+            EntryUiMapper.ready(ruleDraft.copy(date = laterDay), data, false, null, date, true, post = PostContext(rule, laterDay, false)).futureNote
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation posted from a rule is moved after today EXPECT tags field kept and no future note`() {
+        // Prepare
+        val stored = gridOperation(9, OperationDetails.Expense(cardId, 1_200_000, foodId, null)).copy(recurringOperationId = postRule.id)
+        val expected = true to null
+
+        // Do
+        val ready = EntryUiMapper.ready(ruleDraft.copy(date = laterDay), data, true, null, date, true, stored = stored)
+        val actual = ready.showTags to ready.futureNote
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one-time rule is posted EXPECT planned badge without category and category name with it`() {
+        // Prepare
+        val expected = listOf("Запланированная", "Регулярная", "Food")
+        val noCategory = OperationDetails.Expense(cardId, 1_200_000, null, null)
+
+        // Do
+        val actual = listOf(
+            oneTimeRule.copy(details = noCategory),
+            postRule.copy(details = noCategory),
+            oneTimeRule,
+        ).map { rule ->
+            val draft = ruleDraft.copy(categoryId = (rule.details as OperationDetails.Expense).categoryId)
+            requireNotNull(EntryUiMapper.ready(draft, data, false, null, date, true, post = PostContext(rule, planDate, false)).post).badge
+        }
 
         // Check
         assertEquals(expected, actual)

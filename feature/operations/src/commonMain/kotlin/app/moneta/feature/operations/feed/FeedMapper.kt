@@ -23,6 +23,7 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.tag.Tag
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.rates.Conversion
@@ -79,8 +80,9 @@ internal object FeedMapper {
         mainCurrency: CurrencyCode?,
         rates: FeedRates?,
         today: LocalDate,
+        oneTimeRules: Set<RecurringOperationId>,
     ): List<FeedDay> {
-        val context = Context.of(accounts, categories, payees, tags, mainCurrency, rates)
+        val context = Context.of(accounts, categories, payees, tags, mainCurrency, rates, oneTimeRules)
         return operations
             .groupBy { it.date }
             .map { (date, dayOperations) ->
@@ -96,8 +98,9 @@ internal object FeedMapper {
         payees: List<Payee>,
         tags: List<Tag>,
         today: LocalDate,
+        oneTimeRules: Set<RecurringOperationId>,
     ): List<PlannedOperation> {
-        val context = Context.of(accounts, categories, payees, tags, mainCurrency = null, rates = null)
+        val context = Context.of(accounts, categories, payees, tags, mainCurrency = null, rates = null, oneTimeRules)
         return operations.sortedBy { it.date }.map { operation ->
             val row = row(operation, context)
             PlannedOperation(
@@ -121,6 +124,8 @@ internal object FeedMapper {
         val tags: Map<TagId, Tag>,
         val mainCurrency: CurrencyCode?,
         val rates: FeedRates?,
+        /** Posted from these, an operation is an ordinary one: a one-time rule (7.6) is not a repeating payment. */
+        val oneTimeRules: Set<RecurringOperationId>,
     ) {
         companion object {
             fun of(
@@ -130,6 +135,7 @@ internal object FeedMapper {
                 tags: List<Tag>,
                 mainCurrency: CurrencyCode?,
                 rates: FeedRates?,
+                oneTimeRules: Set<RecurringOperationId>,
             ) = Context(
                 accounts = accounts.associateBy { it.id },
                 categories = categories.associateBy { it.id },
@@ -137,6 +143,7 @@ internal object FeedMapper {
                 tags = tags.associateBy { it.id },
                 mainCurrency = mainCurrency,
                 rates = rates,
+                oneTimeRules = oneTimeRules,
             )
         }
 
@@ -155,7 +162,7 @@ internal object FeedMapper {
             .mapNotNull { context.tags[it] }
             .sortedBy { it.name }
             .map { TagLabel(it.name, tagColorOf(it.id)) }
-        val recurring = operation.recurringOperationId != null
+        val recurring = operation.recurringOperationId.let { it != null && it !in context.oneTimeRules }
         val comment = operation.comment
         return when (val details = operation.details) {
             is OperationDetails.Expense -> {

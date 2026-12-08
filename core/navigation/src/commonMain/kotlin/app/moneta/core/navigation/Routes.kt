@@ -10,7 +10,8 @@ data object OperationsRoute : Route
 
 /**
  * The operation editor. With [recurringId] it is the «Провести» mode of a recurring rule: [occurrenceDate] (ISO) is
- * the planned date of the occurrence and [operationId] is not used. Ids are UUID strings.
+ * the planned date of the occurrence and [operationId] is not used; [editPlanned] opens a one-time rule on its own
+ * planned date («Изменить» of the planned sheet) instead of today. Ids are UUID strings.
  *
  * The `prefill*` fields open a new operation filled from a bank statement row; the mode is on when
  * [prefillAmountMinor] is set. [prefillKind] is `EXPENSE` or `INCOME`, [prefillAmountMinor] is in the account
@@ -24,6 +25,7 @@ data class OperationEditorRoute(
     val operationId: String? = null,
     val recurringId: String? = null,
     val occurrenceDate: String? = null,
+    val editPlanned: Boolean = false,
     val prefillAccountId: String? = null,
     val prefillKind: String? = null,
     val prefillAmountMinor: Long? = null,

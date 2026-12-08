@@ -34,7 +34,7 @@ import app.moneta.core.designsystem.theme.withCurrencyGlyphs
  * Content of the sheet of a planned occurrence, for a `ModalBottomSheet` (the caller puts `DialogSystemBars()`
  * in it): the dashed avatar, the title with «запланирована · не проведена», the amount in `planned`, the lines of the
  * occurrence, the link to the rule, the note that nothing changes until it is posted, «Провести сейчас» and
- * «Пропустить этот раз».
+ * «Пропустить этот раз». A one-time rule (`ruleText == null`) has no rule link but «Изменить» ([onEdit]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -44,6 +44,7 @@ fun PlannedSheetContent(
     onSkip: () -> Unit,
     onRule: () -> Unit,
     modifier: Modifier = Modifier,
+    onEdit: () -> Unit = {},
 ) {
     val colors = MonetaTheme.colors
     val planned = MonetaTheme.extendedColors.planned
@@ -71,7 +72,7 @@ fun PlannedSheetContent(
             modifier = Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space2),
         )
         ui.lines.forEach { SheetLine(it) }
-        Row(
+        if (ui.ruleText != null) Row(
             Modifier.fillMaxWidth().clickable(onClick = onRule).padding(horizontal = Spacing.space4, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -103,7 +104,12 @@ fun PlannedSheetContent(
             verticalArrangement = Arrangement.spacedBy(Spacing.space2),
         ) {
             MtButton("Провести сейчас", onPost, variant = ButtonVariant.Planned, icon = "check")
-            MtButton("Пропустить этот раз", onSkip, variant = ButtonVariant.Outlined)
+            if (ui.ruleText == null) {
+                MtButton("Изменить", onEdit, variant = ButtonVariant.Outlined, icon = "edit")
+                MtButton("Пропустить", onSkip, variant = ButtonVariant.Outlined)
+            } else {
+                MtButton("Пропустить этот раз", onSkip, variant = ButtonVariant.Outlined)
+            }
         }
     }
 }

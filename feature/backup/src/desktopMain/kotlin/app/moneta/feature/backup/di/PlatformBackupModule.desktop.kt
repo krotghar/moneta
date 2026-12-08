@@ -11,3 +11,5 @@ internal actual fun platformBackupModule(): Module = module {
         DesktopBackupPlatform(File(System.getProperty("user.home"), ".moneta/backup"))
     }
 }
+
+internal actual val remindersOnPlatform: Boolean = false

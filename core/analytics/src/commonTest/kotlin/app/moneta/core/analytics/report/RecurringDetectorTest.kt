@@ -81,6 +81,8 @@ private val matchingRule = RecurringOperation(
     RecurrenceRule(LocalDate(2026, 8, 10), null, PeriodUnit.MONTH, 1), null, meta,
 )
 
+private val oneTimeRule = matchingRule.copy(id = RecurringOperationId(Uuid.fromLongs(0, 11)), rule = RecurrenceRule(LocalDate(2026, 10, 10), null, PeriodUnit.DAY, 1, count = 1))
+
 private val dollarsFromDramCard = listOf(LocalDate(2026, 8, 10), LocalDate(2026, 9, 10), LocalDate(2026, 10, 10)).mapIndexed { index, date ->
     at(130L + index, date).copy(details = OperationDetails.Expense(card, 159_600, cafe, null, Money(399, USD), ConversionSource.BANK_CARD))
 }
@@ -110,6 +112,19 @@ private fun reportOf(operations: List<Operation>, rules: List<RecurringOperation
     AnalyticsBook.build(baseInput.copy(operations = operations, recurringOperations = rules, rates = rates)).recurring()
 
 class RecurringDetectorTest {
+
+    @Test
+    fun `WHEN the only matching rule is a one-time one EXPECT pattern without a rule`() {
+        // Prepare
+        val expected = Pair(false, null)
+
+        // Do
+        val pattern = reportOf(monthly, listOf(oneTimeRule)).patterns.single()
+        val actual = Pair(pattern.isRegular, pattern.ruleId)
+
+        // Check
+        assertEquals(expected, actual)
+    }
     @Test
     fun `WHEN three monthly payments EXPECT one monthly pattern`() {
         // Prepare

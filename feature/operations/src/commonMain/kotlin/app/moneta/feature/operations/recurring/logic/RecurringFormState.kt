@@ -144,7 +144,7 @@ internal data class RecurringFormState(
 
     fun withEndDate(date: LocalDate): RecurringFormState = copy(endDate = maxOf(date, startDate))
 
-    fun withCountChange(delta: Int): RecurringFormState = copy(count = (count + delta).coerceIn(1, MAX_COUNT))
+    fun withCountChange(delta: Int): RecurringFormState = copy(count = (count + delta).coerceIn(MIN_COUNT, MAX_COUNT))
 
     fun withComment(text: String): RecurringFormState = copy(comment = text)
 
@@ -230,6 +230,9 @@ internal data class RecurringFormState(
     companion object {
         const val MAX_STEP = 999
         const val MAX_COUNT = 999
+
+        /** One occurrence is a one-time rule (7.6), which waits in the feed and is not listed among the repeating ones. */
+        const val MIN_COUNT = 2
         const val LAST_DAY = 31
         const val DEFAULT_DAY_STEP = 30
         private const val DEFAULT_COUNT = 12

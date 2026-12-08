@@ -138,6 +138,15 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
             },
             onSkip = viewModel::skip,
             onRule = { navigator.navigateTo(RecurringFormRoute(recurringId = it.recurringOperationId.value.toString())) },
+            onEdit = {
+                navigator.navigateTo(
+                    OperationEditorRoute(
+                        recurringId = it.recurringOperationId.value.toString(),
+                        occurrenceDate = it.date.toString(),
+                        editPlanned = true,
+                    ),
+                )
+            },
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = SNACKBAR_BOTTOM)) {
             val colors = MonetaTheme.colors
@@ -170,6 +179,7 @@ private fun FeedScreen(
     onPost: (OccurrenceKey) -> Unit,
     onSkip: (OccurrenceKey) -> Unit,
     onRule: (OccurrenceKey) -> Unit,
+    onEdit: (OccurrenceKey) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -191,7 +201,7 @@ private fun FeedScreen(
             FeedUiState.Loading -> Unit
             is FeedUiState.Content -> {
                 FilterChips(state, onMonth, onAccount, onCategory, onTag)
-                FeedList(state, start, onOpen, onLoadMore, onDelete, onPost, onSkip, onRule)
+                FeedList(state, start, onOpen, onLoadMore, onDelete, onPost, onSkip, onRule, onEdit)
             }
         }
     }
@@ -253,6 +263,7 @@ private fun FeedList(
     onPost: (OccurrenceKey) -> Unit,
     onSkip: (OccurrenceKey) -> Unit,
     onRule: (OccurrenceKey) -> Unit,
+    onEdit: (OccurrenceKey) -> Unit,
 ) {
     if (state.isEmpty) {
         EmptyFeed(state.emptyTitle)
@@ -362,6 +373,7 @@ private fun FeedList(
                 onPost = { openedKey = null; onPost(opened.row.key) },
                 onSkip = { openedKey = null; onSkip(opened.row.key) },
                 onRule = { openedKey = null; onRule(opened.row.key) },
+                onEdit = { openedKey = null; onEdit(opened.row.key) },
             )
         }
     }
