@@ -42,6 +42,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
+import app.moneta.core.model.category.CategoryId
 import org.koin.dsl.koinApplication
 import java.util.Properties
 import kotlin.test.AfterTest
@@ -1013,5 +1014,40 @@ class BudgetServiceTest {
 
         // Check
         assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN envelopes go below zero in past and current months EXPECT the same figures as each budget month`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(november)
+        currentDay.value = LocalDate(2026, 12, 10)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        budget.setAllocations(listOf(AllocationChange(food, november, Money(10_000, AMD)), AllocationChange(food, december, Money(5_000, AMD))))
+        operations.create(OperationInput(LocalDate(2026, 11, 20), OperationDetails.Expense(card, 25_000, food, null), null, emptySet()))
+        operations.create(OperationInput(LocalDate(2026, 12, 5), OperationDetails.Expense(card, 7_000, food, null), null, emptySet()))
+        val expected = listOf(november, december).associateWith { month ->
+            ((service.observeMonth(month).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active)
+                .envelopes.filter { it.isOverspent }.associate { it.categoryId to it.available.total }
+        }
+
+        // Do
+        val actual = service.observeOverspent().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget is not configured EXPECT no overspent envelopes`() = runTest(dispatcher) {
+        // Prepare
+        val expected = emptyMap<YearMonth, Map<CategoryId, Money>>()
+
+        // Do
+        val actual = service.observeOverspent().first()
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

@@ -86,7 +86,7 @@ class PlannedOccurrenceUiTest {
     @Test
     fun `WHEN occurrence is overdue EXPECT badge since the date and actions`() {
         // Prepare
-        val expected = "с 28 ноября" to true
+        val expected = "ждёт с 28 ноя" to true
 
         // Do
         val row = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, november28), today, lookup)!!
@@ -104,6 +104,30 @@ class PlannedOccurrenceUiTest {
         // Do
         val row = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, today), today, lookup)!!
         val actual = row.badge to row.actionable
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence is overdue EXPECT row marked late`() {
+        // Prepare
+        val expected = true
+
+        // Do
+        val actual = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, november28), today, lookup)!!.overdue
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence is due today EXPECT row not marked late`() {
+        // Prepare
+        val expected = false
+
+        // Do
+        val actual = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, today), today, lookup)!!.overdue
 
         // Check
         assertEquals(expected, actual)
@@ -137,7 +161,7 @@ class PlannedOccurrenceUiTest {
     @Test
     fun `WHEN overdue occurrence is drawn in the account card EXPECT badge since the date`() {
         // Prepare
-        val expected = "с 28 ноября"
+        val expected = "ждёт с 28 ноя"
 
         // Do
         val actual = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, november28), today, lookup, forAccount = cardId)!!.badge

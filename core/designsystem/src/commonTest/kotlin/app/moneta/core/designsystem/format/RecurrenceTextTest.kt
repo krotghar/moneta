@@ -197,9 +197,9 @@ class RecurrenceTextTest {
     }
 
     @Test
-    fun `WHEN date is overdue EXPECT since date badge`() {
+    fun `WHEN date is overdue EXPECT waiting since badge`() {
         // Prepare
-        val expected = "с 28 ноября"
+        val expected = "ждёт с 28 ноя"
 
         // Do
         val actual = RecurrenceText.dueBadge(LocalDate(2026, 11, 28), today)
