@@ -1,6 +1,7 @@
 package app.moneta.core.designsystem.format
 
 import app.moneta.core.model.money.FixedDecimal
+import app.moneta.core.model.money.Money
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
@@ -111,7 +112,7 @@ fun ruPlural(n: Int, one: String, few: String, many: String): String {
     }
 }
 
-/** Exchange rate with [decimals] places, comma as separator, thousands by thin space (U+2009 + U+2060): `387,50`. */
+/** Exchange rate with [decimals] places, comma as separator, thousands by six-per-em space (U+2006 + U+2060): `387,50`. */
 fun formatRate(rate: FixedDecimal, decimals: Int = 2): String {
     require(decimals in 0..FixedDecimal.SCALE) { "decimals out of range: $decimals" }
     val dropped = pow10(FixedDecimal.SCALE - decimals)
@@ -128,3 +129,7 @@ private fun pow10(power: Int): Long {
     repeat(power) { result *= 10 }
     return result
 }
+
+/** «2 операции без категории · 3 500 ֏»: the line that leads to the spending to categorize (budget and feed, 8.6). */
+fun uncategorizedTitle(count: Int, total: Money): String =
+    "$count ${ruPlural(count, "операция", "операции", "операций")} без категории · ${formatAmount(total, AmountSign.None)}"

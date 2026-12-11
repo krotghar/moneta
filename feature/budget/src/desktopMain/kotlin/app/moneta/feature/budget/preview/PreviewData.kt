@@ -50,14 +50,17 @@ internal enum class PreviewScenario(val argument: String) {
     /** Free money is positive; two expected inflows, no verdict. */
     Plain("plain"),
 
-    /** Free money is −11 190 ֏; the expected incomes cover it. */
+    /** Free money is −11 190 ֏; the expected incomes are bigger than the minus, the budget still says nothing about covering it. */
     Covers("covers"),
 
-    /** Free money is −11 190 ֏; the expected income does not cover it. */
+    /** Free money is −11 190 ֏; a small income is expected. */
     Short("short"),
 
     /** Free money is −11 190 ֏; nothing is expected. */
     None("none"),
+
+    /** Free money is positive; «Кафе» and «Транспорт» are in minus: the «Перерасход» row lists both. */
+    Overspent("overspent"),
 
     /** The data of [Plain] without expected operations, but with recurring rules: the expected ones of December. */
     Recurring("recurring"),
@@ -270,6 +273,10 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
             income(payday, card, amd(850_000), salary, employer)
         }
         PreviewScenario.Short -> income(payday, card, amd(3_200), cashback)
+        PreviewScenario.Overspent -> {
+            expense(LocalDate(2026, 11, 27), card, amd(60_000), cafe, lavash)
+            expense(LocalDate(2026, 11, 27), cash, amd(40_000), transport, taxi)
+        }
         PreviewScenario.None, PreviewScenario.Tree, PreviewScenario.TreeShort, PreviewScenario.TreeNotice,
         PreviewScenario.TreeOwnMinus,
         -> Unit
@@ -291,7 +298,7 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
         }
     }
 
-    if (scenario != PreviewScenario.Plain && scenario != PreviewScenario.Recurring && !scenario.isTree) {
+    if (scenario != PreviewScenario.Plain && scenario != PreviewScenario.Recurring && scenario != PreviewScenario.Overspent && !scenario.isTree) {
         // Allocate more to «Отпуск» until the free money of November is −11 190 ֏, as on the canvas.
         val snapshot = koin.get<BudgetService>().observeMonth(PREVIEW_MONTH).first() as BudgetSnapshot.Ready
         val free = (snapshot.month as BudgetMonth.Active).free.total.amountMinor

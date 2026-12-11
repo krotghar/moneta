@@ -126,7 +126,7 @@ private fun ColumnScope.PaceDataWide(ui: PaceWidgetUi.Data, padH: androidx.compo
         Text(ui.leftLabel, style = widgetText(12, FontWeight.Medium, colors.onSurfaceVariant), maxLines = 1)
         Spacer(modifier = GlanceModifier.width(8.dp))
         Spacer(modifier = GlanceModifier.defaultWeight())
-        Text(ui.allocatedText, style = widgetText(12, FontWeight.Medium, colors.onSurfaceVariant), maxLines = 1)
+        Text(ui.budgetText, style = widgetText(12, FontWeight.Medium, colors.onSurfaceVariant), maxLines = 1)
     }
     Text(ui.leftAmount, style = widgetText(24, FontWeight.Bold, if (ui.isOver) WidgetStatusColors.error else colors.onSurface), maxLines = 1)
     Text(ui.perDayText, style = widgetText(12, FontWeight.Normal, colors.onSurfaceVariant), maxLines = 1)

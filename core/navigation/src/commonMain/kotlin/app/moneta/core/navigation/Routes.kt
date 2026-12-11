@@ -190,3 +190,7 @@ data object SettingsRoute : Route
 
 @Serializable
 data object SyncRoute : Route
+
+/** The spending without a category to sort out (8.6), opened from «Бюджет» and from the feed. */
+@Serializable
+data object UncategorizedRoute : Route

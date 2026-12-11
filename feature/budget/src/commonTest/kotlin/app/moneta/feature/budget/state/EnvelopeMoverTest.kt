@@ -13,7 +13,7 @@ import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
 private val december = YearMonth(2026, 12)
-private const val SEP = "\u2009\u2060"
+private const val SEP = "\u2006\u2060"
 
 private val home = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000051"))
 private val bills = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000052"))
@@ -74,6 +74,12 @@ private val cafeEnvelope = envelope(cafe, "Кафе", amd(-5_000))
 private val archivedEmpty = envelope(gym, "Абонемент", amd(0), archived = true)
 private val archivedWithMoney = envelope(books, "Книги", amd(700), archived = true)
 
+private val uncategorizedSpent = envelope(CategoryId.UNCATEGORIZED, "Без категории", amd(-2_000))
+    .copy(isUncategorized = true, allocated = figure(amd(0)))
+private val uncategorizedCarried = envelope(CategoryId.UNCATEGORIZED, "Без категории", amd(800))
+    .copy(isUncategorized = true, allocated = figure(amd(0)), carryover = figure(amd(800)))
+private val uncategorizedAllocated = envelope(CategoryId.UNCATEGORIZED, "Без категории", amd(500)).copy(isUncategorized = true)
+
 private val state = BudgetUiState.Ready(
     month = december,
     startMonth = december,
@@ -115,6 +121,45 @@ class EnvelopeMoverTest {
 
         // Do
         val actual = EnvelopeMover.ends(state)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN uncategorized has only spending EXPECT it is not an end`() {
+        // Prepare
+        val withUncategorized = state.copy(envelopes = state.envelopes + uncategorizedSpent)
+        val expected = false
+
+        // Do
+        val actual = EnvelopeMover.ends(withUncategorized).any { it.end == MoveEnd.Envelope(CategoryId.UNCATEGORIZED) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money was once allocated to uncategorized EXPECT it is an end so the money can be moved out`() {
+        // Prepare
+        val withUncategorized = state.copy(envelopes = state.envelopes + uncategorizedAllocated)
+        val expected = true
+
+        // Do
+        val actual = EnvelopeMover.ends(withUncategorized).any { it.end == MoveEnd.Envelope(CategoryId.UNCATEGORIZED) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money is carried over to uncategorized EXPECT it is an end so the money can be moved out`() {
+        // Prepare
+        val withUncategorized = state.copy(envelopes = state.envelopes + uncategorizedCarried)
+        val expected = true
+
+        // Do
+        val actual = EnvelopeMover.ends(withUncategorized).any { it.end == MoveEnd.Envelope(CategoryId.UNCATEGORIZED) }
 
         // Check
         assertEquals(expected, actual)

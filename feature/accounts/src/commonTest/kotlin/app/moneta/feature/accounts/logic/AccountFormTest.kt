@@ -176,12 +176,12 @@ class AccountFormTest {
     }
 
     @Test
-    fun `WHEN start balance has thin space with word joiner EXPECT balance parsed`() {
+    fun `WHEN start balance has six-per-em space with word joiner EXPECT balance parsed`() {
         // Prepare
         val expected = 124_015L
 
         // Do
-        val actual = (validForm.copy(startBalance = "1\u2009\u2060240,15").validate() as AccountFormResult.Valid).input.startBalanceMinor
+        val actual = (validForm.copy(startBalance = "1\u2006\u2060240,15").validate() as AccountFormResult.Valid).input.startBalanceMinor
 
         // Check
         assertEquals(expected, actual)
@@ -541,7 +541,7 @@ class AccountFormTest {
     @Test
     fun `WHEN loan data is enough EXPECT payment hint with the manual payment`() {
         // Prepare
-        val expected = "По этим данным построим график: платёж 64\u2009\u2060300\u00A0֏. Не совпадает с банком — поправьте платёж вручную."
+        val expected = "По этим данным построим график: платёж 64\u2006\u2060300\u00A0֏. Не совпадает с банком — поправьте платёж вручную."
 
         // Do
         val actual = loanForm.paymentHint(today)

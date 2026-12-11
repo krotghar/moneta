@@ -254,7 +254,7 @@ class ConversionTextTest {
     @Test
     fun `WHEN amount edited by hand and rate is known EXPECT manual line with reset`() {
         // Prepare
-        val expected = SourceLine("edit", "Правлено вручную", resetText = "вернуть 9 ⁠725 ֏")
+        val expected = SourceLine("edit", "Правлено вручную", resetText = "вернуть 9 ⁠725 ֏")
 
         // Do
         val actual = ConversionText.manualLine(dram)

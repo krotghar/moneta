@@ -4,7 +4,9 @@ import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.TagLabel
 import app.moneta.core.designsystem.component.iconName
+import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.mapping.categoryPath
 import app.moneta.core.designsystem.mapping.categoryVisualOf
@@ -30,7 +32,8 @@ import app.moneta.core.rates.Conversion
 import app.moneta.feature.operations.entry.logic.TransferRate
 import kotlinx.datetime.LocalDate
 
-internal data class FeedDay(val date: LocalDate, val header: String, val rows: List<FeedRow>)
+/** [total] — the spending of the day for the right of its header («−12 400 ֏»), `null` without spending. */
+internal data class FeedDay(val date: LocalDate, val header: String, val rows: List<FeedRow>, val total: String? = null)
 
 /** An operation dated after today: a row of the planned part of the feed; it opens the operation. */
 internal data class PlannedOperation(
@@ -59,6 +62,8 @@ internal data class FeedRow(
     val secondaryPrefix: String,
     val tags: List<TagLabel>,
     val reconciled: Boolean = false,
+    /** «конверт −3 200 ֏»: this is the latest expense of an envelope that went below zero in its month. */
+    val alert: String? = null,
 )
 
 /** Conversion by the rate of the operation date; `null` as a whole means that rates are not available. */
@@ -81,12 +86,22 @@ internal object FeedMapper {
         rates: FeedRates?,
         today: LocalDate,
         oneTimeRules: Set<RecurringOperationId>,
+        alerts: Map<OperationId, Money> = emptyMap(),
     ): List<FeedDay> {
         val context = Context.of(accounts, categories, payees, tags, mainCurrency, rates, oneTimeRules)
+        val sums = FeedSums(mainCurrency, rates)
         return operations
             .groupBy { it.date }
             .map { (date, dayOperations) ->
-                FeedDay(date, RuDates.dayHeader(date, today), dayOperations.map { row(it, context) })
+                FeedDay(
+                    date = date,
+                    header = RuDates.dayHeader(date, today),
+                    rows = dayOperations.map { operation ->
+                        val row = row(operation, context)
+                        alerts[operation.id]?.let { row.copy(alert = "конверт ${formatAmount(it, AmountSign.Auto)}") } ?: row
+                    },
+                    total = sums.dayTotal(dayOperations, context.accounts),
+                )
             }
     }
 

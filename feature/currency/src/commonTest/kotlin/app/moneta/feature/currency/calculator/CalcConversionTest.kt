@@ -115,7 +115,7 @@ class CalcConversionTest {
     @Test
     fun `WHEN formatting drams EXPECT grouped thousands and the sign after no-break space`() {
         // Prepare
-        val expected = "386\u2009\u2060250\u00A0֏"
+        val expected = "386\u2006\u2060250\u00A0֏"
 
         // Do
         val actual = formatRowAmount(long(386_250), 0, AMD)
@@ -152,7 +152,7 @@ class CalcConversionTest {
     fun `WHEN amount exceeds Long EXPECT all digits`() {
         // Prepare
         val huge = BigInteger.parseString("123456789012345678901234", 10)
-        val expected = "123\u2009\u2060456\u2009\u2060789\u2009\u2060012\u2009\u2060345\u2009\u2060678\u2009\u2060901\u2009\u2060234\u00A0֏"
+        val expected = "123\u2006\u2060456\u2006\u2060789\u2006\u2060012\u2006\u2060345\u2006\u2060678\u2006\u2060901\u2006\u2060234\u00A0֏"
 
         // Do
         val actual = formatRowAmount(huge, 0, AMD)
@@ -214,7 +214,7 @@ class CalcConversionTest {
     fun `WHEN number with fraction typed EXPECT grouped number as typed`() {
         // Prepare
         val expression = CalcExpression(listOf("1500,5"))
-        val expected = "1\u2009\u2060500,5"
+        val expected = "1\u2006\u2060500,5"
 
         // Do
         val actual = fieldValueText(expression, expression.evaluate())
@@ -305,7 +305,7 @@ class CalcConversionTest {
             listOf("1000000", "2000000", "3000000", "4000000"),
             listOf(CalcOperator.Plus, CalcOperator.Times, CalcOperator.Minus),
         )
-        val expected = "…3\u2009\u2060000\u2009\u2060000 − 4\u2009\u2060000\u2009\u2060000 ="
+        val expected = "…3\u2006\u2060000\u2006\u2060000 − 4\u2006\u2060000\u2006\u2060000 ="
 
         // Do
         val actual = expressionText(expression)

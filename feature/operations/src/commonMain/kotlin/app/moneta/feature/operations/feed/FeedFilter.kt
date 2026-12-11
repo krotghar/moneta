@@ -16,13 +16,20 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
-/** Filters of the feed, all optional; without a month the feed is all time, newest first. */
+/** Filters of the feed, all optional; without a month the feed is all time, newest first. [query] — the search ([FeedSearch]). */
 internal data class FeedFilter(
     val month: YearMonth? = null,
     val accountId: AccountId? = null,
     val categoryId: CategoryId? = null,
     val tagId: TagId? = null,
+    val query: String = "",
 ) {
+    /** A chip filter is chosen: «Сбросить» is offered. */
+    val hasChips: Boolean get() = month != null || accountId != null || categoryId != null || tagId != null
+
+    /** Something narrows the feed: the total line is shown. */
+    val isActive: Boolean get() = hasChips || query.isNotBlank()
+
     /**
      * The part of the filter the repository can apply. The category is not in it: the repository matches it
      * exactly, while the feed also shows the subcategories of the chosen one ([accepts]).
@@ -69,7 +76,8 @@ internal fun firstDays(operations: List<Operation>, limit: Int): List<Operation>
     return operations.takeWhile { it.date >= lastDate }
 }
 
-internal data class FilterItem<T : Any>(val value: T, val label: String, val indented: Boolean = false)
+/** [section] — the group heading of the choice list (the year of a month). */
+internal data class FilterItem<T : Any>(val value: T, val label: String, val indented: Boolean = false, val section: String? = null)
 
 /** Choices of the four filter menus. «Все …» (reset) is not in the lists: the screen adds it. */
 internal data class FeedMenus(
@@ -95,7 +103,7 @@ internal data class FeedMenus(
             val current = YearMonth(today.year, today.month)
             val first = earliestOperation?.let { YearMonth(it.year, it.month) }?.takeIf { it < current } ?: current
             val months = generateSequence(current) { if (it > first) it.minusMonth() else null }
-                .map { FilterItem(it, RuDates.monthName(it, today.year)) }
+                .map { FilterItem(it, RuDates.monthName(it, today.year), section = it.year.toString()) }
                 .toList()
             val categoryItems = categories
                 .filter { !it.isSystem && !it.archived }
@@ -117,5 +125,30 @@ internal data class FeedMenus(
                 tags = tags.filter { !it.archived }.sortedBy { it.name.lowercase() }.map { FilterItem(it.id, it.name) },
             )
         }
+    }
+}
+
+/** The choice list of a filter sheet. */
+internal object FilterChoices {
+    /** Longer lists get a search field. */
+    const val SEARCH_FROM = 8
+
+    /**
+     * Items whose label contains [text], case ignored; a matching subcategory brings its parent (the item before the
+     * indented run) so it stays readable. Blank [text] — all items.
+     */
+    fun <T : Any> matching(items: List<FilterItem<T>>, text: String): List<FilterItem<T>> {
+        val needle = text.trim().lowercase()
+        if (needle.isEmpty()) return items
+        val result = mutableListOf<FilterItem<T>>()
+        var parent: FilterItem<T>? = null
+        items.forEach { item ->
+            if (!item.indented) parent = item
+            if (!item.label.lowercase().contains(needle)) return@forEach
+            val root = parent
+            if (item.indented && root != null && result.lastOrNull { !it.indented } !== root) result += root
+            result += item
+        }
+        return result
     }
 }

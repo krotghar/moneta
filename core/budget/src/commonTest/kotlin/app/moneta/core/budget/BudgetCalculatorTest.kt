@@ -254,6 +254,23 @@ private val inverseUsdRateOctober1 = ExchangeRate(
     AMD, USD, FixedDecimal.parse("0.0025"), RateSource.CBA, meta,
 )
 
+private val septemberUncategorizedExpense = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000901")), LocalDate(2026, 9, 25),
+    OperationDetails.Expense(card, 4_000, null, null), null, emptySet(), null, null, null, meta,
+)
+private val novemberUncategorizedExpense = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000902")), LocalDate(2026, 11, 3),
+    OperationDetails.Expense(card, 6_000, null, null), null, emptySet(), null, null, null, meta,
+)
+private val novemberUncategorizedIncome = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000903")), LocalDate(2026, 11, 4),
+    OperationDetails.Income(card, 8_000, null, null), null, emptySet(), null, null, null, meta,
+)
+private val futureUncategorizedExpense = Operation(
+    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000904")), LocalDate(2026, 11, 28),
+    OperationDetails.Expense(card, 9_000, null, null), null, emptySet(), null, null, null, meta,
+)
+
 private val baseInput = BudgetInput(
     mainCurrency = AMD,
     startMonth = october,
@@ -780,6 +797,25 @@ class BudgetCalculatorTest {
         // Do
         val month = BudgetCalculator.calculate(input, october).month(october) as BudgetMonth.Active
         val actual = month.envelopes.first { it.categoryId == uncategorized }.activity
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spending without category is collected EXPECT lines from the start through today, newest first, without incomes`() {
+        // Prepare
+        val input = baseInput.copy(
+            operations = listOf(
+                septemberUncategorizedExpense, octoberUncategorizedExpense, octoberToDepositUncategorized,
+                novemberUncategorizedExpense, novemberUncategorizedIncome, futureUncategorizedExpense,
+            ),
+            today = LocalDate(2026, 11, 20),
+        )
+        val expected = listOf(novemberUncategorizedExpense.id, octoberUncategorizedExpense.id, octoberToDepositUncategorized.id)
+
+        // Do
+        val actual = BudgetCalculator.calculate(input, november).uncategorized().map { it.operationId }
 
         // Check
         assertEquals(expected, actual)

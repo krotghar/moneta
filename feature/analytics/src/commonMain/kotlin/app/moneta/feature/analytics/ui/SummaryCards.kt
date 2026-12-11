@@ -13,28 +13,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.moneta.core.analytics.AnalyticsPeriod
-import app.moneta.core.analytics.report.CalendarMonth
-import app.moneta.core.analytics.report.CapitalReport
 import app.moneta.core.analytics.report.CategoriesReport
 import app.moneta.core.analytics.report.CompareReport
-import app.moneta.core.analytics.report.IncomeExpenseReport
 import app.moneta.core.analytics.report.PaceReport
-import app.moneta.core.analytics.report.PlanFactReport
-import app.moneta.core.analytics.report.RecurringSummary
-import app.moneta.core.analytics.report.ReserveReport
-import app.moneta.core.analytics.report.TopReport
 import app.moneta.core.analytics.report.TrendDirection
 import app.moneta.core.analytics.report.TrendsReport
-import app.moneta.core.analytics.report.WeekdayReport
-import app.moneta.core.designsystem.chart.BarChart
-import app.moneta.core.designsystem.chart.BarGroup
-import app.moneta.core.designsystem.chart.CalendarMonthHeatmap
-import app.moneta.core.designsystem.chart.HeatDay
 import app.moneta.core.designsystem.chart.LineSeries
 import app.moneta.core.designsystem.chart.Sparkline
 import app.moneta.core.designsystem.chart.TrendBars
@@ -77,11 +64,6 @@ private fun LargeValue(text: String) {
         maxLines = 1,
         softWrap = false,
     )
-}
-
-@Composable
-private fun AmountText(text: String, style: TextStyle = MonetaTheme.amountTypography.small) {
-    Text(withCurrencyGlyphs(text), style = style, color = MonetaTheme.colors.onSurface, maxLines = 1, softWrap = false)
 }
 
 @Composable
@@ -165,17 +147,6 @@ internal fun TrendsCard(report: TrendsReport.Ready, refs: AnalyticsRefs, onClick
 }
 
 @Composable
-internal fun TrendsPlaceholderCard(report: TrendsReport.NotEnoughHistory) {
-    ReportCard("Тренды", onClick = null, placeholder = true, contentSpacing = 6.dp) {
-        SecondaryText(
-            "Появятся, когда наберётся ${report.required} полных месяцев истории — сейчас ${report.fullMonths}. " +
-                "Пока смотрите «Сравнение с обычным».",
-        )
-        OverviewProgress(report.fullMonths.toFloat() / report.required, Modifier.fillMaxWidth().padding(top = 4.dp))
-    }
-}
-
-@Composable
 internal fun CategoriesCard(report: CategoriesReport, refs: AnalyticsRefs, onClick: () -> Unit) {
     ReportCard("Расходы по категориям", onClick) {
         val rows = report.rows.filter { it.amount.amountMinor > 0 }
@@ -202,104 +173,6 @@ internal fun CategoriesCard(report: CategoriesReport, refs: AnalyticsRefs, onCli
 }
 
 @Composable
-internal fun IncomeExpenseCard(report: IncomeExpenseReport, period: AnalyticsPeriod, onClick: () -> Unit) {
-    val colors = MonetaTheme.colors
-    val extended = MonetaTheme.extendedColors
-    ReportCard("Доходы и расходы", onClick) {
-        val months = report.months.takeLast(SUMMARY_MONTHS)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Норма сбережений", style = MonetaTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                LargeValue(report.totals.savingsRate?.let(::savingsRateText) ?: "—")
-                val partial = report.clip.isPartial
-                val note = buildList {
-                    if (report.totals.savingsRate == null) add("доходов не было")
-                    if (partial) add("пока, ${period.noun().nominative} идёт")
-                    report.averageSavingsRate?.let { add("в среднем ${savingsRateText(it)}") }
-                }.joinToString(" · ")
-                if (note.isNotEmpty()) SecondaryText(note)
-            }
-            BarChart(
-                groups = months.map { month ->
-                    BarGroup(RuMonths.short(month.month), listOf(month.values.income.whole(), month.values.expense.whole()), month.isPartial)
-                },
-                colors = listOf(extended.chartIncome, extended.chartExpense),
-                contentDescription = "Доходы и расходы по месяцам",
-                modifier = Modifier.width(150.dp),
-                height = 64.dp,
-                compact = true,
-            )
-        }
-        val range = if (months.isNotEmpty()) RuMonths.range(months.first().month, months.last().month) else null
-        OverviewLegend(
-            listOf(LegendMark.Swatch(extended.chartIncome) to "доходы", LegendMark.Swatch(extended.chartExpense) to "расходы"),
-            trailing = range,
-        )
-    }
-}
-
-@Composable
-internal fun CapitalCard(report: CapitalReport, onClick: () -> Unit) {
-    val colors = MonetaTheme.colors
-    ReportCard("Капитал", onClick, contentSpacing = 4.dp) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                LargeValue(report.total.text())
-                SecondaryText("${report.changeSinceMonthStart.text(AmountSign.Explicit)} за месяц · все счета")
-            }
-            Sparkline(
-                listOf(LineSeries(report.points.map { it.total.whole() }, colors.primary, width = 2.dp)),
-                Modifier.width(120.dp).height(40.dp),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun PlanFactCard(report: PlanFactReport.Ready, period: AnalyticsPeriod, refs: AnalyticsRefs, onClick: () -> Unit) {
-    val colors = MonetaTheme.colors
-    ReportCard("Бюджет: план и факт", onClick) {
-        val last = report.totals.lastOrNull()
-        if (last != null) {
-            val isMonth = period is AnalyticsPeriod.Month
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                PlanFactLine(if (isMonth) "Распределено" else "Распределено на ${RuMonths.lowerNominative(last.month)}", last.allocated.text())
-                PlanFactLine(if (isMonth) "Потрачено" else "Потрачено в ${RuMonths.prepositional(last.month)}", last.spent.text())
-            }
-        }
-        val over = report.envelopes.filter { it.isStableOverspending }.sortedByDescending { it.overspentMonths }
-        if (over.isNotEmpty()) {
-            val names = namesWithRest(over.map { refs.categoryName(it.categoryId) }, shown = 2)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                MtIcon("error", size = 16.dp, tint = MonetaTheme.extendedColors.budgetOver)
-                Text(
-                    "${overspendingTitle(over.map { it.overspentMonths }, report.months.size)}: $names",
-                    style = MonetaTheme.typography.bodySmall,
-                    color = MonetaTheme.extendedColors.budgetOver,
-                )
-            }
-        } else {
-            Text("Без перерасхода", style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun PlanFactLine(label: String, amount: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MonetaTheme.typography.bodyMedium, color = MonetaTheme.colors.onSurface, modifier = Modifier.weight(1f))
-        AmountText(amount, MonetaTheme.amountTypography.small)
-    }
-}
-
-@Composable
-internal fun PlanFactNotStartedCard(onClick: () -> Unit) {
-    ReportCard("Бюджет: план и факт", onClick) {
-        SecondaryText("Бюджет ещё не начат — план и факт появятся с первого месяца бюджета")
-    }
-}
-
-@Composable
 internal fun CompareCard(report: CompareReport, period: AnalyticsPeriod, refs: AnalyticsRefs, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
     ReportCard("Сравнение с обычным", onClick) {
@@ -320,87 +193,3 @@ internal fun CompareCard(report: CompareReport, period: AnalyticsPeriod, refs: A
             }
     }
 }
-
-@Composable
-internal fun RecurringCard(summary: RecurringSummary, fullMonths: Int, onClick: () -> Unit) {
-    val (head, note) = recurringSummaryTexts(summary, fullMonths)
-    ReportCard("Подписки и повторяющиеся", onClick, contentSpacing = 4.dp) {
-        Text(head, style = MonetaTheme.typography.bodyMedium, color = MonetaTheme.colors.onSurface)
-        if (note.isNotEmpty()) SecondaryText(note)
-    }
-}
-
-@Composable
-internal fun TopCard(report: TopReport, refs: AnalyticsRefs, onClick: () -> Unit) {
-    val colors = MonetaTheme.colors
-    ReportCard("Крупнейшие операции", onClick, contentSpacing = 6.dp) {
-        if (report.rows.isEmpty()) {
-            SecondaryText("Расходов за период нет")
-            return@ReportCard
-        }
-        report.rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        refs.categoryPathName(row.flow.categoryId),
-                        style = MonetaTheme.typography.bodyMedium,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Text(
-                        "· ${RuMonths.shortDay(row.flow.date)}",
-                        style = MonetaTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                AmountText(row.flow.amount.text(), MonetaTheme.amountTypography.small)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun CalendarCard(calendar: CalendarMonth, weekdays: WeekdayReport, onClick: () -> Unit) {
-    val colors = MonetaTheme.colors
-    ReportCard("Календарь расходов", onClick) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            CalendarMonthHeatmap(
-                days = calendar.days.map { day ->
-                    HeatDay(day.date.day, day.level.toChart(), amountLabel = null, isFuture = day.isFuture)
-                },
-                leadingBlanks = calendar.month.firstDay.dayOfWeek.ordinal,
-                compact = true,
-            )
-            val max = weekdays.days.firstOrNull { it.isMax && it.average.amountMinor > 0 }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (max == null) {
-                    SecondaryText("Расходов не было")
-                } else {
-                    SecondaryText("Дороже всего")
-                    Text(
-                        weekdayDative(max.dayOfWeek),
-                        style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.onSurface,
-                    )
-                    SecondaryText("в среднем ${max.average.text()} за день")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ReserveCard(report: ReserveReport, onClick: () -> Unit) {
-    val (value, note) = reserveTexts(report.current)
-    ReportCard("Запас", onClick, contentSpacing = 4.dp) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            SecondaryText(note, Modifier.weight(1f))
-            LargeValue(value)
-        }
-    }
-}
-

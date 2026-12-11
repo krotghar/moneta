@@ -25,7 +25,7 @@ import kotlin.test.assertNull
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-private const val SEP = " ⁠"
+private const val SEP = " ⁠"
 private const val NB = " "
 
 private val planToday = LocalDate(2026, 12, 1)

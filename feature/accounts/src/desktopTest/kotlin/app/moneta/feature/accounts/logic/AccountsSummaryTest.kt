@@ -274,7 +274,7 @@ class AccountsSummaryTest {
     fun `WHEN account has a goal EXPECT strip with percent of the goal and amount without currency`() = runTest {
         // Prepare
         val withGoal = depositAmdOffBudget.copy(goal = AccountGoal(300_000, null))
-        val expected = GoalStripUi(0.67f, "67\u00A0% из 3\u2009\u2060000")
+        val expected = GoalStripUi(0.67f, "67\u00A0% из 3\u2006\u2060000")
 
         // Do
         val summary = AccountsSummaryBuilder.compute(listOf(withGoal), balances, AMD, converter.table(setOf(USD), today), today)

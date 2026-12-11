@@ -15,7 +15,7 @@ class ReportFormatTest {
     @Test
     fun `WHEN a sum has kopecks EXPECT whole drams with the sign`() {
         // Prepare
-        val expected = "28\u2009\u2060901\u00A0֏"
+        val expected = "28\u2006\u2060901\u00A0֏"
 
         // Do
         val actual = Money(2_890_050, amd).text()
@@ -27,7 +27,7 @@ class ReportFormatTest {
     @Test
     fun `WHEN a sum is negative EXPECT the minus kept`() {
         // Prepare
-        val expected = "\u22121\u2009\u2060200\u2009\u2060000\u00A0֏"
+        val expected = "\u22121\u2006\u2060200\u2006\u2060000\u00A0֏"
 
         // Do
         val actual = Money(-120_000_000, amd).text()
@@ -39,7 +39,7 @@ class ReportFormatTest {
     @Test
     fun `WHEN a number is asked EXPECT no currency`() {
         // Prepare
-        val expected = "+8\u2009\u2060700"
+        val expected = "+8\u2006\u2060700"
 
         // Do
         val actual = Money(870_000, amd).number(AmountSign.Explicit)
@@ -123,7 +123,7 @@ class ReportFormatTest {
     @Test
     fun `WHEN the sum grew EXPECT an upward change with the percent`() {
         // Prepare
-        val expected: DeltaValue = DeltaValue.Change("+7\u2009\u2060300\u00A0֏ (+34\u00A0%)", up = true)
+        val expected: DeltaValue = DeltaValue.Change("+7\u2006\u2060300\u00A0֏ (+34\u00A0%)", up = true)
 
         // Do
         val actual = Delta(Money(2_160_000, amd), Money(2_890_000, amd), Money(730_000, amd), 0.338, isNew = false).toDeltaValue(withCurrency = true, withPercent = true)
