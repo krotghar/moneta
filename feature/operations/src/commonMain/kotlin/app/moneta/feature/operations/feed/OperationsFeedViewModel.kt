@@ -35,6 +35,10 @@ import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.Tag
 import app.moneta.core.model.tag.TagId
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.designsystem.component.AmountKind
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.model.money.Money
 import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.operations.deletion.OperationDeletion
@@ -56,6 +60,8 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.time.Clock
 
+internal data class FoundLine(val title: String, val amounts: String?)
+
 internal data class FeedChips(val month: String, val account: String, val category: String, val tag: String)
 
 internal sealed interface FeedUiState {
@@ -69,6 +75,8 @@ internal sealed interface FeedUiState {
         val timeline: FeedTimeline,
         val isEmpty: Boolean,
         val emptyTitle: String,
+        /** «Найдено N» and «−X ֏ · +Y ֏» while a filter or the search is on; `null` otherwise. */
+        val found: FoundLine? = null,
         /** All time shows the operations page by page; `true` while older days are left to load. */
         val hasMore: Boolean = false,
     ) : FeedUiState
@@ -95,6 +103,7 @@ internal class OperationsFeedViewModel(
     planner: RecurringPlanner,
     private val deletion: OperationDeletion,
     private val recurring: RecurringOperationRepository,
+    budget: BudgetService,
 ) : ViewModel() {
     /** The filter and the page limit change together: a new filter starts from the first page. */
     private data class Query(val filter: FeedFilter, val limit: Int)
@@ -111,15 +120,19 @@ internal class OperationsFeedViewModel(
         Reference(accountList, categoryList, payeeList, tagList, budgetSettings.mainCurrency)
     }.flatMapLatest { ref -> withRates(ref) }
 
+    private val overspent = budget.observeOverspent()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyMap())
+
     val state: StateFlow<FeedUiState> = query.map { it.filter }.distinctUntilChanged().flatMapLatest { current ->
         combine(
             observeFilteredAndAll(current.toOperationFilter()),
             reference,
             planner.observeFeed(),
             query,
-        ) { (filtered, allOperations), ref, view, latest ->
+            overspent,
+        ) { (filtered, allOperations), ref, view, latest, below ->
             // Until flatMapLatest switches, the previous filter may still see the reset limit of the next one.
-            if (latest.filter != current) null else content(current, filtered, allOperations, ref, view, latest.limit)
+            if (latest.filter != current) null else content(current, filtered, allOperations, ref, view, latest.limit, below)
         }.filterNotNull()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), FeedUiState.Loading)
 
@@ -164,6 +177,15 @@ internal class OperationsFeedViewModel(
 
     fun setTag(tagId: TagId?) = setFilter { it.copy(tagId = tagId) }
 
+    /** The search text; the screen sends it after a short pause in typing. */
+    fun setQuery(text: String) = setFilter { it.copy(query = text) }
+
+    /** «Сбросить»: the chip filters go, the search stays. */
+    fun resetChips() = setFilter { FeedFilter(query = it.query) }
+
+    /** «Сбросить фильтры» of an empty result: everything goes. */
+    fun resetAll() = setFilter { FeedFilter() }
+
     /** Shows the next page of older days; the screen calls it when the end of the list comes into view. */
     fun loadMore() = query.update { it.copy(limit = it.limit + PAGE_SIZE) }
 
@@ -207,12 +229,18 @@ internal class OperationsFeedViewModel(
         ref: Reference,
         view: PlannedView,
         shownLimit: Int,
+        overspent: Map<YearMonth, Map<CategoryId, Money>>,
     ): FeedUiState.Content {
         val today = view.today
         val categoryIds = current.categoryIds(ref.categories)
-        val (future, matching) = filtered.filter { current.accepts(it, categoryIds) }.partition { it.date > today }
+        val search = FeedSearch.of(current.query)
+        val names = FeedSearch.Names.of(ref.accounts, ref.categories, ref.payees, ref.tags)
+        val (future, matching) = filtered
+            .filter { current.accepts(it, categoryIds) && search.matches(it, names) }
+            .partition { it.date > today }
         val shown = if (current.month == null) firstDays(matching, shownLimit) else matching
         val oneTimeRules = view.rules.filter { it.isOneTime }.mapTo(mutableSetOf()) { it.id }
+        val sums = FeedSums(ref.mainCurrency, ref.rates)
         val days = FeedMapper.map(
             operations = shown,
             accounts = ref.accounts,
@@ -223,21 +251,31 @@ internal class OperationsFeedViewModel(
             rates = ref.rates,
             today = today,
             oneTimeRules = oneTimeRules,
+            alerts = EnvelopeAlerts.of(allOperations, names.accounts, overspent, today),
         )
         val lookup = PlannedLookup.of(ref.accounts, ref.categories, ref.payees)
+        // The search looks for what happened: nothing planned is shown while it is on.
         val recurringItems = view.expected
-            .filter { current.accepts(it, categoryIds, today) }
+            .filter { search.isEmpty && current.accepts(it, categoryIds, today) }
             .mapNotNull { occurrence ->
                 val row = PlannedOccurrenceUi.row(occurrence, today, lookup) ?: return@mapNotNull null
                 val sheet = PlannedOccurrenceUi.sheet(occurrence, lookup) ?: return@mapNotNull null
                 FeedItem.Recurring(row, sheet)
             }
+        val awaitingSpending = recurringItems
+            .filter { it.row.actionable && it.row.amountKind == AmountKind.Expense }
+            .map { MoneyFlow(it.row.amount, it.row.date, income = false) }
         val timeline = FeedTimelineBuilder.build(
             days = days,
-            future = FeedMapper.planned(future, ref.accounts, ref.categories, ref.payees, ref.tags, today, oneTimeRules),
+            future = if (search.isEmpty) {
+                FeedMapper.planned(future, ref.accounts, ref.categories, ref.payees, ref.tags, today, oneTimeRules)
+            } else {
+                emptyList()
+            },
             recurring = recurringItems,
             today = today,
             horizon = RecurringPlan.feedHorizon(today),
+            awaitingTotal = sums.total(awaitingSpending)?.let { sums.text(it, AmountSign.Minus) },
         )
         val menus = FeedMenus.build(
             earliestOperation = allOperations.minOfOrNull { it.date },
@@ -260,11 +298,13 @@ internal class OperationsFeedViewModel(
             timeline = timeline,
             isEmpty = timeline.items.isEmpty(),
             emptyTitle = when {
+                !search.isEmpty -> "Ничего не нашлось"
                 monthLabel != null -> "Операций за ${monthLabel.replaceFirstChar { it.lowercase() }} нет"
                 current.accountId != null || current.categoryId != null || current.tagId != null -> "Операций по этим фильтрам нет"
                 else -> "Операций пока нет"
             },
             hasMore = shown.size < matching.size,
+            found = if (current.isActive) FoundLine("Найдено ${matching.size}", sums.filterTotal(matching, names.accounts)) else null,
         )
     }
 

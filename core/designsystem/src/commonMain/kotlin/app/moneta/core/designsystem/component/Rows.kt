@@ -60,6 +60,7 @@ data class TagLabel(val name: String, val color: TagColor)
  * [dense] — 56 high with 4 dp padding, for the rows of a breakdown.
  * [subtitleIcon] — a small icon before the subtitle (`undo` for a refund, `event_repeat` for a posted recurring).
  * [reconciled] — a `check_circle` after the subtitle: the operation is reconciled with a bank statement.
+ * [alert] — a small `budgetOver` line under the amount («конверт −3 200 ֏»).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -78,6 +79,7 @@ fun OperationRow(
     onLongClick: (() -> Unit)? = null,
     dense: Boolean = false,
     reconciled: Boolean = false,
+    alert: String? = null,
     todo: String? = null,
 ) {
     Row(
@@ -124,6 +126,13 @@ fun OperationRow(
                     color = MonetaTheme.colors.onSurfaceVariant,
                 )
             }
+            if (alert != null) {
+                AmountText(
+                    text = alert,
+                    style = MonetaTheme.amountTypography.small.copy(lineHeight = 16.sp),
+                    color = MonetaTheme.extendedColors.budgetOver,
+                )
+            }
         }
     }
 }
@@ -144,7 +153,7 @@ private fun TodoBadge(text: String) {
  * Not yet posted operation: dashed `planned` frame, dashed avatar, badge «по плану · дата», amount in `planned`,
  * actions «Пропустить» and «Провести», each when given. Without [onClick] the row is not clickable. Until posted it does not touch balances or envelopes.
  * [secondaryAmount] — the grey `≈` line under the amount (in the main currency); [dense] — smaller vertical padding
- * (the envelope sheet).
+ * (the envelope sheet); [badgeLate] — the badge of an overdue occurrence, on `errorContainer`.
  */
 @Composable
 fun PlannedOperationRow(
@@ -162,6 +171,7 @@ fun PlannedOperationRow(
     postLabel: String = "Провести",
     secondaryAmount: Money? = null,
     dense: Boolean = false,
+    badgeLate: Boolean = false,
 ) {
     val planned = MonetaTheme.extendedColors.planned
     val verticalPadding = if (dense) Spacing.space1 / 2 else Spacing.space2
@@ -182,7 +192,7 @@ fun PlannedOperationRow(
             Column(Modifier.weight(1f)) {
                 RowTitle(title)
                 RowSubtitle {
-                    PlannedBadge(badge)
+                    PlannedBadge(badge, late = badgeLate)
                     SubtitleText(subtitle)
                 }
             }

@@ -11,8 +11,8 @@ import kotlinx.datetime.plus
 internal sealed interface FeedItem {
     val key: String
 
-    /** The header of a day. */
-    data class Header(val date: LocalDate, val title: String) : FeedItem {
+    /** The header of a day; [total] — its spending on the right. */
+    data class Header(val date: LocalDate, val title: String, val total: String? = null) : FeedItem {
         override val key: String get() = "day-$date"
     }
 
@@ -21,7 +21,15 @@ internal sealed interface FeedItem {
         override val key: String get() = "anchor"
     }
 
-    /** An awaited occurrence of a recurring rule; the actions are on the row when `row.actionable`. */
+    /**
+     * «Ждут «Провести» · 2» above «Сегодня»: the awaited occurrences (`row.actionable`) follow it as compact rows,
+     * the overdue ones first. [total] — their spending in the main currency.
+     */
+    data class Awaiting(val title: String, val total: String?) : FeedItem {
+        override val key: String get() = "awaiting"
+    }
+
+    /** An occurrence of a recurring rule; an awaited one (`row.actionable`) lies in the [Awaiting] block. */
     data class Recurring(val row: PlannedRowUi, val sheet: PlannedSheetUi) : FeedItem {
         override val key: String get() = "occurrence-${row.key.recurringOperationId.value}-${row.key.date}"
     }
@@ -41,15 +49,16 @@ internal sealed interface FeedItem {
 internal data class FeedTimeline(val items: List<FeedItem>, val anchorIndex: Int)
 
 /**
- * The feed as one time line: planned days above «Сегодня» (the farthest first), then «Завтра», then «Сегодня»
- * with the awaited occurrences first, then the past days. Pure: filtering is done by the caller.
+ * The feed as one time line: planned days above «Сегодня» (the farthest first), then «Завтра», then the block of
+ * the awaited occurrences (overdue from the oldest, then today's), then «Сегодня» and the past days. Pure: filtering
+ * is done by the caller.
  */
 internal object FeedTimelineBuilder {
 
     /**
      * [days] — days with operations up to [today], newest first. [future] — operations dated after today.
      * [recurring] — awaited occurrences (overdue ones included), by date. [horizon] — the day up to which the
-     * occurrences were planned.
+     * occurrences were planned. [awaitingTotal] — the spending of the awaited ones for the block header.
      */
     fun build(
         days: List<FeedDay>,
@@ -57,6 +66,7 @@ internal object FeedTimelineBuilder {
         recurring: List<FeedItem.Recurring>,
         today: LocalDate,
         horizon: LocalDate,
+        awaitingTotal: String? = null,
     ): FeedTimeline {
         val tomorrow = today.plus(DatePeriod(days = 1))
         val items = mutableListOf<FeedItem>()
@@ -76,16 +86,12 @@ internal object FeedTimelineBuilder {
         if (tomorrow in plannedDates) addPlannedDay(items, tomorrow, today, recurring, future)
 
         val due = recurring.filter { it.row.date <= today }
-        val todayRows = days.firstOrNull { it.date == today }?.rows.orEmpty()
-        if (due.isNotEmpty() || todayRows.isNotEmpty()) {
-            items += FeedItem.Header(today, RuDates.dayHeader(today, today))
-            // The ones awaited today first, then the overdue ones from the oldest, then the operations of the day.
-            items += due.filter { it.row.date == today }
-            items += due.filter { it.row.date < today }.sortedBy { it.row.date }
-            items += todayRows.map(FeedItem::Operation)
+        if (due.isNotEmpty()) {
+            items += FeedItem.Awaiting("Ждут «Провести» · ${due.size}", awaitingTotal)
+            items += due.sortedBy { it.row.date }
         }
-        days.filter { it.date < today }.forEach { day ->
-            items += FeedItem.Header(day.date, day.header)
+        days.filter { it.date <= today }.forEach { day ->
+            items += FeedItem.Header(day.date, day.header, day.total)
             items += day.rows.map(FeedItem::Operation)
         }
         return FeedTimeline(items, anchorIndex)

@@ -373,6 +373,7 @@ private fun CardContent(
                                 onSkip = if (row.actionable) ({ onSkip(row.key) }) else null,
                                 onPost = if (row.actionable) ({ onPost(row.key) }) else null,
                                 amountKind = row.amountKind,
+                                badgeLate = row.overdue,
                             )
                         }
                     }

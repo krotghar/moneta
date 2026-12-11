@@ -57,10 +57,10 @@ object RecurrenceText {
         PeriodUnit.YEAR -> if (rule.step == 1) "ежегодно" else "раз в ${rule.step} г."
     }
 
-    /** The badge of a row that waits for «Провести»: `сегодня`, `с 28 ноября`; a future date is `28 ноября`. */
+    /** The badge of a row that waits for «Провести»: `сегодня`, `ждёт с 28 ноя` (as in «Регулярные»); a future date is `28 ноября`. */
     fun dueBadge(date: LocalDate, today: LocalDate): String = when {
         date == today -> "сегодня"
-        date < today -> "с ${RuDates.dayMonth(date)}"
+        date < today -> "ждёт с ${RuDates.dayMonthShort(date, today)}"
         else -> RuDates.dayMonth(date)
     }
 

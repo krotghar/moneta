@@ -2,6 +2,10 @@ package app.moneta.feature.operations.feed
 
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.PlannerExpectedRecurring
+import app.moneta.core.model.budget.AllocationChange
+import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.designsystem.format.AmountSign
@@ -103,7 +107,21 @@ class OperationsFeedViewModelTest {
         application.close()
     }
 
-    private fun viewModel(day: Flow<LocalDate> = flowOf(LocalDate(2026, 11, 30))) = OperationsFeedViewModel(
+    private fun viewModel(day: Flow<LocalDate> = flowOf(LocalDate(2026, 11, 30))): OperationsFeedViewModel {
+        val planner = RecurringPlanner(koin.get(), TodaySource { day })
+        val budget = BudgetService(
+            settings = koin.get(),
+            accounts = accounts,
+            categories = categories,
+            operations = operations,
+            budget = koin.get(),
+            rates = koin.get(),
+            expectedRecurring = PlannerExpectedRecurring(planner, accounts),
+            recurringPlanner = planner,
+            today = TodaySource { day },
+            computeDispatcher = dispatcher,
+        )
+        return OperationsFeedViewModel(
         operations = operations,
         accounts = accounts,
         categories = categories,
@@ -113,10 +131,12 @@ class OperationsFeedViewModelTest {
         exchangeRates = koin.get(),
         rateConverter = koin.get(),
         clock = clock,
-        planner = RecurringPlanner(koin.get(), TodaySource { day }),
+        planner = planner,
         deletion = deletion,
         recurring = recurringRules,
+        budget = budget,
     )
+    }
 
     private val FeedUiState.Content.operationRows: List<FeedRow>
         get() = timeline.items.filterIsInstance<FeedItem.Operation>().map { it.row }
@@ -242,6 +262,31 @@ class OperationsFeedViewModelTest {
         // Do
         advanceUntilIdle()
         val actual = (viewModel.state.value as FeedUiState.Content).awaiting.map { it.row.key to it.row.actionable }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense and income await posting EXPECT block total of the expense only`() = runTest(dispatcher) {
+        // Prepare
+        koin.get<SettingsRepository>().setMainCurrency(dram)
+        val card = accounts.create(cardInput)
+        monthlyRule(card, amountMinor = 8_000)
+        recurringRules.create(
+            RecurringOperationInput(
+                OperationDetails.Income(card, 50_000, null, null),
+                null,
+                RecurrenceRule(november30, november30, PeriodUnit.MONTH, 1),
+            ),
+        )
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = formatAmount(Money(8_000, dram), AmountSign.Minus)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).timeline.items.filterIsInstance<FeedItem.Awaiting>().single().total
 
         // Check
         assertEquals(expected, actual)
@@ -697,6 +742,111 @@ class OperationsFeedViewModelTest {
         viewModel.skip(OccurrenceKey(rule, november30))
         advanceUntilIdle()
         val actual = events.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN search text is in a comment EXPECT only that operation and the found line`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), "Кофе у дома", emptySet()))
+        operations.create(OperationInput(october31, OperationDetails.Expense(card, 2_000, null, null), "Такси", emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf(1_000L) to FoundLine("Найдено 1", formatAmount(Money(1_000, dram), AmountSign.Minus))
+
+        // Do
+        viewModel.setQuery("кофе")
+        advanceUntilIdle()
+        val state = viewModel.state.value as FeedUiState.Content
+        val actual = state.operationRows.map { it.amount.amountMinor } to state.found
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN searching EXPECT no planned rows`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), "Кофе", emptySet()))
+        recurringRules.create(
+            RecurringOperationInput(
+                OperationDetails.Expense(card, 5_000, null, null),
+                "Кофе",
+                RecurrenceRule(november30, null, PeriodUnit.MONTH, 1),
+            ),
+        )
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = emptyList<FeedItem.Recurring>()
+
+        // Do
+        viewModel.setQuery("кофе")
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).awaiting
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN chips are reset EXPECT the search kept and the account filter gone`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        viewModel.setAccount(card)
+        viewModel.setQuery("кофе")
+        advanceUntilIdle()
+        val expected = FeedFilter(query = "кофе")
+
+        // Do
+        viewModel.resetChips()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).filter
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing is filtered EXPECT no found line`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected: FoundLine? = null
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).found
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spending takes an envelope below zero EXPECT the envelope line on its latest expense`() = runTest(dispatcher) {
+        // Prepare
+        val settings = koin.get<SettingsRepository>()
+        settings.setMainCurrency(dram)
+        settings.setBudgetStartMonth(YearMonth(2026, 11))
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        koin.get<BudgetRepository>().setAllocations(listOf(AllocationChange(food, YearMonth(2026, 11), Money(1_500, dram))))
+        operations.create(OperationInput(LocalDate(2026, 11, 10), OperationDetails.Expense(card, 1_000, food, null), null, emptySet()))
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 2_000, food, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf(2_000L to "конверт " + formatAmount(Money(-1_500, dram), AmountSign.Auto), 1_000L to null)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor to it.alert }
 
         // Check
         assertEquals(expected, actual)
