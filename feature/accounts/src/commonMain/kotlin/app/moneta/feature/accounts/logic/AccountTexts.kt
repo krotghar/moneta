@@ -115,9 +115,14 @@ internal fun t13Note(account: Account, main: CurrencyCode): String? {
 /** `30 ноября 2025`: a date with the year, for a form field. */
 internal fun fullDate(date: LocalDate): String = "${date.day} ${monthsGenitive[date.month.ordinal]} ${date.year}"
 
-internal fun budgetFlagHint(inBudget: Boolean): String =
-    if (inBudget) "Деньги счёта — в «Свободных» и конвертах" else "Счёт вне бюджета, только учёт баланса"
+/** Under the «Учитывать в бюджете» switch of the form: what the flag means in either position. */
+internal fun budgetFormHint(inBudget: Boolean): String = if (inBudget) {
+    "Траты — из конвертов, доходы и начальный остаток — в «Свободные»"
+} else {
+    "Только учёт баланса. Перевод сюда с бюджетного счёта — расход бюджета"
+}
 
+/** The sheet of the «вне бюджета» / «в бюджете» badge of the account card. */
 internal fun budgetFlagInfo(inBudget: Boolean): String = if (inBudget) {
     "Доходы на этот счёт попадут в «Свободно для распределения», расходы с него — в конверты категорий."
 } else {
@@ -126,3 +131,28 @@ internal fun budgetFlagInfo(inBudget: Boolean): String = if (inBudget) {
 
 /** `≈ 480 560 ֏ по курсу на сегодня`: the balance of a foreign currency account in the main currency. */
 internal fun approxToday(converted: Money): String = "≈ ${formatAmount(converted, AmountSign.Auto, wholeUnits = true)} по курсу на сегодня"
+
+/** `в конвертах 820 000 ֏ · свободно 133 558 ֏` under the budget money of the accounts screen. */
+internal fun equationLine(equation: BudgetEquation): String =
+    "в конвертах ${formatAmount(equation.inEnvelopes, AmountSign.Auto, wholeUnits = true)} · " +
+        "свободно ${formatAmount(equation.free, AmountSign.Auto, wholeUnits = true)}"
+
+/** `Расходится на +2 150 ֏ — почему?`: the budget accounts minus envelopes and «Свободно». */
+internal fun gapLine(gap: Money): String = "Расходится на ${formatAmount(gap, AmountSign.Explicit, wholeUnits = true)} — почему?"
+
+internal val GAP_EXPLANATION = listOf(
+    "Здесь деньги валютных счетов пересчитаны по курсу на сегодня, а бюджет считает каждую операцию по курсу на её дату. " +
+        "Курс меняется — и разница растёт или тает сама. Распределять её не нужно.",
+    "Без валютных счетов разницы быть не должно — сообщите о ней через «Ещё» → «Сообщить о проблеме».",
+)
+
+/**
+ * The quiet line at the end of the accounts list: everything with deposits, loans and debts. `null` when it equals the
+ * budget money — there is nothing off budget.
+ */
+internal fun capitalLine(summary: AccountsSummary): String? {
+    val debts = summary.debts?.takeUnless { it.allSettled }
+    if (summary.offBudget.items.isEmpty() && debts == null) return null
+    val what = if (debts != null) "Всего со вкладами, кредитами и долгами" else "Всего со вкладами и кредитами"
+    return "$what — ${formatAmount(summary.capital, AmountSign.Auto)}"
+}

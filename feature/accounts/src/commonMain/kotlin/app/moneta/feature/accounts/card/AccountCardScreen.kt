@@ -1,6 +1,8 @@
 package app.moneta.feature.accounts.card
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -27,7 +30,6 @@ import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.navigation.RecurringFormRoute
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +63,7 @@ import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountType
 import app.moneta.core.navigation.LoanScheduleRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.RecurringRoute
@@ -70,10 +73,8 @@ import app.moneta.core.model.account.hasBankStatement
 import app.moneta.feature.accounts.editor.AccountFormContent
 import app.moneta.feature.accounts.logic.AccountErrors
 import app.moneta.feature.accounts.logic.approxToday
-import app.moneta.feature.accounts.logic.budgetFlagHint
 import app.moneta.feature.accounts.logic.budgetFlagInfo
 import app.moneta.feature.accounts.ui.HeaderIconButton
-import app.moneta.feature.accounts.ui.InfoPlate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import org.koin.compose.viewmodel.koinViewModel
@@ -84,12 +85,13 @@ private const val LOAD_AHEAD_ITEMS = 20
 
 @OptIn(ExperimentalMaterial3Api::class)
 /**
- * Card of an account (`AccountEditorRoute(id)`): balance, goal, interest of a deposit or the schedule of a loan, budget
- * flag, operations history, editing.
+ * Card of an account (`AccountEditorRoute(id)`): balance with the budget badge, goal, one line of deposit interest or
+ * of the next loan payment, operations history, editing.
  *
- * The FAB is a stack: «Изменить» and, above it, «⋮» with [cardFabItems]. While the list is empty there is no «⋮»; a
- * new action is one more `add(FabMenuItem(text, icon) { … })` in it. The menu closes on «back» through a
- * `NavigationBackHandler`, the snackbar sits at 96 dp, and at 144 dp when «⋮» is there.
+ * The FAB is a stack: «Операция» (an expense from this account) and, above it, «⋮» with [cardFabItems]: «Перевод»
+ * (into a deposit or a loan, out of the rest),
+ * «Сверить с выпиской» for a card or a bank account, «Изменить счёт». The menu closes on «back» through a
+ * `NavigationBackHandler`, the snackbar sits at 144 dp above the «⋮».
  */
 @Composable
 fun AccountCardScreen(navigator: Navigator, accountId: String) {
@@ -110,11 +112,18 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
     }
     var openedKey by remember { mutableStateOf<String?>(null) }
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
-    val hasBankStatement = (state as? AccountCardUiState.Content)?.account?.type?.hasBankStatement() == true
-    val cardFabItems = buildList<FabMenuItem> {
+    val accountType = (state as? AccountCardUiState.Content)?.account?.type
+    val hasBankStatement = accountType?.hasBankStatement() == true
+    var budgetSheetVisible by rememberSaveable { mutableStateOf(false) }
+    val cardFabItems = buildList {
+        add(FabMenuItem("Перевод", "swap_horiz") {
+            menuExpanded = false
+            navigator.navigateTo(transferRoute(accountId, accountType))
+        })
         if (hasBankStatement) {
             add(FabMenuItem("Сверить с выпиской", "compare_arrows") { menuExpanded = false; navigator.navigateTo(ReconcileRoute(accountId)) })
         }
+        add(FabMenuItem("Изменить счёт", "edit") { menuExpanded = false; viewModel.startEdit() })
     }
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
@@ -148,7 +157,7 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                 CardContent(
                     state = current,
                     onBack = navigator::navigateBack,
-                    onFlag = viewModel::requestBudgetFlag,
+                    onBudgetBadge = { budgetSheetVisible = true },
                     onLoadMore = viewModel::loadMore,
                     onOpenOperation = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
                     onOpenOccurrence = { openedKey = it },
@@ -192,28 +201,29 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                     }
                 }
                 MtFabStack(
-                    mainText = "Изменить",
-                    mainIcon = "edit",
-                    onMain = viewModel::startEdit,
+                    mainText = "Операция",
+                    mainIcon = "add",
+                    onMain = { menuExpanded = false; navigator.navigateTo(OperationEditorRoute(prefillAccountId = accountId, prefillKind = "EXPENSE")) },
                     items = cardFabItems,
                     expanded = menuExpanded,
                     onExpandedChange = { menuExpanded = it },
                 )
-                current.confirmBudgetChange?.let {
-                    AlertDialog(
-                        onDismissRequest = viewModel::dismissBudgetChange,
-                        title = { Text("Пересчитать бюджет?") },
-                        text = { Text("У счёта есть операции — бюджет прошлых месяцев пересчитается.") },
-                        confirmButton = { MtButton("Изменить", viewModel::confirmBudgetChange, variant = ButtonVariant.Text) },
-                        dismissButton = { MtButton("Отмена", viewModel::dismissBudgetChange, variant = ButtonVariant.Text) },
-                    )
+                if (budgetSheetVisible) {
+                    BudgetFlagSheet(current.account.inBudget, current.t13Note, onDismiss = { budgetSheetVisible = false })
                 }
             }
         }
-        // 96 above the screen bottom like the FAB stack of the canvas; above the «⋮» too when it is there.
-        val editing = (state as? AccountCardUiState.Content)?.editing == true
-        val withMenu = cardFabItems.isNotEmpty() || editing
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (withMenu) 144.dp else 96.dp))
+        (state as? AccountCardUiState.Content)?.confirmBudgetChange?.let {
+            AlertDialog(
+                onDismissRequest = viewModel::dismissBudgetChange,
+                title = { Text("Пересчитать бюджет?") },
+                text = { Text("У счёта есть операции — бюджет прошлых месяцев пересчитается.") },
+                confirmButton = { MtButton("Изменить", viewModel::confirmBudgetChange, variant = ButtonVariant.Text) },
+                dismissButton = { MtButton("Отмена", viewModel::dismissBudgetChange, variant = ButtonVariant.Text) },
+            )
+        }
+        // Above the FAB stack with its «⋮», like the canvas; the form has a stack too.
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 144.dp))
     }
 }
 
@@ -236,7 +246,7 @@ private fun NotFoundContent(onBack: () -> Unit) {
 private fun CardContent(
     state: AccountCardUiState.Content,
     onBack: () -> Unit,
-    onFlag: (Boolean) -> Unit,
+    onBudgetBadge: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenOperation: (app.moneta.core.model.operation.OperationId) -> Unit,
     onOpenOccurrence: (String) -> Unit,
@@ -286,7 +296,15 @@ private fun CardContent(
                                 color = colors.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (!account.inBudget) BudgetLabel("вне бюджета")
+                            Box(
+                                Modifier
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clip(MtShapes.sm)
+                                    .clickable(role = Role.Button, onClickLabel = "Что это значит", onClick = onBudgetBadge),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BudgetLabel(if (account.inBudget) "в бюджете" else OFF_BUDGET_BADGE)
+                            }
                         }
                         val progress = loan?.progress
                         if (progress != null) {
@@ -317,17 +335,6 @@ private fun CardContent(
                         }
                         is CardPlan.Loan -> LoanBlocks(plan, onCreateRule, onOpenRules, onOpenSchedule)
                         null -> Unit
-                    }
-                    Card(verticalGap = Spacing.space3) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.space3)) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Учитывать в бюджете", style = MonetaTheme.typography.titleMedium, color = colors.onSurface)
-                                Text(budgetFlagHint(account.inBudget), style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                            }
-                            Switch(checked = account.inBudget, onCheckedChange = onFlag)
-                        }
-                        InfoPlate(budgetFlagInfo(account.inBudget))
-                        state.t13Note?.let { InfoPlate(it) }
                     }
                 }
             }
@@ -381,7 +388,7 @@ private fun CardContent(
             if (state.operations.isEmpty() && planned == null) {
                 item {
                     Text(
-                        "Операций по счёту пока нет",
+                        "Операций по счёту пока нет — добавьте первую кнопкой «Операция»",
                         style = MonetaTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                         modifier = Modifier.padding(Spacing.space4),
@@ -405,6 +412,41 @@ private fun CardContent(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BudgetFlagSheet(inBudget: Boolean, t13Note: String?, onDismiss: () -> Unit) {
+    val colors = MonetaTheme.colors
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surfaceContainerLow,
+        scrimColor = colors.scrim,
+        shape = MtShapes.sheet,
+    ) {
+        DialogSystemBars()
+        Column(
+            Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space6),
+            verticalArrangement = Arrangement.spacedBy(Spacing.space3),
+        ) {
+            Text(if (inBudget) "Счёт в бюджете" else "Счёт вне бюджета", style = MonetaTheme.typography.titleMedium, color = colors.onSurface)
+            Text(budgetFlagInfo(inBudget), style = MonetaTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            t13Note?.let { Text(withCurrencyGlyphs(it), style = MonetaTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+            Text(BUDGET_FLAG_WHERE, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+/** Money goes into a deposit or a loan (a top-up, a payment) and out of the other accounts. */
+internal fun transferRoute(accountId: String, type: AccountType?): OperationEditorRoute =
+    if (type == AccountType.DEPOSIT || type == AccountType.LOAN) {
+        OperationEditorRoute(prefillKind = "TRANSFER", prefillToAccountId = accountId)
+    } else {
+        OperationEditorRoute(prefillKind = "TRANSFER", prefillAccountId = accountId)
+    }
+
+private const val OFF_BUDGET_BADGE = "вне бюджета"
+private const val BUDGET_FLAG_WHERE = "Поменять — «⋮» → «Изменить счёт» → «Учитывать в бюджете»."
 
 @Composable
 private fun Card(verticalGap: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {

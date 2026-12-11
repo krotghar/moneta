@@ -1,13 +1,17 @@
 package app.moneta.feature.accounts.logic
 
+import app.moneta.core.budget.BreakdownLine
+import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.designsystem.component.iconName
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatRate
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.account.plan.progress
 import app.moneta.core.model.debt.DebtPerson
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.rate.ExchangeRate
 import app.moneta.core.model.rate.RateSource
@@ -15,6 +19,7 @@ import app.moneta.core.rates.Conversion
 import app.moneta.core.rates.RateTable
 import kotlinx.datetime.LocalDate
 import kotlin.math.abs
+import kotlin.math.pow
 
 /** The goal bar under an account row: [fraction] is 0..1, [caption] is `67 % из 3 000 000`. */
 data class GoalStripUi(val fraction: Float, val caption: String)
@@ -29,6 +34,8 @@ data class AccountItem(
     val converted: Money?,
     val offBudgetLabel: Boolean,
     val goal: GoalStripUi? = null,
+    /** A loan: its minus is owed by design, so the balance is not painted as overspending. */
+    val neutralBalance: Boolean = false,
 )
 
 data class AccountGroup(val total: Money, val items: List<AccountItem>)
@@ -56,13 +63,42 @@ data class AccountsSummary(
     val ratesCaption: String?,
     /** `null` while there are no debt operations. */
     val debts: DebtsGroup? = null,
-)
+    /** How the money of the budget accounts splits between envelopes and «Свободно»; `null` while the budget is not started. */
+    val budget: BudgetEquation? = null,
+) {
+    /** Everything in the main currency: budget and off-budget accounts plus the net of debts. */
+    val capital: Money get() = debts?.let { total + it.net } ?: total
+}
+
+/**
+ * «Budget accounts = in envelopes + free» of the current month. [inEnvelopes] is the available money of every envelope
+ * plus what is already allocated to later months, [free] is the shown «Свободно». [gap] is what the balance of the
+ * budget accounts (at today's rates) differs from their sum, `null` when it is less than a whole unit: the budget counts
+ * foreign operations at their own dates' rates, so a currency account drifts by revaluation.
+ */
+data class BudgetEquation(val inEnvelopes: Money, val free: Money, val gap: Money?)
+
+internal object BudgetEquationBuilder {
+
+    fun compute(month: BudgetMonth.Active, budgetAccounts: Money): BudgetEquation? {
+        if (month.mainCurrency != budgetAccounts.currency) return null
+        val main = month.mainCurrency
+        val available = month.envelopes.sumOf { it.available.total.amountMinor }
+        val later = month.free.lines.filterIsInstance<BreakdownLine.FutureAllocationsLine>().sumOf { -it.amount.amountMinor }
+        val inEnvelopes = Money(available + later, main)
+        val free = month.free.total
+        val gap = budgetAccounts - inEnvelopes - free
+        val unit = 10.0.pow(CurrencyMinorUnits.of(main)).toLong()
+        return BudgetEquation(inEnvelopes, free, gap.takeIf { abs(it.amountMinor) >= unit })
+    }
+}
 
 internal object AccountsSummaryBuilder {
 
     /**
-     * Totals of the accounts screen in [main]. Archived accounts go to `hidden` and stay out of every total;
-     * an account without a rate stays out of the totals and its currency lands in `missingRates`.
+     * Totals of the accounts screen in [main]. Archived accounts go to `hidden` and stay out of every total, but an
+     * archived budget account still holds budget money, so it counts in the budget equation; an account without a rate
+     * stays out of the totals, its currency lands in `missingRates`, and a budget one leaves the equation without a gap.
      */
     fun compute(
         accounts: List<Account>,
@@ -71,6 +107,7 @@ internal object AccountsSummaryBuilder {
         rates: RateTable,
         today: LocalDate,
         debts: List<DebtPerson> = emptyList(),
+        budgetMonth: BudgetMonth.Active? = null,
     ): AccountsSummary {
         val usedRates = linkedMapOf<CurrencyCode, ExchangeRate>()
         val missing = linkedSetOf<CurrencyCode>()
@@ -79,6 +116,8 @@ internal object AccountsSummaryBuilder {
         val hidden = mutableListOf<AccountItem>()
         var inBudgetTotal = Money.zero(main)
         var offBudgetTotal = Money.zero(main)
+        var budgetMoney = Money.zero(main)
+        var budgetMoneyKnown = true
 
         for (account in accounts) {
             val balance = balances[account.id] ?: account.startBalance
@@ -105,7 +144,11 @@ internal object AccountsSummaryBuilder {
                 goal = account.goal?.let {
                     GoalStripUi(progress(balance.amountMinor, it).percent / 100f, goalStripCaption(balance.amountMinor, it, account.currency))
                 },
+                neutralBalance = account.type == AccountType.LOAN,
             )
+            if (account.inBudget) {
+                if (inMain != null) budgetMoney += inMain else budgetMoneyKnown = false
+            }
             when {
                 account.archived -> hidden += item
                 account.inBudget -> {
@@ -127,6 +170,9 @@ internal object AccountsSummaryBuilder {
             missingRates = missing,
             ratesCaption = ratesCaption(usedRates.values.sortedBy { it.base.value }, today),
             debts = debtsGroup,
+            budget = budgetMonth?.let { month ->
+                BudgetEquationBuilder.compute(month, budgetMoney)?.let { if (budgetMoneyKnown) it else it.copy(gap = null) }
+            },
         )
     }
 

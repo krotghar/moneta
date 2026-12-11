@@ -81,7 +81,7 @@ class AccountEditorViewModelTest {
     }
 
     @Test
-    fun `WHEN main currency is not chosen EXPECT blank form of a budget card in AMD`() = runTest(dispatcher) {
+    fun `WHEN main currency is not chosen EXPECT blank card form in AMD with budget flag by type`() = runTest(dispatcher) {
         // Prepare
         val viewModel = viewModel()
         backgroundScope.launch { viewModel.state.collect {} }
@@ -92,7 +92,7 @@ class AccountEditorViewModelTest {
                 currency = "AMD",
                 startBalance = "",
                 startDate = yerevanToday,
-                inBudget = true,
+                inBudget = null,
                 archived = false,
                 loanTerms = null,
             ),

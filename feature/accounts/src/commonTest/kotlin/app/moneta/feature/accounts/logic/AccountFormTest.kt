@@ -671,4 +671,64 @@ class AccountFormTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN new account is a card EXPECT in budget`() {
+        // Prepare
+        val form = AccountForm.blank(AMD, today)
+
+        // Do
+        val actual = form.budgetOn()
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN new account is a deposit EXPECT off budget`() {
+        // Prepare
+        val form = AccountForm.blank(AMD, today).copy(type = AccountType.DEPOSIT)
+
+        // Do
+        val actual = form.budgetOn()
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN new account is a loan EXPECT off budget`() {
+        // Prepare
+        val form = AccountForm.blank(AMD, today).copy(type = AccountType.LOAN)
+
+        // Do
+        val actual = form.budgetOn()
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN deposit switched into budget and type changed to loan EXPECT manual choice kept`() {
+        // Prepare
+        val form = AccountForm.blank(AMD, today).copy(type = AccountType.DEPOSIT, inBudget = true)
+
+        // Do
+        val actual = form.copy(type = AccountType.LOAN).budgetOn()
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN new deposit validated without touching the switch EXPECT input off budget`() {
+        // Prepare
+        val form = AccountForm.blank(AMD, today).copy(name = "Вклад", type = AccountType.DEPOSIT, startBalance = "1000")
+
+        // Do
+        val actual = (form.validate() as AccountFormResult.Valid).input.inBudget
+
+        // Check
+        assertEquals(false, actual)
+    }
 }

@@ -14,9 +14,9 @@ internal sealed interface EntryTarget {
 
     /**
      * A new operation that starts on [kind], as if picked in the kind switch (the app shortcuts); [accountId]
-     * preselects the account (the «Счёт» widget).
+     * preselects the account (the «Счёт» widget), [toAccountId] the receiving account of a transfer.
      */
-    data class NewOfKind(val kind: EntryKind, val accountId: AccountId? = null) : EntryTarget
+    data class NewOfKind(val kind: EntryKind, val accountId: AccountId? = null, val toAccountId: AccountId? = null) : EntryTarget
 
     /** Editing, and deleting, an existing operation. */
     data class Edit(val id: OperationId) : EntryTarget

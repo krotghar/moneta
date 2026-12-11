@@ -288,6 +288,26 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `WHEN new transfer opened with a receiving account EXPECT transfer from the default account to it`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        val viewModel = EntryViewModel(EntryTarget.NewOfKind(EntryKind.Transfer, toAccountId = cash), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher, defaultAccount = FixedDefaultAccount(card))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(OperationDetails.Transfer(card, 500_000, cash, 500_000, null))
+
+        // Do
+        listOf(5, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().map { it.details }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN new expense opened on a chosen account EXPECT that account and the expense kind selected`() = runTest(dispatcher) {
         // Prepare
         accounts.create(cardInput)
