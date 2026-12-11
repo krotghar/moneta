@@ -14,6 +14,9 @@ import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationId
 import app.moneta.feature.accounts.logic.GoalStripUi
 import app.moneta.feature.accounts.logic.plainAmount
 import kotlinx.datetime.LocalDate
@@ -28,6 +31,10 @@ private val savings = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000011
 private val tripId = SavingsGoalId(Uuid.parse("00000000-0000-0000-0000-000000000021"))
 private val repairId = SavingsGoalId(Uuid.parse("00000000-0000-0000-0000-000000000022"))
 private val today = LocalDate(2026, 12, 11)
+private val card = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000012"))
+private val withdrawalId = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000201"))
+private val withdrawal = Operation(withdrawalId, LocalDate(2026, 12, 2), OperationDetails.Transfer(savings, 120_000_000, card, 120_000_000, null), null, emptySet(), null, null, null, meta)
+private val tripOut = GoalMove(GoalMoveId(Uuid.parse("00000000-0000-0000-0000-000000000103")), tripId, LocalDate(2026, 12, 2), null, withdrawalId, meta)
 private val trip = SavingsGoal(tripId, savings, "Отпуск", 150_000_000, LocalDate(2027, 6, 1), 0, null, meta)
 private val repair = SavingsGoal(repairId, savings, "Ремонт", 300_000_000, null, 1, null, meta)
 private val tripIn = GoalMove(GoalMoveId(Uuid.parse("00000000-0000-0000-0000-000000000101")), tripId, LocalDate(2026, 11, 1), 90_000_000, null, meta)
@@ -186,6 +193,22 @@ class GoalsLogicTest {
             GoalForm("Отпуск", "0").validate(AMD),
             GoalForm(" Отпуск ", "1\u2006\u2060500\u2006000").validate(AMD),
         )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN goal paid more than it held EXPECT history shows only what left the goal`() {
+        // Prepare
+        val ledger = GoalLedger.of(savings, 80_000_000, listOf(trip), listOf(tripIn, tripOut), mapOf(withdrawalId to withdrawal), today, 100_000)
+        val expected = listOf(
+            GoalHistoryRowUi("2 декабря", "Перевод", formatAmount(Money(-90_000_000, AMD), AmountSign.Explicit)),
+            GoalHistoryRowUi("1 ноября", "Положено", formatAmount(Money(90_000_000, AMD), AmountSign.Explicit)),
+        )
+
+        // Do
+        val actual = GoalTexts.history(listOf(tripIn, tripOut), mapOf(withdrawalId to withdrawal), ledger.goals.single(), AMD)
 
         // Check
         assertEquals(expected, actual)

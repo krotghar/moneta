@@ -104,26 +104,33 @@ internal object GoalTexts {
 
     /**
      * The history of a goal, newest first. A hand move is «Положено» or «Взято»; a move linked to an operation shows
-     * the operation's kind and its effect on the account. A deleted operation is left out: it counts nothing.
+     * the operation's kind and what it did to the goal: a withdrawal counts only what the goal held then, the rest came
+     * from the unassigned money (as in [GoalLedger.savedOf]). A deleted operation is left out: it counts nothing.
      */
     fun history(
         moves: List<GoalMove>,
         operations: Map<OperationId, Operation>,
         state: GoalState,
         currency: CurrencyCode,
-    ): List<GoalHistoryRowUi> = moves
-        .filter { it.goalId == state.goal.id }
-        .sortedWith(compareByDescending<GoalMove> { it.date }.thenByDescending { it.meta.createdAt })
-        .mapNotNull { move ->
+    ): List<GoalHistoryRowUi> {
+        var saved = 0L
+        val rows = mutableListOf<GoalHistoryRowUi>()
+        moves.filter { it.goalId == state.goal.id }.sortedWith(compareBy({ it.date }, { it.meta.createdAt })).forEach { move ->
             val own = move.amountMinor
-            val (title, amount) = if (own != null) {
-                (if (own >= 0) "Положено" else "Взято") to own
-            } else {
-                val operation = operations[move.operationId] ?: return@mapNotNull null
-                kindText(operation.details) to GoalLedger.effectOn(operation.details, state.goal.accountId)
+            val operation = move.operationId?.let { operations[it] }
+            val (title, amount) = when {
+                own != null -> (if (own >= 0) "Положено" else "Взято") to own
+                operation == null -> return@forEach
+                else -> {
+                    val effect = GoalLedger.effectOn(operation.details, state.goal.accountId)
+                    kindText(operation.details) to if (effect < 0) -GoalLedger.split(saved, -effect).first else effect
+                }
             }
-            GoalHistoryRowUi(RuDates.dayMonth(move.date), title, formatAmount(Money(amount, currency), AmountSign.Explicit))
+            saved += amount
+            rows += GoalHistoryRowUi(RuDates.dayMonth(move.date), title, formatAmount(Money(amount, currency), AmountSign.Explicit))
         }
+        return rows.asReversed()
+    }
 
     private fun kindText(details: OperationDetails): String = when (details) {
         is OperationDetails.Expense -> "Расход"

@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -48,11 +49,11 @@ internal data class AccountGoalsUi(
 /** The goals block of the account card and its sheets: a goal, its form, «Разложить» and «Переложить». */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class AccountGoalsViewModel(
-    accountId: AccountId,
+    private val accountId: AccountId,
     accounts: AccountRepository,
     operations: OperationRepository,
     private val goals: SavingsGoalRepository,
-    today: TodaySource,
+    private val today: TodaySource,
 ) : ViewModel(), GoalsActions {
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val accountFlow = accounts.observeAccount(accountId)
@@ -87,7 +88,7 @@ internal class AccountGoalsViewModel(
     /** Texts for a snackbar: rejected writes. */
     val messages: Flow<String> = messageChannel.receiveAsFlow()
 
-    override fun create(input: SavingsGoalInput) = write { goals.create(state.value?.account?.id ?: return@write, input) }
+    override fun create(input: SavingsGoalInput) = write { goals.create(accountId, input) }
 
     override fun update(id: SavingsGoalId, input: SavingsGoalInput) = write { goals.update(id, input) }
 
@@ -98,8 +99,7 @@ internal class AccountGoalsViewModel(
     /** «Разложить» / «Переложить»: the moves of [GoalSplit.moves], dated today. */
     override fun move(amounts: Map<SavingsGoalId, Long>) {
         if (amounts.isEmpty()) return
-        val day = state.value?.today ?: return
-        write { goals.move(day, amounts) }
+        write { goals.move(today.observeToday().first(), amounts) }
     }
 
     private fun write(action: suspend () -> Unit) {
