@@ -83,7 +83,8 @@ sealed interface AccountCardUiState {
 
 private data class CardLocal(
     val limit: Int = HISTORY_PAGE_SIZE,
-    val confirm: Boolean? = null,
+    /** The edited form whose budget flag waits for the P7 confirmation. */
+    val confirm: AccountForm? = null,
     val editing: Boolean = false,
     val depositExpanded: Boolean = false,
 )
@@ -99,7 +100,7 @@ private data class CardBase(
 
 private data class CardData(val base: CardBase, val view: PlannedView, val payees: List<Payee>, val rules: List<RecurringOperation>)
 
-/** Account card: balance, the «Учитывать в бюджете» flag with the P7 confirmation, operations history, editing. */
+/** Account card: balance, operations history, editing (the «Учитывать в бюджете» flag with the P7 confirmation is in the form). */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountCardViewModel(
     private val accountId: AccountId,
@@ -181,7 +182,7 @@ class AccountCardViewModel(
             ),
             hasMore = shown.size < past.size,
             t13Note = t13Note(account, main),
-            confirmBudgetChange = ui.confirm,
+            confirmBudgetChange = ui.confirm?.budgetOn(),
             editing = ui.editing,
             form = AccountForm.of(account),
             today = today,
@@ -245,46 +246,40 @@ class AccountCardViewModel(
     /** Shows the next page of the history. */
     fun loadMore() = local.update { it.copy(limit = it.limit + HISTORY_PAGE_SIZE) }
 
-    /** The switch: an account with operations asks for confirmation first, because past months are recounted. */
-    fun requestBudgetFlag(on: Boolean) {
-        viewModelScope.launch {
-            val account = accounts.observeAccount(accountId).first() ?: return@launch
-            if (account.inBudget == on) return@launch
-            val hasOperations = operations.observeOperations(operationFilter).first().isNotEmpty()
-            if (hasOperations) {
-                local.update { it.copy(confirm = on) }
-            } else {
-                write { accounts.update(accountId, account.toInput(inBudget = on)) }
-            }
-        }
-    }
-
+    /** «Изменить» in the P7 dialog: saves the waiting form with its budget flag. */
     fun confirmBudgetChange() {
-        val on = local.value.confirm ?: return
+        val form = local.value.confirm ?: return
         local.update { it.copy(confirm = null) }
-        viewModelScope.launch {
-            val account = accounts.observeAccount(accountId).first() ?: return@launch
-            write { accounts.update(accountId, account.toInput(inBudget = on)) }
-        }
+        save(form, confirmed = true)
     }
 
     fun dismissBudgetChange() = local.update { it.copy(confirm = null) }
 
-    /** «Весь график до …» / «Свернуть» of the interest table of a deposit. */
+    /** The collapsed interest line of a deposit / «Свернуть» under its table. */
     fun toggleSchedule() = local.update { it.copy(depositExpanded = !it.depositExpanded) }
 
     fun startEdit() = local.update { it.copy(editing = true) }
 
     fun cancelEdit() = local.update { it.copy(editing = false) }
 
-    /** Saves the edited fields; the budget flag and archive state are not taken from the form (P7 goes through the switch). */
-    fun save(form: AccountForm) {
+    /**
+     * Saves the edited fields; the archive state is not taken from the form. A changed budget flag of an account with
+     * operations asks for the P7 confirmation first: past months are recounted.
+     */
+    fun save(form: AccountForm) = save(form, confirmed = false)
+
+    private fun save(form: AccountForm, confirmed: Boolean) {
         if (busy) return
         when (val result = form.validate()) {
             is AccountFormResult.Invalid -> messageChannel.trySend(result.errors.first().text)
             is AccountFormResult.Valid -> exclusively {
                 val account = accounts.observeAccount(accountId).first() ?: return@exclusively
-                val input = result.input.copy(inBudget = account.inBudget, archived = account.archived)
+                val flagChanged = result.input.inBudget != account.inBudget
+                if (flagChanged && !confirmed && operations.observeOperations(operationFilter).first().isNotEmpty()) {
+                    local.update { it.copy(confirm = form) }
+                    return@exclusively
+                }
+                val input = result.input.copy(archived = account.archived)
                 val (bank, paymentSystem) = form.rateSettings()
                 val failure = write {
                     accounts.update(accountId, input)

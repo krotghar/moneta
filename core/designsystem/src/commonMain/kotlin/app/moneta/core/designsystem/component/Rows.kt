@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -256,6 +257,7 @@ fun ListHeader(
  * Account row: type icon, name, «тип · валюта», balance in the account currency and, for a foreign currency,
  * `≈` in the main one. A negative balance is `error` with `−`. [budgetLabel] — «вне бюджета» before the subtitle.
  * [goal] — a second line under the title and the amount, from the second column ([AccountGoalStrip]).
+ * [neutralBalance] — the balance in `onSurface` even below zero: a loan is owed by design, not overspent.
  */
 @Composable
 fun AccountRow(
@@ -268,13 +270,14 @@ fun AccountRow(
     convertedBalance: Money? = null,
     budgetLabel: String? = null,
     goal: (@Composable () -> Unit)? = null,
+    neutralBalance: Boolean = false,
 ) {
     val colors = MonetaTheme.colors
     Column(
         modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = Spacing.space4, vertical = Spacing.space2),
         verticalArrangement = Arrangement.spacedBy(Spacing.space2, Alignment.CenterVertically),
     ) {
@@ -295,7 +298,7 @@ fun AccountRow(
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
-                Amount(balance, AmountKind.Balance)
+                Amount(balance, AmountKind.Balance, color = if (neutralBalance) colors.onSurface else Color.Unspecified)
                 if (convertedBalance != null) SecondaryAmount(convertedBalance)
             }
         }

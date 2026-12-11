@@ -61,6 +61,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import org.jetbrains.skia.EncodedImageFormat
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.PlannerExpectedRecurring
 import org.koin.compose.KoinIsolatedContext
 import org.koin.core.Koin
 import org.koin.core.KoinApplication
@@ -199,6 +201,13 @@ private fun previewKoin(today: LocalDate): KoinApplication {
     val fixed = module {
         single<TodaySource> { TodaySource { flowOf(today) } }
         single<Clock> { steppingClock }
+        single {
+            BudgetService(
+                settings = get(), accounts = get(), categories = get(), operations = get(), budget = get(), rates = get(),
+                expectedRecurring = PlannerExpectedRecurring(get(), get()), recurringPlanner = get(), today = get(),
+                computeDispatcher = Dispatchers.Default,
+            )
+        }
     }
     return koinApplication { modules(databaseModule(platform), ratesModule, accountsModule, fixed) }
 }

@@ -6,19 +6,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.ButtonVariant
@@ -94,66 +92,78 @@ internal fun LinkRow(text: String, trailingIcon: String, leadingIcon: String? = 
     }
 }
 
+/**
+ * Interest of a deposit: collapsed — one line with the next accrual, so the history stays on the first screen; the
+ * line opens the table (all accruals up to the end when the term is known).
+ */
 @Composable
 internal fun DepositBlock(plan: CardPlan.Deposit, onToggle: () -> Unit) {
     val colors = MonetaTheme.colors
+    val first = plan.accruals.firstOrNull() ?: return
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-        if (plan.accruals.isNotEmpty()) {
-            SectionHeader("Проценты по расчёту", icon = "percent")
-            Row(Modifier.fillMaxWidth()) {
-                listOf("дата", "проценты", "станет").forEachIndexed { index, label ->
-                    Text(
-                        label,
-                        style = MonetaTheme.typography.labelMedium,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                        textAlign = if (index == 0) TextAlign.Start else TextAlign.End,
-                    )
-                }
-            }
-            plan.accruals.forEachIndexed { index, row ->
-                val color = if (index == 0) colors.onSurface else colors.onSurfaceVariant
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                    Text(row.date, style = MonetaTheme.typography.bodyMedium, color = color, modifier = Modifier.weight(1f))
-                    Text(
-                        withCurrencyGlyphs(row.interest),
-                        style = MonetaTheme.amountTypography.small,
-                        color = color,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    Text(
-                        withCurrencyGlyphs(row.balanceAfter),
-                        style = MonetaTheme.amountTypography.small,
-                        color = color,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
+        if (!plan.expanded) {
+            SummaryRow(
+                icon = "percent",
+                text = "Проценты ${first.date} ${first.interest}",
+                trailingIcon = "expand_more",
+                onClickLabel = "Показать расчёт процентов",
+                onClick = onToggle,
+            )
             Text(DEPOSIT_NOTE, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            if (plan.canExpand) {
-                LinkRow(
-                    text = if (plan.expanded) "Свернуть" else "Весь график ${plan.endLabel.orEmpty()}",
-                    trailingIcon = if (plan.expanded) "expand_less" else "chevron_right",
-                    onClick = onToggle,
+            return@Column
+        }
+        SectionHeader("Проценты по расчёту", icon = "percent")
+        Row(Modifier.fillMaxWidth()) {
+            listOf("дата", "проценты", "станет").forEachIndexed { index, label ->
+                Text(
+                    label,
+                    style = MonetaTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                    textAlign = if (index == 0) TextAlign.Start else TextAlign.End,
                 )
             }
         }
+        plan.accruals.forEachIndexed { index, row ->
+            val color = if (index == 0) colors.onSurface else colors.onSurfaceVariant
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                Text(row.date, style = MonetaTheme.typography.bodyMedium, color = color, modifier = Modifier.weight(1f))
+                Text(
+                    withCurrencyGlyphs(row.interest),
+                    style = MonetaTheme.amountTypography.small,
+                    color = color,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    withCurrencyGlyphs(row.balanceAfter),
+                    style = MonetaTheme.amountTypography.small,
+                    color = color,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        Text(DEPOSIT_NOTE, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        LinkRow(text = "Свернуть", trailingIcon = "expand_less", onClick = onToggle)
     }
 }
 
+/**
+ * A loan: the payment rule (or the offer to create one) and one line with the next payment that opens the full
+ * schedule; the schedule table itself lives on its own screen.
+ */
 @Composable
 internal fun LoanBlocks(plan: CardPlan.Loan, onCreateRule: () -> Unit, onOpenRules: () -> Unit, onOpenSchedule: () -> Unit) {
     val colors = MonetaTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.space3)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
         val rule = plan.rule
         if (rule == null) {
-            if (plan.hasNext) Row(
+            if (plan.next != null) Row(
                 Modifier
                     .fillMaxWidth()
                     .dashedBorder(1.5.dp, MonetaTheme.extendedColors.planned, MtShapes.md)
@@ -168,76 +178,39 @@ internal fun LoanBlocks(plan: CardPlan.Loan, onCreateRule: () -> Unit, onOpenRul
         } else {
             LinkRow(text = rule.text, trailingIcon = "chevron_right", leadingIcon = "event_repeat", onClick = onOpenRules)
         }
-        SectionHeader("График платежей")
-        if (plan.rows.isEmpty()) {
-            plan.note?.let { Text(it, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
-        } else {
-            LoanTable(plan.rows)
+        val next = plan.next
+        when {
+            next != null -> SummaryRow(
+                icon = "calendar_month",
+                text = "Следующий платёж ${next.date} · ${next.payment}",
+                trailingIcon = "chevron_right",
+                onClickLabel = "Открыть график",
+                onClick = if (plan.schedule) onOpenSchedule else null,
+            )
+            plan.schedule -> LinkRow(FULL_SCHEDULE_LINK, "chevron_right", leadingIcon = "calendar_month", onClick = onOpenSchedule)
+            else -> plan.note?.let { Text(it, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
         }
-        if (plan.schedule) LinkRow(FULL_SCHEDULE_LINK, "chevron_right", leadingIcon = "screen_rotation", onClick = onOpenSchedule)
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.Top) {
-            MtIcon("info", size = 18.dp, tint = colors.onSurfaceVariant)
-            Text(LOAN_NOTE, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        }
+        if (plan.schedule) Text(LOAN_NOTE, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
 }
 
+/** One line of a collapsed block: icon, text with tabular digits, and an arrow when it opens something. */
 @Composable
-private fun LoanTable(rows: List<LoanRowUi>) {
+private fun SummaryRow(icon: String, text: String, trailingIcon: String, onClickLabel: String, onClick: (() -> Unit)?) {
     val colors = MonetaTheme.colors
-    Column(Modifier.fillMaxWidth()) {
-        TableLine(
-            header = true,
-            cells = listOf("Дата", "Платёж", "Остаток"),
-            first = { Text("Дата", style = MonetaTheme.typography.labelSmall, color = colors.onSurfaceVariant) },
+    val clickable = if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick) else Modifier
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MtShapes.sm).then(clickable),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MtIcon(icon, size = 18.dp, tint = colors.onSurfaceVariant)
+        Text(
+            withCurrencyGlyphs(text),
+            style = MonetaTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f),
         )
-        rows.forEach { row ->
-            val next = row.state == LoanRowState.Next
-            val color = when (row.state) {
-                LoanRowState.Paid -> colors.onSurfaceVariant
-                LoanRowState.Next -> MonetaTheme.extendedColors.planned
-                LoanRowState.Future -> colors.onSurface
-            }
-            val weight = if (next) FontWeight.SemiBold else FontWeight.Normal
-            TableLine(
-                header = false,
-                cells = listOf(row.date, row.payment, row.remaining),
-                color = color,
-                weight = weight,
-                first = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
-                        if (row.state == LoanRowState.Paid) MtIcon("check", size = 14.dp, tint = MonetaTheme.extendedColors.amountIncome)
-                        Text(row.date, style = MonetaTheme.typography.bodySmall.copy(fontWeight = weight), color = color)
-                    }
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun TableLine(
-    header: Boolean,
-    cells: List<String>,
-    first: @Composable () -> Unit,
-    color: androidx.compose.ui.graphics.Color = MonetaTheme.colors.onSurfaceVariant,
-    weight: FontWeight = FontWeight.Normal,
-) {
-    val colors = MonetaTheme.colors
-    val style = if (header) MonetaTheme.typography.labelSmall else MonetaTheme.amountTypography.small.copy(fontWeight = weight)
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(72.dp).padding(vertical = 6.dp)) { first() }
-        cells.drop(1).forEach { text ->
-            Box(Modifier.width(1.dp).fillMaxHeight().background(colors.outlineVariant))
-            Text(
-                text,
-                style = style,
-                color = if (header) colors.onSurfaceVariant else color,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.weight(1f).padding(horizontal = Spacing.space2),
-            )
-        }
+        if (onClick != null) MtIcon(trailingIcon, size = 20.dp, tint = colors.onSurfaceVariant)
     }
 }

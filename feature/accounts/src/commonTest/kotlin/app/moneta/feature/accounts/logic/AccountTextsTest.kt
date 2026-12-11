@@ -17,6 +17,7 @@ import app.moneta.feature.accounts.savingsAmdOffBudget
 import app.moneta.feature.accounts.today
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -274,6 +275,68 @@ class AccountTextsTest {
 
         // Do
         val actual = approxToday(Money(48_056_050, AMD))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun summary(offBudget: List<AccountItem>, debts: DebtsGroup? = null) = AccountsSummary(
+        total = Money(700_000, AMD),
+        inBudget = AccountGroup(Money(500_000, AMD), emptyList()),
+        offBudget = AccountGroup(Money(200_000, AMD), offBudget),
+        hidden = emptyList(),
+        missingRates = emptySet(),
+        ratesCaption = null,
+        debts = debts,
+    )
+
+    private val depositRow = AccountItem(depositAmdOffBudget.id, "Накопительный", "Вклад", "savings", Money(200_000, AMD), null, true)
+
+    @Test
+    fun `WHEN nothing is off budget EXPECT no capital line`() {
+        // Prepare
+        val summary = summary(offBudget = emptyList())
+
+        // Do
+        val actual = capitalLine(summary)
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN there are off budget accounts EXPECT capital with deposits and loans`() {
+        // Prepare
+        val expected = "Всего со вкладами и кредитами"
+
+        // Do
+        val actual = capitalLine(summary(offBudget = listOf(depositRow)))?.substringBefore(" —")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there are open debts EXPECT capital with debts`() {
+        // Prepare
+        val debts = DebtsGroup(Money(5_000, AMD), Money(0, AMD), Money(5_000, AMD), "Арам", "", allSettled = false)
+        val expected = "Всего со вкладами, кредитами и долгами"
+
+        // Do
+        val actual = capitalLine(summary(offBudget = listOf(depositRow), debts = debts))?.substringBefore(" —")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there are open debts EXPECT capital includes their net`() {
+        // Prepare
+        val debts = DebtsGroup(Money(5_000, AMD), Money(0, AMD), Money(5_000, AMD), "Арам", "", allSettled = false)
+        val expected = Money(705_000, AMD)
+
+        // Do
+        val actual = summary(offBudget = listOf(depositRow), debts = debts).capital
 
         // Check
         assertEquals(expected, actual)

@@ -125,6 +125,9 @@ class AccountCardViewModelTest {
             application.koin.get<PayeeRepository>(),
         )
 
+    /** The account as an edit form with «Учитывать в бюджете» switched off. */
+    private suspend fun offBudgetForm(id: AccountId): AccountForm = AccountForm.of(accounts.observeAccount(id).first()!!).copy(inBudget = false)
+
     private fun expense(id: AccountId) = OperationInput(today, OperationDetails.Expense(id, 1_000, null, null), null, emptySet())
 
     /** One operation per day, going back from today, so the rounding of a page to whole days does not change the count. */
@@ -135,14 +138,14 @@ class AccountCardViewModelTest {
     }
 
     @Test
-    fun `WHEN account has no operations and flag requested EXPECT flag changed at once`() = runTest(dispatcher) {
+    fun `WHEN account has no operations and flag switched off in form EXPECT flag changed at once`() = runTest(dispatcher) {
         // Prepare
         val id = accounts.create(depositInput)
         val viewModel = viewModel(id)
         val expected = false
 
         // Do
-        viewModel.requestBudgetFlag(false)
+        viewModel.save(offBudgetForm(id))
         advanceUntilIdle()
         val actual = accounts.observeAccount(id).first()!!.inBudget
 
@@ -151,7 +154,7 @@ class AccountCardViewModelTest {
     }
 
     @Test
-    fun `WHEN account has operations and flag requested EXPECT confirmation pending`() = runTest(dispatcher) {
+    fun `WHEN account has operations and flag switched off in form EXPECT confirmation pending`() = runTest(dispatcher) {
         // Prepare
         val id = accounts.create(depositInput)
         operations.create(expense(id))
@@ -160,7 +163,7 @@ class AccountCardViewModelTest {
         val expected: Boolean? = false
 
         // Do
-        viewModel.requestBudgetFlag(false)
+        viewModel.save(offBudgetForm(id))
         advanceUntilIdle()
         val actual = (viewModel.state.value as AccountCardUiState.Content).confirmBudgetChange
 
@@ -169,7 +172,7 @@ class AccountCardViewModelTest {
     }
 
     @Test
-    fun `WHEN account has operations and flag requested EXPECT flag unchanged until confirmed`() = runTest(dispatcher) {
+    fun `WHEN account has operations and flag switched off in form EXPECT flag unchanged until confirmed`() = runTest(dispatcher) {
         // Prepare
         val id = accounts.create(depositInput)
         operations.create(expense(id))
@@ -177,7 +180,7 @@ class AccountCardViewModelTest {
         val expected = true
 
         // Do
-        viewModel.requestBudgetFlag(false)
+        viewModel.save(offBudgetForm(id))
         advanceUntilIdle()
         val actual = accounts.observeAccount(id).first()!!.inBudget
 
@@ -191,7 +194,7 @@ class AccountCardViewModelTest {
         val id = accounts.create(depositInput)
         operations.create(expense(id))
         val viewModel = viewModel(id)
-        viewModel.requestBudgetFlag(false)
+        viewModel.save(offBudgetForm(id))
         advanceUntilIdle()
         val expected = true
 
@@ -211,7 +214,7 @@ class AccountCardViewModelTest {
         operations.create(expense(id))
         val viewModel = viewModel(id)
         backgroundScope.launch { viewModel.state.collect {} }
-        viewModel.requestBudgetFlag(false)
+        viewModel.save(offBudgetForm(id))
         advanceUntilIdle()
 
         // Do
@@ -224,12 +227,31 @@ class AccountCardViewModelTest {
     }
 
     @Test
+    fun `WHEN budget change confirmed EXPECT edited fields saved with the flag`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        operations.create(expense(id))
+        val viewModel = viewModel(id)
+        viewModel.save(offBudgetForm(id).copy(name = "Вклад 2"))
+        advanceUntilIdle()
+        val expected = "Вклад 2"
+
+        // Do
+        viewModel.confirmBudgetChange()
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.name
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN budget change confirmed EXPECT flag changed`() = runTest(dispatcher) {
         // Prepare
         val id = accounts.create(depositInput)
         operations.create(expense(id))
         val viewModel = viewModel(id)
-        viewModel.requestBudgetFlag(false)
+        viewModel.save(offBudgetForm(id))
         advanceUntilIdle()
         val expected = false
 
@@ -380,18 +402,18 @@ class AccountCardViewModelTest {
     }
 
     @Test
-    fun `WHEN account with operations edited with other budget flag in form EXPECT flag unchanged`() = runTest(dispatcher) {
+    fun `WHEN account with operations edited with other budget flag EXPECT other fields wait for confirmation too`() = runTest(dispatcher) {
         // Prepare
         val id = accounts.create(depositInput)
         operations.create(expense(id))
         val viewModel = viewModel(id)
         val form = AccountForm.of(accounts.observeAccount(id).first()!!).copy(name = "Вклад 2", inBudget = false)
-        val expected = true
+        val expected = "Вклад"
 
         // Do
         viewModel.save(form)
         advanceUntilIdle()
-        val actual = accounts.observeAccount(id).first()!!.inBudget
+        val actual = accounts.observeAccount(id).first()!!.name
 
         // Check
         assertEquals(expected, actual)
