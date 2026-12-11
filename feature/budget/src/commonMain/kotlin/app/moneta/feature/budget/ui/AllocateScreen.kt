@@ -93,8 +93,8 @@ private val LANDSCAPE_MAX_HEIGHT = 480.dp
 private val LANDSCAPE_KEYPAD_WIDTH = 340.dp
 private const val DISABLED_ALPHA = 0.38f
 
-/** Room under the last row while a snackbar lies over the bottom of the list. */
-private val SNACKBAR_ROOM = 80.dp
+/** Room under the last row while a snackbar lies over the bottom of the list: enough for one of two lines. */
+private val SNACKBAR_ROOM = 112.dp
 
 /**
  * «Распределить»: every envelope of the month with the amount allocated to it, typed on the keypad and saved at

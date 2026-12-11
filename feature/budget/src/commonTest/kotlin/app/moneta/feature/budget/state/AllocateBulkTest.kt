@@ -281,4 +281,61 @@ class AllocateBulkTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN an envelope left the list after the action EXPECT undo puts it back`() {
+        // Prepare
+        val plan = AllocatePlan(
+            after = mapOf(taxi to Money(500_000, AMD)),
+            before = mapOf(taxi to Money(0, AMD)),
+            wanted = Money(500_000, AMD),
+            added = Money(500_000, AMD),
+        )
+        val expected = mapOf(taxi to Money(0, AMD))
+
+        // Do
+        val actual = AllocateBulk.undo(plan, listOf(emptyRow))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN every amount is in the budget EXPECT covering allowed`() {
+        // Prepare
+        val expected = true
+
+        // Do
+        val actual = AllocateBulk.canCover(listOf(foodOver, taxiOver))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing to repeat or cover before typing EXPECT no chip states`() {
+        // Prepare
+        val expected = listOf<BulkChip?>(null, null)
+
+        // Do
+        val actual = listOf(
+            AllocateBulk.lastMonthState(listOf(taxiNothingBefore), listOf(taxiNothingBefore), AMD, "ноябре"),
+            AllocateBulk.coverState(listOf(emptyRow), listOf(emptyRow), AMD),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelopes are in the red EXPECT active cover chip with count and sum`() {
+        // Prepare
+        val expected = BulkChip("Покрыть перерасходы · 2 · 8${SEP}000", enabled = true)
+
+        // Do
+        val actual = AllocateBulk.coverState(listOf(foodOver, taxiOver), listOf(foodOver, taxiOver), AMD)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

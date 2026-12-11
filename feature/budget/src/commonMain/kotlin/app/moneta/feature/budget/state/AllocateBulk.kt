@@ -88,11 +88,11 @@ internal object AllocateBulk {
 
     /**
      * What «Вернуть» puts back: only the envelopes still holding what the action set; one changed by hand after the
-     * action keeps the hand amount.
+     * action keeps the hand amount. An envelope gone from the list (archived and brought to zero) is put back too.
      */
     fun undo(plan: AllocatePlan, rows: List<AllocateRow>): Map<CategoryId, Money> {
         val now = rows.associate { it.categoryId to it.allocated }
-        return plan.before.filterKeys { id -> now[id] == plan.after[id] }
+        return plan.before.filterKeys { id -> id !in now || now[id] == plan.after[id] }
     }
 
     /** «Как в ноябре · 273 000»; null when no empty envelope had money last month. */
