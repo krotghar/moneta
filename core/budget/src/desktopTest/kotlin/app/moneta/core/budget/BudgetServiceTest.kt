@@ -33,6 +33,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -47,6 +48,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 private val AMD = CurrencyCode("AMD")
 private val USD = CurrencyCode("USD")
@@ -677,5 +679,151 @@ class BudgetServiceTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN draft expense counted EXPECT free money and envelope as after saving it`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        budget.setAllocations(listOf(AllocationChange(food, december, Money(60_000, AMD))))
+        val input = OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 25_000, food, null), null, emptySet())
+        val savedId = operations.create(input)
+        val saved = (service.observeMonth(december).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active
+        val expected = saved.free.total to saved.envelopes.first { it.categoryId == food }.available.total
+        operations.delete(savedId)
+
+        // Do
+        val draft = requireNotNull(service.observeDraft(december, flowOf(DraftChange(null, input))).first())
+        val actual = (draft.after as BudgetMonth.Active).let { it.free.total to it.envelopes.first { e -> e.categoryId == food }.available.total }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edited operation is in the draft EXPECT its old amount taken out`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        budget.setAllocations(listOf(AllocationChange(food, december, Money(60_000, AMD))))
+        val stored = operations.create(
+            OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 30_000, food, null), null, emptySet()),
+        )
+        val edited = OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 50_000, food, null), null, emptySet())
+        val expected = Money(10_000, AMD)
+
+        // Do
+        val draft = service.observeDraft(december, flowOf(DraftChange(stored, edited))).first()
+        val actual = draft?.envelope(food)?.available?.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN draft is dated after today EXPECT the month without it`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        currentDay.value = LocalDate(2026, 12, 10)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        budget.setAllocations(listOf(AllocationChange(food, december, Money(60_000, AMD))))
+        val future = OperationInput(LocalDate(2026, 12, 20), OperationDetails.Expense(card, 25_000, food, null), null, emptySet())
+        val expected = Money(60_000, AMD)
+
+        // Do
+        val draft = service.observeDraft(december, flowOf(DraftChange(null, future))).first()
+        val actual = draft?.envelope(food)?.available?.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN draft is a transfer between budget accounts EXPECT the month unchanged`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cardInput.copy(name = "Cash"))
+        val transfer = OperationInput(
+            LocalDate(2026, 12, 10), OperationDetails.Transfer(card, 40_000, cash, 40_000, null), null, emptySet(),
+        )
+
+        // Do
+        val draft = requireNotNull(service.observeDraft(december, flowOf(DraftChange(null, transfer))).first())
+        val expected = draft.before
+        val actual = draft.after
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN draft expense has no category EXPECT free money less its amount`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val card = accounts.create(cardInput)
+        val input = OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 30_000, null, null), null, emptySet())
+        val expected = Money(70_000, AMD)
+
+        // Do
+        val draft = service.observeDraft(december, flowOf(DraftChange(null, input))).first()
+        val actual = draft?.free()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spending without category is overspent already EXPECT free money less only the draft amount`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val card = accounts.create(cardInput)
+        operations.create(
+            OperationInput(LocalDate(2026, 12, 5), OperationDetails.Expense(card, 20_000, null, null), null, emptySet()),
+        )
+        val input = OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 30_000, null, null), null, emptySet())
+        val expected = Money(70_000, AMD)
+
+        // Do
+        val draft = service.observeDraft(december, flowOf(DraftChange(null, input))).first()
+        val actual = draft?.free()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN draft in other currency has no rate EXPECT draft without rate`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val food = categories.create(foodInput)
+        val usdCard = accounts.create(usdCardInput)
+        val input = OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(usdCard, 1_000, food, null), null, emptySet())
+
+        // Do
+        val actual = service.observeDraft(december, flowOf(DraftChange(null, input))).first()?.draftWithoutRate
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN budget settings missing EXPECT no draft budget`() = runTest(dispatcher) {
+        // Do
+        val actual = service.observeDraft(december, flowOf(DraftChange.NONE)).first()
+
+        // Check
+        assertNull(actual)
     }
 }

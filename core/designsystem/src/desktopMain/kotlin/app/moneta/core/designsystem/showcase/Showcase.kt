@@ -351,6 +351,11 @@ private fun AccountSection() {
 private fun AmountFieldSection() {
     Caption("Расход")
     AmountField("18 400", "֏ AMD", "Сумма расхода", labelEnd = "баланс 412 850 ֏", kind = AmountFieldKind.Expense)
+    Caption("Конверт после сохранения — нижняя строка")
+    AmountField(
+        "3 500", "֏ AMD", "Сумма расхода", labelEnd = "баланс 412 850 ֏", kind = AmountFieldKind.Expense,
+        footer = "конверт «Кафе» · перерасход", footerEnd = "−1 200 ֏", footerNegative = true,
+    )
     Caption("Перевод между валютами — две суммы")
     AmountField("500,00", "$ USD", "Списать с «Карта USD»", labelEnd = "баланс 1 240,15 $", compact = true, showCaret = false)
     RateLine("1 $ = 387,50 ֏ · курс из ваших сумм", onSwap = {})

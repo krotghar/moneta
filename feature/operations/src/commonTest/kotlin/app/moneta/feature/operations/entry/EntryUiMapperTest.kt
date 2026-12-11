@@ -33,7 +33,12 @@ import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.SourceLine
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
+import app.moneta.feature.operations.entry.logic.BudgetTarget
+import app.moneta.feature.operations.entry.logic.EnvelopeLineUi
+import app.moneta.feature.operations.entry.logic.EnvelopeSlot
+import app.moneta.feature.operations.entry.logic.EnvelopeSpec
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -715,6 +720,56 @@ class EntryUiMapperTest {
         // Do
         val ready = EntryUiMapper.ready(draft, balanceData, false, null, date, true, post = PostContext(rule, planDate, false))
         val actual = ready.fromBalance to ready.toBalance
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN transfer from off-budget account in other currency to budget EXPECT free money row on the receiving field`() {
+        // Prepare
+        val usdDeposit = deposit.copy(currency = USD)
+        val draft = EntryDraft.empty(date, depositId, null).copy(kind = EntryKind.Transfer, toAccountId = cardId)
+        val expected = EnvelopeSpec(BudgetTarget.Free, "свободно", YearMonth(2026, 11), EnvelopeSlot.To)
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, data.copy(accounts = listOf(card, usdDeposit)), false, null, date, true).envelopeSpec
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN purchase in other currency EXPECT the row on the account amount field`() {
+        // Prepare
+        val expected = EnvelopeSpec(BudgetTarget.Free, "свободно", YearMonth(2026, 11), EnvelopeSlot.Account)
+
+        // Do
+        val actual = EntryUiMapper.ready(foreignExpenseDraft, data, false, null, date, true).envelopeSpec
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule is posted EXPECT no envelope row`() {
+        // Do
+        val actual = EntryUiMapper.ready(ruleDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false)).envelopeSpec
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN envelope row filled for the account amount field EXPECT it on that field only`() {
+        // Prepare
+        val line = EnvelopeLineUi("свободно", "1 000 ֏", negative = false)
+        val ready = EntryUiMapper.ready(foreignExpenseDraft, data, false, null, date, true)
+        val expected = Pair(line, null)
+
+        // Do
+        val filled = ready.withEnvelope(line)
+        val actual = Pair(filled.foreign?.account?.envelope, filled.foreign?.original?.envelope)
 
         // Check
         assertEquals(expected, actual)

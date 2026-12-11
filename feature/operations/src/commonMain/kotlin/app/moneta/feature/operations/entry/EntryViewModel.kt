@@ -1,5 +1,8 @@
 package app.moneta.feature.operations.entry
 
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.DraftBudget
+import app.moneta.core.budget.DraftChange
 import app.moneta.core.model.common.AuthorDirectory
 import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.account.DefaultAccount
@@ -43,6 +46,7 @@ import app.moneta.feature.operations.entry.debt.DebtEntryTarget
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
+import app.moneta.feature.operations.entry.logic.BudgetState
 import app.moneta.feature.operations.entry.logic.CategoryGrid
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
@@ -50,6 +54,7 @@ import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.EntryResult
+import app.moneta.feature.operations.entry.logic.EnvelopeLine
 import app.moneta.feature.operations.entry.logic.PostChange
 import app.moneta.feature.operations.entry.logic.PrefillKey
 import app.moneta.feature.operations.entry.logic.PrefillState
@@ -68,21 +73,28 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minus
+import kotlinx.datetime.yearMonth
 
 private const val STOP_TIMEOUT_MILLIS = 5_000L
 
@@ -110,6 +122,7 @@ internal class EntryViewModel(
     private val bankRatesRefresher: BankRatesRefresher,
     authors: AuthorDirectory = AuthorDirectory.None,
     private val defaultAccount: DefaultAccountPreference = DefaultAccountPreference.None,
+    private val budget: BudgetService? = null,
 ) : ViewModel() {
 
     private sealed interface Load {
@@ -130,6 +143,8 @@ internal class EntryViewModel(
     )
 
     private data class PrefillRequest(val key: PrefillKey, val tick: Int)
+
+    private data class BudgetRequest(val month: YearMonth, val change: DraftChange)
 
     private val editId: OperationId? = (target as? EntryTarget.Edit)?.id
     private val post: EntryTarget.Post? = target as? EntryTarget.Post
@@ -187,6 +202,31 @@ internal class EntryViewModel(
         }
     }
 
+    /** The month of the draft and what saving it changes; a draft without a valid amount changes nothing yet. */
+    private val budgetRequest: StateFlow<BudgetRequest?> = combine(draft, data) { current, loaded ->
+        if (current == null || loaded == null || post != null) {
+            null
+        } else {
+            val input = (current.toInput(loaded.accounts, editId != null) as? EntryResult.Valid)?.input
+            BudgetRequest(current.date.yearMonth, if (input == null) DraftChange.NONE else DraftChange(editId, input))
+        }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * The month of the draft with the draft counted in: the envelope row of the amount field (8.1). A failure of the
+     * budget takes only the row away, not the entry screen.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val budgetState: Flow<BudgetState> = budgetRequest.map { it?.month }.distinctUntilChanged().flatMapLatest { month ->
+        if (month == null || budget == null) {
+            flowOf(BudgetState.Counted(null))
+        } else {
+            budget.observeDraft(month, budgetRequest.filterNotNull().filter { it.month == month }.map { it.change })
+                .map<DraftBudget?, BudgetState> { BudgetState.Counted(it) }
+                .onStart { emit(BudgetState.Pending) }
+        }
+    }.catch { emit(BudgetState.Counted(null)) }
+
     private val authorId = MutableStateFlow<AuthorId?>(null)
 
     val state: StateFlow<EntryUiState> = combine(
@@ -214,6 +254,9 @@ internal class EntryViewModel(
                     )
                 }
         }
+    }.combine(budgetState) { state, budgetNow ->
+        // A separate step: a counted budget fills the row without mapping the whole screen again.
+        if (state is EntryUiState.Ready) state.withEnvelope(EnvelopeLine.fill(state.envelopeSpec, budgetNow)) else state
     }.combine(combine(authorId, authors.observeNames()) { id, names -> id?.let(names::get) }) { state, author ->
         if (state is EntryUiState.Ready && author != null) state.copy(author = author) else state
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EntryUiState.Loading)

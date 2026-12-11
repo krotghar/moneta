@@ -2,6 +2,8 @@ package app.moneta.feature.operations.entry.di
 
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.PlannerExpectedRecurring
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
@@ -60,6 +62,13 @@ class EntryModuleTest {
                     override suspend fun prefill(accountId: AccountId, original: Money, date: LocalDate, direction: PrefillDirection): PrefillResult =
                         PrefillResult.MissingRate(original.currency, date)
                 }
+            }
+            single {
+                BudgetService(
+                    settings = get(), accounts = get(), categories = get(), operations = get(), budget = get(), rates = get(),
+                    expectedRecurring = PlannerExpectedRecurring(get(), get()), recurringPlanner = get(), today = get(),
+                    computeDispatcher = platform.dispatcher,
+                )
             }
             single<BankRatesRefresher> {
                 object : BankRatesRefresher {

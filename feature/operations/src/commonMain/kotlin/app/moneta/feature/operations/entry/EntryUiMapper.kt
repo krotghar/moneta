@@ -38,6 +38,8 @@ import app.moneta.feature.operations.entry.logic.ConversionText
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
+import app.moneta.feature.operations.entry.logic.EnvelopeLine
+import app.moneta.feature.operations.entry.logic.EnvelopeSlot
 import app.moneta.feature.operations.entry.logic.LiveBalance
 import app.moneta.feature.operations.entry.logic.PrefillKey
 import app.moneta.feature.operations.entry.logic.PrefillState
@@ -109,6 +111,19 @@ internal object EntryUiMapper {
         val foreignCurrency = PrefillKey.foreignCurrency(draft, from)
         val foreign = if (from != null && foreignCurrency != null) foreignAmount(draft, from, foreignCurrency, prefill, today, balance(from)) else null
         val hasChip = from != null && from.type == AccountType.CARD && draft.kind != EntryKind.Transfer
+        val categoryId = if (mode == CategoryMode.None) null else draft.categoryId
+        // The row goes to the field of the budget account: the account amount of a purchase in another currency, the
+        // receiving field of a transfer into the budget between currencies, otherwise the first field.
+        val envelopeSlot = when {
+            foreignCurrency != null -> EnvelopeSlot.Account
+            isFx && from?.inBudget != true -> EnvelopeSlot.To
+            else -> EnvelopeSlot.From
+        }
+        val envelopeSpec = if (post == null) {
+            EnvelopeLine.spec(EnvelopeLine.targetOf(draft.kind, from, to, categoryId, data.categories), draft.date, data.categories, today, envelopeSlot)
+        } else {
+            null
+        }
 
         return EntryUiState.Ready(
             isEdit = isEdit,
@@ -141,7 +156,7 @@ internal object EntryUiMapper {
             categoryItems = categoryItems(draft, data, mode, gridAmount, from, today),
             selectedCategoryKey = selectedKey(draft, mode),
             refundNote = refundNote(draft, data, mode),
-            selectedCategoryId = if (mode == CategoryMode.None) null else draft.categoryId,
+            selectedCategoryId = categoryId,
             showPayee = draft.kind == EntryKind.Expense,
             payeeName = data.payees.firstOrNull { it.id == draft.payeeId }?.name.orEmpty(),
             hasPayee = draft.payeeId != null,
@@ -160,6 +175,7 @@ internal object EntryUiMapper {
                 emptyList()
             },
             post = post?.let { postUi(it, draft, data, mode) },
+            envelopeSpec = envelopeSpec,
         )
     }
 
