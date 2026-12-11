@@ -93,6 +93,18 @@ class AllocateViewModel(
         drafts.update { AllocateDrafts.put(it, categoryId, value, shown[categoryId] ?: Money.zero(ready.mainCurrency)) }
     }
 
+    /**
+     * Writes several envelopes at once, e.g. a quick action or its «Вернуть»; the values go the same way as typed
+     * ones. Ignored until the screen is loaded.
+     */
+    fun setAll(values: Map<CategoryId, Money>) {
+        val ready = state.value as? AllocateUiState.Ready ?: return
+        for ((categoryId, value) in values) {
+            typed.update { it + (categoryId to it[categoryId].orEmpty() + value) }
+            drafts.update { AllocateDrafts.put(it, categoryId, value, shown[categoryId] ?: Money.zero(ready.mainCurrency)) }
+        }
+    }
+
     private suspend fun writeDrafts() {
         while (true) {
             val (categoryId, draft) = drafts.first { all -> all.any { !it.value.written } }.entries.first { !it.value.written }
