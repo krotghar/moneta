@@ -16,6 +16,7 @@ import app.moneta.core.database.repository.SqlHiddenRecurringPatternRepository
 import app.moneta.core.database.repository.SqlOperationRepository
 import app.moneta.core.database.repository.SqlPayeeRepository
 import app.moneta.core.database.repository.SqlRecurringOperationRepository
+import app.moneta.core.database.repository.SqlSavingsGoalRepository
 import app.moneta.core.database.repository.SqlSettingsRepository
 import app.moneta.core.database.repository.SqlTagRepository
 import app.moneta.core.model.common.AppCalendar
@@ -26,6 +27,7 @@ import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.common.IdGenerator
 import app.moneta.core.model.common.ReminderStore
 import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.account.goal.AccountGoalAdopter
 import app.moneta.core.model.recurring.FutureOperationConverter
 import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.AccountRepository
@@ -37,6 +39,7 @@ import app.moneta.core.model.repository.HiddenRecurringPatternRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.repository.TagRepository
 import org.koin.core.module.Module
@@ -65,6 +68,8 @@ fun databaseModule(platform: DatabasePlatform): Module = module {
     single<ExchangeRateRepository> { SqlExchangeRateRepository(get(), get(), get(), platform.dispatcher) }
     single<BankRateRepository> { SqlBankRateRepository(get(), platform.dispatcher) }
     single<HiddenRecurringPatternRepository> { SqlHiddenRecurringPatternRepository(get(), get(), platform.dispatcher) }
+    single<SavingsGoalRepository> { SqlSavingsGoalRepository(get(), get(), get(), platform.dispatcher) }
+    single { AccountGoalAdopter(get(), get()) }
     single<SettingsRepository> { SqlSettingsRepository(get(), get(), platform.dispatcher) }
     single<DefaultAccountPreference> { LocalDefaultAccountPreference(get(), platform.dispatcher) }
     single<ReminderStore> { LocalReminderStore(get(), platform.dispatcher) }

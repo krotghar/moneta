@@ -13,6 +13,10 @@ import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.account.goal.AccountGoals
+import app.moneta.core.model.account.goal.GoalLedger
+import app.moneta.core.model.account.goal.SavingsGoalId
+import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.CurrencyCode
@@ -44,6 +48,10 @@ import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.entry.debt.DebtEntryTarget
 import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.GoalChoice
+import app.moneta.feature.operations.entry.logic.GoalPick
+import app.moneta.feature.operations.entry.logic.GoalRowUi
+import app.moneta.feature.operations.entry.logic.GoalSide
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.BudgetState
@@ -104,6 +112,8 @@ private const val GRID_DEBOUNCE_MILLIS = 400L
 
 private const val ALREADY_POSTED_MESSAGE = "Уже проведена"
 
+private const val GOAL_LINK_FAILED_MESSAGE = "Операция сохранена, но цель не выбрана — цель удалили"
+
 private const val RATE_PENDING_MESSAGE = "Ищем курс — подождите или введите сумму в валюте счёта"
 
 /** Quick entry, editing and deleting of one operation, and «Провести» of a recurring rule, by [target]. */
@@ -123,7 +133,14 @@ internal class EntryViewModel(
     authors: AuthorDirectory = AuthorDirectory.None,
     private val defaultAccount: DefaultAccountPreference = DefaultAccountPreference.None,
     private val budget: BudgetService? = null,
+    private val goals: SavingsGoalRepository? = null,
 ) : ViewModel() {
+
+    /**
+     * The goal the operation goes to on [side]; [selected] null — «Не разложено». [write] — the link is saved: always
+     * for a new operation, for an edited one only after a pick on this side, so opening and saving it changes nothing.
+     */
+    private data class GoalView(val side: GoalSide, val selected: SavingsGoalId?, val row: GoalRowUi, val write: Boolean)
 
     private sealed interface Load {
         data object Loading : Load
@@ -229,6 +246,38 @@ internal class EntryViewModel(
 
     private val authorId = MutableStateFlow<AuthorId?>(null)
 
+    private val goalPick = MutableStateFlow<GoalPick?>(null)
+
+    /** The goal the edited operation was linked to when the screen opened. */
+    private val linkedGoal = MutableStateFlow<SavingsGoalId?>(null)
+
+    private val accountGoals: Flow<Map<AccountId, AccountGoals>> = if (goals == null) {
+        flowOf(emptyMap())
+    } else {
+        combine(goals.observeGoals(), goals.observeMoves(), data.filterNotNull()) { goalList, moves, loaded ->
+            val byId = loaded.operations.associateBy { it.id }
+            // Goals belong to accounts outside the budget; the edited operation's own move is left out of what it shows.
+            val offBudget = loaded.accounts.filter { !it.inBudget }.map { it.id }.toSet()
+            val others = moves.filter { editId == null || it.operationId != editId }
+            goalList.map { it.accountId }.distinct().filter { it in offBudget }.associateWith { id ->
+                GoalLedger.of(id, loaded.balances[id]?.amountMinor ?: 0L, goalList, others, byId, today(), needStepMinor = 1L)
+            }
+        }.catch { emit(emptyMap()) }
+    }
+
+    /** «В цель» / «Из цели» of the draft (8.7); null while its accounts have no open goals. */
+    private val goalView: StateFlow<GoalView?> = combine(accountGoals, draft, data, goalPick, linkedGoal) { byAccount, current, loaded, pick, linked ->
+        if (current == null || loaded == null) return@combine null
+        val side = GoalChoice.side(current.kind, current.accountId, current.toAccountId, byAccount) ?: return@combine null
+        val accountGoalsNow = byAccount.getValue(side.accountId)
+        val currency = loaded.accounts.firstOrNull { it.id == side.accountId }?.currency ?: return@combine null
+        val picked = pick?.takeIf { it.accountId == side.accountId }
+        val selected = GoalChoice.resolve(side, picked, linked, accountGoalsNow, defaultToSingle = editId == null)
+        val input = (current.toInput(loaded.accounts, editId != null) as? EntryResult.Valid)?.input
+        val effect = input?.let { GoalLedger.effectOn(it.details, side.accountId) } ?: 0L
+        GoalView(side, selected, GoalChoice.row(side, selected, accountGoalsNow, currency, effect), write = editId == null || picked != null)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     val state: StateFlow<EntryUiState> = combine(
         combine(load, draft, data, dayConverted, keypad) { loadState, current, loaded, converted, keypadVisible ->
             Snapshot(loadState, current, loaded, converted, keypadVisible)
@@ -259,6 +308,8 @@ internal class EntryViewModel(
         if (state is EntryUiState.Ready) state.withEnvelope(EnvelopeLine.fill(state.envelopeSpec, budgetNow)) else state
     }.combine(combine(authorId, authors.observeNames()) { id, names -> id?.let(names::get) }) { state, author ->
         if (state is EntryUiState.Ready && author != null) state.copy(author = author) else state
+    }.combine(goalView) { state, goal ->
+        if (state is EntryUiState.Ready && goal != null) state.copy(goalRow = goal.row) else state
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EntryUiState.Loading)
 
     val messages: Flow<String> = messageChannel.receiveAsFlow()
@@ -330,6 +381,7 @@ internal class EntryViewModel(
             return
         }
         authorId.value = operation.meta.authorId
+        linkedGoal.value = goals?.goalOf(editId)
         val existing = EntryDraft.fromOperation(operation, loaded.accounts)
         if (existing == null) {
             load.value = Load.NotFound
@@ -523,21 +575,44 @@ internal class EntryViewModel(
                     viewModelScope.launch { messageChannel.send(SaveWay.FUTURE_POST_MESSAGE) }
                     return
                 }
+                val goal = goalView.value
                 run(failure = ::saveErrorText) {
-                    when (way) {
+                    val saved: OperationId? = when (way) {
                         SaveWay.Create -> operations.create(input)
-                        SaveWay.Plan -> recurring.create(OneTimePlan.input(input))
-                        SaveWay.Update -> operations.update(requireNotNull(editId), input)
-                        SaveWay.Replan -> recurring.plan(requireNotNull(editId), input)
+                        SaveWay.Plan -> recurring.create(OneTimePlan.input(input)).let { null }
+                        SaveWay.Update -> requireNotNull(editId).also { operations.update(it, input) }
+                        SaveWay.Replan -> recurring.plan(requireNotNull(editId), input).let { null }
                         SaveWay.Post -> requireNotNull(post).let {
                             recurring.post(it.recurringId, it.occurrenceDate, input, ruleUpdate(current, loaded))
                         }
-                        SaveWay.Reschedule -> recurring.update(requireNotNull(post).recurringId, OneTimePlan.input(input))
-                        SaveWay.FuturePostRefused -> Unit
+                        SaveWay.Reschedule -> recurring.update(requireNotNull(post).recurringId, OneTimePlan.input(input)).let { null }
+                        SaveWay.FuturePostRefused -> null
                     }
+                    if (saved != null && goal != null && goal.write) linkGoal(saved, input.date, goal.selected)
                 }
             }
         }
+    }
+
+    /**
+     * Only when there is a goal to link or an earlier link to drop: an operation outside goals writes nothing. The
+     * operation is already saved here, so a failed link only says so: the screen still closes, a second «Сохранить»
+     * would make a copy.
+     */
+    private suspend fun linkGoal(id: OperationId, date: LocalDate, goalId: SavingsGoalId?) {
+        val repository = goals ?: return
+        if (goalId == null && linkedGoal.value == null) return
+        try {
+            repository.link(id, date, goalId)
+        } catch (_: DomainException) {
+            messageChannel.send(GOAL_LINK_FAILED_MESSAGE)
+        }
+    }
+
+    /** A goal of the «В цель» / «Из цели» row; null — «Не разложено». */
+    fun selectGoal(goalId: SavingsGoalId?) {
+        val side = goalView.value?.side ?: return
+        goalPick.value = GoalPick(side.accountId, goalId)
     }
 
     /** The rule with the typed amounts, only while the switch is on and the amounts really differ from the rule's. */

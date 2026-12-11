@@ -93,6 +93,7 @@ object EntitySchemas {
     private val all: Map<EntityType, EntitySchema> = listOf(
         account(), category(), payee(), tag(), operation(), recurringOperation(), recurringOccurrence(),
         budgetAllocation(), categoryGoal(), exchangeRate(), setting(), hiddenRecurringPattern(),
+        savingsGoal(), goalMove(),
     ).associateBy { it.type }
 
     fun of(type: EntityType): EntitySchema = all.getValue(type)
@@ -318,6 +319,32 @@ private fun hiddenRecurringPattern() = EntitySchema(
     EntityType.HIDDEN_RECURRING_PATTERN, HiddenRecurringPatternFields.serializer(),
     rules = deletedRule,
     isValidId = { it.length in 1..256 && it.none { c -> c.code < 0x20 } },
+)
+
+private fun savingsGoal() = EntitySchema(
+    EntityType.SAVINGS_GOAL, SavingsGoalFields.serializer(),
+    rules = mapOf(
+        "accountId" to Rules.uuid, "name" to Rules.nonBlankText, "targetAmount" to Rules.positiveLong,
+        "targetDate" to Rules.date, "sortOrder" to Rules.long, "closedAt" to Rules.long,
+    ) + deletedRule,
+    nonNull = setOf("accountId", "name", "targetAmount", "sortOrder"),
+    requiredOnCreate = setOf("accountId", "name", "targetAmount", "sortOrder"),
+    isValidId = ::isUuid,
+)
+
+/** Движение цели: либо своя сумма (не ноль), либо ссылка на операцию — ровно одно (иначе маппер клиента падает). */
+private val goalMoveGroup = FieldGroup(setOf("amount", "operationId")) { v ->
+    val amount = v["amount"]
+    amount.isNullish() != v["operationId"].isNullish() && (amount.isNullish() || amount?.longValue() != 0L)
+}
+
+private fun goalMove() = EntitySchema(
+    EntityType.GOAL_MOVE, GoalMoveFields.serializer(),
+    rules = mapOf("goalId" to Rules.uuid, "date" to Rules.date, "amount" to Rules.long, "operationId" to Rules.uuid) + deletedRule,
+    nonNull = setOf("goalId", "date"),
+    requiredOnCreate = setOf("goalId", "date", "amount", "operationId"),
+    groups = listOf(goalMoveGroup),
+    isValidId = ::isUuid,
 )
 
 /** Присланные поля естественного ключа должны совпадать с частями id (`a|b|c`), иначе у клиента нарушится UNIQUE. */

@@ -177,6 +177,14 @@ hiddenPatternByKey:
 SELECT * FROM hidden_recurring_pattern WHERE key = :key;
 allHiddenPatterns:
 SELECT * FROM hidden_recurring_pattern;
+savingsGoalById:
+SELECT * FROM savings_goal WHERE id = :id;
+allSavingsGoals:
+SELECT * FROM savings_goal;
+goalMoveById:
+SELECT * FROM goal_move WHERE id = :id;
+allGoalMoves:
+SELECT * FROM goal_move;
 
 -- Full-row writes from sync (no change_log: incoming changes are not local edits).
 updateAccountRow:
@@ -290,6 +298,21 @@ WHERE key = :key;
 insertHiddenPatternRow:
 INSERT INTO hidden_recurring_pattern VALUES ?;
 
+updateSavingsGoalRow:
+UPDATE savings_goal SET account_id = :accountId, name = :name, target_amount = :targetAmount, target_date = :targetDate,
+    sort_order = :sortOrder, closed_at = :closedAt, created_at = :createdAt, updated_at = :updatedAt,
+    deleted_at = :deletedAt, author_id = :authorId
+WHERE id = :id;
+insertSavingsGoalRow:
+INSERT INTO savings_goal VALUES ?;
+
+updateGoalMoveRow:
+UPDATE goal_move SET goal_id = :goalId, date = :date, amount = :amount, operation_id = :operationId,
+    created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt, author_id = :authorId
+WHERE id = :id;
+insertGoalMoveRow:
+INSERT INTO goal_move VALUES ?;
+
 -- Joining a family starts from a clean slate (decision 5a): user data goes, the system category and the rate caches
 -- (official and bank rates are not synced) stay.
 wipeOperationTags:
@@ -310,6 +333,10 @@ wipeSettings:
 DELETE FROM setting;
 wipeHiddenPatterns:
 DELETE FROM hidden_recurring_pattern;
+wipeGoalMoves:
+DELETE FROM goal_move;
+wipeSavingsGoals:
+DELETE FROM savings_goal;
 wipeTags:
 DELETE FROM tag;
 wipePayees:
@@ -346,3 +373,7 @@ reassignAuthorSetting:
 UPDATE setting SET author_id = :newAuthor WHERE author_id = :oldAuthor;
 reassignAuthorHiddenRecurringPattern:
 UPDATE hidden_recurring_pattern SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorSavingsGoal:
+UPDATE savings_goal SET author_id = :newAuthor WHERE author_id = :oldAuthor;
+reassignAuthorGoalMove:
+UPDATE goal_move SET author_id = :newAuthor WHERE author_id = :oldAuthor;

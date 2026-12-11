@@ -14,6 +14,7 @@ import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.EnvelopeLineUi
 import app.moneta.feature.operations.entry.logic.EnvelopeSlot
 import app.moneta.feature.operations.entry.logic.EnvelopeSpec
+import app.moneta.feature.operations.entry.logic.GoalRowUi
 import app.moneta.feature.operations.entry.logic.SourceLine
 import app.moneta.core.model.recurring.RecurringOperation
 import kotlinx.datetime.LocalDate
@@ -121,6 +122,8 @@ internal sealed interface EntryUiState {
         val author: String? = null,
         /** The envelope row before the budget is counted; [withEnvelope] puts the counted row on its field. */
         val envelopeSpec: EnvelopeSpec? = null,
+        /** «В цель» / «Из цели» when the account of the operation has goals (8.7). */
+        val goalRow: GoalRowUi? = null,
     ) : EntryUiState {
 
         fun withEnvelope(line: EnvelopeLineUi?): Ready = when (envelopeSpec?.slot) {

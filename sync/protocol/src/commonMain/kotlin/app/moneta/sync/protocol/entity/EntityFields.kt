@@ -165,3 +165,23 @@ data class SettingFields(
 data class HiddenRecurringPatternFields(
     val deletedAt: Long? = null,
 )
+
+@Serializable
+data class SavingsGoalFields(
+    val accountId: String? = null,
+    val name: String? = null,
+    val targetAmount: Long? = null,
+    val targetDate: String? = null,
+    val sortOrder: Long? = null,
+    val closedAt: Long? = null,
+    val deletedAt: Long? = null,
+)
+
+@Serializable
+data class GoalMoveFields(
+    val goalId: String? = null,
+    val date: String? = null,
+    val amount: Long? = null,
+    val operationId: String? = null,
+    val deletedAt: Long? = null,
+)

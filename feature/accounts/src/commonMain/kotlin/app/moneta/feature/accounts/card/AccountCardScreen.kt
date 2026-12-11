@@ -71,6 +71,10 @@ import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.ReconcileRoute
 import app.moneta.core.model.account.hasBankStatement
 import app.moneta.feature.accounts.editor.AccountFormContent
+import app.moneta.feature.accounts.goals.AccountGoalsViewModel
+import app.moneta.feature.accounts.goals.GoalsBlock
+import app.moneta.feature.accounts.goals.GoalsSheet
+import app.moneta.feature.accounts.goals.GoalsSheetHost
 import app.moneta.feature.accounts.logic.AccountErrors
 import app.moneta.feature.accounts.logic.approxToday
 import app.moneta.feature.accounts.logic.budgetFlagInfo
@@ -102,8 +106,12 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
     }
     val viewModel = koinViewModel<AccountCardViewModel>(key = accountId) { parametersOf(id) }
     val state by viewModel.state.collectAsState()
+    val goalsViewModel = koinViewModel<AccountGoalsViewModel>(key = "goals-$accountId") { parametersOf(id) }
+    val goals by goalsViewModel.state.collectAsState()
+    var goalsSheet by remember { mutableStateOf<GoalsSheet?>(null) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(goalsViewModel) { goalsViewModel.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(viewModel) {
         viewModel.skipped.collect { key ->
             val result = snackbar.showSnackbar("Пропущено", actionLabel = "Вернуть", duration = SnackbarDuration.Short)
@@ -167,7 +175,13 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                     onCreateRule = { navigator.navigateTo(RecurringFormRoute(loanAccountId = accountId)) },
                     onOpenRules = { navigator.navigateTo(RecurringRoute) },
                     onOpenSchedule = { navigator.navigateTo(LoanScheduleRoute(accountId)) },
+                    goals = { goals?.let { GoalsBlock(it) { sheet -> goalsSheet = sheet } } },
                 )
+                val goalsUi = goals
+                val sheet = goalsSheet
+                if (goalsUi != null && sheet != null) {
+                    GoalsSheetHost(goalsUi, sheet, onOpen = { goalsSheet = it }, onDismiss = { goalsSheet = null }, actions = goalsViewModel)
+                }
                 val opened = current.planned?.rows?.filterIsInstance<AccountPlannedRow.Recurring>()?.firstOrNull { it.key == openedKey }
                 if (opened != null) {
                     ModalBottomSheet(
@@ -256,6 +270,7 @@ private fun CardContent(
     onCreateRule: () -> Unit,
     onOpenRules: () -> Unit,
     onOpenSchedule: () -> Unit,
+    goals: @Composable () -> Unit,
 ) {
     val colors = MonetaTheme.colors
     val account = state.account
@@ -336,6 +351,7 @@ private fun CardContent(
                         is CardPlan.Loan -> LoanBlocks(plan, onCreateRule, onOpenRules, onOpenSchedule)
                         null -> Unit
                     }
+                    goals()
                 }
             }
             item {
