@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,7 +29,6 @@ import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.RuDatePickerDialog
 import app.moneta.core.designsystem.component.TextInputField
 import app.moneta.core.designsystem.format.RuDates
-import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
@@ -44,7 +42,6 @@ import kotlinx.datetime.YearMonth
 private val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 private val integer = KeyboardOptions(keyboardType = KeyboardType.Number)
 
-internal const val GOAL_DATE_HINT = "Дата не обязательна. С датой покажем, сколько примерно откладывать в месяц."
 
 private fun payoffLabel(choice: PayoffChoice): String = when (choice) {
     PayoffChoice.Monthly -> "ежемесячно"
@@ -218,41 +215,3 @@ private fun PayDaySheet(selected: Int, onPick: (Int) -> Unit, onDismiss: () -> U
     }
 }
 
-/** The goal of an account: a switch, an amount and an optional date. */
-@Composable
-internal fun GoalSection(form: AccountForm, onChange: (AccountForm) -> Unit) {
-    val colors = MonetaTheme.colors
-    var datePicker by remember { mutableStateOf(false) }
-    val on = form.goalActive()
-    SectionTitle("Цель")
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-        MtIcon("flag", tint = colors.primary)
-        Text("Копить на этом счёте", style = MonetaTheme.typography.titleMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
-        Switch(checked = on, onCheckedChange = { onChange(form.copy(goalOn = it)) })
-    }
-    if (on) {
-        Labeled("Сумма") {
-            TextInputField(
-                "payments",
-                form.goalAmount,
-                { onChange(form.copy(goalAmount = it)) },
-                placeholder = "0",
-                visualTransformation = GroupedAmountTransformation,
-                keyboardOptions = decimal,
-            )
-        }
-        Labeled("К дате") {
-            LinkField("event", form.goalDate?.let(::fullDate).orEmpty(), { datePicker = true }, placeholder = "Без даты")
-            if (form.goalDate != null) MtButton("Убрать дату", { onChange(form.copy(goalDate = null)) }, variant = ButtonVariant.Text)
-        }
-        Text(GOAL_DATE_HINT, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-    }
-    if (datePicker) {
-        RuDatePickerDialog(
-            initial = form.goalDate ?: form.startDate,
-            onPick = { onChange(form.copy(goalDate = it)); datePicker = false },
-            onDismiss = { datePicker = false },
-            confirmLabel = "Выбрать",
-        )
-    }
-}
