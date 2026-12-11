@@ -48,7 +48,6 @@ import app.moneta.feature.analytics.state.toPick
 import app.moneta.feature.analytics.state.yearsWithData
 import kotlinx.coroutines.delay
 
-
 /**
  * Common frame of the analytics screens: header (title-large with «назад», or headline-small for the tab root when
  * [onBack] is null), the tab [PeriodBar] with the «Период» sheet when [onPeriodChange] is given, and the
@@ -68,27 +67,25 @@ internal fun <T> ReportScaffold(
     belowPeriod: (@Composable (ReportData<T>) -> Unit)? = null,
     content: LazyListScope.(ReportData<T>) -> Unit,
 ) {
-    Box(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            ReportHeader(title, onBack, titleLeading)
-            when (state) {
-                ReportState.Loading -> ReportSkeleton(withPeriodBar = onPeriodChange != null, contentPadding)
-                ReportState.NotConfigured -> CenteredNote(
-                    icon = "currency_exchange",
-                    title = "Нет основной валюты",
-                    text = "Аналитика считает всё в основной валюте, как бюджет. Выберите её на вкладке «Бюджет».",
-                )
-                is ReportState.Ready -> {
-                    val data = state.data
-                    if (onPeriodChange != null) TabPeriodBar(data, onPeriodChange)
-                    belowPeriod?.invoke(data)
-                    LazyColumn(
-                        Modifier.fillMaxWidth().weight(1f),
-                        state = listState,
-                        contentPadding = contentPadding,
-                        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
-                    ) { content(data) }
-                }
+    Column(modifier.fillMaxSize()) {
+        ReportHeader(title, onBack, titleLeading)
+        when (state) {
+            ReportState.Loading -> ReportSkeleton(withPeriodBar = onPeriodChange != null, contentPadding)
+            ReportState.NotConfigured -> CenteredNote(
+                icon = "currency_exchange",
+                title = "Нет основной валюты",
+                text = "Аналитика считает всё в основной валюте, как бюджет. Выберите её на вкладке «Бюджет».",
+            )
+            is ReportState.Ready -> {
+                val data = state.data
+                if (onPeriodChange != null) TabPeriodBar(data, onPeriodChange)
+                belowPeriod?.invoke(data)
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f),
+                    state = listState,
+                    contentPadding = contentPadding,
+                    verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+                ) { content(data) }
             }
         }
     }

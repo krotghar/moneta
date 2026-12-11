@@ -75,6 +75,10 @@ internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
         if (lastMonth != null && lastMonth != pickedFor) picked = null
     }
     val selected = picked?.takeIf { pickedFor == lastMonth }
+    val period = ready?.data?.period
+    LaunchedEffect(period) {
+        if (period != null) viewModel.updateParams { it.forPeriod(period) }
+    }
     ReportScaffold(
         title = title,
         state = state,

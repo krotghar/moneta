@@ -28,8 +28,7 @@ import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.RuMonths
 
 /**
- * The filters of the category screen: the route's tag, and the subcategory picked under the chart. The pick holds
- * only in [pickedIn]: another period drops it.
+ * The filters of the category screen: the route's tag, and the subcategory picked under the chart in [pickedIn].
  */
 internal data class CategoryParams(
     val tagId: TagId? = null,
@@ -37,6 +36,10 @@ internal data class CategoryParams(
     val pickedIn: AnalyticsPeriod? = null,
 ) {
     fun pickIn(period: AnalyticsPeriod): CategoryId? = pick?.takeIf { pickedIn == period }
+
+    /** Another period drops the pick, so coming back to [pickedIn] shows the whole category again. */
+    fun forPeriod(period: AnalyticsPeriod): CategoryParams =
+        if (pickedIn != null && pickedIn != period) copy(pick = null, pickedIn = null) else this
 
     /** A tap on a subcategory row: picks it, or drops it when it is already picked. */
     fun toggle(subcategory: CategoryId, period: AnalyticsPeriod): CategoryParams =
@@ -59,10 +62,10 @@ internal fun categoryReport(book: AnalyticsBook, categoryId: CategoryId, period:
     )
 }
 
-/** «В ноябре трат в «Кафе» не было»; another period — «За период …». */
-internal fun noCategoryOpsText(period: AnalyticsPeriod, name: String): String {
+/** «В ноябре трат в «Кафе» не было»; another period — «За период …»; [ownOnly] — «… в «Кафе» без подкатегории …». */
+internal fun noCategoryOpsText(period: AnalyticsPeriod, name: String, ownOnly: Boolean = false): String {
     val head = (period as? AnalyticsPeriod.Month)?.let { "В ${RuMonths.prepositional(it.month)}" } ?: "За период"
-    return "$head трат в «$name» не было"
+    return "$head трат в «$name»${if (ownOnly) " без подкатегории" else ""} не было"
 }
 
 /** «Операции · ноябрь» and the operations of the period by day, as in the feed; a tap opens the editor. */
@@ -105,9 +108,9 @@ internal fun LazyListScope.categoryOps(
     }
     if (selection.count == 0) {
         item(key = "ops-empty") {
-            val name = pick?.takeIf { it != report.detail.categoryId } ?: report.detail.categoryId
+            val ownOnly = pick == report.detail.categoryId
             OverviewInfoNote(
-                noCategoryOpsText(data.period, data.refs.categoryName(name)),
+                noCategoryOpsText(data.period, data.refs.categoryName(pick ?: report.detail.categoryId), ownOnly),
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
                 icon = "receipt_long",
             )
