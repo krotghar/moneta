@@ -99,6 +99,10 @@ class BudgetViewModel(
     fun setAllocated(categoryId: CategoryId, amount: Money, onDone: () -> Unit = {}) =
         act(onDone) { service.setAllocated(categoryId, it, amount) }
 
+    /** Moves [amount] between envelopes of the shown month; `null` is «Свободные». */
+    fun move(from: CategoryId?, to: CategoryId?, amount: Money, onDone: () -> Unit = {}) =
+        act(onDone) { service.move(from, to, it, amount) }
+
     /** Returns the money of an archived envelope to «Свободные»; [onDone] runs only when it went through. */
     fun releaseToFree(categoryId: CategoryId, onDone: () -> Unit = {}) =
         act(onDone) { service.releaseToFree(categoryId) }

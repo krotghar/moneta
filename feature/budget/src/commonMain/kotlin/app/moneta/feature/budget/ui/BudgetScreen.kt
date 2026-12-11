@@ -81,12 +81,15 @@ import app.moneta.feature.budget.state.AllocateViewModel
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.BudgetViewModel
 import app.moneta.feature.budget.state.EnvelopeGroupUi
+import app.moneta.feature.budget.state.EnvelopeMove
+import app.moneta.feature.budget.state.EnvelopeMover
 import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeSection
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.envelopeSections
 import app.moneta.feature.budget.state.ExpectedIncomeUi
 import app.moneta.feature.budget.state.ExpectedVerdict
+import app.moneta.feature.budget.state.MoveEnd
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
@@ -106,6 +109,7 @@ internal fun BudgetScreen(
     allocateViewModel: @Composable (YearMonth) -> AllocateViewModel,
     initialSheet: BudgetSheet? = null,
     initialEdit: EnvelopeEdit? = null,
+    initialMove: EnvelopeMove? = null,
     initialAllocate: YearMonth? = null,
     initialAllocateFocus: CategoryId? = null,
     initialQuietOpen: Boolean = false,
@@ -118,6 +122,7 @@ internal fun BudgetScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var sheet by rememberSaveable(saver = BudgetSheetStateSaver) { mutableStateOf(initialSheet) }
     var edit by rememberSaveable(saver = EnvelopeEditStateSaver) { mutableStateOf(initialEdit) }
+    var move by rememberSaveable(saver = EnvelopeMoveStateSaver) { mutableStateOf(initialMove) }
     var allocate by rememberSaveable(saver = AllocateMonthStateSaver) { mutableStateOf(initialAllocate) }
     // Collapsed sections of the list: one flag for all months.
     var quietOpen by rememberSaveable { mutableStateOf(initialQuietOpen) }
@@ -136,6 +141,15 @@ internal fun BudgetScreen(
     fun closeEdit() {
         edit = null
         saving = false
+    }
+    fun closeMove() {
+        move = null
+        saving = false
+    }
+    fun saveMove(from: MoveEnd, to: MoveEnd, amount: Money) {
+        if (saving) return
+        saving = true
+        viewModel.move((from as? MoveEnd.Envelope)?.categoryId, (to as? MoveEnd.Envelope)?.categoryId, amount, ::closeMove)
     }
     fun save(categoryId: CategoryId, amount: Money) {
         if (saving) return
@@ -215,6 +229,21 @@ internal fun BudgetScreen(
             }
         }
 
+        val moving = move
+        if (ready != null && moving != null && moving.month == ready.month) {
+            ModalBottomSheet(
+                onDismissRequest = ::closeMove,
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = MonetaTheme.colors.surfaceContainerLow,
+                scrimColor = MonetaTheme.colors.scrim,
+                shape = MtShapes.sheet,
+                dragHandle = null,
+            ) {
+                DialogSystemBars()
+                EnvelopeMoveSheet(state = ready, move = moving, onMove = { move = it }, onSave = ::saveMove)
+            }
+        }
+
         // Declared after the edit sheet: a breakdown opened from it lies on top, and closing it returns to the typed amount.
         val openSheet = sheet
         if (ready != null && openSheet != null) {
@@ -246,6 +275,11 @@ internal fun BudgetScreen(
                             // Back to an edit already open for this envelope keeps what was typed there.
                             if (amount != null || edit?.categoryId != openSheet.categoryId) openEdit(openSheet.categoryId, amount)
                         },
+                        onMove = { cover ->
+                            sheet = null
+                            closeEdit()
+                            move = EnvelopeMover.open(ready, openSheet.categoryId, cover)
+                        },
                     )
                 }
             }
@@ -259,9 +293,10 @@ internal fun BudgetScreen(
         if (ready != null && ready.expected == null && sheet == BudgetSheet.Expected) sheet = null
     }
     // A month restored from a previous screen of another month is not shown.
-    LaunchedEffect(ready?.month, allocate, edit?.month) {
+    LaunchedEffect(ready?.month, allocate, edit?.month, move?.month) {
         if (ready != null && allocate != null && allocate != ready.month) allocate = null
         if (ready != null && edit != null && edit?.month != ready.month) closeEdit()
+        if (ready != null && move != null && move?.month != ready.month) closeMove()
     }
     if (ready != null && allocate == ready.month) {
         AllocateDialog(

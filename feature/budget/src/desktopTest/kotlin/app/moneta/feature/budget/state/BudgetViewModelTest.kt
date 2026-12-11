@@ -8,12 +8,14 @@ import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -133,6 +135,44 @@ class BudgetViewModelTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money moved in the shown month EXPECT both envelopes change and done callback runs`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(CategoryInput(null, "Cafe", CategoryKind.EXPENSE, false, null, null))
+        val budget = application.koin.get<BudgetRepository>()
+        budget.setAllocations(listOf(AllocationChange(food, november, Money(5_000, AMD))))
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, application.koin.get(), november)
+        val expected = mapOf(food to 3_000L, cafe to 2_000L) to true
+        var done = false
+
+        // Do
+        viewModel.move(food, cafe, Money(2_000, AMD)) { done = true }
+        advanceUntilIdle()
+        val actual = budget.observeAllocations(november, november).first().associate { it.categoryId to it.amount.amountMinor } to done
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN move rejected by budget EXPECT error is emitted`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val viewModel = BudgetViewModel(service, categories, accounts, application.koin.get(), application.koin.get(), settings, application.koin.get(), november)
+
+        // Do
+        viewModel.move(food, food, Money(2_000, AMD))
+        val actual = viewModel.errors.first()
+
+        // Check
+        assertIs<DomainException.InvalidInput>(actual)
     }
 
     @Test

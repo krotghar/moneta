@@ -59,6 +59,7 @@ private val december = YearMonth(2026, 12)
 private val january = YearMonth(2027, 1)
 private val february = YearMonth(2027, 2)
 private val foodInput = CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null)
+private val cafeInput = CategoryInput(null, "Cafe", CategoryKind.EXPENSE, false, null, null)
 private val usdCardInput = AccountInput(
     "USD card", AccountType.CARD, USD, inBudget = true, archived = false,
     startBalanceMinor = 0, startDate = LocalDate(2026, 1, 1), loanTerms = null,
@@ -148,6 +149,173 @@ class BudgetServiceTest {
 
         // Do
         val action = suspend { service.setAllocated(food, november, Money(5_000, USD)) }
+
+        // Check
+        assertFailsWith<DomainException.InvalidInput> { action() }
+    }
+
+    @Test
+    fun `WHEN money moved between envelopes EXPECT source allocation lowered and receiver raised`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+        budget.setAllocations(listOf(AllocationChange(food, november, Money(10_000, AMD)), AllocationChange(cafe, november, Money(1_000, AMD))))
+        val expected = mapOf(food to 6_000L, cafe to 5_000L)
+
+        // Do
+        service.move(food, cafe, november, Money(4_000, AMD))
+        val actual = budget.observeAllocations(november, november).first().associate { it.categoryId to it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money moved from free money EXPECT only receiver allocation raised`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        categories.create(cafeInput)
+        budget.setAllocations(listOf(AllocationChange(food, november, Money(2_000, AMD))))
+        val expected = mapOf(food to 5_000L)
+
+        // Do
+        service.move(null, food, november, Money(3_000, AMD))
+        val actual = budget.observeAllocations(november, november).first().associate { it.categoryId to it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money moved to free money EXPECT only source allocation lowered`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val expected = mapOf(food to 7_000L)
+        budget.setAllocations(listOf(AllocationChange(food, november, Money(10_000, AMD))))
+
+        // Do
+        service.move(food, null, november, Money(3_000, AMD))
+        val actual = budget.observeAllocations(november, november).first().associate { it.categoryId to it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN more moved than the source has EXPECT source allocation goes negative`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+        val expected = mapOf(food to -4_000L, cafe to 4_000L)
+
+        // Do
+        service.move(food, cafe, november, Money(4_000, AMD))
+        val actual = budget.observeAllocations(november, november).first().associate { it.categoryId to it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money moved EXPECT free money unchanged and envelopes follow`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+        budget.setAllocations(listOf(AllocationChange(food, december, Money(10_000, AMD))))
+        val before = (service.observeMonth(december).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active
+        val expected = listOf(before.free.total.amountMinor, 6_000L, 4_000L)
+
+        // Do
+        service.move(food, cafe, december, Money(4_000, AMD))
+        val after = (service.observeMonth(december).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active
+        val actual = listOf(
+            after.free.total.amountMinor,
+            after.envelopes.first { it.categoryId == food }.available.total.amountMinor,
+            after.envelopes.first { it.categoryId == cafe }.available.total.amountMinor,
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money moved to the same envelope EXPECT invalid input`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+
+        // Do
+        val action = suspend { service.move(food, food, november, Money(1_000, AMD)) }
+
+        // Check
+        assertFailsWith<DomainException.InvalidInput> { action() }
+    }
+
+    @Test
+    fun `WHEN money moved from free money to free money EXPECT invalid input`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+
+        // Do
+        val action = suspend { service.move(null, null, november, Money(1_000, AMD)) }
+
+        // Check
+        assertFailsWith<DomainException.InvalidInput> { action() }
+    }
+
+    @Test
+    fun `WHEN zero amount moved EXPECT invalid input`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+
+        // Do
+        val action = suspend { service.move(food, cafe, november, Money(0, AMD)) }
+
+        // Check
+        assertFailsWith<DomainException.InvalidInput> { action() }
+    }
+
+    @Test
+    fun `WHEN money moved in month before budget start EXPECT invalid input`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+
+        // Do
+        val action = suspend { service.move(food, cafe, september, Money(1_000, AMD)) }
+
+        // Check
+        assertFailsWith<DomainException.InvalidInput> { action() }
+    }
+
+    @Test
+    fun `WHEN money moved in other than main currency EXPECT invalid input`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+
+        // Do
+        val action = suspend { service.move(food, cafe, november, Money(1_000, USD)) }
 
         // Check
         assertFailsWith<DomainException.InvalidInput> { action() }
