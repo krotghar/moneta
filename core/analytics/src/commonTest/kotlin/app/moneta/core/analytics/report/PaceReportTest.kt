@@ -46,6 +46,9 @@ private val novemberFoodFaster = novemberFoodEven.copy(
 private val novemberFoodWarning = novemberFoodEven.copy(
     id = OperationId(Uuid.fromLongs(0, 5007)), details = OperationDetails.Expense(card, 950_000, food, null),
 )
+private val novemberFoodPaid = novemberFoodEven.copy(
+    id = OperationId(Uuid.fromLongs(0, 5010)), details = OperationDetails.Expense(card, 1_000_000, food, null),
+)
 private val novemberTaxi = novemberFoodEven.copy(
     id = OperationId(Uuid.fromLongs(0, 5008)), details = OperationDetails.Expense(card, 100_000, taxi, null),
 )
@@ -204,6 +207,30 @@ class PaceReportTest {
     }
 
     @Test
+    fun `WHEN envelope spent exactly what was in it EXPECT paid status`() {
+        // Prepare
+        val expected = PaceStatus.PAID
+
+        // Do
+        val actual = envelopeBook(novemberFoodPaid).pace(november).envelopes.single { it.categoryId == food }.status
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope spent exactly what was in it EXPECT no warning`() {
+        // Prepare
+        val expected = false
+
+        // Do
+        val actual = envelopeBook(novemberFoodPaid).pace(november).envelopes.single { it.categoryId == food }.isWarning
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN envelope has spending without allocation EXPECT no allocation status`() {
         // Prepare
         val expected = PaceStatus.NO_ALLOCATION
@@ -260,6 +287,18 @@ class PaceReportTest {
 
         // Do
         val actual = carryoverBook.pace(november).envelopes.single { it.categoryId == food }.spentRatio
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spending has no category EXPECT it as the month uncategorized spending`() {
+        // Prepare
+        val expected = Money(30_000, AMD)
+
+        // Do
+        val actual = envelopeBook(novemberFoodEven, novemberUncategorized).pace(november).uncategorizedSpent
 
         // Check
         assertEquals(expected, actual)

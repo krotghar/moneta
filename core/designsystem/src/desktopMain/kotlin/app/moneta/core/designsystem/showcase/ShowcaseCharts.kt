@@ -60,7 +60,7 @@ private fun cumulative(daily: List<Long>): List<Long> = daily.runningReduce(Long
 
 private fun padded(values: List<Long>, size: Int): List<Long?> = values + List(size - values.size) { null }
 
-private fun fmt(value: Long): String = value.toString().reversed().chunked(3).joinToString(" ⁠").reversed()
+private fun fmt(value: Long): String = value.toString().reversed().chunked(3).joinToString(" ⁠").reversed()
 
 private fun trendOfLastSix(values: List<Long>): TrendLine {
     val last = values.takeLast(6).map(Long::toDouble)

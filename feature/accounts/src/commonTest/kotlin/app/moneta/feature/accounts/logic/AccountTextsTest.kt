@@ -256,9 +256,9 @@ class AccountTextsTest {
     }
 
     @Test
-    fun `WHEN balance converted EXPECT approx text with thin space groups and no-break space before sign`() {
+    fun `WHEN balance converted EXPECT approx text with six-per-em space groups and no-break space before sign`() {
         // Prepare
-        val expected = "≈ 480\u2009\u2060560\u00A0֏ по курсу на сегодня"
+        val expected = "≈ 480\u2006\u2060560\u00A0֏ по курсу на сегодня"
 
         // Do
         val actual = approxToday(Money(48_056_000, AMD))
@@ -270,7 +270,7 @@ class AccountTextsTest {
     @Test
     fun `WHEN converted balance has minor units EXPECT approx text rounded to whole units`() {
         // Prepare
-        val expected = "≈ 480\u2009\u2060561\u00A0֏ по курсу на сегодня"
+        val expected = "≈ 480\u2006\u2060561\u00A0֏ по курсу на сегодня"
 
         // Do
         val actual = approxToday(Money(48_056_050, AMD))

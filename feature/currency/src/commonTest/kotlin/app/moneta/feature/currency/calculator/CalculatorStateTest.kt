@@ -54,7 +54,7 @@ class CalculatorStateTest {
     @Test
     fun `WHEN bank quotes the source currency EXPECT drams row by its sell rate`() {
         // Prepare
-        val expected = "39\u2009\u2060100\u00A0֏"
+        val expected = "39\u2006\u2060100\u00A0֏"
 
         // Do
         val actual = buildCalculatorState(rates, oneHundred, USD, today, ardshinNoncash, CalcRateSource.Bank(Bank.ARDSHINBANK))

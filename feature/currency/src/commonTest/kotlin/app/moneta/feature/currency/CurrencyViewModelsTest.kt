@@ -177,7 +177,7 @@ class CurrencyViewModelsTest {
     }
 
     @Test
-    fun `WHEN manual rate typed with thin space and word joiner between thousands EXPECT parsed rate saved`() = runTest {
+    fun `WHEN manual rate typed with six-per-em space and word joiner between thousands EXPECT parsed rate saved`() = runTest {
         // Prepare
         val manualRates = RecordingManualRates()
         val viewModel = CurrencyHistoryViewModel(USD, ListRepository(listOf(usdFri, usdMon)), manualRates, monNoon)
@@ -185,7 +185,7 @@ class CurrencyViewModelsTest {
 
         // Do
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
-        viewModel.setManualRate(mon, "1\u2009\u2060401,25")
+        viewModel.setManualRate(mon, "1\u2006\u2060401,25")
         val actual = manualRates.sets
 
         // Check

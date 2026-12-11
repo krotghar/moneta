@@ -80,7 +80,7 @@ class AmountExpressionTest {
     fun `WHEN large amount displayed EXPECT no-break thousands separators`() {
         // Prepare
         val expression = AmountExpression("1234567,5")
-        val expected = "1 ⁠234 ⁠567,5"
+        val expected = "1 ⁠234 ⁠567,5"
 
         // Do
         val actual = expression.display()

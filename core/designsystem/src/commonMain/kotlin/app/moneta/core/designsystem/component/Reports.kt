@@ -609,9 +609,12 @@ fun PaceProgress(
     }
 }
 
-/** Cell of the plan/fact matrix: «96 %» and a mini bar of [fraction]; [over] (>100 %) — `budget-over`, bold text. */
+/**
+ * Cell of the plan/fact matrix: «96 %» and a mini bar of [fraction]; [over] (>100 %) — `budget-over`, bold text;
+ * [paid] — spent exactly the allocation: the bar of a partial month stays `budget-ok`.
+ */
 @Immutable
-data class BudgetMatrixCell(val text: String, val fraction: Float, val over: Boolean, val partial: Boolean = false)
+data class BudgetMatrixCell(val text: String, val fraction: Float, val over: Boolean, val partial: Boolean = false, val paid: Boolean = false)
 
 private val MatrixColumn = 52.dp
 private val MatrixGap = 6.dp
@@ -699,7 +702,7 @@ private fun MatrixCell(cell: BudgetMatrixCell?, emphasized: Boolean) {
         if (!emphasized) {
             val fill = when {
                 cell.over -> extended.budgetOver
-                cell.partial && cell.fraction >= 0.95f -> extended.budgetWarn
+                cell.partial && !cell.paid && cell.fraction >= 0.95f -> extended.budgetWarn
                 else -> extended.budgetOk
             }
             Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.surfaceContainerHighest)) {

@@ -23,7 +23,7 @@ class RateTextTest {
     @Test
     fun `WHEN rates formatted EXPECT grouping comma at least two decimals and rounding by magnitude`() {
         // Prepare
-        val expected = listOf("400,50", "1\u2009\u2060284,13", "401,12", "2,5678", "2,57", "0,0001845", "0,01235", "401,00")
+        val expected = listOf("400,50", "1\u2006\u2060284,13", "401,12", "2,5678", "2,57", "0,0001845", "0,01235", "401,00")
 
         // Do
         val actual = listOf(
