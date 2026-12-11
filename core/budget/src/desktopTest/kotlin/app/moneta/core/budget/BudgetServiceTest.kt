@@ -712,16 +712,36 @@ class BudgetServiceTest {
     }
 
     @Test
-    fun `WHEN only uncategorized spending is overspent EXPECT health counts it but not as envelope overspend`() = runTest(dispatcher) {
+    fun `WHEN only uncategorized spending is overspent EXPECT health does not count it as overspend`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(december)
         val card = accounts.create(cardInput)
         operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 5_000, null, null), null, emptySet()))
-        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(5_000, AMD))
+        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(0, AMD))
 
         // Do
         val actual = service.observeHealth().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spending without category is observed EXPECT only the one up to today`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        currentDay.value = LocalDate(2026, 12, 20)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        val past = operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 5_000, null, null), null, emptySet()))
+        operations.create(OperationInput(LocalDate(2026, 12, 11), OperationDetails.Expense(card, 3_000, food, null), null, emptySet()))
+        operations.create(OperationInput(LocalDate(2026, 12, 25), OperationDetails.Expense(card, 7_000, null, null), null, emptySet()))
+        val expected = listOf(past)
+
+        // Do
+        val actual = service.observeUncategorized().first().map { it.operationId }
 
         // Check
         assertEquals(expected, actual)
@@ -737,7 +757,7 @@ class BudgetServiceTest {
         val card = accounts.create(cardInput)
         operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 3_000, parent, null), null, emptySet()))
         operations.create(OperationInput(LocalDate(2026, 12, 11), OperationDetails.Expense(card, 2_000, child, null), null, emptySet()))
-        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(5_000, AMD), Money(5_000, AMD))
+        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(5_000, AMD))
 
         // Do
         val actual = service.observeHealth().first()
@@ -755,7 +775,7 @@ class BudgetServiceTest {
         val card = accounts.create(cardInput)
         operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 4_000, food, null), null, emptySet()))
         categories.update(food, foodInput.copy(archived = true))
-        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(4_000, AMD), Money(4_000, AMD))
+        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(4_000, AMD))
 
         // Do
         val actual = service.observeHealth().first()
@@ -789,7 +809,7 @@ class BudgetServiceTest {
         val card = accounts.create(cardInput)
         operations.create(OperationInput(LocalDate(2026, 11, 10), OperationDetails.Expense(card, 5_000, food, null), null, emptySet()))
         val expected = listOf(
-            BudgetHealth.Tracked(november, Money(100_000, AMD), Money(5_000, AMD), Money(5_000, AMD)),
+            BudgetHealth.Tracked(november, Money(100_000, AMD), Money(5_000, AMD)),
             BudgetHealth.Tracked(december, Money(95_000, AMD), Money(0, AMD)),
         )
         val health = async { service.observeHealth().take(2).toList() }
@@ -834,7 +854,7 @@ class BudgetServiceTest {
         val card = accounts.create(cardInput)
         val expected = listOf(
             BudgetHealth.Tracked(december, Money(100_000, AMD), Money(0, AMD)),
-            BudgetHealth.Tracked(december, Money(100_000, AMD), Money(100_001, AMD), Money(100_001, AMD)),
+            BudgetHealth.Tracked(december, Money(100_000, AMD), Money(100_001, AMD)),
         )
         val health = async { service.observeHealth().take(2).toList() }
         advanceUntilIdle()

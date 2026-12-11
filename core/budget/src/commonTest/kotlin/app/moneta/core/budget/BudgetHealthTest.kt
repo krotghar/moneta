@@ -97,7 +97,7 @@ class BudgetHealthTest {
                 listOf(envelopeWith3000, envelopeMinus2000, envelopeMinus500), emptyList(),
             ),
         )
-        val expected = BudgetHealth.Tracked(december, Money(5_000, AMD), Money(2_500, AMD), Money(2_500, AMD))
+        val expected = BudgetHealth.Tracked(december, Money(5_000, AMD), Money(2_500, AMD))
 
         // Do
         val actual = snapshot.toHealth()
@@ -120,10 +120,10 @@ class BudgetHealthTest {
     }
 
     @Test
-    fun `WHEN uncategorized minus exceeds free money EXPECT short`() {
+    fun `WHEN uncategorized minus exceeds free money EXPECT ok because the budget shows it only as operations to sort out`() {
         // Prepare
         val snapshot = BudgetSnapshot.Ready(BudgetMonth.Active(december, AMD, october, zero, listOf(uncategorizedMinus2000), emptyList()))
-        val expected = BudgetHealth.Status.Short
+        val expected = BudgetHealth.Status.Ok
 
         // Do
         val actual = (snapshot.toHealth() as BudgetHealth.Tracked).status
@@ -166,6 +166,27 @@ class BudgetHealthTest {
 
         // Do
         val actual = snapshot.toHealth()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a subcategory is covered by its parent and the parent's own money is in minus EXPECT overspent lists only the parent`() {
+        // Prepare
+        val parentMinus = Envelope(
+            food, zero, zero, zero, availableMinus500, zero,
+            covered = Figure.of(AMD, listOf(BreakdownLine.CoveredChildLine(food, taxi, december, Money(-2_000, AMD)))),
+        )
+        val coveredChild = Envelope(
+            taxi, zero, zero, availableMinus2000, zero, zero,
+            covered = Figure.of(AMD, listOf(BreakdownLine.CoveredFromGroupLine(taxi, food, december, Money(2_000, AMD)))),
+        )
+        val month = BudgetMonth.Active(december, AMD, october, free5000, listOf(parentMinus, coveredChild), emptyList())
+        val expected = listOf(food)
+
+        // Do
+        val actual = month.overspent().map { it.categoryId }
 
         // Check
         assertEquals(expected, actual)

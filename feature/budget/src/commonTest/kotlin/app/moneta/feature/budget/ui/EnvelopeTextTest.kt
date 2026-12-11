@@ -65,9 +65,9 @@ class EnvelopeTextTest {
     }
 
     @Test
-    fun `WHEN envelope has spending EXPECT caption with spent of what was in it, refunds counted in what was there`() {
+    fun `WHEN envelope has spending and a refund EXPECT caption with spending net of the refund of what was in it`() {
         // Prepare
-        val expected = listOf("потрачено 12\u2009\u2060500\u00A0֏ из 11\u2009\u2060200\u00A0֏", "потрачено 12\u2009\u2060500\u00A0֏")
+        val expected = listOf("потрачено 11\u2009\u2060300\u00A0֏ из 10\u2009\u2060000\u00A0֏", "потрачено 11\u2009\u2060300\u00A0֏")
 
         // Do
         val actual = envelopeCaptionVariants(overspent)
@@ -102,6 +102,19 @@ class EnvelopeTextTest {
     }
 
     @Test
+    fun `WHEN envelope has only a refund EXPECT caption with where the money came from`() {
+        // Prepare
+        val envelope = untouched.copy(activity = Figure(Money(120_000, AMD), listOf(refundLine)))
+        val expected = envelopeCaptionVariants(untouched)
+
+        // Do
+        val actual = envelopeCaptionVariants(envelope)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN envelope is empty EXPECT no caption`() {
         // Prepare
         val envelope = untouched.copy(carryover = zero, allocated = zero, available = zero)
@@ -121,7 +134,7 @@ class EnvelopeTextTest {
             cafe, "Группа", listOf(overspent), false, greenVisual, Money(-130_000, AMD), Money(1_000_000, AMD), Money(1_250_000, AMD),
             Money(0, AMD), emptyList(), Money(0, AMD),
         )
-        val expected = listOf("потрачено 12\u2009\u2060500\u00A0֏ из 11\u2009\u2060200\u00A0֏", "потрачено 12\u2009\u2060500\u00A0֏")
+        val expected = listOf("потрачено 11\u2009\u2060300\u00A0֏ из 10\u2009\u2060000\u00A0֏", "потрачено 11\u2009\u2060300\u00A0֏")
 
         // Do
         val actual = groupCaptionVariants(group)

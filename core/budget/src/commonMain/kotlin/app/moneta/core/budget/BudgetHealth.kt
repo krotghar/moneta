@@ -9,19 +9,14 @@ sealed interface BudgetHealth {
 
     /**
      * [toAssign] — the shown «Свободно» of [month]; [overspend] — Σ of negative available of its envelopes after coverage
-     * from the group's own envelope, ≥ 0; [envelopeOverspend] — the same without «Без категории», whose minus is fixed by
-     * categorizing the operations, not by money.
+     * from the group's own envelope, without «Без категории» (8.6): its minus is fixed by categorizing the operations and has
+     * its own line, so the dot never turns red over something the budget screen does not show in red.
      */
-    data class Tracked(
-        val month: YearMonth,
-        val toAssign: Money,
-        val overspend: Money,
-        val envelopeOverspend: Money = Money(0, overspend.currency),
-    ) : BudgetHealth {
+    data class Tracked(val month: YearMonth, val toAssign: Money, val overspend: Money) : BudgetHealth {
         val status: Status
             get() = when {
                 overspend.amountMinor > toAssign.amountMinor -> Status.Short
-                envelopeOverspend.amountMinor > 0 -> Status.Overspent
+                overspend.amountMinor > 0 -> Status.Overspent
                 else -> Status.Ok
             }
     }
@@ -36,12 +31,6 @@ fun BudgetMonth.Active.overspent(): List<Envelope> =
 
 internal fun BudgetSnapshot.toHealth(): BudgetHealth {
     val active = (this as? BudgetSnapshot.Ready)?.month as? BudgetMonth.Active ?: return BudgetHealth.NotStarted
-    val overspend = active.envelopes.sumOf { maxOf(0L, -it.available.total.amountMinor) }
-    val envelopeOverspend = active.overspent().sumOf { -it.available.total.amountMinor }
-    return BudgetHealth.Tracked(
-        active.month,
-        active.free.total,
-        Money(overspend, active.mainCurrency),
-        Money(envelopeOverspend, active.mainCurrency),
-    )
+    val overspend = active.overspent().sumOf { -it.available.total.amountMinor }
+    return BudgetHealth.Tracked(active.month, active.free.total, Money(overspend, active.mainCurrency))
 }

@@ -8,6 +8,7 @@ import app.moneta.core.budget.ExpectedIncome
 import app.moneta.core.budget.Figure
 import app.moneta.core.budget.InflowSource
 import app.moneta.core.budget.ReferenceEnvelope
+import app.moneta.core.budget.overspent
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.money.CurrencyCode
@@ -65,7 +66,8 @@ internal object BudgetUiMapper {
                     warnings = month.warnings,
                     names = builtNames,
                     expected = expected(snapshot.expectedIncome, free, builtNames, byId, payees.associate { it.id to it.name }),
-                    overspent = envelopes.filter { it.isOverspent && !it.isUncategorized },
+                    overspent = (month as? BudgetMonth.Active)?.overspent()?.map { it.categoryId }?.toSet().orEmpty()
+                        .let { ids -> envelopes.filter { it.categoryId in ids } },
                     uncategorized = uncategorized(snapshot.uncategorized, month.mainCurrency),
                 )
             }
@@ -279,12 +281,12 @@ internal object BudgetUiMapper {
 
     /**
      * Groups by top-level category, ordered by name. «Без категории» is not an envelope of the list (8.6): its spending is
-     * sorted out by categorizing the operations; it stays, last, only while something is allocated to it (older data). The top category's own envelope
+     * sorted out by categorizing the operations; it stays, last, only while it holds money of its own (older data). The top category's own envelope
      * of a group with subcategories is the group's [EnvelopeGroupUi.own], not a row of the list; the totals
      * count it anyway.
      */
     private fun group(envelopes: List<EnvelopeUi>, categories: Map<CategoryId, Category>): List<EnvelopeGroupUi> {
-        val groups = envelopes.filter { !it.isUncategorized || !it.allocated.total.isZero }.groupBy { it.parentId ?: it.categoryId }.map { (topId, members) ->
+        val groups = envelopes.filter { it.isListed }.groupBy { it.parentId ?: it.categoryId }.map { (topId, members) ->
             val hasSubcategories = categories.values.any { it.parentId == topId }
             val own = members.firstOrNull { it.categoryId == topId }
             val shown = if (hasSubcategories) members.filterNot { it.categoryId == topId } else members

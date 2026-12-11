@@ -120,7 +120,8 @@ fun AnalyticsBook.pace(period: AnalyticsPeriod, base: PaceBase = PaceBase.PREVIO
     val elapsedRatio = elapsedDays.toDouble() / length
 
     val envelopes = ledger(month)?.let { ledger ->
-        (ledger.month(month) as? BudgetMonth.Active)?.envelopes.orEmpty().mapNotNull { envelope ->
+        // «Без категории» is no envelope (8.6): its spending counts in the month's total, not as a row.
+        (ledger.month(month) as? BudgetMonth.Active)?.envelopes.orEmpty().filter { it.categoryId != CategoryId.UNCATEGORIZED }.mapNotNull { envelope ->
             val spentHere = -envelope.activity.total.amountMinor
             val budget = envelope.available.total.amountMinor + spentHere
             if (budget == 0L && spentHere == 0L) return@mapNotNull null

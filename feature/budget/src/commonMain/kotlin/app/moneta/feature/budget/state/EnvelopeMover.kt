@@ -77,8 +77,7 @@ internal object EnvelopeMover {
         val envelopes = (ordered + rest)
             .distinctBy { it.categoryId }
             .filter { !it.archived || availableOf(it).amountMinor != 0L }
-            // «Без категории» is no envelope to move money to (8.6), unless something was once allocated to it.
-            .filter { !it.isUncategorized || !it.allocated.total.isZero }
+            .filter { it.isListed }
             .map { envelope ->
                 val name = if (envelope.role == EnvelopeRole.Pool) "${envelope.name} · свои деньги" else envelope.name
                 val caption = envelope.groupName.takeIf { envelope.role == EnvelopeRole.Child }

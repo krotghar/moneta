@@ -718,6 +718,25 @@ class BudgetUiMapperTest {
     }
 
     @Test
+    fun `WHEN money is carried over to uncategorized without allocation this month EXPECT its group is shown`() {
+        // Prepare
+        val carried = Figure(Money(2_000, AMD), emptyList())
+        val month = activeOctober.copy(
+            envelopes = activeOctober.envelopes.map {
+                if (it.categoryId == uncategorized) Envelope(uncategorized, carried, zero, zero, carried, zero) else it
+            },
+        )
+        val expected = true
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(month), categoryList, accountList) as BudgetUiState.Ready
+        val actual = state.groups.any { it.categoryId == uncategorized }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN envelopes are in minus EXPECT overspent lists them without uncategorized`() {
         // Prepare
         val expected = listOf(food)

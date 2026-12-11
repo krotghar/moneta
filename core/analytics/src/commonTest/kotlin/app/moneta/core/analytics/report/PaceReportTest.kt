@@ -52,6 +52,9 @@ private val novemberTaxi = novemberFoodEven.copy(
 private val foodNovemberAllocation = BudgetAllocation(
     BudgetAllocationId(Uuid.fromLongs(0, 5101)), food, YearMonth(2026, 11), Money(1_000_000, AMD), null, meta,
 )
+private val novemberUncategorized = novemberFoodEven.copy(
+    id = OperationId(Uuid.fromLongs(0, 5009)), details = OperationDetails.Expense(card, 30_000, null, null),
+)
 private val foodOctoberAllocation = BudgetAllocation(
     BudgetAllocationId(Uuid.fromLongs(0, 5102)), food, YearMonth(2026, 10), Money(1_000_000, AMD), null, meta,
 )
@@ -257,6 +260,18 @@ class PaceReportTest {
 
         // Do
         val actual = carryoverBook.pace(november).envelopes.single { it.categoryId == food }.spentRatio
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spending has no category EXPECT no envelope row for it`() {
+        // Prepare
+        val expected = listOf(food)
+
+        // Do
+        val actual = envelopeBook(novemberFoodEven, novemberUncategorized).pace(november).envelopes.map { it.categoryId }
 
         // Check
         assertEquals(expected, actual)

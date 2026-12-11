@@ -9,17 +9,16 @@ import app.moneta.feature.budget.state.EnvelopeUi
 
 /**
  * Caption variants of an envelope row, from the full one to the shortest. The envelope is told by what was in it (8.6):
- * «потрачено X из Z», Z = carryover + allocated + refunds + coverage = available + spent, so Z − X is the amount on the
- * right. Without spending — where the money came from: «перенос 8 000 · распределено 8 000», zeros left out. Before the
+ * «потрачено X из Z», X — spending net of refunds, as in «Темп», Z = carryover + allocated + coverage = available + X,
+ * so Z − X is the amount on the right. Without net spending — where the money came from: «перенос 8 000 · распределено 8 000», zeros left out. Before the
  * budget start there is no carryover: Z is the allocated amount. An archived envelope with money is marked «в архиве · ».
  * Amounts have no minor units. The row shows the first variant that fits in one line, a number is never cut.
  */
 internal fun envelopeCaptionVariants(envelope: EnvelopeUi): List<String> {
-    val currency = envelope.allocated.total.currency
-    val spent = -envelope.activity.lines.map { it.amount }.filter { it.amountMinor < 0 }.sum(currency)
+    val spent = -envelope.activity.total
     val had = envelope.available?.total?.let { it + spent } ?: envelope.allocated.total
     val prefix = if (envelope.archived) "в архиве · " else ""
-    val variants = if (spent.isZero) {
+    val variants = if (spent.amountMinor <= 0) {
         sourcesCaption(envelope.carryover?.total, envelope.allocated.total)
     } else {
         spentCaption(spent, had)
@@ -31,12 +30,13 @@ internal fun envelopeCaptionVariants(envelope: EnvelopeUi): List<String> {
 internal fun groupCaptionVariants(group: EnvelopeGroupUi): List<String> {
     val members = listOfNotNull(group.own) + group.envelopes
     val currency = group.allocated.currency
-    val had = group.available?.let { it + group.spent } ?: group.allocated
-    return if (group.spent.isZero) {
+    val spent = -members.map { it.activity.total }.sum(currency)
+    val had = group.available?.let { it + spent } ?: group.allocated
+    return if (spent.amountMinor <= 0) {
         val carry = members.mapNotNull { it.carryover?.total }.takeIf { it.isNotEmpty() }?.sum(currency)
         sourcesCaption(carry, group.allocated)
     } else {
-        spentCaption(group.spent, had)
+        spentCaption(spent, had)
     }
 }
 

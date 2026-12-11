@@ -63,7 +63,14 @@ data class EnvelopeUi(
     /** Child: what the group's own envelope has left after coverage. */
     val groupReserve: Money? = null,
     val expectedNeedsGroup: Boolean = false,
-)
+) {
+    /**
+     * «Без категории» is no envelope (8.6): its spending is sorted out by categorizing the operations. It is listed, and is an
+     * end of a move, only while it holds money of its own — allocated this month or carried over — so that money stays in view.
+     */
+    val isListed: Boolean
+        get() = !isUncategorized || !allocated.total.isZero || (available?.total?.amountMinor ?: 0L) > 0L
+}
 
 /** A top-level category: its subcategories' envelopes in [envelopes] and the parent's own money in [own]. */
 data class EnvelopeGroupUi(
