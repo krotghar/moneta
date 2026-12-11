@@ -263,4 +263,85 @@ class UpdateTextsTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN blocked with a found version EXPECT update page`() {
+        // Prepare / Do
+        val actual = forcedPage(UpdateState.Available(info, auto = true))
+
+        // Check
+        assertEquals(ForcedPage.Update, actual)
+    }
+
+    @Test
+    fun `WHEN blocked and the file waits for the permission EXPECT permission page`() {
+        // Prepare / Do
+        val actual = forcedPage(UpdateState.ReadyToInstall(info, "cache/a.apk", needsPermission = true))
+
+        // Check
+        assertEquals(ForcedPage.Permission, actual)
+    }
+
+    @Test
+    fun `WHEN blocked and the installer was dismissed EXPECT update page again`() {
+        // Prepare / Do
+        val actual = forcedPage(UpdateState.ReadyToInstall(info, "cache/a.apk", needsPermission = false))
+
+        // Check
+        assertEquals(ForcedPage.Update, actual)
+    }
+
+    @Test
+    fun `WHEN blocked and the file hash differs EXPECT hash mismatch page`() {
+        // Prepare / Do
+        val actual = forcedPage(UpdateState.DownloadFailed(info, UpdateFailure.HashMismatch))
+
+        // Check
+        assertEquals(ForcedPage.HashMismatch, actual)
+    }
+
+    @Test
+    fun `WHEN blocked without a found version EXPECT checking page`() {
+        // Prepare / Do
+        val actual = forcedPage(UpdateState.Idle)
+
+        // Check
+        assertEquals(ForcedPage.Checking, actual)
+    }
+
+    @Test
+    fun `WHEN blocking text built EXPECT installed version named`() {
+        // Prepare
+        val expected = "Версия 0.2.0 больше не работает с сервером семьи. Обновите приложение, чтобы продолжить — данные на телефоне сохранятся."
+
+        // Do
+        val actual = forcedText("0.2.0")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN blocking meta built EXPECT new version, size and date`() {
+        // Prepare
+        val expected = "Новая версия 0.2.1 · 18,4 МБ · от 3 декабря"
+
+        // Do
+        val actual = forcedMeta(info, LocalDate(2026, 12, 3))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN blocking meta built without size and date EXPECT only new version`() {
+        // Prepare
+        val expected = "Новая версия 0.2.1"
+
+        // Do
+        val actual = forcedMeta(infoWithoutExtras, LocalDate(2026, 12, 3))
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

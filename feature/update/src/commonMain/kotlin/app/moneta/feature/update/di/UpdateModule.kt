@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import app.moneta.core.model.common.AppUpdates
 import app.moneta.core.model.common.AppVersion
+import app.moneta.core.model.common.UpdateGate
 import app.moneta.feature.update.UpdatePlatform
 import kotlinx.datetime.TimeZone
 import org.koin.core.module.Module
@@ -51,6 +52,15 @@ val updateModule: Module = module {
     single<AppVersion> {
         val platform = get<UpdatePlatform>()
         AppVersion { platform.currentVersionName() }
+    }
+    single<UpdateGate> {
+        // Lazy: the controller needs the sync server address, and the sync engine needs this gate.
+        val controller = lazy { get<UpdateController>() }
+        object : UpdateGate {
+            override suspend fun blocksSync(): Boolean = controller.value.blocksSync()
+
+            override fun onServerOutdated() = controller.value.onServerOutdated()
+        }
     }
     single<AppUpdates> { ControllerAppUpdates(get(), get(), get(), { TimeZone.currentSystemDefault() }) }
 }

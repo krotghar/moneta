@@ -114,3 +114,24 @@ internal class ControllerAppUpdates(
 
     override fun onRowClick() = controller.onRowClick()
 }
+
+internal enum class ForcedPage { Update, Downloading, Permission, HashMismatch, DownloadError, Checking }
+
+/** The page of the blocking screen for [state]; a state without a found version shows the check with «Повторить». */
+internal fun forcedPage(state: UpdateState): ForcedPage = when (state) {
+    is UpdateState.Available -> ForcedPage.Update
+    is UpdateState.ReadyToInstall -> if (state.needsPermission) ForcedPage.Permission else ForcedPage.Update
+    is UpdateState.Downloading -> ForcedPage.Downloading
+    is UpdateState.DownloadFailed ->
+        if (state.reason == UpdateFailure.HashMismatch) ForcedPage.HashMismatch else ForcedPage.DownloadError
+    else -> ForcedPage.Checking
+}
+
+/** `Версия 0.6.1 больше не работает с сервером семьи. …`; without the installed name — a shorter first sentence. */
+internal fun forcedText(currentName: String?): String =
+    (if (currentName != null) "Версия $currentName больше не работает с сервером семьи. " else "Эта версия больше не работает с сервером семьи. ") +
+        "Обновите приложение, чтобы продолжить — данные на телефоне сохранятся."
+
+/** `Новая версия 0.7.0 · 18,4 МБ · от 20 декабря`. */
+internal fun forcedMeta(info: UpdateInfo, today: LocalDate): String =
+    listOf("Новая версия ${info.versionName}", sheetSubtitle(null, info, today)).filter { it.isNotEmpty() }.joinToString(" · ")

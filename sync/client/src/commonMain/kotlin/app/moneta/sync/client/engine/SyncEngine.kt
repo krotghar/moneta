@@ -2,6 +2,7 @@ package app.moneta.sync.client.engine
 
 import app.cash.sqldelight.db.SqlDriver
 import app.moneta.core.database.MonetaDatabase
+import app.moneta.core.model.common.UpdateGate
 import app.moneta.sync.client.SyncTokenStore
 import app.moneta.sync.client.api.SyncApi
 import app.moneta.sync.client.api.SyncApiException
@@ -90,6 +91,7 @@ class SyncEngine(
     private val dispatcher: CoroutineDispatcher,
     private val newId: () -> String = { Uuid.random().toString() },
     private val vacuumMinFreeBytes: Long = DEFAULT_VACUUM_MIN_FREE_BYTES,
+    private val updateGate: UpdateGate = UpdateGate.None,
 ) {
     private val lock = processLock
     private val q = database.syncQueries
@@ -240,7 +242,7 @@ class SyncEngine(
     suspend fun syncOnce(): SyncResult = lock.withLock {
         val url = db { local.serverUrl }
         val token = tokens.read()
-        if (url == null || token == null || !db { local.familyId != null && local.state == null }) {
+        if (url == null || token == null || !db { local.familyId != null && local.state == null } || updateGate.blocksSync()) {
             publish()
             return@withLock SyncResult(ok = false, received = 0)
         }
@@ -414,7 +416,10 @@ class SyncEngine(
                 tokens.clear()
                 db { local.state = REVOKED }
             }
-            e.status == 426 -> outdated = true
+            e.status == 426 -> {
+                outdated = true
+                updateGate.onServerOutdated()
+            }
             else -> problem = SyncProblem.Server(e.status, e.error)
         }
         publish()

@@ -36,9 +36,12 @@ private val apkBytes = "abc".encodeToByteArray()
 private val newerInfo = UpdateInfo(12, "0.2.1", APK_URL, ABC_HASH, listOf("One"))
 private val mismatchedInfo = newerInfo.copy(sha256 = OTHER_HASH)
 
-private fun manifestJson(versionCode: Int, hash: String, size: Long? = null) =
+private val requiredInfo = newerInfo.copy(minVersionCode = 12)
+
+private fun manifestJson(versionCode: Int, hash: String, size: Long? = null, min: Int? = null) =
     """{"versionCode": $versionCode, "versionName": "0.2.1", "apk": "moneta-0.2.1.apk", "sha256": "$hash", """ +
-        (if (size != null) """"size": $size, """ else "") + """"changes": ["One"]}"""
+        (if (size != null) """"size": $size, """ else "") + (if (min != null) """"minVersionCode": $min, """ else "") +
+        """"changes": ["One"]}"""
 
 private val fixedClock = object : Clock {
     override fun now(): Instant = Instant.fromEpochMilliseconds(NOW)
@@ -145,6 +148,7 @@ private class Rig(
     manifestGate: CompletableDeferred<Unit>? = null,
     apkGate: CompletableDeferred<Unit>? = null,
     manifestSize: Long? = null,
+    manifestMin: Int? = null,
     apkContentLength: Long? = null,
     controllerScope: CoroutineScope = scope.backgroundScope,
     clock: Clock = fixedClock,
@@ -163,7 +167,7 @@ private class Rig(
                 fail -> throw IllegalStateException("offline")
                 request.url.toString() == MANIFEST_URL -> {
                     manifestGate?.await()
-                    respond(manifestJson(manifestVersionCode, manifestHash, manifestSize), manifestStatus)
+                    respond(manifestJson(manifestVersionCode, manifestHash, manifestSize, manifestMin), manifestStatus)
                 }
                 request.url.toString() == APK_URL -> {
                     apkGate?.await()
@@ -1109,6 +1113,207 @@ class UpdateControllerTest {
         rig.controller.update()
         runCurrent()
         val actual = listOf(rig.controller.state.value, sheetPage(rig.controller.state.value), platform.installed)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN start check finds minimum above installed version EXPECT required`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, manifestMin = 12)
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.controller.required.value
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN start check finds newer version without minimum EXPECT not required`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER)
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.controller.required.value
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN offline with a stored required version EXPECT required`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(cached = requiredInfo), StubPlatform(), SERVER, fail = true)
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.controller.required.value
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN offline and no answer was ever stored EXPECT not required`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, fail = true)
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.controller.required.value
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN blocked and manifest is gone from server EXPECT unblocked and cache cleared`() = runTest {
+        // Prepare
+        val store = StubStore(cached = requiredInfo)
+        val rig = Rig(this, store, StubPlatform(), SERVER, manifestStatus = HttpStatusCode.NotFound)
+        val expected = false to null
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.controller.required.value to store.cached
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN blocked and start check is not due by time EXPECT manifest requested anyway`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(NOW - MINUTE, cached = requiredInfo), StubPlatform(), SERVER, manifestMin = 12)
+        val expected = listOf(MANIFEST_URL)
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN blocked and app returns a minute later EXPECT second request`() = runTest {
+        // Prepare
+        var now = NOW
+        val clock = object : Clock {
+            override fun now(): Instant = Instant.fromEpochMilliseconds(now)
+        }
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, manifestMin = 12, clock = clock, engineDispatcher = StandardTestDispatcher(testScheduler))
+        rig.controller.checkOnStart()
+        now += MINUTE
+        val expected = listOf(MANIFEST_URL, MANIFEST_URL)
+
+        // Do
+        rig.controller.onResumed()
+        runCurrent()
+        val actual = rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN blocked EXPECT no reminder snackbar`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, manifestMin = 12)
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.controller.nudge.value
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN stored answer requires a newer version EXPECT sync blocked without a check`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(cached = requiredInfo), StubPlatform(), SERVER)
+        val expected = true to emptyList<String>()
+
+        // Do
+        val actual = rig.controller.blocksSync() to rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN stored version has no minimum EXPECT sync not blocked`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(cached = newerInfo), StubPlatform(), SERVER)
+
+        // Do
+        val actual = rig.controller.blocksSync()
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN platform does not support updates EXPECT not required from the start`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(cached = requiredInfo), StubPlatform(supported = false), SERVER)
+
+        // Do
+        val actual = rig.controller.required.value to rig.controller.blocksSync()
+
+        // Check
+        assertEquals(false to false, actual)
+    }
+
+    @Test
+    fun `WHEN sync server refuses the version after start EXPECT manifest requested without the limit`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(), StubPlatform(), SERVER, engineDispatcher = StandardTestDispatcher(testScheduler))
+        rig.controller.checkOnStart()
+        val expected = listOf(MANIFEST_URL, MANIFEST_URL)
+
+        // Do
+        rig.controller.onServerOutdated()
+        runCurrent()
+        val actual = rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sync server refuses the version before start EXPECT start check goes to the network`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(NOW - MINUTE), StubPlatform(), SERVER)
+        rig.controller.onServerOutdated()
+        val expected = listOf(MANIFEST_URL)
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.requests
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN blocked, permission granted and app resumed EXPECT installer started without the sheet`() = runTest {
+        // Prepare
+        val platform = StubPlatform(downloaded = mapOf(APK_PATH to apkBytes))
+        val rig = Rig(this, StubStore(NOW - MINUTE, cached = requiredInfo), platform, null)
+        rig.controller.checkOnStart()
+        platform.canInstallFlag = true
+        val expected = listOf(APK_PATH)
+
+        // Do
+        rig.controller.onResumed()
+        runCurrent()
+        val actual = platform.installed
 
         // Check
         assertEquals(expected, actual)
