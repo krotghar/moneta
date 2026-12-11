@@ -145,9 +145,9 @@ class SyncServerErrorsTest {
 
         // Do
         val synced = owner.engine.sync()
+        val actual = synced to ((owner.engine.status.value as SyncStatus.Connected).pending > 0)
 
         // Check
-        val actual = synced to ((owner.engine.status.value as SyncStatus.Connected).pending > 0)
         assertEquals(expected, actual)
     }
 

@@ -129,8 +129,9 @@ class UpdateController(
         }
         try {
             mutableLastCheckAt.value = store.lastCheckAt()
-            mutableRequired.value = UpdatePolicy.isRequired(store.available(), current)
+            // After the restore: a blocking screen without the restored state would show the wrong page first.
             restoreFromCache(current)
+            mutableRequired.value = UpdatePolicy.isRequired(store.available(), current)
             val server = serverAddress.current()
             if (server != null && (outdatedPending || isCheckDue())) {
                 outdatedPending = false
@@ -140,6 +141,11 @@ class UpdateController(
         } finally {
             if (mutableRequired.value == null) mutableRequired.value = false
             started = true
+            // A refusal that came after the network decision above is not lost.
+            if (outdatedPending) {
+                outdatedPending = false
+                scope.launch { checkOutdated() }
+            }
         }
     }
 
@@ -157,11 +163,13 @@ class UpdateController(
             outdatedPending = true
             return
         }
-        scope.launch {
-            val current = platform.currentVersionCode() ?: return@launch
-            val server = serverAddress.current() ?: return@launch
-            runCheck(server, current, auto = true)
-        }
+        scope.launch { checkOutdated() }
+    }
+
+    private suspend fun checkOutdated() {
+        val current = platform.currentVersionCode() ?: return
+        val server = serverAddress.current() ?: return
+        runCheck(server, current, auto = true)
     }
 
     /** Manual check: ignores the 10-minute limit and shows errors. */
@@ -388,7 +396,9 @@ class UpdateController(
                     saveCheckTime()
                     if (UpdatePolicy.isNewer(fetched.info, current)) {
                         store.setAvailable(fetched.info)
-                        mutableRequired.value = UpdatePolicy.isRequired(fetched.info, current)
+                        val required = UpdatePolicy.isRequired(fetched.info, current)
+                        if (required) dropBelowMinimum(fetched.info)
+                        mutableRequired.value = required
                         applyAvailable(fetched.info, auto)
                     } else {
                         store.setAvailable(null)
@@ -413,6 +423,21 @@ class UpdateController(
         val now = nowMillis()
         store.setLastCheckAt(now)
         mutableLastCheckAt.value = now
+    }
+
+    /** A version below the new minimum that is being downloaded or waits to be installed gives way to [info]. */
+    private suspend fun dropBelowMinimum(info: UpdateInfo) {
+        val min = info.minVersionCode ?: return
+        val current = state.value
+        val stale = infoOf(current) ?: return
+        if (stale.versionCode >= min) return
+        val path = (current as? UpdateState.ReadyToInstall)?.path ?: (current as? UpdateState.Downloading)?.let { downloadPath }
+        // Download progress replaces the state object: the version is compared, not the object.
+        if (!transition(UpdateState.Available(info, auto = true)) { it !is UpdateState.Available && infoOf(it)?.versionCode == stale.versionCode }) return
+        downloadId++
+        if (current is UpdateState.Downloading) downloadJob?.cancel()
+        path?.let { runCatching { platform.delete(it) } }
+        store.setAwaitingPermission(null)
     }
 
     private fun applyAvailable(info: UpdateInfo, auto: Boolean) {

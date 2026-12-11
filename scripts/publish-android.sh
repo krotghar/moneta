@@ -72,7 +72,7 @@ print(element["versionCode"], element["versionName"], element["outputFile"])
 APK="$APK_DIR/$APK_FILE"
 
 MIN_VERSION_CODE="$(tr -d '[:space:]' < androidApp/min-version-code)"
-if ! [[ "$MIN_VERSION_CODE" =~ ^[0-9]+$ ]] || (( MIN_VERSION_CODE < 1 || MIN_VERSION_CODE > VERSION_CODE )); then
+if ! [[ "$MIN_VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || (( MIN_VERSION_CODE < 1 || MIN_VERSION_CODE > VERSION_CODE )); then
     echo "androidApp/min-version-code должен быть целым от 1 до versionCode сборки ($VERSION_CODE)" >&2
     exit 1
 fi

@@ -1122,52 +1122,56 @@ class UpdateControllerTest {
     fun `WHEN start check finds minimum above installed version EXPECT required`() = runTest {
         // Prepare
         val rig = Rig(this, StubStore(), StubPlatform(), SERVER, manifestMin = 12)
+        val expected = true
 
         // Do
         rig.controller.checkOnStart()
         val actual = rig.controller.required.value
 
         // Check
-        assertEquals(true, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN start check finds newer version without minimum EXPECT not required`() = runTest {
         // Prepare
         val rig = Rig(this, StubStore(), StubPlatform(), SERVER)
+        val expected = false
 
         // Do
         rig.controller.checkOnStart()
         val actual = rig.controller.required.value
 
         // Check
-        assertEquals(false, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN offline with a stored required version EXPECT required`() = runTest {
         // Prepare
         val rig = Rig(this, StubStore(cached = requiredInfo), StubPlatform(), SERVER, fail = true)
+        val expected = true
 
         // Do
         rig.controller.checkOnStart()
         val actual = rig.controller.required.value
 
         // Check
-        assertEquals(true, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN offline and no answer was ever stored EXPECT not required`() = runTest {
         // Prepare
         val rig = Rig(this, StubStore(), StubPlatform(), SERVER, fail = true)
+        val expected = false
 
         // Do
         rig.controller.checkOnStart()
         val actual = rig.controller.required.value
 
         // Check
-        assertEquals(false, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
@@ -1224,13 +1228,14 @@ class UpdateControllerTest {
     fun `WHEN blocked EXPECT no reminder snackbar`() = runTest {
         // Prepare
         val rig = Rig(this, StubStore(), StubPlatform(), SERVER, manifestMin = 12)
+        val expected: UpdateInfo? = null
 
         // Do
         rig.controller.checkOnStart()
         val actual = rig.controller.nudge.value
 
         // Check
-        assertEquals(null, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
@@ -1250,24 +1255,26 @@ class UpdateControllerTest {
     fun `WHEN stored version has no minimum EXPECT sync not blocked`() = runTest {
         // Prepare
         val rig = Rig(this, StubStore(cached = newerInfo), StubPlatform(), SERVER)
+        val expected = false
 
         // Do
         val actual = rig.controller.blocksSync()
 
         // Check
-        assertEquals(false, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN platform does not support updates EXPECT not required from the start`() = runTest {
         // Prepare
         val rig = Rig(this, StubStore(cached = requiredInfo), StubPlatform(supported = false), SERVER)
+        val expected = false to false
 
         // Do
         val actual = rig.controller.required.value to rig.controller.blocksSync()
 
         // Check
-        assertEquals(false to false, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
@@ -1314,6 +1321,70 @@ class UpdateControllerTest {
         rig.controller.onResumed()
         runCurrent()
         val actual = platform.installed
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN blocked and server publishes the version without minimum EXPECT unblocked`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(cached = requiredInfo), StubPlatform(), SERVER)
+        val expected = false
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.controller.required.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN blocked and server publishes the installed version EXPECT unblocked`() = runTest {
+        // Prepare
+        val rig = Rig(this, StubStore(cached = requiredInfo), StubPlatform(), SERVER, manifestVersionCode = 11)
+        val expected = false
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.controller.required.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN downloaded version is below the new minimum EXPECT new version offered and old file deleted`() = runTest {
+        // Prepare
+        val platform = StubPlatform(downloaded = mapOf(APK_PATH to apkBytes))
+        val rig = Rig(this, StubStore(cached = newerInfo), platform, SERVER, manifestVersionCode = 13, manifestMin = 13)
+        val required = UpdateInfo(13, "0.2.1", APK_URL, ABC_HASH, listOf("One"), minVersionCode = 13)
+        val expected: Pair<UpdateState, List<String>> = UpdateState.Available(required, auto = true) to listOf(APK_PATH)
+
+        // Do
+        rig.controller.checkOnStart()
+        val actual = rig.controller.state.value to platform.deleted
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sync server refuses the version at the end of the start check EXPECT manifest requested after it`() = runTest {
+        // Prepare
+        val manifestGate = CompletableDeferred<Unit>()
+        val rig = Rig(this, StubStore(cached = newerInfo), StubPlatform(), SERVER, manifestGate = manifestGate, engineDispatcher = StandardTestDispatcher(testScheduler))
+        val start = launch { rig.controller.checkOnStart() }
+        runCurrent()
+        rig.controller.onServerOutdated()
+        manifestGate.complete(Unit)
+        start.join()
+        val expected = listOf(MANIFEST_URL, MANIFEST_URL)
+
+        // Do
+        runCurrent()
+        val actual = rig.requests
 
         // Check
         assertEquals(expected, actual)

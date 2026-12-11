@@ -266,47 +266,62 @@ class UpdateTextsTest {
 
     @Test
     fun `WHEN blocked with a found version EXPECT update page`() {
-        // Prepare / Do
+        // Prepare
+        val expected = ForcedPage.Update
+
+        // Do
         val actual = forcedPage(UpdateState.Available(info, auto = true))
 
         // Check
-        assertEquals(ForcedPage.Update, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN blocked and the file waits for the permission EXPECT permission page`() {
-        // Prepare / Do
+        // Prepare
+        val expected = ForcedPage.Permission
+
+        // Do
         val actual = forcedPage(UpdateState.ReadyToInstall(info, "cache/a.apk", needsPermission = true))
 
         // Check
-        assertEquals(ForcedPage.Permission, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN blocked and the installer was dismissed EXPECT update page again`() {
-        // Prepare / Do
+        // Prepare
+        val expected = ForcedPage.Update
+
+        // Do
         val actual = forcedPage(UpdateState.ReadyToInstall(info, "cache/a.apk", needsPermission = false))
 
         // Check
-        assertEquals(ForcedPage.Update, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN blocked and the file hash differs EXPECT hash mismatch page`() {
-        // Prepare / Do
+        // Prepare
+        val expected = ForcedPage.HashMismatch
+
+        // Do
         val actual = forcedPage(UpdateState.DownloadFailed(info, UpdateFailure.HashMismatch))
 
         // Check
-        assertEquals(ForcedPage.HashMismatch, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN blocked without a found version EXPECT checking page`() {
-        // Prepare / Do
+        // Prepare
+        val expected = ForcedPage.Checking
+
+        // Do
         val actual = forcedPage(UpdateState.Idle)
 
         // Check
-        assertEquals(ForcedPage.Checking, actual)
+        assertEquals(expected, actual)
     }
 
     @Test

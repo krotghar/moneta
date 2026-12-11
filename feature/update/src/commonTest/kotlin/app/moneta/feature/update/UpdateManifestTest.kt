@@ -177,23 +177,25 @@ class UpdateManifestTest {
     fun `WHEN minVersionCode above versionCode EXPECT no minimum`() {
         // Prepare
         val json = FULL_JSON.replace("\"versionCode\": 12,", "\"versionCode\": 12, \"minVersionCode\": 13,")
+        val expected: Int? = null
 
         // Do
         val actual = UpdateManifest.parse(json, MANIFEST_URL).minVersionCode
 
         // Check
-        assertEquals(null, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
     fun `WHEN minVersionCode is zero EXPECT no minimum`() {
         // Prepare
         val json = FULL_JSON.replace("\"versionCode\": 12,", "\"versionCode\": 12, \"minVersionCode\": 0,")
+        val expected: Int? = null
 
         // Do
         val actual = UpdateManifest.parse(json, MANIFEST_URL).minVersionCode
 
         // Check
-        assertEquals(null, actual)
+        assertEquals(expected, actual)
     }
 }
