@@ -74,6 +74,10 @@ private val cafeEnvelope = envelope(cafe, "Кафе", amd(-5_000))
 private val archivedEmpty = envelope(gym, "Абонемент", amd(0), archived = true)
 private val archivedWithMoney = envelope(books, "Книги", amd(700), archived = true)
 
+private val uncategorizedSpent = envelope(CategoryId.UNCATEGORIZED, "Без категории", amd(-2_000))
+    .copy(isUncategorized = true, allocated = figure(amd(0)))
+private val uncategorizedAllocated = envelope(CategoryId.UNCATEGORIZED, "Без категории", amd(500)).copy(isUncategorized = true)
+
 private val state = BudgetUiState.Ready(
     month = december,
     startMonth = december,
@@ -115,6 +119,32 @@ class EnvelopeMoverTest {
 
         // Do
         val actual = EnvelopeMover.ends(state)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN uncategorized has only spending EXPECT it is not an end`() {
+        // Prepare
+        val withUncategorized = state.copy(envelopes = state.envelopes + uncategorizedSpent)
+        val expected = false
+
+        // Do
+        val actual = EnvelopeMover.ends(withUncategorized).any { it.end == MoveEnd.Envelope(CategoryId.UNCATEGORIZED) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money was once allocated to uncategorized EXPECT it is an end so the money can be moved out`() {
+        // Prepare
+        val withUncategorized = state.copy(envelopes = state.envelopes + uncategorizedAllocated)
+        val expected = true
+
+        // Do
+        val actual = EnvelopeMover.ends(withUncategorized).any { it.end == MoveEnd.Envelope(CategoryId.UNCATEGORIZED) }
 
         // Check
         assertEquals(expected, actual)

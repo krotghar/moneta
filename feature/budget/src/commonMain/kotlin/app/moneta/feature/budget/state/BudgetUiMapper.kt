@@ -10,6 +10,7 @@ import app.moneta.core.budget.InflowSource
 import app.moneta.core.budget.ReferenceEnvelope
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
 import app.moneta.core.model.operation.OperationId
@@ -64,6 +65,8 @@ internal object BudgetUiMapper {
                     warnings = month.warnings,
                     names = builtNames,
                     expected = expected(snapshot.expectedIncome, free, builtNames, byId, payees.associate { it.id to it.name }),
+                    overspent = envelopes.filter { it.isOverspent && !it.isUncategorized },
+                    uncategorized = uncategorized(snapshot.uncategorized, month.mainCurrency),
                 )
             }
         }
@@ -77,12 +80,6 @@ internal object BudgetUiMapper {
     ): ExpectedIncomeUi? {
         val total = income.total
         if (free == null || total == null || income.items.isEmpty()) return null
-        val freeAfter = free.total + total
-        val verdict = when {
-            free.total.amountMinor >= 0 -> null
-            freeAfter.amountMinor >= 0 -> ExpectedVerdict.Covers
-            else -> ExpectedVerdict.Short(freeAfter)
-        }
         val rows = income.items.map { item ->
             when (val source = item.source) {
                 is InflowSource.FromOperation -> {
@@ -104,8 +101,11 @@ internal object BudgetUiMapper {
                 }
             }
         }
-        return ExpectedIncomeUi(total, rows, freeAfter, verdict)
+        return ExpectedIncomeUi(total, rows)
     }
+
+    private fun uncategorized(lines: List<BreakdownLine.OperationLine>, currency: CurrencyCode): UncategorizedUi? =
+        if (lines.isEmpty()) null else UncategorizedUi(lines.size, -lines.map { it.amount }.sum(currency))
 
     private fun expectedRow(
         names: BudgetNames,
@@ -278,12 +278,13 @@ internal object BudgetUiMapper {
     }
 
     /**
-     * Groups by top-level category, ordered by name; "uncategorized" goes last. The top category's own envelope
+     * Groups by top-level category, ordered by name. «Без категории» is not an envelope of the list (8.6): its spending is
+     * sorted out by categorizing the operations; it stays, last, only while something is allocated to it (older data). The top category's own envelope
      * of a group with subcategories is the group's [EnvelopeGroupUi.own], not a row of the list; the totals
      * count it anyway.
      */
     private fun group(envelopes: List<EnvelopeUi>, categories: Map<CategoryId, Category>): List<EnvelopeGroupUi> {
-        val groups = envelopes.groupBy { it.parentId ?: it.categoryId }.map { (topId, members) ->
+        val groups = envelopes.filter { !it.isUncategorized || !it.allocated.total.isZero }.groupBy { it.parentId ?: it.categoryId }.map { (topId, members) ->
             val hasSubcategories = categories.values.any { it.parentId == topId }
             val own = members.firstOrNull { it.categoryId == topId }
             val shown = if (hasSubcategories) members.filterNot { it.categoryId == topId } else members

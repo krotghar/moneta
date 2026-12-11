@@ -30,14 +30,15 @@ private val envelopeWith3000 = Envelope(food, zero, zero, zero, available3000, z
 private val envelopeMinus500 = Envelope(rent, zero, zero, zero, availableMinus500, zero)
 private val envelopeMinus2000 = Envelope(taxi, zero, zero, zero, availableMinus2000, zero)
 private val envelopeMinus5000 = Envelope(food, zero, zero, zero, availableMinus5000, zero)
+private val uncategorizedMinus2000 = Envelope(CategoryId.UNCATEGORIZED, zero, zero, zero, availableMinus2000, zero)
 private val envelopeMinus5001 = Envelope(food, zero, zero, zero, availableMinus5001, zero)
 
 class BudgetHealthTest {
     @Test
-    fun `WHEN overspend equals free money EXPECT ok`() {
+    fun `WHEN overspend equals free money EXPECT overspent because the envelope still waits to be covered`() {
         // Prepare
         val snapshot = BudgetSnapshot.Ready(BudgetMonth.Active(december, AMD, october, free5000, listOf(envelopeMinus5000), emptyList()))
-        val expected = BudgetHealth.Status.Ok
+        val expected = BudgetHealth.Status.Overspent
 
         // Do
         val actual = (snapshot.toHealth() as BudgetHealth.Tracked).status
@@ -96,10 +97,49 @@ class BudgetHealthTest {
                 listOf(envelopeWith3000, envelopeMinus2000, envelopeMinus500), emptyList(),
             ),
         )
-        val expected = BudgetHealth.Tracked(december, Money(5_000, AMD), Money(2_500, AMD))
+        val expected = BudgetHealth.Tracked(december, Money(5_000, AMD), Money(2_500, AMD), Money(2_500, AMD))
 
         // Do
         val actual = snapshot.toHealth()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only uncategorized is in minus within free money EXPECT ok because it is fixed by categorizing`() {
+        // Prepare
+        val snapshot = BudgetSnapshot.Ready(BudgetMonth.Active(december, AMD, october, free5000, listOf(uncategorizedMinus2000), emptyList()))
+        val expected = BudgetHealth.Status.Ok
+
+        // Do
+        val actual = (snapshot.toHealth() as BudgetHealth.Tracked).status
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN uncategorized minus exceeds free money EXPECT short`() {
+        // Prepare
+        val snapshot = BudgetSnapshot.Ready(BudgetMonth.Active(december, AMD, october, zero, listOf(uncategorizedMinus2000), emptyList()))
+        val expected = BudgetHealth.Status.Short
+
+        // Do
+        val actual = (snapshot.toHealth() as BudgetHealth.Tracked).status
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelopes and uncategorized are in minus EXPECT overspent lists only the envelopes`() {
+        // Prepare
+        val month = BudgetMonth.Active(december, AMD, october, free5000, listOf(envelopeWith3000, uncategorizedMinus2000, envelopeMinus500), emptyList())
+        val expected = listOf(envelopeMinus500)
+
+        // Do
+        val actual = month.overspent()
 
         // Check
         assertEquals(expected, actual)

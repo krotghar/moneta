@@ -24,7 +24,7 @@ enum class PaceStatus { EVEN, FASTER, SLOWER, NO_ALLOCATION }
 /** Spending counts as even while it differs from the share of the month that has passed by no more than this. */
 const val PACE_EVEN_TOLERANCE = 0.10
 
-/** The share of the allocation spent above which the envelope shows a warning. */
+/** The share of what the envelope had this month spent above which it shows a warning. */
 const val PACE_WARNING_RATIO = 0.9
 
 /**
@@ -48,9 +48,13 @@ data class PaceReport(
     val envelopes: List<EnvelopePace>,
 )
 
+/**
+ * [budget] is what the envelope had this month (8.6, as YNAB's Available): carryover + allocated + group coverage, so
+ * [budget] − [spent] is its «Доступно» on the budget screen. [spent] is net of refunds.
+ */
 data class EnvelopePace(
     val categoryId: CategoryId,
-    val allocated: Money,
+    val budget: Money,
     val spent: Money,
     val spentRatio: Double?,
     val elapsedRatio: Double,
@@ -58,9 +62,10 @@ data class EnvelopePace(
     val isWarning: Boolean,
 )
 
+/** [budget] and [remaining] as in [EnvelopePace]: [remaining] is the envelope's «Доступно». */
 data class EnvelopePaceDetail(
     val categoryId: CategoryId,
-    val allocated: Money,
+    val budget: Money,
     val spent: Money,
     val cumulative: List<Money>,
     val baseCumulative: List<Money>,
@@ -116,13 +121,13 @@ fun AnalyticsBook.pace(period: AnalyticsPeriod, base: PaceBase = PaceBase.PREVIO
 
     val envelopes = ledger(month)?.let { ledger ->
         (ledger.month(month) as? BudgetMonth.Active)?.envelopes.orEmpty().mapNotNull { envelope ->
-            val allocated = envelope.allocated.total.amountMinor
             val spentHere = -envelope.activity.total.amountMinor
-            if (allocated == 0L && spentHere == 0L) return@mapNotNull null
-            val ratio = if (allocated > 0) spentHere.toDouble() / allocated else null
+            val budget = envelope.available.total.amountMinor + spentHere
+            if (budget == 0L && spentHere == 0L) return@mapNotNull null
+            val ratio = if (budget > 0) spentHere.toDouble() / budget else null
             EnvelopePace(
                 categoryId = envelope.categoryId,
-                allocated = money(allocated),
+                budget = money(budget),
                 spent = money(spentHere),
                 spentRatio = ratio,
                 elapsedRatio = elapsedRatio,
@@ -165,18 +170,18 @@ fun AnalyticsBook.envelopePace(
     val ledger = ledger(month) ?: return null
     val data = ledger.month(month) as? BudgetMonth.Active ?: return null
     val envelope = data.envelopes.firstOrNull { it.categoryId == categoryId }
-    val allocated = envelope?.allocated?.total?.amountMinor ?: 0L
     val spent = -(envelope?.activity?.total?.amountMinor ?: 0L)
+    val budget = (envelope?.available?.total?.amountMinor ?: 0L) + spent
     val elapsedDays = elapsed(month)
     val baseData = paceBase(month, base, categoryId)
     return EnvelopePaceDetail(
         categoryId = categoryId,
-        allocated = money(allocated),
+        budget = money(budget),
         spent = money(spent),
         cumulative = dailyNet(month, categoryId).cumulativeUntil(elapsedDays).map { money(it) },
         baseCumulative = baseData.cumulative.map { money(it) },
         baseThroughDay = baseData.cumulative.getOrNull(elapsedDays - 1)?.let { money(it) },
-        remaining = money(allocated - spent),
+        remaining = money(budget - spent),
         daysLeft = month.lastDay.day - elapsedDays,
     )
 }

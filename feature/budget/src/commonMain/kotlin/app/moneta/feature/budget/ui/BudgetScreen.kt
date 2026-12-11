@@ -56,6 +56,8 @@ import app.moneta.core.designsystem.component.EnvelopeGroupHeader
 import app.moneta.core.designsystem.component.EnvelopeNote
 import app.moneta.core.designsystem.component.EnvelopeNoteKind
 import app.moneta.core.designsystem.component.EnvelopeRow
+import app.moneta.core.designsystem.component.BudgetAlertRow
+import app.moneta.core.designsystem.component.BudgetAlertTone
 import app.moneta.core.designsystem.component.TreeLine
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFullScreenDialog
@@ -88,7 +90,6 @@ import app.moneta.feature.budget.state.EnvelopeSection
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.envelopeSections
 import app.moneta.feature.budget.state.ExpectedIncomeUi
-import app.moneta.feature.budget.state.ExpectedVerdict
 import app.moneta.feature.budget.state.MoveEnd
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
@@ -98,6 +99,9 @@ internal sealed interface BudgetSheet {
     data object Free : BudgetSheet
     data object Expected : BudgetSheet
     data class Envelope(val categoryId: CategoryId) : BudgetSheet
+
+    /** The envelopes below zero, when there are several of them (8.6). */
+    data object Overspent : BudgetSheet
 }
 
 /** Budget of a month with the amount edit and breakdown sheets on top. */
@@ -118,6 +122,7 @@ internal fun BudgetScreen(
     onOpenOperation: (OperationId) -> Unit = {},
     onPostRecurring: (RecurringOperationId, LocalDate) -> Unit = { _, _ -> },
     onNewCategory: () -> Unit = {},
+    onOpenUncategorized: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var sheet by rememberSaveable(saver = BudgetSheetStateSaver) { mutableStateOf(initialSheet) }
@@ -194,6 +199,12 @@ internal fun BudgetScreen(
                 onNext = viewModel::showNextMonth,
                 onOpenFree = { sheet = BudgetSheet.Free },
                 onOpenExpected = { sheet = BudgetSheet.Expected },
+                onOpenOverspent = {
+                    val single = current.overspent.singleOrNull()
+                    // The parent's own money opens the group's sheet: its id is the group's.
+                    sheet = if (single != null) BudgetSheet.Envelope(single.categoryId) else BudgetSheet.Overspent
+                },
+                onOpenUncategorized = onOpenUncategorized,
                 onOpenEnvelope = { if (current.canEdit && current.free != null) openEdit(it) else sheet = BudgetSheet.Envelope(it) },
                 onAllocate = { allocate = current.month },
                 onNewCategory = onNewCategory,
@@ -259,6 +270,14 @@ internal fun BudgetScreen(
                 when (openSheet) {
                     BudgetSheet.Free -> FreeSheet(ready)
                     BudgetSheet.Expected -> ExpectedSheet(ready, onOpenOperation, onPostRecurring)
+                    BudgetSheet.Overspent -> OverspentSheet(
+                        ready,
+                        onOpen = { sheet = BudgetSheet.Envelope(it) },
+                        onCoverAll = {
+                            sheet = null
+                            allocate = ready.month
+                        },
+                    )
                     is BudgetSheet.Envelope -> EnvelopeSheet(
                         state = ready,
                         categoryId = openSheet.categoryId,
@@ -291,6 +310,10 @@ internal fun BudgetScreen(
     // The expected incomes may be gone while their sheet is open: they arrived or were deleted.
     LaunchedEffect(ready?.expected == null, sheet) {
         if (ready != null && ready.expected == null && sheet == BudgetSheet.Expected) sheet = null
+    }
+    // Every envelope was covered while the list was open.
+    LaunchedEffect(ready?.overspent?.isEmpty(), sheet) {
+        if (ready != null && ready.overspent.isEmpty() && sheet == BudgetSheet.Overspent) sheet = null
     }
     // A month restored from a previous screen of another month is not shown.
     LaunchedEffect(ready?.month, allocate, edit?.month, move?.month) {
@@ -363,6 +386,8 @@ private fun MonthContent(
     onNext: () -> Unit,
     onOpenFree: () -> Unit,
     onOpenExpected: () -> Unit,
+    onOpenOverspent: () -> Unit,
+    onOpenUncategorized: () -> Unit,
     onOpenEnvelope: (CategoryId) -> Unit,
     onAllocate: () -> Unit,
     onNewCategory: () -> Unit,
@@ -382,8 +407,27 @@ private fun MonthContent(
                             caption = "на бюджетных счетах",
                             onAmountClick = onOpenFree,
                             onAssign = onAllocate,
-                            negativeHint = "Нажмите на конверт и уменьшите сумму — разница вернётся в Свободные.",
+                            negativeHint = "Не хватает ${formatAmount(-free.total, AmountSign.None)}. " +
+                                "Уменьшите суммы в конвертах — разница вернётся в Свободные.",
                         )
+                        if (state.overspent.isNotEmpty()) {
+                            BudgetAlertRow(
+                                title = overspentTitle(state.overspent, main),
+                                subtitle = overspentSubtitle(state.overspent),
+                                tone = BudgetAlertTone.Over,
+                                onClick = onOpenOverspent,
+                                modifier = Modifier.padding(top = Spacing.space1),
+                            )
+                        }
+                        state.uncategorized?.let {
+                            BudgetAlertRow(
+                                title = uncategorizedTitle(it),
+                                subtitle = UNCATEGORIZED_HINT,
+                                tone = BudgetAlertTone.Todo,
+                                onClick = onOpenUncategorized,
+                                modifier = Modifier.padding(top = Spacing.space1),
+                            )
+                        }
                         state.expected?.let { ExpectedRow(it, onOpenExpected) }
                     }
                     if (treeNoticeShown) {
@@ -533,7 +577,6 @@ internal fun NewCategoryRow(onClick: () -> Unit) {
 private fun ExpectedRow(expected: ExpectedIncomeUi, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
     val planned = MonetaTheme.extendedColors.planned
-    val short = expected.verdict is ExpectedVerdict.Short
     Row(
         Modifier
             .fillMaxWidth()
@@ -561,7 +604,7 @@ private fun ExpectedRow(expected: ExpectedIncomeUi, onClick: () -> Unit) {
             Text(
                 withCurrencyGlyphs(expectedSubline(expected)),
                 style = MonetaTheme.typography.bodySmall,
-                color = if (short) colors.error else colors.onSurfaceVariant,
+                color = colors.onSurfaceVariant,
             )
         }
         MtIcon("chevron_right", size = 20.dp, tint = colors.onSurfaceVariant)

@@ -89,16 +89,22 @@ data class EnvelopeGroupUi(
     val own: EnvelopeUi? = null,
 )
 
-/** Reference line under «Свободные»: incomes expected up to the end of the month; never part of the budget (P14). */
+/**
+ * Reference line under «Свободные»: incomes expected up to the end of the month; never part of the budget (P14) and,
+ * since 8.6, never said to cover anything: money that is not there yet is not budgeted.
+ */
 data class ExpectedIncomeUi(
     /** Main currency. */
     val total: Money,
     /** By date. */
     val rows: List<ExpectedRowUi>,
-    /** Free money plus [total]. */
-    val freeAfter: Money,
-    /** `null` while the free money is not negative. */
-    val verdict: ExpectedVerdict?,
+)
+
+/** Operations without a category to sort out, from the budget start through today (8.6). */
+data class UncategorizedUi(
+    val count: Int,
+    /** Spent past the envelopes, positive, main currency. */
+    val total: Money,
 )
 
 data class ExpectedRowUi(
@@ -117,13 +123,6 @@ data class ExpectedRowUi(
     /** An occurrence dated today or earlier that is not posted yet: «просрочена». */
     val overdue: Boolean = false,
 )
-
-sealed interface ExpectedVerdict {
-    data object Covers : ExpectedVerdict
-
-    /** [left] is the free money after the expected incomes, below zero. */
-    data class Short(val left: Money) : ExpectedVerdict
-}
 
 sealed interface BudgetUiState {
     data object Loading : BudgetUiState
@@ -144,6 +143,10 @@ sealed interface BudgetUiState {
         val warnings: List<BudgetWarning>,
         val names: BudgetNames,
         val expected: ExpectedIncomeUi? = null,
+        /** Envelopes below zero after the group coverage, without «Без категории»; empty before the start. */
+        val overspent: List<EnvelopeUi> = emptyList(),
+        /** `null` when there is nothing to sort out. */
+        val uncategorized: UncategorizedUi? = null,
     ) : BudgetUiState {
         val canEdit: Boolean get() = !isBeforeStart
     }
