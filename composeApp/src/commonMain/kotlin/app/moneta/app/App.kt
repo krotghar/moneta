@@ -27,6 +27,7 @@ import app.moneta.feature.backup.settings.ColorSourcePreference
 import app.moneta.feature.backup.settings.ThemeMode
 import app.moneta.feature.backup.settings.ThemePreference
 import app.moneta.feature.update.UpdateController
+import app.moneta.feature.update.ui.ForceUpdateScreen
 import app.moneta.imports.zenmoney.di.zenmoneyModule
 import app.moneta.sync.client.SyncScheduler
 import app.moneta.sync.client.di.syncModule
@@ -49,18 +50,11 @@ fun App(
     quickEntries: QuickEntryInbox? = null,
     screenEntries: ScreenEntryInbox? = null,
 ) {
-    val ratesRefresher = koinInject<RatesRefresher>()
-    LaunchedEffect(ratesRefresher) { ratesRefresher.refreshIfStale() }
-    val syncScheduler = koinInject<SyncScheduler>()
-    LaunchedEffect(syncScheduler) { syncScheduler.run() }
-    val futureOperations = koinInject<FutureOperationConverter>()
-    LaunchedEffect(futureOperations) { futureOperations.run() }
-    val accountGoals = koinInject<AccountGoalAdopter>()
-    LaunchedEffect(accountGoals) { accountGoals.run() }
     val updates = koinInject<UpdateController>()
     LaunchedEffect(updates) { updates.checkOnStart() }
-    val analytics = koinInject<AnalyticsSession>()
-    LaunchedEffect(analytics) { analytics.prewarm() }
+    // Until the stored answer is read, nothing starts; a too old version runs neither sync nor the local writers.
+    val updateRequired by updates.required.collectAsState()
+    if (updateRequired == false) AppWork()
     val themePreference = koinInject<ThemePreference>()
     val themeMode by remember(themePreference) { themePreference.observe() }
         .collectAsState(themePreference.cached())
@@ -78,7 +72,28 @@ fun App(
     MonetaTheme(darkTheme = dark, dynamicColor = (colorSource ?: ColorSource.Wallpaper) == ColorSource.Wallpaper) {
         Surface(modifier = Modifier.fillMaxSize(), color = MonetaTheme.colors.surface) {
             // Until the stored mode and colors are read, show only the background: no flash of the wrong theme.
-            if (darkTheme != null || (themeMode != null && colorSource != null)) AppShell(quickEntries, screenEntries)
+            if (darkTheme != null || (themeMode != null && colorSource != null)) {
+                when (updateRequired) {
+                    null -> Unit
+                    true -> ForceUpdateScreen()
+                    false -> AppShell(quickEntries, screenEntries)
+                }
+            }
         }
     }
+}
+
+/** Work of the running app: sync, rates and the local writers. */
+@Composable
+private fun AppWork() {
+    val ratesRefresher = koinInject<RatesRefresher>()
+    LaunchedEffect(ratesRefresher) { ratesRefresher.refreshIfStale() }
+    val syncScheduler = koinInject<SyncScheduler>()
+    LaunchedEffect(syncScheduler) { syncScheduler.run() }
+    val futureOperations = koinInject<FutureOperationConverter>()
+    LaunchedEffect(futureOperations) { futureOperations.run() }
+    val accountGoals = koinInject<AccountGoalAdopter>()
+    LaunchedEffect(accountGoals) { accountGoals.run() }
+    val analytics = koinInject<AnalyticsSession>()
+    LaunchedEffect(analytics) { analytics.prewarm() }
 }

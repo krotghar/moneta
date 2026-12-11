@@ -14,6 +14,12 @@ object UpdatePolicy {
     /** Only `versionCode` is compared; `versionName` is for display. */
     fun isNewer(info: UpdateInfo, currentVersionCode: Int): Boolean = info.versionCode > currentVersionCode
 
+    /** The installed version is below the minimum of [info], a newer version the user can install. */
+    fun isRequired(info: UpdateInfo?, currentVersionCode: Int): Boolean {
+        val min = info?.minVersionCode ?: return false
+        return isNewer(info, currentVersionCode) && min > currentVersionCode
+    }
+
     /** The reminder snackbar shows at most once a day per version. */
     fun isNudgeDue(now: Long, versionCode: Int, last: UpdateNudge?): Boolean =
         last == null || last.versionCode != versionCode || now < last.at || now - last.at >= NUDGE_INTERVAL_MILLIS

@@ -2,6 +2,7 @@ package app.moneta.sync.client
 
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.common.UpdateGate
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationFilter
@@ -34,7 +35,8 @@ class SyncServerErrorsTest {
     private val server = TestServer()
     private val start = System.currentTimeMillis()
     private val faults = FaultySyncApi()
-    private val owner = TestClient("owner", start) { faults.apply { delegate = it } }
+    private val gate = StubUpdateGate()
+    private val owner = TestClient("owner", start, wrapApi = { faults.apply { delegate = it } }, updateGate = gate)
     private val member = TestClient("member", start)
 
     @AfterTest
@@ -118,6 +120,38 @@ class SyncServerErrorsTest {
     }
 
     @Test
+    fun `WHEN server requires another protocol version EXPECT update gate told once per refusal`() = runBlocking {
+        // Prepare
+        ownerData()
+        faults.pullStatus = 426
+        val expected = 1
+
+        // Do
+        owner.engine.createFamily(server.url, server.secret, "Family", "Owner", "Phone")
+        val actual = gate.outdatedCalls
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN update gate blocks sync EXPECT cycle not run and local edits kept pending`() = runBlocking {
+        // Prepare
+        owner.engine.createFamily(server.url, server.secret, "Family", "Owner", "Phone")
+        ownerData()
+        owner.engine.capture()
+        gate.blocked = true
+        val expected = false to true
+
+        // Do
+        val synced = owner.engine.sync()
+        val actual = synced to ((owner.engine.status.value as SyncStatus.Connected).pending > 0)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN server answers unauthorized to an action EXPECT device revoked and token cleared`() = runBlocking {
         // Prepare
         ownerData()
@@ -175,4 +209,15 @@ private class FaultySyncApi : SyncApi {
     override suspend fun reportLink(server: String, token: String) = delegate.reportLink(server, token)
     override suspend fun approveReportLogin(server: String, token: String, request: ReportLoginApproveRequest) =
         delegate.approveReportLogin(server, token, request)
+}
+
+private class StubUpdateGate : UpdateGate {
+    var blocked = false
+    var outdatedCalls = 0
+
+    override suspend fun blocksSync(): Boolean = blocked
+
+    override fun onServerOutdated() {
+        outdatedCalls++
+    }
 }

@@ -7,6 +7,7 @@ import app.moneta.core.model.common.AuthorDirectory
 import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.DefaultServerAddress
 import app.moneta.core.model.common.SyncServerAddress
+import app.moneta.core.model.common.UpdateGate
 import app.moneta.core.model.common.resolveServerAddress
 import app.moneta.core.model.common.FamilyMembership
 import app.moneta.sync.client.engine.SyncStatus
@@ -34,7 +35,9 @@ val syncModule: Module = module {
         syncHttpClient()
     } onClose { it?.close() }
     single<SyncApi> { KtorSyncApi(get(syncHttpClientQualifier)) }
-    single { SyncEngine(get(), get<SqlDriver>(), get(), get(), get(), get<DatabasePlatform>().dispatcher) }
+    single {
+        SyncEngine(get(), get<SqlDriver>(), get(), get(), get(), get<DatabasePlatform>().dispatcher, updateGate = getOrNull() ?: UpdateGate.None)
+    }
     single { SyncScheduler(get(), get(), get<DatabasePlatform>().dispatcher, get()) }
     single<ServerRates> { ServerRatesAdapter(get(), get()) }
     single<AuthorDirectory> { FamilyAuthorDirectory(get()) }

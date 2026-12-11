@@ -117,4 +117,49 @@ class UpdatePolicyTest {
         // Check
         assertEquals(true, actual)
     }
+
+    @Test
+    fun `WHEN minimum is above installed version EXPECT required`() {
+        // Prepare / Do
+        val actual = UpdatePolicy.isRequired(info.copy(minVersionCode = 12), 11)
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN minimum equals installed version EXPECT not required`() {
+        // Prepare / Do
+        val actual = UpdatePolicy.isRequired(info.copy(minVersionCode = 11), 11)
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN version has no minimum EXPECT not required`() {
+        // Prepare / Do
+        val actual = UpdatePolicy.isRequired(info, 11)
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN no version is known EXPECT not required`() {
+        // Prepare / Do
+        val actual = UpdatePolicy.isRequired(null, 11)
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN required version is already installed EXPECT not required`() {
+        // Prepare / Do
+        val actual = UpdatePolicy.isRequired(info.copy(minVersionCode = 12), 12)
+
+        // Check
+        assertEquals(false, actual)
+    }
 }

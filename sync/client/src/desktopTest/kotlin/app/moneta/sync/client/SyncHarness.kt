@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import app.moneta.core.database.DesktopDatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.model.common.UpdateGate
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
@@ -71,6 +72,7 @@ class TestClient(
     val name: String,
     startMillis: Long,
     vacuumMinFreeBytes: Long = SyncEngine.DEFAULT_VACUUM_MIN_FREE_BYTES,
+    updateGate: UpdateGate = UpdateGate.None,
     wrapApi: (SyncApi) -> SyncApi = { it },
 ) : AutoCloseable {
     private val dir: File = Files.createTempDirectory("moneta-sync-$name").toFile()
@@ -86,7 +88,7 @@ class TestClient(
     val payees: PayeeRepository = koin.get()
     val tags: TagRepository = koin.get()
     val operations: OperationRepository = koin.get()
-    val engine = SyncEngine(database, koin.get<SqlDriver>(), wrapApi(KtorSyncApi(http)), tokens, clock, Dispatchers.IO, vacuumMinFreeBytes = vacuumMinFreeBytes)
+    val engine = SyncEngine(database, koin.get<SqlDriver>(), wrapApi(KtorSyncApi(http)), tokens, clock, Dispatchers.IO, vacuumMinFreeBytes = vacuumMinFreeBytes, updateGate = updateGate)
 
     inline fun <reified T : Any> get(): T = koin.get()
 
