@@ -398,12 +398,13 @@ class AllocateEditorTest {
     fun `WHEN spent equals allocated last month EXPECT no spent chip`() {
         // Prepare
         val row = allocatedBeforeRow.copy(lastMonthSpent = Money(5_000_000, AMD))
+        val expected: String? = null
 
         // Do
         val actual = AllocateEditor.lastSpentChip(row, october)
 
         // Check
-        assertEquals(null, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
@@ -615,6 +616,19 @@ class AllocateEditorTest {
 
         // Do
         val actual = AllocateEditor.caption(row)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN subcategory in the red is not covered by the parent EXPECT caption marked as over`() {
+        // Prepare
+        val child = secondRow.copy(role = EnvelopeRole.Child, held = Money(-120_000, AMD))
+        val expected = true
+
+        // Do
+        val actual = AllocateEditor.captionIsOver(child)
 
         // Check
         assertEquals(expected, actual)

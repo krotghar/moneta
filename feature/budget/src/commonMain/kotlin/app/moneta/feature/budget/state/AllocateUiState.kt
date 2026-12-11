@@ -68,6 +68,8 @@ data class AllocateRow(
     val coveredChildren: List<String> = emptyList(),
     /** Parent of a group with subcategories: what is allocated in the whole group, drafts included. */
     val groupTotal: Money? = null,
+    /** The category is archived: shown while it holds money, but a quick action puts nothing new into it. */
+    val archived: Boolean = false,
 ) : AllocateItem {
     /** How much is missing to bring [available] back to zero; null unless it is negative. */
     val overspending: Money? get() = if (available.amountMinor < 0) -available else null

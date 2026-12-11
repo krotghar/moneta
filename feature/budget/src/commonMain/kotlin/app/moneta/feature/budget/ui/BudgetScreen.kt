@@ -354,9 +354,11 @@ private fun AllocateDialog(
                     )
                     result == SnackbarResult.ActionPerformed
                 },
+                snackbarHost = { SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4)) },
+                snackbarShown = snackbar.currentSnackbarData != null,
             )
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))
+        if (state !is AllocateUiState.Ready) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))
     }
 }
 
