@@ -3,6 +3,8 @@ package app.moneta.feature.operations.feed
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.TagLabel
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.mapping.categoryColorOf
 import app.moneta.core.designsystem.mapping.tagColorOf
 import app.moneta.core.designsystem.theme.CategoryColor
@@ -369,6 +371,36 @@ class FeedMapperTest {
 
         // Do
         val actual = FeedMapper.planned(listOf(operation), accounts, categories, payees, tags, today, emptySet()).single().amount
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation is the alert of an overspent envelope EXPECT envelope line on its row`() {
+        // Prepare
+        val expected = "конверт " + formatAmount(Money(-320_000, AMD), AmountSign.Auto)
+
+        // Do
+        val actual = FeedMapper.map(
+            listOf(cafeExpense), accounts, categories, payees, tags, AMD, noRates, today, emptySet(),
+            alerts = mapOf(firstOperationId to Money(-320_000, AMD)),
+        ).single().rows.single().alert
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN day has spending EXPECT its total on the day`() {
+        // Prepare
+        val expected = formatAmount(Money(451_000, AMD), AmountSign.Minus)
+
+        // Do
+        val actual = FeedMapper.map(
+            listOf(cafeExpense, uncategorizedExpense.copy(id = secondOperationId), salaryIncome.copy(id = thirdOperationId)),
+            accounts, categories, payees, tags, AMD, noRates, today, emptySet(),
+        ).single().total
 
         // Check
         assertEquals(expected, actual)

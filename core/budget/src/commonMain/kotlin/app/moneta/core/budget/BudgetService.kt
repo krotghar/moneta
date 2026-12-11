@@ -41,6 +41,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.plusMonth
+import kotlinx.datetime.yearMonth
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -154,6 +156,39 @@ class BudgetService(
         val withoutRate = draft != null &&
             after.warnings.any { it is BudgetWarning.MissingRateForOperation && it.operationId == DRAFT_ID }
         return DraftBudget(base, after, withoutRate)
+    }
+
+    /**
+     * Envelopes below zero in every month from the budget start to the current one: the current month as it is now,
+     * past ones at their end. Values are the available money after group coverage, as the budget list shows it. Empty
+     * while the budget is not configured. One calculation for all months.
+     */
+    fun observeOverspent(): Flow<Map<YearMonth, Map<CategoryId, Money>>> =
+        settings.observeBudgetSettings().distinctUntilChanged().flatMapLatest { budgetSettings ->
+            val mainCurrency = budgetSettings.mainCurrency
+            val startMonth = budgetSettings.startMonth
+            if (mainCurrency == null || startMonth == null) {
+                flowOf(emptyMap())
+            } else {
+                combine(observeInput(mainCurrency, startMonth), today.observeToday()) { input, day -> input(day) }
+                    .conflate()
+                    .map { input -> overspent(input) }
+            }
+        }.distinctUntilChanged().flowOn(computeDispatcher)
+
+    private fun overspent(input: BudgetInput): Map<YearMonth, Map<CategoryId, Money>> {
+        val current = input.today.yearMonth
+        if (current < input.startMonth) return emptyMap()
+        val ledger = BudgetCalculator.calculate(input, current)
+        val result = LinkedHashMap<YearMonth, Map<CategoryId, Money>>()
+        var month = input.startMonth
+        while (month <= current) {
+            val envelopes = (ledger.month(month) as? BudgetMonth.Active)?.envelopes.orEmpty()
+            val below = envelopes.filter { it.isOverspent }.associate { it.categoryId to it.available.total }
+            if (below.isNotEmpty()) result[month] = below
+            month = month.plusMonth()
+        }
+        return result
     }
 
     private fun observeConfigured(mainCurrency: CurrencyCode, startMonth: YearMonth, month: YearMonth): Flow<BudgetSnapshot> {

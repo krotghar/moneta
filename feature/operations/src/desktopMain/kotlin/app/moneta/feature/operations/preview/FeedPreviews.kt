@@ -19,6 +19,9 @@ private const val RENT_MINOR = 25_000_000L
 internal fun feedPreviews(): List<PreviewScreen> = listOf(
     PreviewScreen("feed-today") { FeedRoute(PreviewNavigator) },
     PreviewScreen("feed-future") { FeedRoute(PreviewNavigator, FeedStart(atTop = true)) },
+    PreviewScreen("feed-search") { FeedRoute(PreviewNavigator, FeedStart(query = "север")) },
+    PreviewScreen("feed-search-amount") { FeedRoute(PreviewNavigator, FeedStart(query = "2 400")) },
+    PreviewScreen("feed-search-empty") { FeedRoute(PreviewNavigator, FeedStart(query = "нет такого")) },
     PreviewScreen("feed-sheet") { app ->
         val rules = app.koin.get<RecurringOperationRepository>()
         val rent = runBlocking { rules.observeRecurringOperations().first() }

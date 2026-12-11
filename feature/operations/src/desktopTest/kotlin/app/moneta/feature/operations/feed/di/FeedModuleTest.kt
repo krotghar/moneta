@@ -12,6 +12,9 @@ import app.moneta.feature.operations.feed.SyncButtonViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.PlannerExpectedRecurring
 import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,7 +32,16 @@ class FeedModuleTest {
                 MonetaDatabase.Schema,
             )
         }
-        val application = koinApplication { modules(databaseModule(platform), ratesModule, deletionModule, feedModule) }
+        val budget = module {
+            single {
+                BudgetService(
+                    settings = get(), accounts = get(), categories = get(), operations = get(), budget = get(), rates = get(),
+                    expectedRecurring = PlannerExpectedRecurring(get(), get()), recurringPlanner = get(), today = get(),
+                    computeDispatcher = platform.dispatcher,
+                )
+            }
+        }
+        val application = koinApplication { modules(databaseModule(platform), ratesModule, deletionModule, budget, feedModule) }
         val expected = OperationsFeedViewModel::class
 
         // Do

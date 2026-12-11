@@ -3,6 +3,8 @@ package app.moneta.feature.operations.feed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.interaction.DragInteraction
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
@@ -21,8 +23,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import app.moneta.core.designsystem.component.ButtonVariant
+import app.moneta.core.designsystem.component.MtButton
+import app.moneta.core.designsystem.theme.withCurrencyGlyphs
+import kotlinx.coroutines.delay
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -79,12 +95,15 @@ import kotlinx.datetime.YearMonth
 import org.koin.compose.viewmodel.koinViewModel
 
 private const val LOAD_AHEAD_ITEMS = 20
+private const val SEARCH_DELAY_MILLIS = 250L
+private const val FAB_SPACE_KEY = "fab-space"
+private val FAB_SPACE = 88.dp
 
 /** Above the «+» of the shell; the snackbar of a deleted operation lies under it. */
 private val SNACKBAR_BOTTOM = 88.dp
 
-/** How the desktop preview opens the feed: scrolled to the very top, or with the sheet of a rule open. */
-internal data class FeedStart(val atTop: Boolean = false, val sheetOfRule: RecurringOperationId? = null)
+/** How the desktop preview opens the feed: scrolled to the very top, with the sheet of a rule open, or searching [query]. */
+internal data class FeedStart(val atTop: Boolean = false, val sheetOfRule: RecurringOperationId? = null, val query: String? = null)
 
 @Composable
 internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
@@ -128,6 +147,9 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
             onAccount = viewModel::setAccount,
             onCategory = viewModel::setCategory,
             onTag = viewModel::setTag,
+            onQuery = viewModel::setQuery,
+            onResetChips = viewModel::resetChips,
+            onResetAll = viewModel::resetAll,
             onLoadMore = viewModel::loadMore,
             onDelete = viewModel::delete,
             onRecurringList = { navigator.navigateTo(RecurringRoute) },
@@ -173,6 +195,9 @@ private fun FeedScreen(
     onAccount: (AccountId?) -> Unit,
     onCategory: (CategoryId?) -> Unit,
     onTag: (TagId?) -> Unit,
+    onQuery: (String) -> Unit,
+    onResetChips: () -> Unit,
+    onResetAll: () -> Unit,
     onLoadMore: () -> Unit,
     onDelete: (OperationId) -> Unit,
     onRecurringList: () -> Unit,
@@ -181,27 +206,57 @@ private fun FeedScreen(
     onRule: (OccurrenceKey) -> Unit,
     onEdit: (OccurrenceKey) -> Unit,
 ) {
+    var searching by rememberSaveable { mutableStateOf(start.query != null) }
+    var query by rememberSaveable { mutableStateOf(start.query.orEmpty()) }
+    // The feed follows the typing after a short pause, not on every key.
+    LaunchedEffect(query) {
+        delay(SEARCH_DELAY_MILLIS)
+        onQuery(query)
+    }
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().height(64.dp).padding(start = Spacing.space4, end = Spacing.space1),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "Операции",
-                style = MonetaTheme.typography.headlineSmall,
-                color = MonetaTheme.colors.onSurface,
-                modifier = Modifier.weight(1f),
+        if (searching) {
+            SearchBar(
+                text = query,
+                onText = { query = it },
+                onClose = {
+                    searching = false
+                    query = ""
+                },
             )
-            IconButton(onClick = onRecurringList, modifier = Modifier.semantics { contentDescription = "Регулярные операции" }) {
-                MtIcon("event_repeat", tint = MonetaTheme.colors.onSurfaceVariant)
+        } else {
+            Row(
+                Modifier.fillMaxWidth().height(64.dp).padding(start = Spacing.space4, end = Spacing.space1),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Операции",
+                    style = MonetaTheme.typography.headlineSmall,
+                    color = MonetaTheme.colors.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { searching = true }, modifier = Modifier.semantics { contentDescription = "Поиск операций" }) {
+                    MtIcon("search", tint = MonetaTheme.colors.onSurfaceVariant)
+                }
+                IconButton(onClick = onRecurringList, modifier = Modifier.semantics { contentDescription = "Регулярные операции" }) {
+                    MtIcon("event_repeat", tint = MonetaTheme.colors.onSurfaceVariant)
+                }
+                if (sync != null) SyncButton(sync, onSync)
             }
-            if (sync != null) SyncButton(sync, onSync)
         }
         when (state) {
             FeedUiState.Loading -> Unit
             is FeedUiState.Content -> {
-                FilterChips(state, onMonth, onAccount, onCategory, onTag)
-                FeedList(state, start, onOpen, onLoadMore, onDelete, onPost, onSkip, onRule, onEdit)
+                FilterChips(state, onMonth, onAccount, onCategory, onTag, onResetChips)
+                val found = state.found
+                if (found != null && !state.isEmpty) FoundBar(found)
+                FeedList(
+                    state, start, onOpen, onLoadMore, onDelete, onPost, onSkip, onRule, onEdit,
+                    onResetAll = {
+                        searching = false
+                        query = ""
+                        onResetAll()
+                    },
+                )
             }
         }
     }
@@ -214,40 +269,194 @@ private fun FilterChips(
     onAccount: (AccountId?) -> Unit,
     onCategory: (CategoryId?) -> Unit,
     onTag: (TagId?) -> Unit,
+    onResetChips: () -> Unit,
 ) {
     val filter = state.filter
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.space4, vertical = Spacing.space1),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.space4),
         horizontalArrangement = Arrangement.spacedBy(Spacing.space1),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilterChip(state.chips.month, filter.month != null, state.menus.months, "Всё время", onMonth)
-        FilterChip(state.chips.account, filter.accountId != null, state.menus.accounts, "Все счета", onAccount)
-        FilterChip(state.chips.category, filter.categoryId != null, state.menus.categories, "Все категории", onCategory)
-        FilterChip(state.chips.tag, filter.tagId != null, state.menus.tags, "Все метки", onTag)
+        FilterChip(state.chips.month, filter.month != null, state.menus.months, "Месяц", "Всё время", onMonth)
+        FilterChip(state.chips.account, filter.accountId != null, state.menus.accounts, "Счёт", "Все счета", onAccount)
+        FilterChip(state.chips.category, filter.categoryId != null, state.menus.categories, "Категория", "Все категории", onCategory)
+        FilterChip(state.chips.tag, filter.tagId != null, state.menus.tags, "Метка", "Все метки", onTag)
+        if (filter.hasChips) {
+            MtButton("Сбросить", onResetChips, variant = ButtonVariant.Text)
+        }
     }
 }
 
+/** A chip of the filter row; its choice opens in a sheet, with a search field when the list is long. */
 @Composable
 private fun <T : Any> FilterChip(
     label: String,
     selected: Boolean,
     items: List<FilterItem<T>>,
-    resetLabel: String?,
+    title: String,
+    resetLabel: String,
     onPick: (T?) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        MtFilterChip(label = label, selected = selected, onClick = { expanded = true }, dropdown = true, compact = true)
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            if (resetLabel != null) {
-                DropdownMenuItem(text = { Text(resetLabel) }, onClick = { expanded = false; onPick(null) })
+    var open by remember { mutableStateOf(false) }
+    MtFilterChip(
+        label = label,
+        selected = selected,
+        onClick = { open = true },
+        modifier = Modifier.minimumInteractiveComponentSize(),
+        dropdown = true,
+        compact = true,
+    )
+    if (open) {
+        FilterSheet(
+            title = title,
+            items = items,
+            resetLabel = resetLabel,
+            onDismiss = { open = false },
+            onPick = {
+                open = false
+                onPick(it)
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T : Any> FilterSheet(
+    title: String,
+    items: List<FilterItem<T>>,
+    resetLabel: String,
+    onDismiss: () -> Unit,
+    onPick: (T?) -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    val shown = remember(items, text) { FilterChoices.matching(items, text) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MonetaTheme.colors.surfaceContainerLow,
+        scrimColor = MonetaTheme.colors.scrim,
+        shape = MtShapes.sheet,
+    ) {
+        DialogSystemBars()
+        Text(
+            title,
+            modifier = Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space2),
+            style = MonetaTheme.typography.titleLarge,
+            color = MonetaTheme.colors.onSurface,
+        )
+        if (items.size > FilterChoices.SEARCH_FROM) {
+            SearchField(text, { text = it }, "Найти", Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space1))
+        }
+        LazyColumn(Modifier.fillMaxWidth()) {
+            if (text.isBlank()) {
+                item(key = "reset") { ChoiceRow(resetLabel, indented = false) { onPick(null) } }
             }
-            items.forEach { item ->
-                DropdownMenuItem(
-                    text = { Text(item.label, modifier = Modifier.padding(start = if (item.indented) Spacing.space4 else 0.dp)) },
-                    onClick = { expanded = false; onPick(item.value) },
-                )
+            shown.forEachIndexed { index, item ->
+                val section = item.section
+                if (section != null && section != shown.getOrNull(index - 1)?.section) {
+                    item(key = "section-$section") { ListHeader(title = section) }
+                }
+                item(key = "item-$index-${item.value}") { ChoiceRow(item.label, item.indented) { onPick(item.value) } }
             }
+            if (shown.isEmpty()) {
+                item(key = "none") {
+                    Text(
+                        "Ничего не нашлось",
+                        modifier = Modifier.padding(Spacing.space4),
+                        style = MonetaTheme.typography.bodyMedium,
+                        color = MonetaTheme.colors.onSurfaceVariant,
+                    )
+                }
+            }
+            item(key = "bottom") { Spacer(Modifier.height(Spacing.space6)) }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceRow(label: String, indented: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick)
+            .padding(start = if (indented) Spacing.space8 else Spacing.space4, end = Spacing.space4, top = 14.dp, bottom = 14.dp),
+        style = MonetaTheme.typography.bodyLarge,
+        color = MonetaTheme.colors.onSurface,
+    )
+}
+
+/** The header in search mode: back, the field, clear. */
+@Composable
+private fun SearchBar(text: String, onText: (String) -> Unit, onClose: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Row(
+        Modifier.fillMaxWidth().height(64.dp).padding(start = Spacing.space1, end = Spacing.space4),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onClose, modifier = Modifier.semantics { contentDescription = "Закрыть поиск" }) {
+            MtIcon("arrow_back", tint = MonetaTheme.colors.onSurfaceVariant)
+        }
+        SearchField(text, onText, "Получатель, комментарий, сумма", Modifier.weight(1f).focusRequester(focus))
+    }
+}
+
+@Composable
+private fun SearchField(text: String, onText: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+    val colors = MonetaTheme.colors
+    Row(
+        modifier.height(48.dp).clip(MtShapes.full).background(colors.surfaceContainerHigh).padding(start = Spacing.space4),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) {
+            if (text.isEmpty()) {
+                Text(placeholder, style = MonetaTheme.typography.bodyLarge, color = colors.onSurfaceVariant, maxLines = 1)
+            }
+            BasicTextField(
+                value = text,
+                onValueChange = onText,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                textStyle = MonetaTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            )
+        }
+        if (text.isNotEmpty()) {
+            IconButton(onClick = { onText("") }, modifier = Modifier.semantics { contentDescription = "Очистить" }) {
+                MtIcon("close", tint = colors.onSurfaceVariant)
+            }
+        } else {
+            Spacer(Modifier.width(Spacing.space4))
+        }
+    }
+}
+
+/** «Найдено 4 · −118 600 ֏» under the chips while a filter or the search is on. */
+@Composable
+private fun FoundBar(found: FoundLine) {
+    val colors = MonetaTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.space4, vertical = Spacing.space1)
+            .clip(MtShapes.sm)
+            .background(colors.surfaceContainer)
+            .padding(horizontal = Spacing.space3, vertical = Spacing.space2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(found.title, style = MonetaTheme.typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
+        if (found.amounts != null) {
+            Text(
+                withCurrencyGlyphs(found.amounts),
+                style = MonetaTheme.amountTypography.small,
+                color = colors.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
@@ -264,12 +473,15 @@ private fun FeedList(
     onSkip: (OccurrenceKey) -> Unit,
     onRule: (OccurrenceKey) -> Unit,
     onEdit: (OccurrenceKey) -> Unit,
+    onResetAll: () -> Unit,
 ) {
     if (state.isEmpty) {
-        EmptyFeed(state.emptyTitle)
+        EmptyFeed(state.emptyTitle, onReset = if (state.filter.isActive) onResetAll else null)
         return
     }
-    val items = state.timeline.items
+    var awaitingOpen by rememberSaveable { mutableStateOf(true) }
+    val allItems = state.timeline.items
+    val items = if (awaitingOpen) allItems else allItems.filterNot { it is FeedItem.Recurring && it.row.actionable }
     // A new filter starts from the anchor, with its own first page.
     val listState = remember(state.filter) { LazyListState(firstVisibleItemIndex = if (start.atTop) 0 else state.timeline.anchorIndex) }
     val hasMore by rememberUpdatedState(state.hasMore)
@@ -291,15 +503,60 @@ private fun FeedList(
             .filter { it >= 0 && hasMore }
             .collect { onLoadMore() }
     }
-    val showToday by remember { derivedStateOf { anchorIndex > 0 && listState.firstVisibleItemIndex < anchorIndex } }
+    // The anchor may move while the feed fills in (rules and rates come after the first list): until the user scrolls,
+    // the list keeps standing on it instead of on whatever item happened to be there first.
+    var touched by remember(state.filter) { mutableStateOf(start.atTop) }
+    LaunchedEffect(listState) {
+        // A drag of the finger, not the list's own scrollToItem below.
+        listState.interactionSource.interactions.first { it is DragInteraction.Start }
+        touched = true
+    }
+    // A short feed ends before the anchor can reach the top, and the list stops on half a planned row: the space under
+    // the last item grows so that the anchor can always stand first. Until the user drags, the list keeps standing on
+    // the anchor while the feed fills in (rules and rates come after the first list).
+    val density = LocalDensity.current
+    var tail by remember { mutableStateOf(FAB_SPACE) }
+    LaunchedEffect(listState, anchorIndex) {
+        if (anchorIndex <= 0) return@LaunchedEffect
+        snapshotFlow { listState.layoutInfo }.collect { info ->
+            val anchor = info.visibleItemsInfo.firstOrNull { it.index == anchorIndex }
+            val end = info.visibleItemsInfo.lastOrNull()?.takeIf { it.key == FAB_SPACE_KEY }
+            if (anchor != null && end != null) {
+                val missing = info.viewportEndOffset - info.viewportStartOffset - (end.offset - anchor.offset)
+                val needed = maxOf(FAB_SPACE, with(density) { missing.toDp() })
+                if (needed > tail) {
+                    tail = needed
+                    return@collect
+                }
+            }
+            if (!touched && listState.firstVisibleItemIndex != anchorIndex) listState.scrollToItem(anchorIndex)
+        }
+    }
+
+    // Shown only while the anchor itself is out of sight above: scrolled up into the planned days.
+    val showToday by remember {
+        derivedStateOf {
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
+            anchorIndex > 0 && last < anchorIndex
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
             items(items, key = { it.key }) { item ->
                 when (item) {
-                    is FeedItem.Header -> ListHeader(title = item.title)
+                    is FeedItem.Header -> ListHeader(title = item.title, trailing = item.total)
+                    is FeedItem.Awaiting -> ListHeader(
+                        title = item.title,
+                        modifier = Modifier
+                            .clickable(onClickLabel = if (awaitingOpen) "Свернуть" else "Развернуть") { awaitingOpen = !awaitingOpen },
+                        icon = if (awaitingOpen) "expand_less" else "expand_more",
+                        trailing = item.total,
+                        planned = true,
+                    )
                     is FeedItem.Anchor -> AnchorButton(item.title) { scope.launch { listState.animateScrollToItem(0) } }
                     is FeedItem.Recurring -> {
                         val row = item.row
+                        // «Провести» and «Пропустить» are in the sheet: the awaited rows are compact, as are the planned ones.
                         PlannedOperationRow(
                             title = row.title,
                             subtitle = row.subtitle,
@@ -307,9 +564,11 @@ private fun FeedList(
                             badge = row.badge,
                             amount = row.amount,
                             onClick = { openedKey = item.key },
-                            onSkip = if (row.actionable) ({ onSkip(row.key) }) else null,
-                            onPost = if (row.actionable) ({ onPost(row.key) }) else null,
+                            onSkip = null,
+                            onPost = null,
                             amountKind = row.amountKind,
+                            dense = row.actionable,
+                            badgeLate = row.overdue,
                         )
                     }
                     is FeedItem.Future -> {
@@ -343,12 +602,13 @@ private fun FeedList(
                                 subtitleIcon = row.subtitleIcon,
                                 tags = row.tags,
                                 reconciled = row.reconciled,
+                                alert = row.alert,
                             )
                         }
                     }
                 }
             }
-            item(key = "fab-space") { Spacer(Modifier.height(88.dp)) }
+            item(key = FAB_SPACE_KEY) { Spacer(Modifier.height(tail)) }
         }
         if (showToday) {
             TodayChip(Modifier.align(Alignment.BottomCenter).padding(bottom = Spacing.space4)) {
@@ -453,7 +713,7 @@ private fun SwipeToDelete(enabled: Boolean, onDelete: () -> Unit, content: @Comp
 }
 
 @Composable
-private fun EmptyFeed(title: String) {
+private fun EmptyFeed(title: String, onReset: (() -> Unit)?) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = Spacing.space6),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -465,12 +725,16 @@ private fun EmptyFeed(title: String) {
             color = MonetaTheme.colors.onSurface,
             textAlign = TextAlign.Center,
         )
-        Text(
-            "Нажмите +, чтобы добавить",
-            modifier = Modifier.padding(top = Spacing.space1),
-            style = MonetaTheme.typography.bodyMedium,
-            color = MonetaTheme.colors.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+        if (onReset != null) {
+            MtButton("Сбросить фильтры", onReset, modifier = Modifier.padding(top = Spacing.space3), variant = ButtonVariant.Tonal)
+        } else {
+            Text(
+                "Нажмите +, чтобы добавить",
+                modifier = Modifier.padding(top = Spacing.space1),
+                style = MonetaTheme.typography.bodyMedium,
+                color = MonetaTheme.colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
