@@ -262,6 +262,30 @@ class AllocateViewModelTest {
     }
 
     @Test
+    fun `WHEN several envelopes set at once EXPECT all saved to the budget`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+        val viewModel = AllocateViewModel(service, categories, october)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setAllocated(food, 1_000)
+        advanceUntilIdle()
+        val expected = mapOf(food to Money(3_000, AMD), cafe to Money(2_000, AMD))
+
+        // Do
+        viewModel.setAll(mapOf(food to Money(3_000, AMD), cafe to Money(2_000, AMD)))
+        advanceUntilIdle()
+        val actual = application.koin.get<BudgetRepository>().observeAllocations(october, october).first()
+            .associate { it.categoryId to it.amount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN write rejected EXPECT error emitted`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)

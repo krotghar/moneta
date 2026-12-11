@@ -28,6 +28,7 @@ internal object AllocateUiMapper {
             ?: return AllocateUiState.Unavailable
         val currency = month.mainCurrency
         val spent = lastMonthSpending(previous, currency)
+        val allocatedBefore = lastMonthAllocations(previous)
 
         var shift = Money.zero(currency)
         val kept = pinned + drafts.keys
@@ -54,7 +55,10 @@ internal object AllocateUiMapper {
                     allocated = draft ?: service,
                     available = envelope.available?.total ?: Money.zero(currency),
                     lastMonthSpent = spent[envelope.categoryId],
+                    lastMonthAllocated = allocatedBefore[envelope.categoryId],
+                    held = (envelope.available?.total ?: Money.zero(currency)) + ((draft ?: service) - service),
                     pending = draft != null,
+                    archived = envelope.archived,
                     typed = (draft ?: service) in typed[envelope.categoryId].orEmpty(),
                     role = envelope.role,
                     treeLine = if (group.hasSubcategories && envelope.role == EnvelopeRole.Child) {
@@ -94,6 +98,12 @@ internal object AllocateUiMapper {
             free = month.free.total - shift,
             items = items,
         )
+    }
+
+    /** Money put into envelopes in the previous month; taking money out is not repeated. Nothing before the start. */
+    fun lastMonthAllocations(previous: BudgetSnapshot): Map<CategoryId, Money> {
+        val month = (previous as? BudgetSnapshot.Ready)?.month as? BudgetMonth.Active ?: return emptyMap()
+        return month.envelopes.map { it.categoryId to it.allocated.total }.filter { it.second.amountMinor > 0 }.toMap()
     }
 
     /** Spending only (refunds are not subtracted), rounded to whole units; envelopes without spending are absent. */

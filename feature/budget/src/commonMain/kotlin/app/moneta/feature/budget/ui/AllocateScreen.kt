@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
@@ -34,11 +37,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -68,7 +75,9 @@ import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
+import app.moneta.feature.budget.state.AllocateBulk
 import app.moneta.feature.budget.state.AllocateDone
+import app.moneta.feature.budget.state.AllocatePlan
 import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.core.designsystem.component.TreeLine
 import app.moneta.feature.budget.state.AllocateGroupHeader
@@ -82,6 +91,10 @@ import kotlin.uuid.Uuid
 private val ROW_GAP = 10.dp
 private val LANDSCAPE_MAX_HEIGHT = 480.dp
 private val LANDSCAPE_KEYPAD_WIDTH = 340.dp
+private const val DISABLED_ALPHA = 0.38f
+
+/** Room under the last row while a snackbar lies over the bottom of the list: enough for one of two lines. */
+private val SNACKBAR_ROOM = 112.dp
 
 /**
  * «Распределить»: every envelope of the month with the amount allocated to it, typed on the keypad and saved at
@@ -99,6 +112,12 @@ internal fun AllocateScreen(
     onNewCategory: () -> Unit = {},
     initialKeypadShown: Boolean = true,
     onKeypadShown: (Boolean) -> Unit = {},
+    onSetAll: (Map<CategoryId, Money>) -> Unit = {},
+    /** Tells what a quick action did; true when the person asked to put it back. */
+    onBulkDone: suspend (AllocatePlan) -> Boolean = { false },
+    /** Over the bottom of the list: a snackbar there does not cover the keypad. */
+    snackbarHost: @Composable BoxScope.() -> Unit = {},
+    snackbarShown: Boolean = false,
 ) {
     val rows = state.rows
     val digits = CurrencyMinorUnits.of(state.mainCurrency)
@@ -111,6 +130,7 @@ internal fun AllocateScreen(
     var fresh by rememberSaveable { mutableStateOf(true) }
     var breakdownKey by rememberSaveable { mutableStateOf<String?>(null) }
     var lastIndex by rememberSaveable { mutableIntStateOf(0) }
+    var typingBase by remember { mutableStateOf<AllocateRow?>(null) }
     val focused = focusKey?.let { CategoryId(Uuid.parse(it)) }
     val focusedRow = rows.firstOrNull { it.categoryId == focused }
 
@@ -128,6 +148,7 @@ internal fun AllocateScreen(
         }
     }
     fun focus(id: CategoryId?) {
+        typingBase = null
         focusKey = id?.value?.toString()
         text = rows.firstOrNull { it.categoryId == id }?.let { AllocateEditor.seed(it.allocated, digits) }.orEmpty()
         fresh = true
@@ -137,10 +158,60 @@ internal fun AllocateScreen(
         if (resolved != focused) focus(resolved)
     }
     fun commit(newText: String) {
+        if (typingBase == null) typingBase = focusedRow
         text = newText
         fresh = false
         val id = focused ?: return
         AllocateEditor.valueToSave(newText, digits)?.let { onSetAllocated(id, it) }
+    }
+
+    val scope = rememberCoroutineScope()
+    val currentRows by rememberUpdatedState(rows)
+    fun setAll(values: Map<CategoryId, Money>) {
+        if (values.isEmpty()) return
+        onSetAll(values)
+        typingBase = null
+        // The focused field holds its own text: a quick action must not be overwritten by the next key. The focus is
+        // read now: «Вернуть» comes seconds later, maybe on another row.
+        val focusedNow = focusKey?.let { CategoryId(Uuid.parse(it)) }
+        values[focusedNow]?.let {
+            text = AllocateEditor.seed(it, digits)
+            fresh = true
+        }
+    }
+    fun runBulk(plan: AllocatePlan) {
+        setAll(plan.after)
+        scope.launch { if (onBulkDone(plan)) setAll(AllocateBulk.undo(plan, currentRows)) }
+    }
+    val monthName = RuDates.prepositional(state.previousMonth)
+    val shownRows = AllocateBulk.shownRows(rows, typingBase)
+    val bulk = @Composable {
+        val lastMonthChip = AllocateBulk.lastMonthState(shownRows, rows, state.mainCurrency, monthName)
+        val coverChip = AllocateBulk.coverState(shownRows, rows, state.mainCurrency)
+        if (lastMonthChip != null || coverChip != null) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.space4, vertical = Spacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
+            ) {
+                if (lastMonthChip != null) {
+                    MtFilterChip(
+                        lastMonthChip.label,
+                        selected = false,
+                        onClick = { if (lastMonthChip.enabled) runBulk(AllocateBulk.lastMonth(rows, state.mainCurrency)) },
+                        modifier = Modifier.alpha(if (lastMonthChip.enabled) 1f else DISABLED_ALPHA),
+                        leadingIcon = "history",
+                    )
+                }
+                if (coverChip != null) {
+                    MtFilterChip(
+                        coverChip.label,
+                        selected = false,
+                        onClick = { if (coverChip.enabled && AllocateBulk.canCover(rows)) runBulk(AllocateBulk.coverAll(rows, state.free)) },
+                        modifier = Modifier.alpha(if (coverChip.enabled) 1f else DISABLED_ALPHA),
+                    )
+                }
+            }
+        }
     }
 
     val listState = rememberLazyListState()
@@ -170,7 +241,7 @@ internal fun AllocateScreen(
     }
 
     val list = @Composable { modifier: Modifier ->
-        LazyColumn(modifier, state = listState, contentPadding = PaddingValues(top = Spacing.space1, bottom = Spacing.space2)) {
+        LazyColumn(modifier, state = listState, contentPadding = PaddingValues(top = Spacing.space1, bottom = Spacing.space2 + if (snackbarShown) SNACKBAR_ROOM else 0.dp)) {
             items.forEach { entry ->
                 when (entry) {
                     is AllocateGroupHeader -> item(key = "group-${entry.categoryId.value}") {
@@ -191,6 +262,7 @@ internal fun AllocateScreen(
                             },
                             onOpen = { breakdownKey = entry.categoryId.value.toString() },
                             onLastMonth = { commit(AllocateEditor.lastMonthText(entry)) },
+                            onLastSpent = { commit(AllocateEditor.lastSpentText(entry)) },
                             onCover = { AllocateEditor.coverAmount(entry)?.let { commit(AllocateEditor.coverText(text, it)) } },
                         )
                     }
@@ -218,7 +290,11 @@ internal fun AllocateScreen(
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 AllocateHeader(state.month, onClose)
                 AllocateFreeCard(state.free)
-                list(Modifier.weight(1f))
+                bulk()
+                Box(Modifier.weight(1f)) {
+                    list(Modifier.fillMaxSize())
+                    snackbarHost()
+                }
             }
             if (keypadShown) Box(
                 Modifier
@@ -234,7 +310,11 @@ internal fun AllocateScreen(
         Column(Modifier.fillMaxSize()) {
             AllocateHeader(state.month, onClose)
             AllocateFreeCard(state.free)
-            list(Modifier.weight(1f))
+            bulk()
+            Box(Modifier.weight(1f)) {
+                list(Modifier.fillMaxSize())
+                snackbarHost()
+            }
             if (keypadShown) Box(
                 Modifier
                     .fillMaxWidth()
@@ -304,15 +384,11 @@ private fun AllocateFreeCard(free: Money) {
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             val labelStyle = MonetaTheme.typography.labelMedium
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-                Text(
-                    if (free.amountMinor < 0) "Распределено больше, чем есть" else "Свободно для распределения",
-                    style = labelStyle,
-                    color = content,
-                    modifier = Modifier.weight(1f),
-                )
-                if (free.amountMinor >= 0) Text("осталось раздать", style = labelStyle, color = content)
-            }
+            Text(
+                if (free.amountMinor < 0) "Распределено больше, чем есть" else "Свободно для распределения",
+                style = labelStyle,
+                color = content,
+            )
             Text(
                 withCurrencyGlyphs(formatAmount(free, AmountSign.Auto)),
                 style = MonetaTheme.amountTypography.large.copy(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
@@ -322,7 +398,7 @@ private fun AllocateFreeCard(free: Money) {
             )
             if (free.amountMinor < 0) {
                 Text(
-                    "Уменьшите суммы в конвертах — или распределите, когда придёт доход.",
+                    "Уменьшите суммы в конвертах.",
                     style = MonetaTheme.typography.bodySmall,
                     color = content,
                 )
@@ -375,6 +451,7 @@ private fun AllocateRowItem(
     onFocus: () -> Unit,
     onOpen: () -> Unit,
     onLastMonth: () -> Unit,
+    onLastSpent: () -> Unit,
     onCover: () -> Unit,
 ) {
     val colors = MonetaTheme.colors
@@ -434,9 +511,9 @@ private fun AllocateRowItem(
                     MtIcon("chevron_right", size = 18.dp, tint = colors.onSurfaceVariant)
                 }
                 Text(
-                    withCurrencyGlyphs(AllocateEditor.spentCaption(row, previousMonth)),
+                    withCurrencyGlyphs(AllocateEditor.caption(row)),
                     style = MonetaTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = if ((row.role == EnvelopeRole.Child || row.role == EnvelopeRole.Pool) && row.overspending != null) MonetaTheme.extendedColors.budgetOver else colors.onSurfaceVariant,
+                    color = if (AllocateEditor.captionIsOver(row)) MonetaTheme.extendedColors.budgetOver else colors.onSurfaceVariant,
                     softWrap = false,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -446,14 +523,16 @@ private fun AllocateRowItem(
         }
         if (focused) {
             val lastMonth = AllocateEditor.lastMonthChip(row, previousMonth)
+            val lastSpent = AllocateEditor.lastSpentChip(row, previousMonth)
             val cover = AllocateEditor.coverChip(row)
-            if (lastMonth != null || cover != null) {
+            if (lastMonth != null || lastSpent != null || cover != null) {
                 FlowRow(
                     Modifier.padding(start = 32.dp + ROW_GAP, top = Spacing.space2),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (lastMonth != null) MtFilterChip(lastMonth, selected = false, onClick = onLastMonth, compact = true, leadingIcon = "history")
+                    if (lastSpent != null) MtFilterChip(lastSpent, selected = false, onClick = onLastSpent, compact = true)
                     if (cover != null) MtFilterChip(cover, selected = false, onClick = onCover, compact = true)
                 }
             }
