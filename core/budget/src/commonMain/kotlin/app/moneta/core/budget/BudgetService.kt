@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 
@@ -138,11 +140,38 @@ class BudgetService(
         return combine(flows) { lists -> lists.flatMap { it } }
     }
 
+    /** Writes of allocations; [move] reads the current amounts before writing, so they must not interleave. */
+    private val writeLock = Mutex()
+
     /** Sets the allocated amount of the envelope as typed by the user. */
-    suspend fun setAllocated(categoryId: CategoryId, month: YearMonth, amount: Money) {
+    suspend fun setAllocated(categoryId: CategoryId, month: YearMonth, amount: Money) = writeLock.withLock {
         val config = requireConfigured(month)
         requireMainCurrency(amount, config)
         budget.setAllocations(listOf(AllocationChange(categoryId, month, amount)))
+    }
+
+    /**
+     * Moves [amount] of [month] from one envelope to another in one transaction; `null` is «Свободные»: from it the
+     * receiver's allocation grows, to it the source's allocation shrinks. The source may go below zero.
+     */
+    suspend fun move(from: CategoryId?, to: CategoryId?, month: YearMonth, amount: Money) = writeLock.withLock {
+        if (from == to) throw DomainException.InvalidInput("Move ends must differ")
+        val config = requireConfigured(month)
+        requireMainCurrency(amount, config)
+        if (amount.amountMinor <= 0) throw DomainException.InvalidInput("Amount must be positive")
+        val current = budget.observeAllocations(month, month).first()
+        fun allocated(categoryId: CategoryId): Long {
+            val existing = current.firstOrNull { it.categoryId == categoryId } ?: return 0
+            if (existing.amount.currency != config.mainCurrency) {
+                throw DomainException.Conflict("Allocation of $categoryId in $month is in ${existing.amount.currency}")
+            }
+            return existing.amount.amountMinor
+        }
+        val changes = listOfNotNull(
+            from?.let { AllocationChange(it, month, Money(allocated(it) - amount.amountMinor, config.mainCurrency)) },
+            to?.let { AllocationChange(it, month, Money(allocated(it) + amount.amountMinor, config.mainCurrency)) },
+        )
+        budget.setAllocations(changes)
     }
 
     /**

@@ -75,6 +75,7 @@ internal fun GroupSheet(
     onOpenChild: (CategoryId) -> Unit,
     onPostRecurring: ((RecurringOperationId, LocalDate) -> Unit)? = null,
     onRelease: (() -> Unit)? = null,
+    onMove: ((Money?) -> Unit)? = null,
 ) {
     var tab by remember { mutableIntStateOf(0) }
     val scroll = rememberScrollState()
@@ -116,7 +117,7 @@ internal fun GroupSheet(
             modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
         )
         when (tab) {
-            0 -> GroupAvailableTab(state, group, pool, children, onEdit, onOpenChild, onPostRecurring, onRelease)
+            0 -> GroupAvailableTab(state, group, pool, children, onEdit, onOpenChild, onPostRecurring, onRelease, onMove)
             1 -> GroupAllocatedTab(state, group, pool, children, onEdit)
             else -> GroupSpentTab(state, group, children + listOfNotNull(pool))
         }
@@ -134,6 +135,7 @@ private fun GroupAvailableTab(
     onOpenChild: (CategoryId) -> Unit,
     onPostRecurring: ((RecurringOperationId, LocalDate) -> Unit)?,
     onRelease: (() -> Unit)?,
+    onMove: ((Money?) -> Unit)?,
 ) {
     val main = state.mainCurrency
     val total = group.available ?: (group.allocated - group.spent)
@@ -209,11 +211,17 @@ private fun GroupAvailableTab(
                 { onEdit(pool.allocated.total + missing) },
                 icon = "input",
             )
+            onMove?.let { CoverFromEnvelopeButton { it(missing) } }
             MtButton("Изменить сумму", { onEdit(null) }, variant = ButtonVariant.Outlined, icon = "edit")
         }
     } else {
-        Row(Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4)) {
+        FlowRow(
+            Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
+            verticalArrangement = Arrangement.spacedBy(Spacing.space2),
+        ) {
             MtButton("Изменить сумму", { onEdit(null) }, variant = ButtonVariant.Outlined, icon = "edit")
+            if (!pool.archived) onMove?.let { MoveButton { it(null) } }
         }
     }
 }

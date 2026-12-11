@@ -33,6 +33,9 @@ import app.moneta.feature.budget.di.budgetModule
 import app.moneta.feature.budget.state.AllocateViewModel
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.BudgetViewModel
+import app.moneta.feature.budget.state.EnvelopeMove
+import app.moneta.feature.budget.state.MoveEnd
+import app.moneta.feature.budget.state.MoveSide
 import app.moneta.feature.budget.ui.BudgetScreen
 import app.moneta.feature.budget.ui.BudgetSheet
 import app.moneta.feature.budget.ui.EnvelopeEdit
@@ -172,6 +175,16 @@ private fun screensOf(
             },
             screen("free") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Free) },
             screen("edit") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialEdit = EnvelopeEdit(cafe, PREVIEW_MONTH, "36300", fresh = false)) },
+            screen("move-pick") { vm ->
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialMove = EnvelopeMove(PREVIEW_MONTH, null, MoveEnd.Envelope(cafe), "6300", picking = MoveSide.From))
+            },
+            screen("move") { vm ->
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialMove = EnvelopeMove(PREVIEW_MONTH, MoveEnd.Free, MoveEnd.Envelope(cafe), "6300"))
+            },
+            screen("move-minus") { vm ->
+                val source = MoveEnd.Envelope(categories.subscriptions)
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialMove = EnvelopeMove(PREVIEW_MONTH, source, MoveEnd.Envelope(cafe), "50000", fresh = false))
+            },
             screen("allocate") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH) },
             screen("allocate-cafe") { vm ->
                 BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)

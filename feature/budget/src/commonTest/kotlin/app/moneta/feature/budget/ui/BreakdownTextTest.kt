@@ -11,6 +11,9 @@ import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.feature.budget.state.BudgetNames
+import app.moneta.feature.budget.state.EnvelopeMove
+import app.moneta.feature.budget.state.MoveEnd
+import app.moneta.feature.budget.state.MoveSide
 import app.moneta.feature.budget.state.OperationNote
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -158,6 +161,42 @@ class BreakdownTextTest {
         // Do
         val saved = with(EnvelopeEditStateSaver) { scope.save(mutableStateOf<EnvelopeEdit?>(expected)) }
         val actual = EnvelopeEditStateSaver.restore(saved!!)?.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN open move saved and restored EXPECT the same month, ends, side, text and freshness`() {
+        // Prepare
+        val expected = EnvelopeMove(
+            YearMonth(2026, 12),
+            from = MoveEnd.Free,
+            to = MoveEnd.Envelope(CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000045"))),
+            text = "5000+0-200",
+            fresh = false,
+            picking = MoveSide.From,
+            attempted = true,
+        )
+        val scope = SaverScope { true }
+
+        // Do
+        val saved = with(EnvelopeMoveStateSaver) { scope.save(mutableStateOf<EnvelopeMove?>(expected)) }
+        val actual = EnvelopeMoveStateSaver.restore(saved!!)?.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN move without ends saved and restored EXPECT ends stay unchosen`() {
+        // Prepare
+        val expected = EnvelopeMove(YearMonth(2026, 12), from = null, to = null, text = "")
+        val scope = SaverScope { true }
+
+        // Do
+        val saved = with(EnvelopeMoveStateSaver) { scope.save(mutableStateOf<EnvelopeMove?>(expected)) }
+        val actual = EnvelopeMoveStateSaver.restore(saved!!)?.value
 
         // Check
         assertEquals(expected, actual)

@@ -4,6 +4,9 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import app.moneta.core.model.category.CategoryId
+import app.moneta.feature.budget.state.EnvelopeMove
+import app.moneta.feature.budget.state.MoveEnd
+import app.moneta.feature.budget.state.MoveSide
 import kotlinx.datetime.YearMonth
 import kotlin.uuid.Uuid
 
@@ -53,4 +56,40 @@ internal val EnvelopeEditStateSaver: Saver<MutableState<EnvelopeEdit?>, String> 
 internal val AllocateMonthStateSaver: Saver<MutableState<YearMonth?>, String> = Saver(
     save = { state -> state.value?.toString() },
     restore = { saved -> mutableStateOf(runCatching { YearMonth.parse(saved) }.getOrNull()) },
+)
+
+private fun MoveEnd?.saved(): String = when (this) {
+    null -> ""
+    MoveEnd.Free -> FREE
+    is MoveEnd.Envelope -> categoryId.value.toString()
+}
+
+private fun moveEndOf(saved: String): MoveEnd? = if (saved == FREE) MoveEnd.Free else categoryIdOf(saved)?.let { MoveEnd.Envelope(it) }
+
+/** Keeps the open move sheet: month, ends, the end being chosen and the typed expression. */
+internal val EnvelopeMoveStateSaver: Saver<MutableState<EnvelopeMove?>, String> = Saver(
+    save = { state ->
+        state.value?.let {
+            listOf(it.month, it.from.saved(), it.to.saved(), if (it.fresh) 1 else 0, it.picking?.name.orEmpty(), if (it.attempted) 1 else 0, it.text)
+                .joinToString(SEPARATOR.toString())
+        }
+    },
+    restore = { saved ->
+        val parts = saved.split(SEPARATOR, limit = 7)
+        val month = parts.getOrNull(0)?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+        val move = if (parts.size == 7 && month != null) {
+            EnvelopeMove(
+                month = month,
+                from = moveEndOf(parts[1]),
+                to = moveEndOf(parts[2]),
+                text = parts[6],
+                fresh = parts[3] == "1",
+                picking = MoveSide.entries.firstOrNull { it.name == parts[4] },
+                attempted = parts[5] == "1",
+            )
+        } else {
+            null
+        }
+        mutableStateOf(move)
+    },
 )
