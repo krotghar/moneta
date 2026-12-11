@@ -43,6 +43,10 @@ import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.repository.TagRepository
+import app.moneta.core.model.repository.SavingsGoalRepository
+import app.moneta.core.model.account.goal.SavingsGoalInput
+import app.moneta.feature.operations.entry.logic.GoalOptionUi
+import app.moneta.feature.operations.entry.logic.GoalRowUi
 import app.moneta.core.rates.AmountPrefill
 import app.moneta.core.rates.BankRatesRefresher
 import app.moneta.core.rates.BankRefreshResult
@@ -93,6 +97,8 @@ private val depositInput = AccountInput("Deposit", AccountType.DEPOSIT, AMD, fal
 private val usdInput = AccountInput("USD card", AccountType.CARD, USD, true, false, 0, today, null)
 private val JPY = CurrencyCode("JPY")
 private val jpyInput = AccountInput("JPY card", AccountType.CARD, JPY, true, false, 0, today, null)
+private val tripGoal = SavingsGoalInput("Trip", 2_000_000, null)
+private val repairGoal = SavingsGoalInput("Repair", 3_000_000, null)
 private val foodInput = CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null)
 private val taxiInput = CategoryInput(null, "Taxi", CategoryKind.EXPENSE, false, null, null)
 private val healthInput = CategoryInput(null, "Health", CategoryKind.EXPENSE, false, null, null)
@@ -171,6 +177,7 @@ class EntryViewModelTest {
     private val settings = application.koin.get<SettingsRepository>()
     private val allocations = application.koin.get<BudgetRepository>()
     private val planner = RecurringPlanner(application.koin.get(), { flowOf(today) })
+    private val goals = application.koin.get<SavingsGoalRepository>()
     private val budget = BudgetService(
         settings = settings,
         accounts = accounts,
@@ -2493,6 +2500,189 @@ class EntryViewModelTest {
 
         // Check
         assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN transfer to an account with one goal saved EXPECT the transfer fills that goal`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput)
+        val trip = goals.create(deposit, tripGoal)
+        val viewModel = EntryViewModel(
+            EntryTarget.NewOfKind(EntryKind.Transfer, card), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectToAccount(deposit)
+        listOf(5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val expected = trip
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = goals.goalOf(operations.observeOperations().first().single().id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another goal picked for a transfer EXPECT the transfer fills the picked goal`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput)
+        goals.create(deposit, tripGoal)
+        val repair = goals.create(deposit, repairGoal)
+        val viewModel = EntryViewModel(
+            EntryTarget.NewOfKind(EntryKind.Transfer, card), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectToAccount(deposit)
+        listOf(5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val expected = repair
+
+        // Do
+        viewModel.selectGoal(repair)
+        advanceUntilIdle()
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = goals.goalOf(operations.observeOperations().first().single().id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an old transfer without goal edited EXPECT it stays outside goals`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput)
+        goals.create(deposit, tripGoal)
+        val id = operations.create(OperationInput(today, OperationDetails.Transfer(card, 500_000, deposit, 500_000, null), null, emptySet()))
+        val viewModel = EntryViewModel(
+            EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = goals.goalOf(id)
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN a transfer linked to a closed goal edited EXPECT the link kept`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput)
+        val trip = goals.create(deposit, tripGoal)
+        val id = operations.create(OperationInput(today, OperationDetails.Transfer(card, 500_000, deposit, 500_000, null), null, emptySet()))
+        goals.link(id, today, trip)
+        goals.setClosed(trip, true)
+        val viewModel = EntryViewModel(
+            EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = trip
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = goals.goalOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account with goals is in the budget EXPECT no goal row`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput)
+        goals.create(deposit, tripGoal)
+        accounts.update(deposit, depositInput.copy(inBudget = true))
+        val viewModel = EntryViewModel(
+            EntryTarget.NewOfKind(EntryKind.Transfer, card), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.selectToAccount(deposit)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).goalRow
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN a linked transfer edited to unassigned EXPECT the link dropped`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput)
+        val trip = goals.create(deposit, tripGoal)
+        val id = operations.create(OperationInput(today, OperationDetails.Transfer(card, 500_000, deposit, 500_000, null), null, emptySet()))
+        goals.link(id, today, trip)
+        val viewModel = EntryViewModel(
+            EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.selectGoal(null)
+        advanceUntilIdle()
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = goals.goalOf(id)
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN a transfer goes to an account with goals EXPECT goal row with the goal and unassigned money`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput.copy(startBalanceMinor = 1_000_000))
+        val trip = goals.create(deposit, tripGoal)
+        goals.move(today, mapOf(trip to 400_000))
+        val viewModel = EntryViewModel(
+            EntryTarget.NewOfKind(EntryKind.Transfer, card), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = GoalRowUi(
+            "В цель",
+            listOf(
+                GoalOptionUi(trip, "Trip", "в цели ${formatAmount(Money(400_000, AMD), AmountSign.Auto)}", selected = true),
+                GoalOptionUi(null, "Не разложено", formatAmount(Money(600_000, AMD), AmountSign.Auto), selected = false),
+            ),
+        )
+
+        // Do
+        viewModel.selectToAccount(deposit)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).goalRow
+
+        // Check
+        assertEquals(expected, actual)
     }
 }
 

@@ -7,6 +7,11 @@ import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.BudgetSnapshot
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountBalance
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.goal.GoalLedger
+import app.moneta.core.model.repository.SavingsGoalRepository
+import app.moneta.feature.accounts.goals.GoalTexts
+import app.moneta.feature.accounts.logic.GoalStripUi
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.debt.DebtLedger
 import app.moneta.core.model.money.CurrencyCode
@@ -61,6 +66,7 @@ class AccountsViewModel(
     operations: OperationRepository,
     payees: PayeeRepository,
     budget: BudgetService? = null,
+    goals: SavingsGoalRepository? = null,
 ) : ViewModel() {
 
     private data class Input(
@@ -71,25 +77,47 @@ class AccountsViewModel(
         val debtOperations: List<Operation>,
         val payees: List<Payee>,
         val budgetMonth: BudgetMonth.Active?,
+        val goalStrips: Map<AccountId, GoalStripUi>,
     )
+
+    /** The goals bar of each account with goals: its own operations are read only for those accounts. */
+    private val goalStrips: Flow<Map<AccountId, GoalStripUi>> = if (goals == null) {
+        flowOf(emptyMap())
+    } else {
+        combine(goals.observeGoals(), goals.observeMoves(), accounts.observeAccounts(includeArchived = true)) { goalList, moves, accountList ->
+            Triple(goalList, moves, accountList.associate { it.id to it.currency })
+        }.flatMapLatest { (goalList, moves, currencies) ->
+            val ids = goalList.map { it.accountId }.distinct().filter { it in currencies }
+            if (ids.isEmpty()) {
+                flowOf(emptyMap())
+            } else {
+                combine(ids.map { id -> operations.observeOperations(OperationFilter(accountId = id)) }) { lists ->
+                    ids.zip(lists.toList()).mapNotNull { (id, list) ->
+                        val ledger = GoalLedger.of(id, 0, goalList, moves, list.associateBy { it.id }, LocalDate(1970, 1, 1), 1)
+                        GoalTexts.strip(ledger.goals, currencies.getValue(id))?.let { id to it }
+                    }.toMap()
+                }
+            }
+        }.catch { emit(emptyMap()) }
+    }
 
     val state: StateFlow<AccountsUiState> = combine(
         accounts.observeAccounts(includeArchived = true),
         today.observeToday().flatMapLatest { day -> accounts.observeBalances(asOf = day).map { day to it } },
         settings.observeBudgetSettings(),
         combine(operations.observeOperations(OperationFilter(kind = OperationKind.DEBT)), payees.observePayees()) { debts, people -> debts to people },
-        combine(rateWrites(), currentBudgetMonth(budget, today)) { _, month -> month },
-    ) { accountList, (day, balanceList), budgetSettings, (debtList, payeeList), budgetMonth ->
-        Input(accountList, balanceList, day, budgetSettings.mainCurrency, debtList, payeeList, budgetMonth)
+        combine(rateWrites(), currentBudgetMonth(budget, today), goalStrips) { _, month, strips -> month to strips },
+    ) { accountList, (day, balanceList), budgetSettings, (debtList, payeeList), (budgetMonth, strips) ->
+        Input(accountList, balanceList, day, budgetSettings.mainCurrency, debtList, payeeList, budgetMonth, strips)
     }
-        .mapLatest { (accountList, balanceList, day, chosenMain, debtList, payeeList, budgetMonth) ->
+        .mapLatest { (accountList, balanceList, day, chosenMain, debtList, payeeList, budgetMonth, strips) ->
             val main = chosenMain ?: RatesCalendar.AMD
             val people = DebtLedger.people(debtList, accountList.associate { it.id to it.currency }, payeeList, day)
             val foreign = (accountList.filter { !it.archived }.map { it.currency } + people.flatMap { person -> person.balances.map { it.currency } }).toSet() + main
             val rates = rateConverter.table(foreign, day)
             val balances = balanceList.associate { it.accountId to it.balance }
             AccountsUiState.Content(
-                summary = AccountsSummaryBuilder.compute(accountList, balances, main, rates, day, people, budgetMonth),
+                summary = AccountsSummaryBuilder.compute(accountList, balances, main, rates, day, people, budgetMonth, strips),
                 mainCurrency = main,
                 mainCurrencyChosen = chosenMain != null,
             ) as AccountsUiState

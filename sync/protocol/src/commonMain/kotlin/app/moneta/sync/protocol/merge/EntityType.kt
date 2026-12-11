@@ -14,4 +14,6 @@ enum class EntityType {
     EXCHANGE_RATE,
     SETTING,
     HIDDEN_RECURRING_PATTERN,
+    SAVINGS_GOAL,
+    GOAL_MOVE,
 }

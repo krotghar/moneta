@@ -197,7 +197,6 @@ internal fun AccountFormContent(
                     AccountType.LOAN -> LoanSection(form, today) { form = it }
                     else -> Unit
                 }
-                if (form.type != AccountType.LOAN) GoalSection(form) { form = it }
                 Column(Modifier.height(FAB_STACK_SPACE)) {}
             }
         }

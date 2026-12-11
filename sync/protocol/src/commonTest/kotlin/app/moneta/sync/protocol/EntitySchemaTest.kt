@@ -161,6 +161,56 @@ class EntitySchemaTest {
     }
 
     @Test
+    fun `WHEN goal move has an amount or an operation EXPECT no error`() {
+        // Prepare
+        val move = EntitySchemas.of(EntityType.GOAL_MOVE)
+        val byAmount = fields("goalId" to JsonPrimitive(UUID_2), "date" to JsonPrimitive("2026-12-01"), "amount" to JsonPrimitive(-500L), "operationId" to JsonNull)
+        val byOperation = fields("goalId" to JsonPrimitive(UUID_2), "date" to JsonPrimitive("2026-12-01"), "amount" to JsonNull, "operationId" to JsonPrimitive(UUID_1))
+        val expected = listOf<ValidationError?>(null, null, null, null)
+
+        // Do
+        val actual = listOf(move.validate(UUID_1, byAmount), move.validateNew(byAmount), move.validate(UUID_1, byOperation), move.validateNew(byOperation))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN goal move has both, neither or a zero amount EXPECT INVALID_VALUE`() {
+        // Prepare
+        val move = EntitySchemas.of(EntityType.GOAL_MOVE)
+        val goalId = "goalId" to JsonPrimitive(UUID_2)
+        val date = "date" to JsonPrimitive("2026-12-01")
+        val expected = listOf(RejectReason.INVALID_VALUE, RejectReason.INVALID_VALUE, RejectReason.INVALID_VALUE)
+
+        // Do
+        val actual = listOf(
+            fields(goalId, date, "amount" to JsonPrimitive(500L), "operationId" to JsonPrimitive(UUID_1)),
+            fields(goalId, date, "amount" to JsonNull, "operationId" to JsonNull),
+            fields(goalId, date, "amount" to JsonPrimitive(0L), "operationId" to JsonNull),
+        ).map { move.validate(UUID_1, it)?.reason }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN goal without name or with zero target EXPECT INVALID_VALUE`() {
+        // Prepare
+        val goal = EntitySchemas.of(EntityType.SAVINGS_GOAL)
+        val expected = listOf(RejectReason.INVALID_VALUE, RejectReason.INVALID_VALUE)
+
+        // Do
+        val actual = listOf(
+            fields("name" to JsonPrimitive(" ")),
+            fields("targetAmount" to JsonPrimitive(0L)),
+        ).map { goal.validate(UUID_1, it)?.reason }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN only half of an atomic group is sent EXPECT INCOMPLETE_GROUP`() {
         // Prepare
         val fields = mapOf("externalSource" to FieldValue(JsonPrimitive("ZENMONEY"), stamp))

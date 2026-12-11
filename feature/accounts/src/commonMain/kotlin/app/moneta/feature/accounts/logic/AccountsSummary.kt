@@ -108,6 +108,8 @@ internal object AccountsSummaryBuilder {
         today: LocalDate,
         debts: List<DebtPerson> = emptyList(),
         budgetMonth: BudgetMonth.Active? = null,
+        /** The goals bar of each account with open goals (8.7). */
+        goalStrips: Map<AccountId, GoalStripUi> = emptyMap(),
     ): AccountsSummary {
         val usedRates = linkedMapOf<CurrencyCode, ExchangeRate>()
         val missing = linkedSetOf<CurrencyCode>()
@@ -141,7 +143,7 @@ internal object AccountsSummaryBuilder {
                 balance = balance,
                 converted = converted,
                 offBudgetLabel = !account.inBudget,
-                goal = account.goal?.let {
+                goal = goalStrips[account.id] ?: account.goal?.let {
                     GoalStripUi(progress(balance.amountMinor, it).percent / 100f, goalStripCaption(balance.amountMinor, it, account.currency))
                 },
                 neutralBalance = account.type == AccountType.LOAN,
