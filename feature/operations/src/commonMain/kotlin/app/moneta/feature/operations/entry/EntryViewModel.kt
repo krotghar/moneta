@@ -46,6 +46,7 @@ import app.moneta.feature.operations.entry.debt.DebtEntryTarget
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
+import app.moneta.feature.operations.entry.logic.BudgetState
 import app.moneta.feature.operations.entry.logic.CategoryGrid
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
@@ -53,6 +54,7 @@ import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.EntryResult
+import app.moneta.feature.operations.entry.logic.EnvelopeLine
 import app.moneta.feature.operations.entry.logic.PostChange
 import app.moneta.feature.operations.entry.logic.PrefillKey
 import app.moneta.feature.operations.entry.logic.PrefillState
@@ -71,6 +73,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -209,15 +212,20 @@ internal class EntryViewModel(
         }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** The month of the draft with the draft counted in: the envelope row of the amount field (8.1). */
+    /**
+     * The month of the draft with the draft counted in: the envelope row of the amount field (8.1). A failure of the
+     * budget takes only the row away, not the entry screen.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val draftBudget: Flow<DraftBudget?> = budgetRequest.map { it?.month }.distinctUntilChanged().flatMapLatest { month ->
+    private val budgetState: Flow<BudgetState> = budgetRequest.map { it?.month }.distinctUntilChanged().flatMapLatest { month ->
         if (month == null || budget == null) {
-            flowOf(null)
+            flowOf(BudgetState.Counted(null))
         } else {
             budget.observeDraft(month, budgetRequest.filterNotNull().filter { it.month == month }.map { it.change })
+                .map<DraftBudget?, BudgetState> { BudgetState.Counted(it) }
+                .onStart { emit(BudgetState.Pending) }
         }
-    }.onStart { emit(null) }
+    }.catch { emit(BudgetState.Counted(null)) }
 
     private val authorId = MutableStateFlow<AuthorId?>(null)
 
@@ -228,8 +236,8 @@ internal class EntryViewModel(
         prefillState,
         accountsExpanded,
         rememberAmount,
-        combine(gridAmount, draftBudget, ::Pair),
-    ) { (loadState, current, loaded, converted, keypadVisible), prefill, expanded, remember, (gridAmountNow, budgetNow) ->
+        gridAmount,
+    ) { (loadState, current, loaded, converted, keypadVisible), prefill, expanded, remember, gridAmountNow ->
         when (loadState) {
             Load.Loading -> EntryUiState.Loading
             Load.NotFound -> EntryUiState.NotFound
@@ -243,10 +251,12 @@ internal class EntryViewModel(
                         post = rule?.let { PostContext(it, requireNotNull(post).occurrenceDate, remember) },
                         stored = editId?.let { id -> loaded.operations.firstOrNull { it.id == id } },
                         gridAmount = gridAmountNow,
-                        budget = budgetNow,
                     )
                 }
         }
+    }.combine(budgetState) { state, budgetNow ->
+        // A separate step: a counted budget fills the row without mapping the whole screen again.
+        if (state is EntryUiState.Ready) state.withEnvelope(EnvelopeLine.fill(state.envelopeSpec, budgetNow)) else state
     }.combine(combine(authorId, authors.observeNames()) { id, names -> id?.let(names::get) }) { state, author ->
         if (state is EntryUiState.Ready && author != null) state.copy(author = author) else state
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EntryUiState.Loading)

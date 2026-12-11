@@ -2,6 +2,8 @@ package app.moneta.feature.operations.entry
 
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.PlannerExpectedRecurring
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
@@ -14,6 +16,7 @@ import app.moneta.feature.operations.entry.logic.SaveWay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.account.PaymentSystem
 import app.moneta.core.model.category.CategoryInput
@@ -29,13 +32,16 @@ import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.rate.Bank
 import app.moneta.core.model.rate.BankRateType
 import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.rates.AmountPrefill
 import app.moneta.core.rates.BankRatesRefresher
@@ -50,12 +56,14 @@ import app.moneta.feature.operations.deletion.RepositoryOperationDeletion
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.EntryKind
+import app.moneta.feature.operations.entry.logic.EnvelopeLineUi
 import app.moneta.feature.operations.picker.PayeePick
 import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
@@ -73,6 +81,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import org.koin.dsl.koinApplication
 
 private val AMD = CurrencyCode("AMD")
@@ -89,6 +98,7 @@ private val taxiInput = CategoryInput(null, "Taxi", CategoryKind.EXPENSE, false,
 private val healthInput = CategoryInput(null, "Health", CategoryKind.EXPENSE, false, null, null)
 private val planDate = LocalDate(2026, 11, 28)
 private val futureDate = LocalDate(2026, 12, 5)
+private val november = YearMonth(2026, 11)
 private val laterDate = LocalDate(2026, 12, 12)
 private val rentRule = RecurrenceRule(LocalDate(2026, 10, 28), null, PeriodUnit.MONTH, 1)
 private val fixedClock = object : Clock {
@@ -158,6 +168,21 @@ class EntryViewModelTest {
     private val payees = application.koin.get<PayeeRepository>()
     private val tags = application.koin.get<TagRepository>()
     private val deletion = RepositoryOperationDeletion(operations, CoroutineScope(SupervisorJob() + dispatcher))
+    private val settings = application.koin.get<SettingsRepository>()
+    private val allocations = application.koin.get<BudgetRepository>()
+    private val planner = RecurringPlanner(application.koin.get(), { flowOf(today) })
+    private val budget = BudgetService(
+        settings = settings,
+        accounts = accounts,
+        categories = categories,
+        operations = operations,
+        budget = allocations,
+        rates = application.koin.get(),
+        expectedRecurring = PlannerExpectedRecurring(planner, accounts),
+        recurringPlanner = planner,
+        today = { flowOf(today) },
+        computeDispatcher = dispatcher,
+    )
 
     @BeforeTest
     fun setUp() {
@@ -2330,6 +2355,124 @@ class EntryViewModelTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN amount typed with a category EXPECT the envelope after saving`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(november)
+        allocations.setAllocations(listOf(AllocationChange(food, november, Money(1_000_000, AMD))))
+        val viewModel = EntryViewModel(
+            EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill,
+            noBankRefresher, budget = budget,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectCategory(food)
+        val expected = EnvelopeLineUi("конверт «Food»", formatAmount(Money(700_000, AMD), AmountSign.Auto), negative = false)
+
+        // Do
+        listOf(3, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.envelope
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN existing operation opened EXPECT its amount counted in the envelope once`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(november)
+        allocations.setAllocations(listOf(AllocationChange(food, november, Money(1_000_000, AMD))))
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 300_000, food, null), null, emptySet()))
+        val viewModel = EntryViewModel(
+            EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill,
+            noBankRefresher, budget = budget,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = EnvelopeLineUi("конверт «Food»", formatAmount(Money(700_000, AMD), AmountSign.Auto), negative = false)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.envelope
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN date moved to the next month EXPECT the envelope of that month without the draft`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(november)
+        allocations.setAllocations(listOf(AllocationChange(food, november, Money(1_000_000, AMD))))
+        val viewModel = EntryViewModel(
+            EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill,
+            noBankRefresher, budget = budget,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectCategory(food)
+        listOf(3, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val expected = EnvelopeLineUi("конверт «Food» в декабре", formatAmount(Money(1_000_000, AMD), AmountSign.Auto), negative = false)
+
+        // Do
+        viewModel.setDate(futureDate)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.envelope
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget is not set up EXPECT ready screen without the envelope row`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = EntryViewModel(
+            EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill,
+            noBankRefresher, budget = budget,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.envelope
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN a rule is posted EXPECT no envelope row`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(november)
+        val rule = recurring.create(RecurringOperationInput(OperationDetails.Expense(card, 1_200_000, food, null), null, rentRule))
+        val viewModel = EntryViewModel(
+            EntryTarget.Post(rule, planDate), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion,
+            noPrefill, noBankRefresher, budget = budget,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.envelope
+
+        // Check
+        assertNull(actual)
     }
 }
 

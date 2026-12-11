@@ -10,6 +10,7 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.money.Money
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
 
 /** The last row of the amount field: the envelope of the category (or free money) as it will be after saving. */
@@ -20,6 +21,19 @@ internal sealed interface BudgetTarget {
     data object Free : BudgetTarget
 
     data class Envelope(val categoryId: CategoryId) : BudgetTarget
+}
+
+/** The amount field that shows the row: the first one, the receiving one of a transfer, the account one of a purchase. */
+internal enum class EnvelopeSlot { From, To, Account }
+
+/** The row without its amount: what the mapper knows before the budget is counted. */
+internal data class EnvelopeSpec(val target: BudgetTarget, val label: String, val month: YearMonth, val slot: EnvelopeSlot)
+
+/** The budget the row reads: still being counted, or counted (`null` — no budget to show). */
+internal sealed interface BudgetState {
+    data object Pending : BudgetState
+
+    data class Counted(val budget: DraftBudget?) : BudgetState
 }
 
 internal object EnvelopeLine {
@@ -48,31 +62,42 @@ internal object EnvelopeLine {
         }
     }
 
-    /**
-     * The row for [target] in the month of [date]; `null` without a budget, before its start or while [budget] is
-     * still of another month. Another month than today's is named: «конверт «Продукты» в ноябре».
-     */
-    fun of(target: BudgetTarget?, budget: DraftBudget?, date: LocalDate, categories: List<Category>, today: LocalDate): EnvelopeLineUi? {
-        if (target == null || budget == null) return null
+    /** The row of [target] in the month of [date]; another month than today's is named: «конверт «Продукты» в ноябре». */
+    fun spec(target: BudgetTarget?, date: LocalDate, categories: List<Category>, today: LocalDate, slot: EnvelopeSlot): EnvelopeSpec? {
+        if (target == null) return null
         val month = date.yearMonth
-        if (budget.after.month != month) return null
         val monthText = if (month == today.yearMonth) "" else " ${RuDates.inMonth(month, today.year)}"
+        val name = when (target) {
+            BudgetTarget.Free -> "свободно"
+            is BudgetTarget.Envelope -> "конверт «${categories.firstOrNull { it.id == target.categoryId }?.name ?: return null}»"
+        }
+        return EnvelopeSpec(target, name + monthText, month, slot)
+    }
+
+    /**
+     * The row of [spec] by [state]: while the budget is counted (or is still of another month) the label without an
+     * amount keeps the height of the field; no budget or a month before its start — no row.
+     */
+    fun fill(spec: EnvelopeSpec?, state: BudgetState): EnvelopeLineUi? {
+        if (spec == null) return null
+        val pending = EnvelopeLineUi(spec.label, "", negative = false)
+        val budget = when (state) {
+            BudgetState.Pending -> return pending
+            is BudgetState.Counted -> state.budget ?: return null
+        }
+        if (budget.after.month != spec.month) return pending
         val noRate = if (budget.draftWithoutRate) " · нет курса" else ""
-        return when (target) {
-            BudgetTarget.Free -> {
-                val free = budget.free() ?: return null
-                line("свободно$monthText", free, noRate)
-            }
+        return when (val target = spec.target) {
+            BudgetTarget.Free -> line(spec.label, budget.free() ?: return null, noRate)
             is BudgetTarget.Envelope -> {
                 val envelope = budget.envelope(target.categoryId) ?: return null
-                val name = categories.firstOrNull { it.id == target.categoryId }?.name ?: return null
                 val available = envelope.available.total
                 val state = when {
                     available.amountMinor < 0 -> " · перерасход"
                     envelope.covered.total.amountMinor > 0 -> " · докроет родитель"
                     else -> ""
                 }
-                line("конверт «$name»$monthText$state", available, noRate)
+                line(spec.label + state, available, noRate)
             }
         }
     }

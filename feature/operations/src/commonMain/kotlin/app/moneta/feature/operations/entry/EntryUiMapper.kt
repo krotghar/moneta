@@ -1,6 +1,5 @@
 package app.moneta.feature.operations.entry
 
-import app.moneta.core.budget.DraftBudget
 import app.moneta.core.designsystem.component.AmountFieldKind
 import app.moneta.core.designsystem.component.CategoryPickerItem
 import app.moneta.core.designsystem.component.TagLabel
@@ -40,6 +39,7 @@ import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.EnvelopeLine
+import app.moneta.feature.operations.entry.logic.EnvelopeSlot
 import app.moneta.feature.operations.entry.logic.LiveBalance
 import app.moneta.feature.operations.entry.logic.PrefillKey
 import app.moneta.feature.operations.entry.logic.PrefillState
@@ -86,7 +86,6 @@ internal object EntryUiMapper {
         post: PostContext? = null,
         stored: Operation? = null,
         gridAmount: AmountExpression = draft.amount,
-        budget: DraftBudget? = null,
     ): EntryUiState.Ready {
         val from = data.accounts.firstOrNull { it.id == draft.accountId }
         val to = if (draft.kind == EntryKind.Transfer) data.accounts.firstOrNull { it.id == draft.toAccountId } else null
@@ -113,14 +112,18 @@ internal object EntryUiMapper {
         val foreign = if (from != null && foreignCurrency != null) foreignAmount(draft, from, foreignCurrency, prefill, today, balance(from)) else null
         val hasChip = from != null && from.type == AccountType.CARD && draft.kind != EntryKind.Transfer
         val categoryId = if (mode == CategoryMode.None) null else draft.categoryId
-        val envelope = if (post == null) {
-            EnvelopeLine.of(EnvelopeLine.targetOf(draft.kind, from, to, categoryId, data.categories), budget, draft.date, data.categories, today)
+        // The row goes to the field of the budget account: the account amount of a purchase in another currency, the
+        // receiving field of a transfer into the budget between currencies, otherwise the first field.
+        val envelopeSlot = when {
+            foreignCurrency != null -> EnvelopeSlot.Account
+            isFx && from?.inBudget != true -> EnvelopeSlot.To
+            else -> EnvelopeSlot.From
+        }
+        val envelopeSpec = if (post == null) {
+            EnvelopeLine.spec(EnvelopeLine.targetOf(draft.kind, from, to, categoryId, data.categories), draft.date, data.categories, today, envelopeSlot)
         } else {
             null
         }
-        // The row goes to the field of the budget account: the account amount of a purchase in another currency, the
-        // receiving field of a transfer into the budget between currencies, otherwise the first field.
-        val envelopeOnTo = isFx && from?.inBudget != true
 
         return EntryUiState.Ready(
             isEdit = isEdit,
@@ -136,9 +139,9 @@ internal object EntryUiMapper {
             kindIndex = draft.kind.ordinal,
             isFx = isFx,
             from = foreign?.original ?: fromField(draft, from, isFx, from?.let(balance)).let { field ->
-                if (post == null) field.copy(envelope = envelope.takeIf { !envelopeOnTo }) else withRule(field, draft, data, post.rule, showHint = !isFx)
+                if (post == null) field else withRule(field, draft, data, post.rule, showHint = !isFx)
             },
-            to = to?.takeIf { isFx }?.let { toField(draft.toAmount, it, balance(it)).copy(envelope = envelope.takeIf { envelopeOnTo }) },
+            to = to?.takeIf { isFx }?.let { toField(draft.toAmount, it, balance(it)) },
             focused = if (isFx || foreign != null) draft.focusedField else AmountSlot.From,
             keypadVisible = keypadVisible,
             fromAccounts = rowAccounts.map { chip(it, it.id == draft.accountId) },
@@ -164,7 +167,7 @@ internal object EntryUiMapper {
             comment = draft.comment,
             showMoreAccounts = showMoreAccounts,
             currencyChip = if (hasChip) CurrencyChipUi(currencyLabel(draft.currency ?: requireNotNull(from).currency)) else null,
-            foreign = foreign?.let { it.copy(account = it.account.copy(envelope = envelope)) },
+            foreign = foreign,
             currencySheet = if (hasChip) {
                 requireNotNull(from)
                 currencySheet(from.currency, recentCurrencies(data.operations, from.currency), draft.currency ?: from.currency)
@@ -172,6 +175,7 @@ internal object EntryUiMapper {
                 emptyList()
             },
             post = post?.let { postUi(it, draft, data, mode) },
+            envelopeSpec = envelopeSpec,
         )
     }
 

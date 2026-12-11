@@ -12,6 +12,8 @@ import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CurrencySheetRow
 import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.EnvelopeLineUi
+import app.moneta.feature.operations.entry.logic.EnvelopeSlot
+import app.moneta.feature.operations.entry.logic.EnvelopeSpec
 import app.moneta.feature.operations.entry.logic.SourceLine
 import app.moneta.core.model.recurring.RecurringOperation
 import kotlinx.datetime.LocalDate
@@ -117,5 +119,15 @@ internal sealed interface EntryUiState {
         val post: PostUi? = null,
         /** Family member who created the operation; only with sync. */
         val author: String? = null,
-    ) : EntryUiState
+        /** The envelope row before the budget is counted; [withEnvelope] puts the counted row on its field. */
+        val envelopeSpec: EnvelopeSpec? = null,
+    ) : EntryUiState {
+
+        fun withEnvelope(line: EnvelopeLineUi?): Ready = when (envelopeSpec?.slot) {
+            null -> this
+            EnvelopeSlot.From -> copy(from = from.copy(envelope = line))
+            EnvelopeSlot.To -> copy(to = to?.copy(envelope = line))
+            EnvelopeSlot.Account -> copy(foreign = foreign?.let { it.copy(account = it.account.copy(envelope = line)) })
+        }
+    }
 }

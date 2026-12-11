@@ -690,13 +690,14 @@ class BudgetServiceTest {
         val card = accounts.create(cardInput)
         budget.setAllocations(listOf(AllocationChange(food, december, Money(60_000, AMD))))
         val input = OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 25_000, food, null), null, emptySet())
-        val draft = requireNotNull(service.observeDraft(december, flowOf(DraftChange(null, input))).first())
-        val actual = (draft.after as BudgetMonth.Active).let { it.free.total to it.envelopes.first { e -> e.categoryId == food }.available.total }
-
-        // Do
-        operations.create(input)
+        val savedId = operations.create(input)
         val saved = (service.observeMonth(december).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active
         val expected = saved.free.total to saved.envelopes.first { it.categoryId == food }.available.total
+        operations.delete(savedId)
+
+        // Do
+        val draft = requireNotNull(service.observeDraft(december, flowOf(DraftChange(null, input))).first())
+        val actual = (draft.after as BudgetMonth.Active).let { it.free.total to it.envelopes.first { e -> e.categoryId == food }.available.total }
 
         // Check
         assertEquals(expected, actual)
@@ -770,6 +771,26 @@ class BudgetServiceTest {
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(december)
         val card = accounts.create(cardInput)
+        val input = OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 30_000, null, null), null, emptySet())
+        val expected = Money(70_000, AMD)
+
+        // Do
+        val draft = service.observeDraft(december, flowOf(DraftChange(null, input))).first()
+        val actual = draft?.free()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spending without category is overspent already EXPECT free money less only the draft amount`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val card = accounts.create(cardInput)
+        operations.create(
+            OperationInput(LocalDate(2026, 12, 5), OperationDetails.Expense(card, 20_000, null, null), null, emptySet()),
+        )
         val input = OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 30_000, null, null), null, emptySet())
         val expected = Money(70_000, AMD)
 
