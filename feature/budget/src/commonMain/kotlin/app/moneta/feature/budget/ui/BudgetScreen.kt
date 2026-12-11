@@ -126,6 +126,7 @@ internal fun BudgetScreen(
     onPostRecurring: (RecurringOperationId, LocalDate) -> Unit = { _, _ -> },
     onNewCategory: () -> Unit = {},
     onOpenUncategorized: () -> Unit = {},
+    onEditCategories: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var sheet by rememberSaveable(saver = BudgetSheetStateSaver) { mutableStateOf(initialSheet) }
@@ -211,6 +212,7 @@ internal fun BudgetScreen(
                 onOpenEnvelope = { if (current.canEdit && current.free != null) openEdit(it) else sheet = BudgetSheet.Envelope(it) },
                 onAllocate = { allocate = current.month },
                 onNewCategory = onNewCategory,
+                onEditCategories = onEditCategories,
             )
         }
 
@@ -406,6 +408,7 @@ private fun MonthContent(
     onOpenEnvelope: (CategoryId) -> Unit,
     onAllocate: () -> Unit,
     onNewCategory: () -> Unit,
+    onEditCategories: () -> Unit,
 ) {
     val main = state.mainCurrency
     val envelopes = state.envelopes
@@ -470,6 +473,7 @@ private fun MonthContent(
             if (quietOpen) envelopeSection(sections.quiet, "quiet", state, onOpenEnvelope, onOpenGroup, onToggleGroup, collapsed, tree = false)
         }
         item(key = "new-category") { NewCategoryRow(onNewCategory) }
+        item(key = "edit-categories") { EditCategoriesRow(onEditCategories) }
     }
 }
 
@@ -584,6 +588,21 @@ internal fun NewCategoryRow(onClick: () -> Unit) {
     ) {
         MtIcon("add", tint = primary)
         Text("Новая категория", style = MonetaTheme.typography.labelLarge, color = primary)
+    }
+}
+
+/** Under «Новая категория» on the month: the categories screen, to rename, regroup or archive envelopes. */
+@Composable
+private fun EditCategoriesRow(onClick: () -> Unit) {
+    val primary = MonetaTheme.colors.primary
+    Row(
+        Modifier.fillMaxWidth().height(48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Spacing.space4),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MtIcon("edit", tint = primary)
+        Text("Изменить категории", style = MonetaTheme.typography.labelLarge, color = primary, modifier = Modifier.weight(1f))
+        MtIcon("chevron_right", tint = primary)
     }
 }
 

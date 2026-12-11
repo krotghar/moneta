@@ -73,6 +73,37 @@ internal class SqlPayeeRepository(
         }
     }
 
+    override suspend fun merge(from: PayeeId, into: PayeeId) {
+        if (from == into) throw DomainException.InvalidInput("Payee cannot be merged into itself")
+        val fromKey = from.value.toString()
+        val intoKey = into.value.toString()
+        writer.write {
+            database.requirePayee(fromKey)
+            database.requirePayee(intoKey)
+            // Deleted rows move too: «Вернуть» restores an operation only with a live payee.
+            queries.selectOperationIds(fromKey).executeAsList().forEach { id ->
+                queries.reassignOperation(intoKey, now, id)
+                logChange(EntityType.OPERATION, id, ChangeType.UPDATE)
+            }
+            queries.selectRecurringIds(fromKey).executeAsList().forEach { id ->
+                queries.reassignRecurring(intoKey, now, id)
+                logChange(EntityType.RECURRING_OPERATION, id, ChangeType.UPDATE)
+            }
+            // The import key follows the payee, or a re-import takes the duplicate for one deleted by hand. The key is
+            // unique, so the duplicate gives it up first, and its change is logged first.
+            val fromRef = queries.selectExternal(fromKey).executeAsOne()
+            val intoRef = queries.selectExternal(intoKey).executeAsOne()
+            val movesKey = fromRef.external_id != null && intoRef.external_id == null
+            if (movesKey) queries.setExternal(null, null, now, fromKey)
+            queries.softDelete(now, now, fromKey)
+            logChange(EntityType.PAYEE, fromKey, ChangeType.DELETE)
+            if (movesKey) {
+                queries.setExternal(fromRef.external_source, fromRef.external_id, now, intoKey)
+                logChange(EntityType.PAYEE, intoKey, ChangeType.UPDATE)
+            }
+        }
+    }
+
     override suspend fun findByExternalRef(ref: ExternalRef): Payee? = withContext(dispatcher) {
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.toDomain()
     }

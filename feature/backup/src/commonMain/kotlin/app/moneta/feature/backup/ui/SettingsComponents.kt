@@ -108,14 +108,14 @@ private fun ChevronTrailing() {
     MtIcon("chevron_right", tint = MonetaTheme.colors.onSurfaceVariant)
 }
 
-/** Current value on the right of a settings row: `label-large` in `primary`, or in the disabled colour. */
+/** Current value on the right of a settings row: `label-large` in `primary`, or in `on-surface-variant` when it cannot change. */
 @Composable
 internal fun CurrencyTrailing(label: String, enabled: Boolean = true) {
     val colors = MonetaTheme.colors
     Text(
         withCurrencyGlyphs(label),
         style = MonetaTheme.typography.labelLarge,
-        color = if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.38f),
+        color = if (enabled) colors.primary else colors.onSurfaceVariant,
         maxLines = 1,
     )
 }

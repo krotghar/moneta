@@ -16,7 +16,10 @@ import app.moneta.core.model.common.SyncSummary
 import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.recurring.RecurringPlanner
+import app.moneta.feature.backup.BackupOperations
 import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
@@ -34,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -59,7 +63,46 @@ class SettingsViewModel(
     private val dynamicColorAvailable: Boolean = dynamicColorAvailable(),
     private val defaultAccountPreference: DefaultAccountPreference = DefaultAccountPreference.None,
     private val reminders: ReminderStore? = null,
+    planner: RecurringPlanner? = null,
+    payees: PayeeRepository? = null,
+    private val backups: BackupOperations? = null,
 ) : ViewModel() {
+
+    private val lastExportState = MutableStateFlow<LastExport>(LastExport.Loading)
+
+    /** Date of the last copy under «Резервная копия»; read again by [refreshLastExport]. */
+    val lastExport: StateFlow<LastExport> = lastExportState
+
+    /** Rereads the date when «Ещё» shows up again: a copy may have been made on the backup screen meanwhile. */
+    fun refreshLastExport() {
+        val operations = backups ?: return
+        viewModelScope.launch { lastExportState.value = operations.lastExportAt()?.let(LastExport::At) ?: LastExport.Never }
+    }
+
+    /** Subtitle of «Регулярные платежи»; `null` — not computed yet (or no planner here). */
+    val recurringLine: StateFlow<String?> = (
+        if (planner == null) {
+            flowOf(null)
+        } else {
+            combine(
+                planner.observe { it },
+                accounts.observeAccounts(includeArchived = true),
+                categories.observeCategories(includeArchived = true),
+                payees?.observePayees() ?: flowOf(emptyList()),
+            ) { view, accountList, categoryList, payeeList ->
+                val names = MoreNames(
+                    categories = categoryList.associateBy { it.id },
+                    payees = payeeList.associate { it.id to it.name },
+                    accounts = accountList.associate { it.id to it.name },
+                )
+                MoreLines.recurring(view.rules, view.handled, view.today, names)
+            }
+        }
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    /** Subtitle of «Получатели»; `null` until read. */
+    val payeesLine: StateFlow<String?> = (payees?.observePayees()?.map { MoreLines.payees(it.size) } ?: flowOf(null))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     /** The switch of the daily reminder about operations waiting for «Провести»; `null` — no notifications here (desktop). */
     val reminderEnabled: StateFlow<Boolean?> = (reminders?.observeEnabled() ?: flowOf(null))

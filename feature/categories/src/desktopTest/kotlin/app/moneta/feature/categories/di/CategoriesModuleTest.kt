@@ -8,6 +8,7 @@ import app.moneta.core.database.databaseModule
 import app.moneta.feature.categories.logic.CategorySegment
 import app.moneta.feature.categories.state.CategoriesViewModel
 import app.moneta.feature.categories.state.CategoryEditorViewModel
+import app.moneta.feature.categories.state.PayeesViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.koin.core.parameter.parametersOf
@@ -19,7 +20,7 @@ import kotlin.test.assertEquals
 class CategoriesModuleTest {
 
     @Test
-    fun `WHEN categories module loaded with database EXPECT both view models resolve`() {
+    fun `WHEN categories module loaded with database EXPECT every view model resolves`() {
         // Prepare
         val platform = object : DatabasePlatform {
             override val dispatcher: CoroutineDispatcher = StandardTestDispatcher()
@@ -31,12 +32,13 @@ class CategoriesModuleTest {
         }
         val application = koinApplication { modules(databaseModule(platform), categoriesModule) }
         val koin = application.koin
-        val expected = 2
+        val expected = 3
 
         // Do
         val resolved = listOf(
             koin.get<CategoriesViewModel> { parametersOf(CategorySegment.Tags) },
             koin.get<CategoryEditorViewModel> { parametersOf(null, null, null) },
+            koin.get<PayeesViewModel>(),
         )
         val actual = resolved.size
         application.close()
