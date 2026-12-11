@@ -4,27 +4,37 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import app.moneta.core.designsystem.component.KeypadKey
+import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.operations.entry.EntryScreen
 import app.moneta.feature.operations.entry.EntryTarget
 import app.moneta.feature.operations.entry.EntryUiState
 import app.moneta.feature.operations.entry.EntryViewModel
+import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.picker.PayeePickerPage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
+import kotlinx.datetime.minusMonth
+import kotlinx.datetime.yearMonth
+import kotlin.time.Clock
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.Koin
 import org.koin.core.KoinApplication
@@ -41,6 +51,26 @@ internal fun entryPreviews(): List<PreviewScreen> = listOf(
     PreviewScreen("entry-grid-by-amount") { app ->
         remember(app) { runBlocking { seedSuggestData(app.koin, PREVIEW_TODAY) } }
         TypedEntry()
+    },
+    PreviewScreen("entry-envelope") { app ->
+        val cafe = remember(app) { runBlocking { seedEnvelopeData(app.koin) } }
+        EnvelopeEntry(cafe, "3500")
+    },
+    PreviewScreen("entry-envelope-overspend") { app ->
+        val cafe = remember(app) { runBlocking { seedEnvelopeData(app.koin) } }
+        EnvelopeEntry(cafe, "40000")
+    },
+    PreviewScreen("entry-envelope-free") { app ->
+        remember(app) { runBlocking { seedEnvelopeData(app.koin) } }
+        EnvelopeEntry(null, "3500")
+    },
+    PreviewScreen("entry-envelope-income") { app ->
+        remember(app) { runBlocking { seedEnvelopeData(app.koin) } }
+        EnvelopeEntry(null, "150000", EntryKind.Income)
+    },
+    PreviewScreen("entry-envelope-past-month") { app ->
+        val cafe = remember(app) { runBlocking { seedEnvelopeData(app.koin) } }
+        EnvelopeEntry(cafe, "1000", pastMonth = true)
     },
     PreviewScreen("payee-by-category") { app ->
         val cafe = remember(app) {
@@ -66,6 +96,34 @@ private fun TypedEntry() {
         listOf(1, 5, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
     }
     EntryScreen(PreviewNavigator, EntryTarget.New)
+}
+
+/** Types [digits] into a new operation of [kind] with [category] (none — free money); [pastMonth] — a month ago. */
+@Composable
+private fun EnvelopeEntry(category: CategoryId?, digits: String, kind: EntryKind = EntryKind.Expense, pastMonth: Boolean = false) {
+    val viewModel = koinViewModel<EntryViewModel> { parametersOf(EntryTarget.New) }
+    val clock = koinInject<Clock>()
+    LaunchedEffect(viewModel) {
+        viewModel.state.first { it is EntryUiState.Ready }
+        if (kind != EntryKind.Expense) viewModel.setKind(kind)
+        if (pastMonth) viewModel.setDate(RatesCalendar.today(clock).minus(DatePeriod(months = 1)))
+        if (category != null) viewModel.selectCategory(category)
+        digits.forEach { viewModel.onKey(KeypadKey.Digit(it.digitToInt())) }
+    }
+    EntryScreen(PreviewNavigator, EntryTarget.New)
+}
+
+/**
+ * [seedSuggestData] and 20 000 ֏ allocated to «Кафе» in the month the entry screen opens in (its clock) and in the
+ * month before; returns «Кафе». Synthetic.
+ */
+private suspend fun seedEnvelopeData(koin: Koin): CategoryId {
+    seedSuggestData(koin, PREVIEW_TODAY)
+    val cafe = categoryId(koin, CAFE_NAME)
+    val month = RatesCalendar.today(koin.get<Clock>()).yearMonth
+    val allocated = Money(2_000_000, CurrencyCode("AMD"))
+    koin.get<BudgetRepository>().setAllocations(listOf(AllocationChange(cafe, month, allocated), AllocationChange(cafe, month.minusMonth(), allocated)))
+    return cafe
 }
 
 private suspend fun categoryId(koin: Koin, name: String): CategoryId =

@@ -11,6 +11,7 @@ import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CurrencySheetRow
 import app.moneta.feature.operations.entry.logic.EntryKind
+import app.moneta.feature.operations.entry.logic.EnvelopeLineUi
 import app.moneta.feature.operations.entry.logic.SourceLine
 import app.moneta.core.model.recurring.RecurringOperation
 import kotlinx.datetime.LocalDate
@@ -30,6 +31,8 @@ internal data class AmountFieldUi(
     val labelEndNegative: Boolean = false,
     /** «Больше, чем по правилу, на N» on «Провести»; `null` elsewhere. */
     val hint: String? = null,
+    /** The envelope (or free money) after saving, on the field of the budget account (8.1). */
+    val envelope: EnvelopeLineUi? = null,
 )
 
 /** What «Провести» adds to the entry screen. */

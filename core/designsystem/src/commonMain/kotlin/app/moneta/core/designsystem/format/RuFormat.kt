@@ -26,6 +26,9 @@ private val monthsNominative = listOf(
     "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
     "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
 )
+private val monthsPrepositional = listOf(
+    "январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре",
+)
 private val weekdays = mapOf(
     DayOfWeek.MONDAY to "понедельник",
     DayOfWeek.TUESDAY to "вторник",
@@ -67,6 +70,12 @@ object RuDates {
     /** `Ноябрь`, `Ноябрь 2025` (other year). */
     fun monthName(month: YearMonth, currentYear: Int): String {
         val name = monthsNominative[month.month.ordinal]
+        return if (month.year == currentYear) name else "$name ${month.year}"
+    }
+
+    /** `в ноябре`, `в ноябре 2025` (other year). */
+    fun inMonth(month: YearMonth, currentYear: Int): String {
+        val name = "в ${monthsPrepositional[month.month.ordinal]}"
         return if (month.year == currentYear) name else "$name ${month.year}"
     }
 

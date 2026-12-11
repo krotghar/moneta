@@ -25,6 +25,8 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.PlannerExpectedRecurring
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
@@ -143,6 +145,13 @@ private fun previewKoin(today: LocalDate, url: String = JdbcSqliteDriver.IN_MEMO
         single<Clock> { steppingClock }
         single { PreviewSyncControl() }
         single<SyncControl> { get<PreviewSyncControl>() }
+        single {
+            BudgetService(
+                settings = get(), accounts = get(), categories = get(), operations = get(), budget = get(), rates = get(),
+                expectedRecurring = PlannerExpectedRecurring(get(), get()), recurringPlanner = get(), today = get(),
+                computeDispatcher = Dispatchers.Default,
+            )
+        }
     }
     return koinApplication { modules(databaseModule(platform), ratesModule, operationsModule, fixed) }
 }

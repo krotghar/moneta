@@ -1,5 +1,8 @@
 package app.moneta.feature.operations.entry
 
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.DraftBudget
+import app.moneta.core.budget.DraftChange
 import app.moneta.core.model.common.AuthorDirectory
 import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.account.DefaultAccount
@@ -71,18 +74,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minus
+import kotlinx.datetime.yearMonth
 
 private const val STOP_TIMEOUT_MILLIS = 5_000L
 
@@ -110,6 +119,7 @@ internal class EntryViewModel(
     private val bankRatesRefresher: BankRatesRefresher,
     authors: AuthorDirectory = AuthorDirectory.None,
     private val defaultAccount: DefaultAccountPreference = DefaultAccountPreference.None,
+    private val budget: BudgetService? = null,
 ) : ViewModel() {
 
     private sealed interface Load {
@@ -130,6 +140,8 @@ internal class EntryViewModel(
     )
 
     private data class PrefillRequest(val key: PrefillKey, val tick: Int)
+
+    private data class BudgetRequest(val month: YearMonth, val change: DraftChange)
 
     private val editId: OperationId? = (target as? EntryTarget.Edit)?.id
     private val post: EntryTarget.Post? = target as? EntryTarget.Post
@@ -187,6 +199,26 @@ internal class EntryViewModel(
         }
     }
 
+    /** The month of the draft and what saving it changes; a draft without a valid amount changes nothing yet. */
+    private val budgetRequest: StateFlow<BudgetRequest?> = combine(draft, data) { current, loaded ->
+        if (current == null || loaded == null || post != null) {
+            null
+        } else {
+            val input = (current.toInput(loaded.accounts, editId != null) as? EntryResult.Valid)?.input
+            BudgetRequest(current.date.yearMonth, if (input == null) DraftChange.NONE else DraftChange(editId, input))
+        }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The month of the draft with the draft counted in: the envelope row of the amount field (8.1). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val draftBudget: Flow<DraftBudget?> = budgetRequest.map { it?.month }.distinctUntilChanged().flatMapLatest { month ->
+        if (month == null || budget == null) {
+            flowOf(null)
+        } else {
+            budget.observeDraft(month, budgetRequest.filterNotNull().filter { it.month == month }.map { it.change })
+        }
+    }.onStart { emit(null) }
+
     private val authorId = MutableStateFlow<AuthorId?>(null)
 
     val state: StateFlow<EntryUiState> = combine(
@@ -196,8 +228,8 @@ internal class EntryViewModel(
         prefillState,
         accountsExpanded,
         rememberAmount,
-        gridAmount,
-    ) { (loadState, current, loaded, converted, keypadVisible), prefill, expanded, remember, gridAmountNow ->
+        combine(gridAmount, draftBudget, ::Pair),
+    ) { (loadState, current, loaded, converted, keypadVisible), prefill, expanded, remember, (gridAmountNow, budgetNow) ->
         when (loadState) {
             Load.Loading -> EntryUiState.Loading
             Load.NotFound -> EntryUiState.NotFound
@@ -211,6 +243,7 @@ internal class EntryViewModel(
                         post = rule?.let { PostContext(it, requireNotNull(post).occurrenceDate, remember) },
                         stored = editId?.let { id -> loaded.operations.firstOrNull { it.id == id } },
                         gridAmount = gridAmountNow,
+                        budget = budgetNow,
                     )
                 }
         }

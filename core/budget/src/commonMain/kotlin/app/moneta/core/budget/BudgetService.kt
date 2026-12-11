@@ -3,12 +3,16 @@ package app.moneta.core.budget
 import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.budget.BudgetSettings
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.EnvelopeRelease
+import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.common.shareLatest
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.rate.ExchangeRate
 import app.moneta.core.model.recurring.PlannedView
 import app.moneta.core.model.recurring.RecurringPlanner
@@ -35,6 +39,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 sealed interface BudgetSnapshot {
     data class NotConfigured(val missingMainCurrency: Boolean, val missingStartMonth: Boolean) : BudgetSnapshot
@@ -87,13 +93,13 @@ class BudgetService(
             .map { it.toHealth() }
             .distinctUntilChanged()
 
-    private fun observeConfigured(mainCurrency: CurrencyCode, startMonth: YearMonth, month: YearMonth): Flow<BudgetSnapshot> {
+    private fun observeInput(mainCurrency: CurrencyCode, startMonth: YearMonth): Flow<(LocalDate) -> BudgetInput> {
         val accountsFlow = accounts.observeAccounts(includeArchived = true)
         val ratesFlow = accountsFlow
             .map { list -> list.map { it.currency }.filter { it != mainCurrency }.toSet() }
             .distinctUntilChanged()
             .flatMapLatest { currencies -> observeRates(currencies, mainCurrency) }
-        val inputOnDay = combine(
+        return combine(
             accountsFlow,
             categories.observeCategories(includeArchived = true),
             operations.observeOperations(),
@@ -113,6 +119,43 @@ class BudgetService(
                 )
             }
         }
+    }
+
+    /**
+     * [month] as it is and as it would be once [change] is saved: the entry screen shows an envelope after the typed
+     * amount. `null` while the budget is not configured. Counted by the same calculator as [observeMonth], so the figure
+     * does not move after saving; a draft dated after today counts nothing, as in the budget itself.
+     */
+    fun observeDraft(month: YearMonth, change: Flow<DraftChange>): Flow<DraftBudget?> =
+        settings.observeBudgetSettings().distinctUntilChanged().flatMapLatest { budgetSettings ->
+            val mainCurrency = budgetSettings.mainCurrency
+            val startMonth = budgetSettings.startMonth
+            if (mainCurrency == null || startMonth == null) {
+                flowOf(null)
+            } else {
+                val before = combine(observeInput(mainCurrency, startMonth), today.observeToday()) { input, day -> input(day) }
+                    .conflate()
+                    .map { input -> input to BudgetCalculator.calculate(input, month).month(month, emptyList()) }
+                combine(before, change.distinctUntilChanged()) { (input, base), next -> Triple(input, base, next) }
+                    .conflate()
+                    .map { (input, base, next) -> draftBudget(input, base, month, next) }
+            }
+        }.flowOn(computeDispatcher)
+
+    private fun draftBudget(input: BudgetInput, base: BudgetMonth, month: YearMonth, change: DraftChange): DraftBudget {
+        if (change == DraftChange.NONE) return DraftBudget(base, base, draftWithoutRate = false)
+        val draft = change.added?.let { added ->
+            Operation(DRAFT_ID, added.date, added.details, added.comment, added.tagIds, null, null, null, DRAFT_META)
+        }
+        val changed = input.copy(operations = input.operations.filter { it.id != change.removed } + listOfNotNull(draft))
+        val after = BudgetCalculator.calculate(changed, month).month(month, emptyList())
+        val withoutRate = draft != null &&
+            after.warnings.any { it is BudgetWarning.MissingRateForOperation && it.operationId == DRAFT_ID }
+        return DraftBudget(base, after, withoutRate)
+    }
+
+    private fun observeConfigured(mainCurrency: CurrencyCode, startMonth: YearMonth, month: YearMonth): Flow<BudgetSnapshot> {
+        val inputOnDay = observeInput(mainCurrency, startMonth)
         val awaited = recurringPlanner.observe { month.lastDay }.distinctUntilChanged()
         val expectedFlow = expectedRecurring.observeExpected(month).distinctUntilChanged()
         return combine(inputOnDay, today.observeToday(), expectedFlow, awaited) { input, day, exp, planned ->
@@ -201,5 +244,7 @@ class BudgetService(
         val RATES_TO = LocalDate(2999, 12, 31)
         val ALLOCATIONS_FROM = YearMonth(1900, 1)
         val ALLOCATIONS_TO = YearMonth(2999, 12)
+        val DRAFT_ID = OperationId(Uuid.NIL)
+        val DRAFT_META = RecordMeta(Instant.DISTANT_PAST, Instant.DISTANT_PAST, null, AuthorId(Uuid.NIL))
     }
 }

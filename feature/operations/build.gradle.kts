@@ -5,6 +5,7 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
+            implementation(projects.core.budget)
             implementation(projects.core.rates)
             implementation(libs.androidx.navigationevent.compose)
         }
