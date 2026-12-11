@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.moneta.core.analytics.report.PlanFactReport
 import app.moneta.core.analytics.report.TrendsReport
 import app.moneta.core.analytics.report.summary
 import app.moneta.core.designsystem.component.ButtonVariant
@@ -53,7 +54,7 @@ internal fun SummaryScreen(nav: ReportNav) {
         val missing = data.book.warnings.size + summary.capital.warnings.size
         if (missing > 0) item("warnings") { MissingRatePlate(missing) }
         item("budget") {
-            if (summary.pace.envelopes.isEmpty()) {
+            if (summary.planFact == PlanFactReport.BudgetNotStarted) {
                 BudgetNotStartedCard { nav.open(AnalyticsPaceRoute()) }
             } else {
                 BudgetMonthCard(summary.pace, data.refs) { nav.open(AnalyticsPaceRoute()) }

@@ -41,7 +41,7 @@ class PaceWidgetUiTest {
             "Темп · ноябрь",
             "18 из 30 дней",
             "Осталось на 12 дней",
-            "распределено 410 ⁠000 ֏",
+            "было в конвертах 410 ⁠000 ֏",
             "161 ⁠400 ֏",
             "≈ 13 ⁠450 ֏ в день · 12 дней",
             "Ровно: 61 % денег за 60 % месяца",
@@ -49,7 +49,7 @@ class PaceWidgetUiTest {
 
         // Do
         val ui = paceWidgetUi(canvas, hidden = false).data()
-        val actual = listOf(ui.title, ui.daysText, ui.leftLabel, ui.allocatedText, ui.leftAmount, ui.perDayText, ui.note)
+        val actual = listOf(ui.title, ui.daysText, ui.leftLabel, ui.budgetText, ui.leftAmount, ui.perDayText, ui.note)
 
         // Check
         assertEquals(expected, actual)
@@ -104,13 +104,13 @@ class PaceWidgetUiTest {
     }
 
     @Test
-    fun `WHEN spent exceeds allocated EXPECT over texts`() {
+    fun `WHEN spent exceeds what the envelopes had EXPECT over texts`() {
         // Prepare
         val expected = listOf(
-            "Сверх распределённого",
+            "Перерасход",
             "−22 ⁠000 ֏",
-            "потрачено больше распределённого",
-            "больше распределённого",
+            "потрачено больше, чем было в конвертах",
+            "больше, чем было",
             "Быстрее месяца: 105 % денег за 60 % месяца",
         )
 
@@ -123,7 +123,7 @@ class PaceWidgetUiTest {
     }
 
     @Test
-    fun `WHEN spent exceeds allocated EXPECT full bar flagged as over`() {
+    fun `WHEN spent exceeds what the envelopes had EXPECT full bar flagged as over`() {
         // Prepare
         val expected = Triple(1f, true, 0.6f)
 
@@ -200,7 +200,7 @@ class PaceWidgetUiTest {
     fun `WHEN amounts are hidden EXPECT dots instead of sums and the rest in place`() {
         // Prepare
         val expected = listOf(
-            "распределено ••• ֏",
+            "было в конвертах ••• ֏",
             "••• ֏",
             "≈ ••• ֏ в день · 12 дней",
             "Ровно: 61 % денег за 60 % месяца",
@@ -209,7 +209,7 @@ class PaceWidgetUiTest {
 
         // Do
         val ui = paceWidgetUi(canvas, hidden = true).data()
-        val actual = listOf(ui.allocatedText, ui.leftAmount, ui.perDayText, ui.note, ui.daysText)
+        val actual = listOf(ui.budgetText, ui.leftAmount, ui.perDayText, ui.note, ui.daysText)
 
         // Check
         assertEquals(expected, actual)

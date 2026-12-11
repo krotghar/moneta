@@ -1,6 +1,7 @@
 package app.moneta.core.designsystem.format
 
 import app.moneta.core.model.money.FixedDecimal
+import app.moneta.core.model.money.Money
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
@@ -128,3 +129,7 @@ private fun pow10(power: Int): Long {
     repeat(power) { result *= 10 }
     return result
 }
+
+/** «2 операции без категории · 3 500 ֏»: the line that leads to the spending to categorize (budget and feed, 8.6). */
+fun uncategorizedTitle(count: Int, total: Money): String =
+    "$count ${ruPlural(count, "операция", "операции", "операций")} без категории · ${formatAmount(total, AmountSign.None)}"

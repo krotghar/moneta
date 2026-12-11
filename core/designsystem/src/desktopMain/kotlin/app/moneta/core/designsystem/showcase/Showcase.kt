@@ -2,6 +2,8 @@ package app.moneta.core.designsystem.showcase
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import app.moneta.core.designsystem.component.BudgetAlertRow
+import app.moneta.core.designsystem.component.BudgetAlertTone
 import app.moneta.core.designsystem.component.MtFabStack
 import app.moneta.core.designsystem.component.MtFabMenu
 import app.moneta.core.designsystem.component.FabMenuItem
@@ -256,7 +258,7 @@ private fun NavigationSection() {
         items = listOf(
             NavItem("Операции", "receipt_long", plannedCount = 3),
             NavItem("Счета", "account_balance_wallet"),
-            NavItem("Бюджет", "donut_large", badge = NavBadge.Positive),
+            NavItem("Бюджет", "donut_large", badge = NavBadge.Warning),
             NavItem("Ещё", "menu"),
         ),
         selectedIndex = 2,
@@ -411,6 +413,8 @@ private fun ToAssignSection() {
         amd(-12_000), caption = "декабрь", onAmountClick = {}, onAssign = {},
         negativeHint = "Заберите 12 000 ֏ из конвертов, чтобы бюджет сошёлся.",
     )
+    BudgetAlertRow("Перерасход · 2 конверта · 3 120 ֏", BudgetAlertTone.Over, onClick = {}, subtitle = "Кафе, Подписки")
+    BudgetAlertRow("1 операция без категории · 2 000 ֏", BudgetAlertTone.Todo, onClick = {}, subtitle = "разберите, чтобы трата ушла в свой конверт")
 }
 
 @Composable

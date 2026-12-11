@@ -98,8 +98,11 @@ fun MtSegmentedButton(
     }
 }
 
-/** Dot at the top right of a [NavItem] icon: [Error] is red (something waits for the user), [Positive] is green. */
-enum class NavBadge { None, Error, Positive }
+/**
+ * Dot at the top right of a [NavItem] icon: [Error] is red (something waits for the user), [Warning] is
+ * `budget-warn` (something to fix soon), [Positive] is green.
+ */
+enum class NavBadge { None, Error, Warning, Positive }
 
 /**
  * Item of [MtNavigationBar]: label and a Material Symbols icon name (filled when selected). [badge] puts a dot
@@ -193,7 +196,13 @@ private fun RowScope.NavBarItem(item: NavItem, selected: Boolean, onClick: () ->
                         .offset(x = 8.dp, y = (-8).dp)
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(if (item.badge == NavBadge.Error) colors.error else MonetaTheme.extendedColors.budgetOk),
+                        .background(
+                            when (item.badge) {
+                                NavBadge.Error -> colors.error
+                                NavBadge.Warning -> MonetaTheme.extendedColors.budgetWarn
+                                else -> MonetaTheme.extendedColors.budgetOk
+                            },
+                        ),
                 )
             }
         }

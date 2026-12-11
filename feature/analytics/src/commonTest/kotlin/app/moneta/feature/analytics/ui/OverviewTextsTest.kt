@@ -46,6 +46,7 @@ private val paceNovember = PaceReport(
     baseDate = LocalDate(2026, 10, 18),
     delta = Delta(amd(341_700), amd(368_200), amd(26_500), 26_500.0 / 341_700, isNew = false),
     envelopes = emptyList(),
+    uncategorizedSpent = amd(0),
 )
 
 class OverviewTextsTest {

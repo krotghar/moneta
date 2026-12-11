@@ -184,27 +184,3 @@ internal fun ExpectedSum(label: String, amount: Money) {
         }
     }
 }
-
-/** «Свободно станет −11 190 ֏ → 842 010 ֏»: a breakdown line whose right side is two amounts. */
-@Composable
-internal fun FreeAfterLine(from: Money, to: Money) {
-    val colors = MonetaTheme.colors
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Spacing.space4, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            MtIcon("account_balance_wallet", size = 20.dp, tint = colors.onSurfaceVariant)
-        }
-        // The caption stays on one line; the amounts take the rest and may wrap at the arrow.
-        Text("Свободно станет", style = MonetaTheme.typography.bodyMedium, color = colors.onSurface, softWrap = false, maxLines = 1)
-        Text(
-            withCurrencyGlyphs("${formatAmount(from, AmountSign.Auto)} → ${formatAmount(to, AmountSign.Auto)}"),
-            style = MonetaTheme.amountTypography.small.copy(fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.End),
-            color = colors.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(20.dp))
-    }
-}

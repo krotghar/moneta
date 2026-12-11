@@ -49,8 +49,8 @@ import app.moneta.core.model.money.Money
 /**
  * «Свободно для распределения» card in the budget header, always in the main currency. Above zero —
  * `budget-ok-container` and the «Распределить» button; zero — `surface-container-low` without a button; below
- * zero — `error-container`, [negativeLabel], [negativeHint] (how much to take back from envelopes) and the button:
- * envelope amounts are corrected through it.
+ * zero — `error-container`, [negativeLabel], [negativeHint] (how much to take back from envelopes) and the outlined
+ * [negativeAssignLabel] button: envelope amounts are lowered through it.
  * The figure is followed by `chevron_right` and is a link to its breakdown ([onAmountClick]).
  */
 @Composable
@@ -64,6 +64,7 @@ fun ToAssign(
     assignLabel: String = "Распределить",
     negativeLabel: String = "Распределено больше, чем есть",
     negativeHint: String? = null,
+    negativeAssignLabel: String = "Уменьшить суммы",
 ) {
     val colors = MonetaTheme.colors
     val extended = MonetaTheme.extendedColors
@@ -90,11 +91,63 @@ fun ToAssign(
         if (amount.amountMinor < 0 && negativeHint != null) {
             Text(withCurrencyGlyphs(negativeHint), style = MonetaTheme.typography.bodySmall, color = content)
         }
-        if (amount.amountMinor != 0L) {
+        if (amount.amountMinor > 0) {
             Row(Modifier.padding(top = Spacing.space2)) {
                 MtButton(assignLabel, onAssign, icon = "input")
             }
+        } else if (amount.amountMinor < 0) {
+            Row(Modifier.padding(top = Spacing.space2)) {
+                MtButton(negativeAssignLabel, onAssign, variant = ButtonVariant.Outlined, icon = "remove")
+            }
         }
+    }
+}
+
+/** Tone of a [BudgetAlertRow]: [Over] — envelopes below zero (`error-container`), [Todo] — something to sort out. */
+enum class BudgetAlertTone { Over, Todo }
+
+/**
+ * A plate that leads to something to fix: «Перерасход · 2 конверта · 3 120 ֏» under «Свободно», «1 операция без
+ * категории» on the budget and in the feed. [Over] is `error-container`; [Todo] is `surface-container-low` with the
+ * icon in `budget-warn`. The whole plate is one button with `chevron_right`.
+ */
+@Composable
+fun BudgetAlertRow(
+    title: String,
+    tone: BudgetAlertTone,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: String = if (tone == BudgetAlertTone.Over) MtIcons.WARNING else "help",
+) {
+    val colors = MonetaTheme.colors
+    val (container, content, iconTint) = when (tone) {
+        BudgetAlertTone.Over -> Triple(colors.errorContainer, colors.onErrorContainer, colors.error)
+        BudgetAlertTone.Todo -> Triple(colors.surfaceContainerLow, colors.onSurface, MonetaTheme.extendedColors.budgetWarn)
+    }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(MtShapes.md)
+            .background(container)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = Spacing.space3, vertical = Spacing.space2),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MtIcon(icon, size = 20.dp, tint = iconTint)
+        Column(Modifier.weight(1f)) {
+            Text(
+                withCurrencyGlyphs(title),
+                style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                color = content,
+            )
+            if (subtitle != null) {
+                Text(withCurrencyGlyphs(subtitle), style = MonetaTheme.typography.bodySmall, color = content)
+            }
+        }
+        MtIcon("chevron_right", size = 20.dp, tint = content)
     }
 }
 
@@ -212,13 +265,15 @@ fun EnvelopeRow(
                     )
                     nameTrailing?.invoke()
                 }
-                Text(
-                    withCurrencyGlyphs(caption),
-                    style = MonetaTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (caption.isNotEmpty()) {
+                    Text(
+                        withCurrencyGlyphs(caption),
+                        style = MonetaTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Row(
                 Modifier.onSizeChanged { availableWidth = it.width },
