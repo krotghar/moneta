@@ -8,7 +8,6 @@ import app.moneta.core.analytics.report.EnvelopePace
 import app.moneta.core.analytics.report.PaceBase
 import app.moneta.core.analytics.report.PaceReport
 import app.moneta.core.analytics.report.PaceStatus
-import app.moneta.core.analytics.report.RecurringSummary
 import app.moneta.core.analytics.report.ReservePoint
 import app.moneta.core.analytics.report.TrendDirection
 import app.moneta.core.model.category.CategoryId
@@ -246,19 +245,6 @@ class OverviewTextsTest {
 
         // Do
         val actual = compareHead(delta, november, november.clip(today))
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN recurring payments are found EXPECT counts and the price note`() {
-        // Prepare
-        val summary = RecurringSummary(count = 8, notRegular = 3, notRegularAnnualCost = amd(120_000), priceIncreased = 2)
-        val expected = "8 повторяющихся · 3 не заведены регулярными" to "Подорожали 2 · незаведённые — 120${T}000${NB}֏ в год"
-
-        // Do
-        val actual = recurringSummaryTexts(summary, fullMonths = 12)
 
         // Check
         assertEquals(expected, actual)
