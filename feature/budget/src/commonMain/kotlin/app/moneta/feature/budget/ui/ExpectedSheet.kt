@@ -7,7 +7,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import app.moneta.core.designsystem.component.AmountKind
-import app.moneta.core.designsystem.component.BreakdownAlert
 import app.moneta.core.designsystem.component.BreakdownSheet
 import app.moneta.core.designsystem.component.PlannedOperationRow
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -16,9 +15,8 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.RecurringOperationId
 import kotlinx.datetime.LocalDate
 import app.moneta.feature.budget.state.BudgetUiState
-import app.moneta.feature.budget.state.ExpectedVerdict
 
-/** «Что и когда»: the incomes expected up to the end of the month, with what the free money becomes. */
+/** «Что и когда»: the incomes expected up to the end of the month; reference only, they cover nothing before they come. */
 @Composable
 internal fun ExpectedSheet(
     state: BudgetUiState.Ready,
@@ -26,7 +24,7 @@ internal fun ExpectedSheet(
     onPostRecurring: (RecurringOperationId, LocalDate) -> Unit = { _, _ -> },
 ) {
     val expected = state.expected ?: return
-    val free = state.free ?: return
+    if (state.free == null) return
     val colors = MonetaTheme.colors
     BreakdownSheet(Modifier.verticalScroll(rememberScrollState())) {
         Text(
@@ -63,10 +61,5 @@ internal fun ExpectedSheet(
             )
         }
         ExpectedSum("Ожидается", expected.total)
-        FreeAfterLine(free.total, expected.freeAfter)
-        val verdict = expected.verdict
-        if (verdict is ExpectedVerdict.Short) {
-            BreakdownAlert(expectedShortAlert(verdict.left), Modifier.padding(top = Spacing.space3))
-        }
     }
 }

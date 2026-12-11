@@ -14,19 +14,23 @@ import kotlin.math.abs
 sealed interface PaceInput {
     val month: YearMonth
 
-    /** Not configured, before the start month, or nothing allocated (allocated ≤ 0). */
+    /** Not configured, before the start month, or nothing in the envelopes this month (budget ≤ 0). */
     data class Empty(override val month: YearMonth) : PaceInput
 
-    data class Active(override val month: YearMonth, val today: LocalDate, val allocated: Money, val spent: Money) : PaceInput
+    /**
+     * [budget] — what the envelopes had this month (8.6): carryover + allocated + group coverage, so that [budget] −
+     * [spent] is the sum of their «Доступно»; [spent] — spending net of refunds.
+     */
+    data class Active(override val month: YearMonth, val today: LocalDate, val budget: Money, val spent: Money) : PaceInput
 }
 
 fun paceInputOf(snapshot: BudgetSnapshot, today: LocalDate): PaceInput {
     val month = YearMonth(today.year, today.month)
     val active = (snapshot as? BudgetSnapshot.Ready)?.month as? BudgetMonth.Active ?: return PaceInput.Empty(month)
-    val allocated = active.envelopes.sumOf { it.allocated.total.amountMinor }
-    if (allocated <= 0L) return PaceInput.Empty(month)
     val spent = -active.envelopes.sumOf { it.activity.total.amountMinor }
-    return PaceInput.Active(month, today, Money(allocated, active.mainCurrency), Money(spent, active.mainCurrency))
+    val budget = active.envelopes.sumOf { it.available.total.amountMinor } + spent
+    if (budget <= 0L) return PaceInput.Empty(month)
+    return PaceInput.Active(month, today, Money(budget, active.mainCurrency), Money(spent, active.mainCurrency))
 }
 
 sealed interface PaceWidgetUi {
@@ -44,7 +48,7 @@ sealed interface PaceWidgetUi {
         override val title: String,
         val daysText: String,
         val leftLabel: String,
-        val allocatedText: String,
+        val budgetText: String,
         val leftAmount: String,
         val perDayText: String,
         val perDayShort: String,
@@ -71,19 +75,19 @@ fun paceWidgetUi(input: PaceInput, hidden: Boolean): PaceWidgetUi {
     val elapsedDays = input.today.day
     val daysLeft = length - elapsedDays
     val elapsedRatio = elapsedDays.toDouble() / length
-    val allocated = input.allocated
+    val budget = input.budget
     val spent = input.spent
-    val remaining = allocated - spent
-    val isOver = spent.amountMinor > allocated.amountMinor
+    val remaining = budget - spent
+    val isOver = spent.amountMinor > budget.amountMinor
 
     val leftLabel: String
     val perDayText: String
     val perDayShort: String
     when {
         isOver -> {
-            leftLabel = "Сверх распределённого"
-            perDayText = "потрачено больше распределённого"
-            perDayShort = "больше распределённого"
+            leftLabel = "Перерасход"
+            perDayText = "потрачено больше, чем было в конвертах"
+            perDayShort = "больше, чем было"
         }
         daysLeft > 0 -> {
             val per = Money(remaining.amountMinor / daysLeft, remaining.currency)
@@ -99,7 +103,7 @@ fun paceWidgetUi(input: PaceInput, hidden: Boolean): PaceWidgetUi {
         }
     }
 
-    val ratio = spent.amountMinor.toDouble() / allocated.amountMinor
+    val ratio = spent.amountMinor.toDouble() / budget.amountMinor
     val status = when {
         abs(ratio - elapsedRatio) <= PACE_EVEN_TOLERANCE -> PaceStatus.EVEN
         ratio > elapsedRatio -> PaceStatus.FASTER
@@ -115,7 +119,7 @@ fun paceWidgetUi(input: PaceInput, hidden: Boolean): PaceWidgetUi {
         title = title,
         daysText = "$elapsedDays из $length ${ruPlural(length, "дня", "дней", "дней")}",
         leftLabel = leftLabel,
-        allocatedText = "распределено ${widgetAmount(allocated, hidden)}",
+        budgetText = "было в конвертах ${widgetAmount(budget, hidden)}",
         leftAmount = widgetAmount(remaining, hidden, AmountSign.Auto),
         perDayText = perDayText,
         perDayShort = perDayShort,

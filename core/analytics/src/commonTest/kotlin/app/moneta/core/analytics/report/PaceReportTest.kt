@@ -52,6 +52,15 @@ private val novemberTaxi = novemberFoodEven.copy(
 private val foodNovemberAllocation = BudgetAllocation(
     BudgetAllocationId(Uuid.fromLongs(0, 5101)), food, YearMonth(2026, 11), Money(1_000_000, AMD), null, meta,
 )
+private val novemberUncategorized = novemberFoodEven.copy(
+    id = OperationId(Uuid.fromLongs(0, 5009)), details = OperationDetails.Expense(card, 30_000, null, null),
+)
+private val foodOctoberAllocation = BudgetAllocation(
+    BudgetAllocationId(Uuid.fromLongs(0, 5102)), food, YearMonth(2026, 10), Money(1_000_000, AMD), null, meta,
+)
+private val carryoverBook = AnalyticsBook.build(
+    baseInput.copy(operations = listOf(octoberEarly, novemberSpending), allocations = listOf(foodOctoberAllocation, foodNovemberAllocation)),
+)
 
 private val februaryEarly = octoberEarly.copy(
     id = OperationId(Uuid.fromLongs(0, 5201)), date = LocalDate(2027, 2, 10), details = OperationDetails.Expense(card, 100_000, food, null),
@@ -226,6 +235,43 @@ class PaceReportTest {
 
         // Do
         val actual = AnalyticsBook.build(baseInput.copy(budgetStartMonth = null)).envelopePace(food, november)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope has a carryover EXPECT the budget is what was in it and remaining is its available`() {
+        // Prepare: 900 000 left from october, 1 000 000 allocated in november, 40 000 spent
+        val expected = Pair(Money(1_900_000, AMD), Money(1_860_000, AMD))
+
+        // Do
+        val detail = assertNotNull(carryoverBook.envelopePace(food, november))
+        val actual = Pair(detail.budget, detail.remaining)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope has a carryover EXPECT the spent ratio is of what was in it`() {
+        // Prepare
+        val expected = 40_000.0 / 1_900_000
+
+        // Do
+        val actual = carryoverBook.pace(november).envelopes.single { it.categoryId == food }.spentRatio
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spending has no category EXPECT no envelope row for it`() {
+        // Prepare
+        val expected = listOf(food)
+
+        // Do
+        val actual = envelopeBook(novemberFoodEven, novemberUncategorized).pace(november).envelopes.map { it.categoryId }
 
         // Check
         assertEquals(expected, actual)

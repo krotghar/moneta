@@ -48,7 +48,12 @@ import kotlin.uuid.Uuid
 
 sealed interface BudgetSnapshot {
     data class NotConfigured(val missingMainCurrency: Boolean, val missingStartMonth: Boolean) : BudgetSnapshot
-    data class Ready(val month: BudgetMonth, val expectedIncome: ExpectedIncome = ExpectedIncome.NONE) : BudgetSnapshot
+    data class Ready(
+        val month: BudgetMonth,
+        val expectedIncome: ExpectedIncome = ExpectedIncome.NONE,
+        /** [BudgetLedger.uncategorized]: the same for every month, from the start through today. */
+        val uncategorized: List<BreakdownLine.OperationLine> = emptyList(),
+    ) : BudgetSnapshot
 }
 
 /**
@@ -95,6 +100,15 @@ class BudgetService(
             .distinctUntilChanged()
             .flatMapLatest { observeMonth(it) }
             .map { it.toHealth() }
+            .distinctUntilChanged()
+
+    /** Operations without a category to sort out ([BudgetLedger.uncategorized]); empty while the budget is not started. */
+    fun observeUncategorized(): Flow<List<BreakdownLine.OperationLine>> =
+        today.observeToday()
+            .map { YearMonth(it.year, it.month) }
+            .distinctUntilChanged()
+            .flatMapLatest { observeMonth(it) }
+            .map { (it as? BudgetSnapshot.Ready)?.uncategorized.orEmpty() }
             .distinctUntilChanged()
 
     private fun observeInput(mainCurrency: CurrencyCode, startMonth: YearMonth): Flow<(LocalDate) -> BudgetInput> {
@@ -203,6 +217,7 @@ class BudgetService(
             BudgetSnapshot.Ready(
                 ledger.month(month, expected),
                 ExpectedIncomeCalculator.calculate(built, month, planned.expected),
+                ledger.uncategorized(),
             ) as BudgetSnapshot
         }.flowOn(computeDispatcher)
     }

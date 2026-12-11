@@ -234,10 +234,34 @@ private fun treeMonth(rentAvailable: Long, rentCovered: Long, homeAvailable: Lon
     warnings = emptyList(),
 )
 
+private val uncategorizedAllocation = Figure(
+    Money(4_000, AMD),
+    listOf(BreakdownLine.AllocationLine(uncategorized, october, Money(4_000, AMD))),
+)
+private val minus = Figure(Money(-7_000, AMD), emptyList())
+private val overspentEnvelopesOctober = activeOctober.copy(
+    envelopes = listOf(
+        Envelope(uncategorized, zero, zero, minus, minus, zero),
+        Envelope(home, zero, zero, zero, zero, zero),
+        Envelope(rent, zero, rentAllocation, zero, rentAllocation, zero),
+        Envelope(food, zero, zero, minus, minus, zero),
+    ),
+)
+private val uncategorizedLines = listOf(
+    BreakdownLine.OperationLine(
+        OperationId(Uuid.parse("00000000-0000-0000-0000-000000000401")), LocalDate(2026, 10, 3), OperationKind.EXPENSE, card, null,
+        Money(10_000, AMD), null, Money(-10_000, AMD),
+    ),
+    BreakdownLine.OperationLine(
+        OperationId(Uuid.parse("00000000-0000-0000-0000-000000000402")), LocalDate(2026, 10, 2), OperationKind.EXPENSE, card, null,
+        Money(2_500, AMD), null, Money(-2_500, AMD),
+    ),
+)
+
 class BudgetUiMapperTest {
 
     @Test
-    fun `WHEN active month mapped EXPECT envelopes grouped by top category without the parent's own envelope, uncategorized last and groups without subcategories marked`() {
+    fun `WHEN active month mapped EXPECT envelopes grouped by top category without the parent's own envelope, empty uncategorized hidden and groups without subcategories marked`() {
         // Prepare
         val expected = BudgetUiState.Ready(
             month = october,
@@ -248,7 +272,6 @@ class BudgetUiMapperTest {
             groups = listOf(
                 EnvelopeGroupUi(food, "Food", listOf(foodUi), false, foodVisual, noMoney, noMoney, noMoney, noMoney, emptyList(), noMoney),
                 EnvelopeGroupUi(home, "Home", listOf(rentUi), true, homeVisual, rentAllocated30, rentAllocated30, noMoney, noMoney, emptyList(), noMoney, own = homeUi),
-                EnvelopeGroupUi(uncategorized, "Без категории", listOf(uncategorizedUi), false, uncategorizedVisual, noMoney, noMoney, noMoney, noMoney, emptyList(), noMoney),
             ),
             envelopes = listOf(uncategorizedUi, homeUi, rentUi, foodUi),
             warnings = emptyList(),
@@ -423,15 +446,13 @@ class BudgetUiMapperTest {
     }
 
     @Test
-    fun `WHEN free money is negative and the expected income covers it EXPECT rows, free money after and covers verdict`() {
+    fun `WHEN free money is negative and income is expected EXPECT only the total and the rows without a verdict`() {
         // Prepare
         val expected = ExpectedIncomeUi(
             total = Money(850_000, AMD),
             rows = listOf(
                 ExpectedRowUi(salaryOperation.id, "Salary", "Employer · Card", "work", expectedDay, Money(850_000, AMD)),
             ),
-            freeAfter = Money(838_810, AMD),
-            verdict = ExpectedVerdict.Covers,
         )
 
         // Do
@@ -439,70 +460,6 @@ class BudgetUiMapperTest {
             BudgetSnapshot.Ready(overspentOctober, salaryExpected), categoriesWithSalary, accountList, emptyList(), listOf(employerPayee),
         ) as BudgetUiState.Ready
         val actual = state.expected
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN free money is negative and the expected income does not cover it EXPECT short verdict with what is left`() {
-        // Prepare
-        val expected = ExpectedVerdict.Short(Money(-7_990, AMD))
-
-        // Do
-        val state = BudgetUiMapper.budget(
-            BudgetSnapshot.Ready(overspentOctober, cashbackExpected), categoriesWithSalary, accountList,
-        ) as BudgetUiState.Ready
-        val actual = state.expected?.verdict
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN the expected income covers the overspending to the last dram EXPECT covers verdict`() {
-        // Prepare
-        val exactly = ExpectedIncome(
-            listOf(ExpectedInflow(cashbackOperation, (cashbackInflow.line as BreakdownLine.OperationLine).copy(amount = Money(11_190, AMD)))),
-            Money(11_190, AMD),
-        )
-        val expected = ExpectedVerdict.Covers
-
-        // Do
-        val state = BudgetUiMapper.budget(
-            BudgetSnapshot.Ready(overspentOctober, exactly), categoriesWithSalary, accountList,
-        ) as BudgetUiState.Ready
-        val actual = state.expected?.verdict
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN free money is positive EXPECT no verdict`() {
-        // Prepare
-        val expected: ExpectedVerdict? = null
-
-        // Do
-        val state = BudgetUiMapper.budget(
-            BudgetSnapshot.Ready(activeOctober, cashbackExpected), categoriesWithSalary, accountList,
-        ) as BudgetUiState.Ready
-        val actual = state.expected?.verdict
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN free money is exactly zero EXPECT no verdict`() {
-        // Prepare
-        val expected: ExpectedVerdict? = null
-
-        // Do
-        val state = BudgetUiMapper.budget(
-            BudgetSnapshot.Ready(emptyFreeOctober, cashbackExpected), categoriesWithSalary, accountList,
-        ) as BudgetUiState.Ready
-        val actual = state.expected?.verdict
 
         // Check
         assertEquals(expected, actual)
@@ -737,6 +694,84 @@ class BudgetUiMapperTest {
         val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(activeOctober), categoryList, accountList) as BudgetUiState.Ready
         val envelope = state.envelopes.first { it.categoryId == food }
         val actual = envelope.role to envelope.name
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money was allocated to uncategorized EXPECT its group is shown so the money can be moved out`() {
+        // Prepare
+        val month = activeOctober.copy(
+            envelopes = activeOctober.envelopes.map {
+                if (it.categoryId == uncategorized) Envelope(uncategorized, zero, uncategorizedAllocation, zero, uncategorizedAllocation, zero) else it
+            },
+        )
+        val expected = true
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(month), categoryList, accountList) as BudgetUiState.Ready
+        val actual = state.groups.any { it.categoryId == uncategorized }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money is carried over to uncategorized without allocation this month EXPECT its group is shown`() {
+        // Prepare
+        val carried = Figure(Money(2_000, AMD), emptyList())
+        val month = activeOctober.copy(
+            envelopes = activeOctober.envelopes.map {
+                if (it.categoryId == uncategorized) Envelope(uncategorized, carried, zero, zero, carried, zero) else it
+            },
+        )
+        val expected = true
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(month), categoryList, accountList) as BudgetUiState.Ready
+        val actual = state.groups.any { it.categoryId == uncategorized }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelopes are in minus EXPECT overspent lists them without uncategorized`() {
+        // Prepare
+        val expected = listOf(food)
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(overspentEnvelopesOctober), categoryList, accountList) as BudgetUiState.Ready
+        val actual = state.overspent.map { it.categoryId }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations without category were spent EXPECT their count and total as a positive sum`() {
+        // Prepare
+        val expected = UncategorizedUi(2, Money(12_500, AMD))
+
+        // Do
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(activeOctober, uncategorized = uncategorizedLines), categoryList, accountList,
+        ) as BudgetUiState.Ready
+        val actual = state.uncategorized
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing is spent without category EXPECT no uncategorized summary`() {
+        // Prepare
+        val expected: UncategorizedUi? = null
+
+        // Do
+        val state = BudgetUiMapper.budget(BudgetSnapshot.Ready(activeOctober), categoryList, accountList) as BudgetUiState.Ready
+        val actual = state.uncategorized
 
         // Check
         assertEquals(expected, actual)

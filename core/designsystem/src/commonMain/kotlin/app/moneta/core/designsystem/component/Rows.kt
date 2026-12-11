@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -79,6 +80,7 @@ fun OperationRow(
     dense: Boolean = false,
     reconciled: Boolean = false,
     alert: String? = null,
+    todo: String? = null,
 ) {
     Row(
         modifier
@@ -99,6 +101,7 @@ fun OperationRow(
         Column(Modifier.weight(1f)) {
             RowTitle(title)
             RowSubtitle {
+                if (todo != null) TodoBadge(todo)
                 if (subtitleIcon != null) MtIcon(subtitleIcon, size = 14.dp, tint = MonetaTheme.colors.onSurfaceVariant)
                 SubtitleText(subtitle, Modifier.weight(1f, fill = false))
                 if (reconciled) {
@@ -131,6 +134,18 @@ fun OperationRow(
                 )
             }
         }
+    }
+}
+
+/** «разнести»: a small `budget-warn` outlined badge in front of the subtitle of an operation that waits for something. */
+@Composable
+private fun TodoBadge(text: String) {
+    val warn = MonetaTheme.extendedColors.budgetWarn
+    Box(
+        Modifier.clip(MtShapes.xs).border(1.dp, warn, MtShapes.xs).padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = MonetaTheme.typography.labelSmall, color = warn, maxLines = 1)
     }
 }
 

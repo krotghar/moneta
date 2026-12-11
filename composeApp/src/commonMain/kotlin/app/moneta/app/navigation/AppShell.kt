@@ -95,6 +95,7 @@ private fun NavItem.withHealth(health: BudgetHealth): NavItem = when (health) {
     BudgetHealth.NotStarted -> this
     is BudgetHealth.Tracked -> when (health.status) {
         BudgetHealth.Status.Ok -> copy(badge = NavBadge.Positive, badgeDescription = "всё в порядке")
+        BudgetHealth.Status.Overspent -> copy(badge = NavBadge.Warning, badgeDescription = "есть перерасход, покройте")
         BudgetHealth.Status.Short -> copy(badge = NavBadge.Error, badgeDescription = "денег не хватает")
     }
 }

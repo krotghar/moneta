@@ -199,6 +199,10 @@ private fun screensOf(
             screen("budget-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
             screen("expected-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
         )
+        PreviewScenario.Overspent -> listOf(
+            screen("budget-overspent") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+            screen("overspent-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Overspent) },
+        )
         PreviewScenario.None -> listOf(
             screen("budget-none") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
         )
