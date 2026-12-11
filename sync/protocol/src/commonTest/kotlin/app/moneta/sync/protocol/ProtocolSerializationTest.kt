@@ -2,6 +2,7 @@ package app.moneta.sync.protocol
 
 import app.moneta.sync.protocol.api.ApiError
 import app.moneta.sync.protocol.api.BankRateDto
+import app.moneta.sync.protocol.api.KnownTypesSerializer
 import app.moneta.sync.protocol.api.OfficialRateDto
 import app.moneta.sync.protocol.api.OfficialRateSource
 import app.moneta.sync.protocol.api.PullResponse
@@ -17,6 +18,7 @@ import app.moneta.sync.protocol.merge.FieldValue
 import app.moneta.sync.protocol.merge.SyncRecord
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -210,6 +212,31 @@ class ProtocolSerializationTest {
 
         // Do
         val actual = SyncJson.decodeFromString(PullResponse.serializer(), json)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN app 0_5_4 reads a pull with goal records EXPECT goals skipped and the rest kept`() {
+        // Prepare
+        val known054 = EntityType.entries.map { it.name }.toSet() - setOf("SAVINGS_GOAL", "GOAL_MOVE")
+        val goal = record.copy(
+            type = EntityType.SAVINGS_GOAL, id = "00000000-0000-0000-0000-000000000002", revision = 8,
+            fields = mapOf("name" to FieldValue(JsonPrimitive("Отпуск"), stamp), "targetAmount" to FieldValue(JsonPrimitive(1_000), stamp)),
+        )
+        val move = record.copy(
+            type = EntityType.GOAL_MOVE, id = "00000000-0000-0000-0000-000000000003", revision = 9,
+            fields = mapOf("goalId" to FieldValue(JsonPrimitive(goal.id), stamp), "amount" to FieldValue(JsonPrimitive(500), stamp)),
+        )
+        val json = SyncJson.encodeToString(
+            PullResponse.serializer(), PullResponse(listOf(goal, record.copy(revision = 7), move), after = 9, hasMore = false, serverTime = 5_000),
+        )
+        val records = SyncJson.parseToJsonElement(json).jsonObject.getValue("records")
+        val expected = listOf(record.copy(revision = 7))
+
+        // Do
+        val actual = SyncJson.decodeFromJsonElement(KnownTypesSerializer(known054), records)
 
         // Check
         assertEquals(expected, actual)

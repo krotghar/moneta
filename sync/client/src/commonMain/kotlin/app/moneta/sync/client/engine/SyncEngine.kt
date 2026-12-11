@@ -441,6 +441,8 @@ class SyncEngine(
         q.wipeRecurringOccurrences()
         q.wipeOperations()
         q.wipeRecurringOperations()
+        q.wipeGoalMoves()
+        q.wipeSavingsGoals()
         q.wipeBudgetAllocations()
         q.wipeCategoryGoals()
         q.wipeManualExchangeRates()
@@ -483,6 +485,8 @@ class SyncEngine(
         q.reassignAuthorExchangeRate(new, old)
         q.reassignAuthorSetting(new, old)
         q.reassignAuthorHiddenRecurringPattern(new, old)
+        q.reassignAuthorSavingsGoal(new, old)
+        q.reassignAuthorGoalMove(new, old)
     }
 
     private suspend fun publish() {

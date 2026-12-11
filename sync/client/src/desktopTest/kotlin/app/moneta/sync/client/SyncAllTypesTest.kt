@@ -22,6 +22,8 @@ import app.moneta.core.model.recurring.RecurringPatternKey
 import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.HiddenRecurringPatternRepository
+import app.moneta.core.model.repository.SavingsGoalRepository
+import app.moneta.core.model.account.goal.SavingsGoalInput
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.tag.TagInput
@@ -68,7 +70,11 @@ class SyncAllTypesTest {
         owner.operations.create(
             OperationInput(dec1, OperationDetails.Expense(card, 1_500, cafe, payee, Money(5, USD), app.moneta.core.model.operation.ConversionSource.MANUAL), "with tags", setOf(tagA, tagB)),
         )
-        owner.operations.create(OperationInput(dec1, OperationDetails.Transfer(card, 40_000, dollars, 100, null), null, emptySet()))
+        val saving = owner.operations.create(OperationInput(dec1, OperationDetails.Transfer(card, 40_000, dollars, 100, null), null, emptySet()))
+        val goals = owner.get<SavingsGoalRepository>()
+        val trip = goals.create(dollars, SavingsGoalInput("Trip", 50_000, LocalDate(2027, 6, 1)))
+        goals.move(dec1, mapOf(trip to 20))
+        goals.link(saving, dec1, trip)
         val deleted = owner.operations.create(OperationInput(dec1, OperationDetails.Expense(card, 10, null, null), "gone", emptySet()))
         owner.operations.delete(deleted)
         val recurring = owner.get<RecurringOperationRepository>()
@@ -111,7 +117,7 @@ class SyncAllTypesTest {
     }
 
     @Test
-    fun `WHEN owner uploads every type EXPECT all twelve types present and nothing rejected`() = runBlocking {
+    fun `WHEN owner uploads every type EXPECT every type present and nothing rejected`() = runBlocking {
         // Prepare
         fillOwner()
 
