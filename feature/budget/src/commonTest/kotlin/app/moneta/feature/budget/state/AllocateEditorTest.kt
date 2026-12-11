@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
-private const val SEP = "\u2009\u2060"
+private const val SEP = "\u2006\u2060"
 private val september = YearMonth(2026, 9)
 private val october = YearMonth(2026, 10)
 private val may = YearMonth(2026, 5)
@@ -312,7 +312,7 @@ class AllocateEditorTest {
     @Test
     fun `WHEN spent caption built EXPECT month in prepositional case and rounded amount`() {
         // Prepare
-        val expected = "в октябре потрачено 14 ⁠200 ֏"
+        val expected = "в октябре потрачено 14 ⁠200 ֏"
 
         // Do
         val actual = AllocateEditor.spentCaption(spentRow, october)
@@ -348,7 +348,7 @@ class AllocateEditorTest {
     @Test
     fun `WHEN last month chip built EXPECT amount without currency sign`() {
         // Prepare
-        val expected = "как в октябре · 37 ⁠500"
+        val expected = "как в октябре · 37 ⁠500"
 
         // Do
         val actual = AllocateEditor.lastMonthChip(bigSpentRow, october)
@@ -360,7 +360,7 @@ class AllocateEditorTest {
     @Test
     fun `WHEN cover chip built EXPECT overspending without currency sign`() {
         // Prepare
-        val expected = "покрыть перерасход · 6 ⁠300"
+        val expected = "покрыть перерасход · 6 ⁠300"
 
         // Do
         val actual = AllocateEditor.coverChip(overspentRow)

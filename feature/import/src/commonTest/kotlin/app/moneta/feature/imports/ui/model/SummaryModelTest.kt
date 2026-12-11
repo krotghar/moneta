@@ -239,7 +239,7 @@ class SummaryModelTest {
         val expected = SummaryNotice(
             NoticeKind.BALANCE_MISMATCH,
             "Card A",
-            "в Дзен-мани 1\u2009\u2060000 ֏ · здесь −50 ֏",
+            "в Дзен-мани 1\u2006\u2060000 ֏ · здесь −50 ֏",
         )
 
         // Do
@@ -277,7 +277,7 @@ class SummaryModelTest {
             ),
             warnings = listOf(ImportWarning(ImportWarningKind.AMOUNTS_ROUNDED, count = 1_234)),
         )
-        val thousands = "\u2009\u2060"
+        val thousands = "\u2006\u2060"
         val expected = listOf(
             "14${thousands}930", "обновлено 1${thousands}200", "2${thousands}500", "2${thousands}500", "3${thousands}000", "1${thousands}234",
         )

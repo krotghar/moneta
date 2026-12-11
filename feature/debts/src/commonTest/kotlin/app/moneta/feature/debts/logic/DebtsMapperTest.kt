@@ -20,7 +20,7 @@ import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
 private val USD = CurrencyCode("USD")
-private const val SEP = " ⁠"
+private const val SEP = " ⁠"
 private const val DRAM = " ֏"
 private val meta = RecordMeta(
     Instant.fromEpochMilliseconds(1_700_000_000_000),

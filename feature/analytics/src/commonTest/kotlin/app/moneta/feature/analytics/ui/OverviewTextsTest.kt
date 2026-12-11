@@ -23,8 +23,8 @@ import kotlin.uuid.Uuid
 private val AMD = CurrencyCode("AMD")
 private fun amd(units: Long) = Money(units * 100, AMD)
 
-/** Thin space + word joiner between thousands, no-break space before the sign, U+2212 minus. */
-private const val T = " ⁠"
+/** Six-per-em space + word joiner between thousands, no-break space before the sign, U+2212 minus. */
+private const val T = " ⁠"
 private const val NB = " "
 private const val M = "−"
 

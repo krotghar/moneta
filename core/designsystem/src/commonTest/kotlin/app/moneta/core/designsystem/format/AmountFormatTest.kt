@@ -25,7 +25,7 @@ class AmountFormatTest {
     @Test
     fun `WHEN AMD amount without minor units EXPECT minor units hidden and dram sign after no-break space`() {
         // Prepare
-        val expected = "18\u2009\u2060400 ֏"
+        val expected = "18\u2006\u2060400 ֏"
 
         // Do
         val actual = formatAmount(amd18400, AmountSign.None)
@@ -35,9 +35,9 @@ class AmountFormatTest {
     }
 
     @Test
-    fun `WHEN amount has thousands EXPECT thin space between groups and no-break space before sign`() {
+    fun `WHEN amount has thousands EXPECT six-per-em space between groups and no-break space before sign`() {
         // Prepare
-        val expected = "1" + "\u2009" + "\u2060" + "284" + "\u00A0" + "֏"
+        val expected = "1" + "\u2006" + "\u2060" + "284" + "\u00A0" + "֏"
 
         // Do
         val actual = formatAmount(amd1284, AmountSign.None)
@@ -49,7 +49,7 @@ class AmountFormatTest {
     @Test
     fun `WHEN AMD amount with minor units EXPECT comma and two digits`() {
         // Prepare
-        val expected = "18\u2009\u2060400,50 ֏"
+        val expected = "18\u2006\u2060400,50 ֏"
 
         // Do
         val actual = formatAmount(amd18400and50, AmountSign.None)
@@ -97,7 +97,7 @@ class AmountFormatTest {
     @Test
     fun `WHEN currency without minor units EXPECT no decimal part`() {
         // Prepare
-        val expected = "1\u2009\u2060500\u00A0¥"
+        val expected = "1\u2006\u2060500\u00A0¥"
 
         // Do
         val actual = formatAmount(jpy1500, AmountSign.None)
@@ -109,7 +109,7 @@ class AmountFormatTest {
     @Test
     fun `WHEN currency without own sign EXPECT ISO code and thousands grouped`() {
         // Prepare
-        val expected = "1\u2009\u2060284\u2009\u2060650,00 CHF"
+        val expected = "1\u2006\u2060284\u2006\u2060650,00 CHF"
 
         // Do
         val actual = formatAmount(chf1284650, AmountSign.None)
@@ -121,7 +121,7 @@ class AmountFormatTest {
     @Test
     fun `WHEN Minus sign EXPECT typographic minus before magnitude`() {
         // Prepare
-        val expected = "−18\u2009\u2060400 ֏"
+        val expected = "−18\u2006\u2060400 ֏"
 
         // Do
         val actual = formatAmount(amd18400, AmountSign.Minus)
@@ -133,7 +133,7 @@ class AmountFormatTest {
     @Test
     fun `WHEN Plus sign EXPECT plus before magnitude`() {
         // Prepare
-        val expected = "+18\u2009\u2060400 ֏"
+        val expected = "+18\u2006\u2060400 ֏"
 
         // Do
         val actual = formatAmount(amd18400, AmountSign.Plus)
@@ -205,7 +205,7 @@ class AmountFormatTest {
     @Test
     fun `WHEN Long MIN_VALUE with Auto sign EXPECT full magnitude with minus`() {
         // Prepare
-        val expected = "−92\u2009\u2060233\u2009\u2060720\u2009\u2060368\u2009\u2060547\u2009\u2060758,08 $"
+        val expected = "−92\u2006\u2060233\u2006\u2060720\u2006\u2060368\u2006\u2060547\u2006\u2060758,08 $"
 
         // Do
         val actual = formatAmount(Long.MIN_VALUE, USD, AmountSign.Auto)

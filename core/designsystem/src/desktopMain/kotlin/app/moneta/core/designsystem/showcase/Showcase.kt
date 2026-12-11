@@ -361,7 +361,7 @@ private fun AmountFieldSection() {
     RateLine("1 $ = 387,50 ֏ · курс из ваших сумм", onSwap = {})
     AmountField(
         "193 750", "֏ AMD", "Зачислить на «Карта Ameria»", compact = true, focused = true,
-        hint = "По курсу дня вышло бы 194\u2009\u2060100\u00A0֏ — разница 350\u00A0֏",
+        hint = "По курсу дня вышло бы 194\u2006\u2060100\u00A0֏ — разница 350\u00A0֏",
     )
     Caption("Валюта покупки — чип в поле")
     AmountField(
