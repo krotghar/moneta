@@ -12,13 +12,13 @@ internal const val HIDDEN_AMOUNT_DOTS = "•••"
 
 /**
  * Amount for a widget: whole units unless [wholeUnits] is false (an account balance keeps its minor units, as the bank
- * shows them), six-per-em space between thousands (Roboto has no thin space), or dots when [hidden].
+ * shows them), or dots when [hidden].
  */
 fun widgetAmount(money: Money, hidden: Boolean, sign: AmountSign = AmountSign.Auto, wholeUnits: Boolean = true): String =
     if (hidden) {
         "$HIDDEN_AMOUNT_DOTS ${currencySymbol(money.currency)}"
     } else {
-        formatAmount(money, sign, wholeUnits).replace(' ', ' ')
+        formatAmount(money, sign, wholeUnits)
     }
 
 /** «8 %», «<1 %» for a share above zero that rounds to nothing. */

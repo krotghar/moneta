@@ -24,8 +24,9 @@ private val noMoney = Figure(Money(0, AMD), emptyList())
 private val free45k = Figure(Money(45_000_00, AMD), emptyList())
 private val allocated = Figure(Money(300_000_00, AMD), emptyList())
 private val spentFigure = Figure(Money(-200_000_00, AMD), emptyList())
+private val available100k = Figure(Money(100_000_00, AMD), emptyList())
 private val card = AccountLine(AccountId(Uuid.parse("00000000-0000-0000-0000-0000000000a1")), "Карта", AccountType.CARD, Money(100_00, AMD))
-private val envelope = Envelope(food, noMoney, allocated, spentFigure, noMoney, noMoney)
+private val envelope = Envelope(food, noMoney, allocated, spentFigure, available100k, noMoney)
 
 class WidgetDataKeyTest {
     @Test

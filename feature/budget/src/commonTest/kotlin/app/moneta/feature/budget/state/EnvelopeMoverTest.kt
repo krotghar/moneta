@@ -13,7 +13,7 @@ import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
 private val december = YearMonth(2026, 12)
-private const val SEP = "\u2009\u2060"
+private const val SEP = "\u2006\u2060"
 
 private val home = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000051"))
 private val bills = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000052"))

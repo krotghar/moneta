@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
-private const val SEP = " ⁠"
+private const val SEP = "\u2006\u2060"
 
 private val rent = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000041"))
 private val food = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000042"))

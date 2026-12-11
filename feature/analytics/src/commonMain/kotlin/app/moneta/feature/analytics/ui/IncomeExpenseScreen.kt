@@ -158,7 +158,7 @@ private fun SavingsRateBlock(report: IncomeExpenseReport, scrollState: ScrollSta
                 append("Норма сбережений по месяцам: от $low до $high\u00A0%")
                 if (average != null) append(", в среднем $average\u00A0%")
             },
-            xLabels = rates.mapIndexedNotNull { index, rate -> rate?.let { AxisLabel(index, percentNumberText(it)) } },
+            xLabels = months.mapIndexed { index, month -> AxisLabel(index, RuMonths.short(month.month)) },
             height = 132.dp,
             guides = listOfNotNull(average?.let { ChartGuide(it, colors.onSurfaceVariant, "в среднем ${percentNumberText(it)}", dashed = true) }),
             todayIndex = rates.lastIndex.takeIf { rates.last() != null },

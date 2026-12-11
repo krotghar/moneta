@@ -67,7 +67,7 @@ class ProgressModelTest {
         // Prepare
         val state = ImportUiState.Importing(ImportStage.OPERATIONS, done = 8_420, total = 14_930)
         val model = progressModel(state)
-        val expected = Triple(8_420f / 14_930f, "8\u2009\u2060420 из 14\u2009\u2060930", 56)
+        val expected = Triple(8_420f / 14_930f, "8\u2006\u2060420 из 14\u2006\u2060930", 56)
 
         // Do
         val actual = Triple(model.fraction, model.counter, model.percent)
@@ -127,7 +127,7 @@ class ProgressModelTest {
             ImportStage.PAYEES to 1_312,
         )
         val state = ImportUiState.Importing(ImportStage.PAYEES, done = 1_312, total = 1_312, finished = finished)
-        val expected = listOf("8", "50", "1\u2009\u2060312")
+        val expected = listOf("8", "50", "1\u2006\u2060312")
 
         // Do
         val model = progressModel(state)
@@ -141,7 +141,7 @@ class ProgressModelTest {
     fun `WHEN operations are running EXPECT done over total in the step count`() {
         // Prepare
         val state = ImportUiState.Importing(ImportStage.OPERATIONS, done = 8_420, total = 14_930)
-        val expected = "8\u2009\u2060420 / 14\u2009\u2060930"
+        val expected = "8\u2006\u2060420 / 14\u2006\u2060930"
 
         // Do
         val actual = progressModel(state).countOf("Операции")
@@ -157,7 +157,7 @@ class ProgressModelTest {
             ImportStage.ALLOCATIONS, done = 0, total = 5,
             finished = mapOf(ImportStage.OPERATIONS to 14_930),
         )
-        val expected = "14\u2009\u2060930"
+        val expected = "14\u2006\u2060930"
 
         // Do
         val actual = progressModel(state).countOf("Операции")

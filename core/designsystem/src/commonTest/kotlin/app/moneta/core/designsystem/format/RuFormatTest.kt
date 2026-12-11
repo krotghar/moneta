@@ -265,7 +265,7 @@ class RuFormatTest {
     @Test
     fun `WHEN rate is above a thousand EXPECT no-break space thousands`() {
         // Prepare
-        val expected = "1\u2009\u2060234,57"
+        val expected = "1\u2006\u2060234,57"
 
         // Do
         val actual = formatRate(FixedDecimal.parse("1234.567"))

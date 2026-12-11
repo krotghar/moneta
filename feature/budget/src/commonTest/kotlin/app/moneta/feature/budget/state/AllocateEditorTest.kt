@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
-private const val SEP = "\u2009\u2060"
+private const val SEP = "\u2006\u2060"
 private val october = YearMonth(2026, 10)
 
 private val first = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000031"))
@@ -436,7 +436,7 @@ class AllocateEditorTest {
     @Test
     fun `WHEN cover chip built EXPECT overspending without currency sign`() {
         // Prepare
-        val expected = "покрыть перерасход · 6 ⁠300"
+        val expected = "покрыть перерасход · 6 ⁠300"
 
         // Do
         val actual = AllocateEditor.coverChip(overspentRow)

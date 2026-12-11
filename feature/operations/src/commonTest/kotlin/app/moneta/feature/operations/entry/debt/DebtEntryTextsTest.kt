@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 private val AMD = CurrencyCode("AMD")
-private const val SEP = " ⁠"
+private const val SEP = " ⁠"
 private const val DRAM = " ֏"
 
 class DebtEntryTextsTest {
