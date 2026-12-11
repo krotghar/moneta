@@ -83,16 +83,16 @@ internal fun envelopePaceNote(envelope: EnvelopePace): String {
     return when (envelope.status) {
         PaceStatus.EVEN -> "Ровно: $spentPercent денег за ${percentText(envelope.elapsedRatio)} месяца"
         PaceStatus.FASTER -> {
-            val left = envelope.allocated.amountMinor - envelope.spent.amountMinor
+            val left = envelope.budget.amountMinor - envelope.spent.amountMinor
             val tail = if (left >= 0) {
-                "осталось ${Money(left, envelope.allocated.currency).number()}"
+                "осталось ${Money(left, envelope.budget.currency).number()}"
             } else {
-                "перерасход ${Money(-left, envelope.allocated.currency).number()}"
+                "перерасход ${Money(-left, envelope.budget.currency).number()}"
             }
             "Быстрее месяца: $spentPercent — $tail"
         }
         PaceStatus.SLOWER -> "Медленнее месяца: $spentPercent"
-        PaceStatus.NO_ALLOCATION -> "Не распределено — потрачено ${envelope.spent.number()}"
+        PaceStatus.NO_ALLOCATION -> "Конверт был пуст — потрачено ${envelope.spent.number()}"
     }
 }
 

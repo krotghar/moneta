@@ -5,7 +5,6 @@ import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.money.Money
 import app.moneta.feature.budget.state.ExpectedIncomeUi
 import app.moneta.feature.budget.state.ExpectedRowUi
-import app.moneta.feature.budget.state.ExpectedVerdict
 import kotlinx.datetime.YearMonth
 
 /** «зарплата 30 ноя» and, for several incomes, «зарплата 30 ноя и ещё 1». */
@@ -16,21 +15,11 @@ internal fun expectedLead(rows: List<ExpectedRowUi>): String {
     return if (rows.size > 1) "$lead и ещё ${rows.size - 1}" else lead
 }
 
-/** Second line of the row under «Свободные»: the lead and, for negative free money, whether the expected covers it. */
-internal fun expectedSubline(expected: ExpectedIncomeUi): String {
-    val lead = expectedLead(expected.rows)
-    return when (val verdict = expected.verdict) {
-        null -> lead
-        ExpectedVerdict.Covers -> "$lead — перерасход покроется"
-        is ExpectedVerdict.Short -> "$lead — не покроется, не хватит ${formatAmount(-verdict.left, AmountSign.None)}"
-    }
-}
+/** Second line of the row under «Свободные»: what and when, never whether it covers anything (8.6). */
+internal fun expectedSubline(expected: ExpectedIncomeUi): String = expectedLead(expected.rows)
 
 /** «≈ 2 750 ֏»: the sum in the header of «Ожидается в <месяце>», rounded to whole units like the `≈` of its rows. */
 internal fun expectedBlockTotal(total: Money): String = "≈ " + formatAmount(total, AmountSign.None, wholeUnits = true)
-
-internal fun expectedShortAlert(left: Money): String =
-    "Ожидаемого не хватит на перерасход: останется ${formatAmount(left, AmountSign.Auto)}. Уменьшите суммы в конвертах."
 
 internal fun expectedSheetTitle(month: YearMonth): String = "Ожидается до конца ${RuDates.genitive(month)}"
 

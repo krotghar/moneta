@@ -70,6 +70,13 @@ import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.navigation.Navigator
+import app.moneta.core.navigation.UncategorizedRoute
+import app.moneta.core.designsystem.component.BudgetAlertRow
+import app.moneta.core.designsystem.component.BudgetAlertTone
+import app.moneta.core.designsystem.format.uncategorizedTitle
+import app.moneta.feature.operations.uncategorized.TODO_BADGE
+import app.moneta.feature.operations.uncategorized.UncategorizedUiState
+import app.moneta.feature.operations.uncategorized.UncategorizedViewModel
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.RecurringFormRoute
 import app.moneta.core.navigation.RecurringRoute
@@ -90,6 +97,7 @@ internal data class FeedStart(val atTop: Boolean = false, val sheetOfRule: Recur
 internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
     val viewModel = koinViewModel<OperationsFeedViewModel>()
     val state by viewModel.state.collectAsState()
+    val uncategorized by koinViewModel<UncategorizedViewModel>().state.collectAsState()
     val syncViewModel = koinViewModel<SyncButtonViewModel>()
     val syncState by syncViewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
@@ -131,6 +139,8 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
             onLoadMore = viewModel::loadMore,
             onDelete = viewModel::delete,
             onRecurringList = { navigator.navigateTo(RecurringRoute) },
+            uncategorized = uncategorized,
+            onOpenUncategorized = { navigator.navigateTo(UncategorizedRoute) },
             onPost = {
                 navigator.navigateTo(
                     OperationEditorRoute(recurringId = it.recurringOperationId.value.toString(), occurrenceDate = it.date.toString()),
@@ -176,6 +186,8 @@ private fun FeedScreen(
     onLoadMore: () -> Unit,
     onDelete: (OperationId) -> Unit,
     onRecurringList: () -> Unit,
+    uncategorized: UncategorizedUiState,
+    onOpenUncategorized: () -> Unit,
     onPost: (OccurrenceKey) -> Unit,
     onSkip: (OccurrenceKey) -> Unit,
     onRule: (OccurrenceKey) -> Unit,
@@ -200,8 +212,16 @@ private fun FeedScreen(
         when (state) {
             FeedUiState.Loading -> Unit
             is FeedUiState.Content -> {
+                uncategorized.total?.let { total ->
+                    BudgetAlertRow(
+                        title = "${uncategorizedTitle(uncategorized.count, total)} — разобрать",
+                        tone = BudgetAlertTone.Todo,
+                        onClick = onOpenUncategorized,
+                        modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space2),
+                    )
+                }
                 FilterChips(state, onMonth, onAccount, onCategory, onTag)
-                FeedList(state, start, onOpen, onLoadMore, onDelete, onPost, onSkip, onRule, onEdit)
+                FeedList(state, start, uncategorized.ids, onOpen, onLoadMore, onDelete, onPost, onSkip, onRule, onEdit)
             }
         }
     }
@@ -257,6 +277,8 @@ private fun <T : Any> FilterChip(
 private fun FeedList(
     state: FeedUiState.Content,
     start: FeedStart,
+    /** Operations waiting for a category (8.6): their rows carry the «разнести» badge. */
+    todo: Set<OperationId>,
     onOpen: (OperationId) -> Unit,
     onLoadMore: () -> Unit,
     onDelete: (OperationId) -> Unit,
@@ -343,6 +365,7 @@ private fun FeedList(
                                 subtitleIcon = row.subtitleIcon,
                                 tags = row.tags,
                                 reconciled = row.reconciled,
+                                todo = TODO_BADGE.takeIf { row.operationId in todo },
                             )
                         }
                     }

@@ -283,6 +283,17 @@ class BudgetLedger internal constructor(
     val startMonth: YearMonth get() = input.startMonth
     val mainCurrency: CurrencyCode get() = input.mainCurrency
 
+    /**
+     * Operations of the budget that went to «Без категории» from the start month through today, newest first: the
+     * spending to categorize. Incomes without a category are not here, they go to the free money.
+     */
+    fun uncategorized(): List<BreakdownLine.OperationLine> =
+        buckets.entries
+            .filter { (month, _) -> month >= input.startMonth }
+            .flatMap { (_, bucket) -> bucket.activity[CategoryId.UNCATEGORIZED].orEmpty() }
+            .filterIsInstance<BreakdownLine.OperationLine>()
+            .sortedWith(compareByDescending<BreakdownLine.OperationLine> { it.date }.thenBy { it.operationId.value.toString() })
+
     /** [expected] must belong to [month]; they are shown next to the envelopes and never counted. */
     fun month(month: YearMonth, expected: List<ExpectedRecurring> = emptyList()): BudgetMonth {
         require(month <= lastMonth) { "Month $month is after the calculated range ending $lastMonth" }
