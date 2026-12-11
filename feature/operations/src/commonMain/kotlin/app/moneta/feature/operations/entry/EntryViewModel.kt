@@ -313,6 +313,9 @@ internal class EntryViewModel(
                 ?: DefaultAccount.of(loaded.accounts, defaultAccount.observe().first())
             draft.value = EntryDraft.empty(today(), account?.id, null)
             (target as? EntryTarget.NewOfKind)?.let { setKind(it.kind) }
+            (target as? EntryTarget.NewOfKind)?.toAccountId
+                ?.takeIf { wanted -> loaded.accounts.any { it.id == wanted && !it.archived } }
+                ?.let { selectToAccount(it) }
             markReady()
             return
         }

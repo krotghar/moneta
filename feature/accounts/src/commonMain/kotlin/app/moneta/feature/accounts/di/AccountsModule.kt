@@ -10,7 +10,7 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val accountsModule: Module = module {
-    viewModel { AccountsViewModel(get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { AccountsViewModel(get(), get(), get(), get(), get(), get(), get(), getOrNull()) }
     viewModel { (accountId: AccountId) -> AccountCardViewModel(accountId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { AccountEditorViewModel(get(), get(), get()) }
     viewModel { (accountId: AccountId) -> LoanScheduleViewModel(accountId, get(), get()) }

@@ -2,6 +2,9 @@ package app.moneta.feature.accounts.list
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.budget.BudgetMonth
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.BudgetSnapshot
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountBalance
 import app.moneta.core.model.common.TodaySource
@@ -24,12 +27,17 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 
 sealed interface AccountsUiState {
     data object Loading : AccountsUiState
@@ -52,6 +60,7 @@ class AccountsViewModel(
     today: TodaySource,
     operations: OperationRepository,
     payees: PayeeRepository,
+    budget: BudgetService? = null,
 ) : ViewModel() {
 
     private data class Input(
@@ -61,6 +70,7 @@ class AccountsViewModel(
         val mainCurrency: CurrencyCode?,
         val debtOperations: List<Operation>,
         val payees: List<Payee>,
+        val budgetMonth: BudgetMonth.Active?,
     )
 
     val state: StateFlow<AccountsUiState> = combine(
@@ -68,23 +78,40 @@ class AccountsViewModel(
         today.observeToday().flatMapLatest { day -> accounts.observeBalances(asOf = day).map { day to it } },
         settings.observeBudgetSettings(),
         combine(operations.observeOperations(OperationFilter(kind = OperationKind.DEBT)), payees.observePayees()) { debts, people -> debts to people },
-        rateWrites(),
-    ) { accountList, (day, balanceList), budgetSettings, (debtList, payeeList), _ ->
-        Input(accountList, balanceList, day, budgetSettings.mainCurrency, debtList, payeeList)
+        combine(rateWrites(), currentBudgetMonth(budget, today)) { _, month -> month },
+    ) { accountList, (day, balanceList), budgetSettings, (debtList, payeeList), budgetMonth ->
+        Input(accountList, balanceList, day, budgetSettings.mainCurrency, debtList, payeeList, budgetMonth)
     }
-        .mapLatest { (accountList, balanceList, day, chosenMain, debtList, payeeList) ->
+        .mapLatest { (accountList, balanceList, day, chosenMain, debtList, payeeList, budgetMonth) ->
             val main = chosenMain ?: RatesCalendar.AMD
             val people = DebtLedger.people(debtList, accountList.associate { it.id to it.currency }, payeeList, day)
             val foreign = (accountList.filter { !it.archived }.map { it.currency } + people.flatMap { person -> person.balances.map { it.currency } }).toSet() + main
             val rates = rateConverter.table(foreign, day)
             val balances = balanceList.associate { it.accountId to it.balance }
             AccountsUiState.Content(
-                summary = AccountsSummaryBuilder.compute(accountList, balances, main, rates, day, people),
+                summary = AccountsSummaryBuilder.compute(accountList, balances, main, rates, day, people, budgetMonth),
                 mainCurrency = main,
                 mainCurrencyChosen = chosenMain != null,
             ) as AccountsUiState
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), AccountsUiState.Loading)
+
+    /**
+     * The current calendar month of the budget, `null` while it is computed, while the budget is not started, when the
+     * computation fails or there is no budget in the graph: the accounts never wait for the budget.
+     */
+    private fun currentBudgetMonth(budget: BudgetService?, today: TodaySource): Flow<BudgetMonth.Active?> {
+        if (budget == null) return flowOf(null)
+        return today.observeToday()
+            .map { YearMonth(it.year, it.month) }
+            .distinctUntilChanged()
+            .flatMapLatest { month ->
+                budget.observeMonth(month)
+                    .map<BudgetSnapshot, BudgetMonth.Active?> { (it as? BudgetSnapshot.Ready)?.month as? BudgetMonth.Active }
+                    .onStart { emit(null) }
+                    .catch { emit(null) }
+            }
+    }
 
     /**
      * Fires on every write to the rates table (SQLDelight notifies per table), so totals are recounted when a

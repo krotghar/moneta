@@ -16,6 +16,7 @@ import app.moneta.feature.operations.entry.EntryScreen
 import app.moneta.feature.operations.entry.prefilledTarget
 import app.moneta.feature.operations.entry.startAccount
 import app.moneta.feature.operations.entry.startKind
+import app.moneta.feature.operations.entry.startToAccount
 import app.moneta.feature.operations.entry.RecurringPostRoute
 import app.moneta.feature.operations.entry.debt.DebtEntryHost
 import app.moneta.feature.operations.feed.FeedRoute
@@ -35,7 +36,7 @@ fun NavGraphBuilder.operationsGraph(navigator: Navigator) {
         } else if (prefilled != null) {
             EntryScreen(navigator, prefilled)
         } else {
-            EntryRoute(navigator, route.operationId, startKind(route), startAccount(route))
+            EntryRoute(navigator, route.operationId, startKind(route), startAccount(route), startToAccount(route))
         }
     }
     composable<DebtEntryRoute> { entry ->

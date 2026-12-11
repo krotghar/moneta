@@ -58,6 +58,8 @@ internal suspend fun seedPreviewData(koin: Koin, today: LocalDate): PreviewIds {
     settings.setMainCurrency(AMD)
     settings.setBudgetStartMonth(YearMonth(today.year, 1))
     rates.upsert(ExchangeRateInput(today, USD, AMD, FixedDecimal.parse("387.5"), RateSource.CBA))
+    // The budget counts the dollar card from its start at the rate of that day: the list then shows a small revaluation gap.
+    rates.upsert(ExchangeRateInput(LocalDate(today.year, 1, 1), USD, AMD, FixedDecimal.parse("389"), RateSource.CBA))
 
     val yearStart = LocalDate(today.year, 1, 1)
     val cash = accounts.create(AccountInput("Наличные", AccountType.CASH, AMD, true, false, amd(62_300), yearStart, null))

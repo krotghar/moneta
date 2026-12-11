@@ -108,9 +108,12 @@ internal fun EntryRoute(
     operationId: String?,
     startKind: EntryKind? = null,
     startAccount: AccountId? = null,
+    startToAccount: AccountId? = null,
 ) {
-    val target = remember(operationId, startKind, startAccount) {
-        operationId?.let { EntryTarget.Edit(OperationId(Uuid.parse(it))) } ?: startKind?.let { EntryTarget.NewOfKind(it, startAccount) } ?: EntryTarget.New
+    val target = remember(operationId, startKind, startAccount, startToAccount) {
+        operationId?.let { EntryTarget.Edit(OperationId(Uuid.parse(it))) }
+            ?: startKind?.let { EntryTarget.NewOfKind(it, startAccount, startToAccount) }
+            ?: EntryTarget.New
     }
     EntryScreen(navigator, target)
 }
