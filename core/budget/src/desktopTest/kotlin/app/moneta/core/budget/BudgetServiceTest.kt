@@ -712,16 +712,36 @@ class BudgetServiceTest {
     }
 
     @Test
-    fun `WHEN only uncategorized spending is overspent EXPECT health counts it`() = runTest(dispatcher) {
+    fun `WHEN only uncategorized spending is overspent EXPECT health does not count it as overspend`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(december)
         val card = accounts.create(cardInput)
         operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 5_000, null, null), null, emptySet()))
-        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(5_000, AMD))
+        val expected = BudgetHealth.Tracked(december, Money(100_000, AMD), Money(0, AMD))
 
         // Do
         val actual = service.observeHealth().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spending without category is observed EXPECT only the one up to today`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        currentDay.value = LocalDate(2026, 12, 20)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        val past = operations.create(OperationInput(LocalDate(2026, 12, 10), OperationDetails.Expense(card, 5_000, null, null), null, emptySet()))
+        operations.create(OperationInput(LocalDate(2026, 12, 11), OperationDetails.Expense(card, 3_000, food, null), null, emptySet()))
+        operations.create(OperationInput(LocalDate(2026, 12, 25), OperationDetails.Expense(card, 7_000, null, null), null, emptySet()))
+        val expected = listOf(past)
+
+        // Do
+        val actual = service.observeUncategorized().first().map { it.operationId }
 
         // Check
         assertEquals(expected, actual)

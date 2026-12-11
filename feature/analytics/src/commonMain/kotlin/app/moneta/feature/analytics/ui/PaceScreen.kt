@@ -122,14 +122,14 @@ internal fun PaceScreen(route: AnalyticsPaceRoute, nav: ReportNav) {
                     OverviewInfoNote("Бюджет на этот месяц не начат — темп по конвертам появится с первого месяца бюджета.")
                 }
             }
-            val envelopes = report.envelopes.sortedByDescending { it.allocated.amountMinor }
+            val envelopes = report.envelopes.sortedByDescending { it.budget.amountMinor }
             items(envelopes.size, key = { "env-${envelopes[it].categoryId.value}" }) { index ->
                 val envelope = envelopes[index]
                 PaceProgress(
                     name = data.refs.categoryName(envelope.categoryId),
                     avatar = data.refs.avatar(envelope.categoryId),
                     spent = envelope.spent.number(),
-                    allocated = envelope.allocated.number(),
+                    allocated = envelope.budget.number(),
                     fraction = (envelope.spentRatio ?: 1.0).toFloat(),
                     marker = envelope.elapsedRatio.toFloat(),
                     note = envelopePaceNote(envelope),
@@ -217,7 +217,7 @@ private fun PaceChart(report: PaceReport, detail: EnvelopePaceDetail?) {
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         xLabels = monthDayTicks(length).map { AxisLabel(it, "${it + 1}") },
         height = 200.dp,
-        guides = detail?.let { listOf(ChartGuide(it.allocated.whole(), colors.primary, "распределено ${it.allocated.number()}")) }.orEmpty(),
+        guides = detail?.let { listOf(ChartGuide(it.budget.whole(), colors.primary, "было в конверте ${it.budget.number()}")) }.orEmpty(),
         todayIndex = if (partial) cumulative.lastIndex.takeIf { it >= 0 } else null,
         tooltip = { index -> ScrubTooltip(RuMonths.day(dayOfMonth(report.month, index)), lines(index)) },
         pointDescription = { index -> (listOf(RuMonths.day(dayOfMonth(report.month, index))) + lines(index)).joinToString(", ") },
@@ -253,7 +253,7 @@ private fun EnvelopeCard(report: PaceReport, detail: EnvelopePaceDetail) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        EnvelopeLine("Распределено на ${RuMonths.lowerNominative(report.month)}", detail.allocated.text())
+        EnvelopeLine("Было в конверте в ${RuMonths.prepositional(report.month)}", detail.budget.text())
         EnvelopeLine(if (partial) "Потрачено к $day-му" else "Потрачено", detail.spent.text(AmountSign.Auto))
         detail.baseThroughDay?.let { EnvelopeLine(baseLabel, it.text(AmountSign.Auto)) }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))

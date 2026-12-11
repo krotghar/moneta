@@ -7,7 +7,6 @@ import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationId
 import app.moneta.feature.budget.state.ExpectedIncomeUi
 import app.moneta.feature.budget.state.ExpectedRowUi
-import app.moneta.feature.budget.state.ExpectedVerdict
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
@@ -26,9 +25,7 @@ private val transferRow = ExpectedRowUi(
     OperationId(Uuid.parse("00000000-0000-0000-0000-000000000103")), "Перевод", "Карта", "currency_exchange", payday, Money(1_000, AMD),
 )
 private val overdueRow = salaryRow.copy(overdue = true, date = LocalDate(2026, 11, 28))
-private val coveredUi = ExpectedIncomeUi(Money(850_000, AMD), listOf(salaryRow), Money(838_810, AMD), ExpectedVerdict.Covers)
-private val shortUi = ExpectedIncomeUi(Money(3_200, AMD), listOf(cashbackRow), Money(-7_990, AMD), ExpectedVerdict.Short(Money(-7_990, AMD)))
-private val plainUi = ExpectedIncomeUi(Money(3_200, AMD), listOf(cashbackRow), Money(73_200, AMD), null)
+private val plainUi = ExpectedIncomeUi(Money(3_200, AMD), listOf(cashbackRow))
 
 class ExpectedTextTest {
 
@@ -57,49 +54,12 @@ class ExpectedTextTest {
     }
 
     @Test
-    fun `WHEN the expected income covers the overspending EXPECT the verdict that it is covered`() {
-        // Prepare
-        val expected = "зарплата 30 ноя — перерасход покроется"
-
-        // Do
-        val actual = expectedSubline(coveredUi)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN the expected income does not cover the overspending EXPECT the verdict with what is missing`() {
-        // Prepare
-        val expected = "кэшбэк 30 ноя — не покроется, не хватит ${formatAmount(Money(7_990, AMD), AmountSign.None)}"
-
-        // Do
-        val actual = expectedSubline(shortUi)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN free money is not negative EXPECT only the lead without a verdict`() {
+    fun `WHEN income is expected EXPECT only the lead without a verdict on overspending`() {
         // Prepare
         val expected = "кэшбэк 30 ноя"
 
         // Do
         val actual = expectedSubline(plainUi)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN the expected income is short EXPECT the plate with what is left`() {
-        // Prepare
-        val expected = "Ожидаемого не хватит на перерасход: останется ${formatAmount(Money(-7_990, AMD), AmountSign.Auto)}. " +
-            "Уменьшите суммы в конвертах."
-
-        // Do
-        val actual = expectedShortAlert(Money(-7_990, AMD))
 
         // Check
         assertEquals(expected, actual)
