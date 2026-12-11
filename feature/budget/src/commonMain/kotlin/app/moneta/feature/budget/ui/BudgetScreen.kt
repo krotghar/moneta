@@ -19,7 +19,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -75,6 +77,7 @@ import app.moneta.core.model.money.sum
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.RecurringOperationId
 import kotlinx.datetime.LocalDate
+import app.moneta.feature.budget.state.AllocateBulk
 import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.AllocateUiState
 import app.moneta.feature.budget.state.AllocateViewModel
@@ -341,6 +344,16 @@ private fun AllocateDialog(
                 onPin = viewModel::pin,
                 onClose = close,
                 onNewCategory = onNewCategory,
+                onSetAll = viewModel::setAll,
+                onBulkDone = { plan ->
+                    snackbar.currentSnackbarData?.dismiss()
+                    val result = snackbar.showSnackbar(
+                        AllocateBulk.doneText(plan),
+                        actionLabel = if (plan.isEmpty) null else "Вернуть",
+                        duration = SnackbarDuration.Long,
+                    )
+                    result == SnackbarResult.ActionPerformed
+                },
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))

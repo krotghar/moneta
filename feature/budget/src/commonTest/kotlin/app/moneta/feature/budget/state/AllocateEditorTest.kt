@@ -13,9 +13,7 @@ import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
 private const val SEP = "\u2009\u2060"
-private val september = YearMonth(2026, 9)
 private val october = YearMonth(2026, 10)
-private val may = YearMonth(2026, 5)
 
 private val first = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000031"))
 private val second = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000032"))
@@ -27,9 +25,11 @@ private val secondRow = AllocateRow(second, "Second", greenVisual, Money(0, AMD)
 private val thirdRow = AllocateRow(third, "Third", greenVisual, Money(0, AMD), Money(0, AMD), null)
 private val rows = listOf(firstRow, secondRow, thirdRow)
 
-private val spentRow = firstRow.copy(lastMonthSpent = Money(1_420_000, AMD))
 private val bigSpentRow = firstRow.copy(lastMonthSpent = Money(3_750_000, AMD))
 private val overspentRow = firstRow.copy(available = Money(-630_000, AMD))
+private val allocatedBeforeRow = firstRow.copy(lastMonthAllocated = Money(5_000_000, AMD), lastMonthSpent = Money(3_750_000, AMD))
+private val heldRow = firstRow.copy(available = Money(13_000_000, AMD), held = Money(13_000_000, AMD))
+private val heldOverRow = firstRow.copy(available = Money(-410_000, AMD), held = Money(-410_000, AMD))
 
 class AllocateEditorTest {
 
@@ -106,12 +106,24 @@ class AllocateEditorTest {
     }
 
     @Test
-    fun `WHEN last month text asked EXPECT spent amount expression`() {
+    fun `WHEN last month text asked EXPECT allocated amount expression`() {
+        // Prepare
+        val expected = "50000"
+
+        // Do
+        val actual = AllocateEditor.lastMonthText(allocatedBeforeRow)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN last spent text asked EXPECT spent amount expression`() {
         // Prepare
         val expected = "37500"
 
         // Do
-        val actual = AllocateEditor.lastMonthText(bigSpentRow)
+        val actual = AllocateEditor.lastSpentText(bigSpentRow)
 
         // Check
         assertEquals(expected, actual)
@@ -310,48 +322,111 @@ class AllocateEditorTest {
     }
 
     @Test
-    fun `WHEN spent caption built EXPECT month in prepositional case and rounded amount`() {
+    fun `WHEN caption built for an envelope with money EXPECT what it holds`() {
         // Prepare
-        val expected = "в октябре потрачено 14 ⁠200 ֏"
+        val expected = "в конверте 130${SEP}000\u00A0֏"
 
         // Do
-        val actual = AllocateEditor.spentCaption(spentRow, october)
+        val actual = AllocateEditor.caption(heldRow)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN spent caption built without spending EXPECT no spending text`() {
+    fun `WHEN caption built for an envelope in the red EXPECT overspending`() {
         // Prepare
-        val expected = "в октябре трат не было"
+        val expected = "перерасход 4${SEP}100\u00A0֏"
 
         // Do
-        val actual = AllocateEditor.spentCaption(firstRow, october)
+        val actual = AllocateEditor.caption(heldOverRow)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN captions built for several months EXPECT prepositional month names`() {
+    fun `WHEN typed amount clears the minus EXPECT caption with what it holds then`() {
         // Prepare
-        val expected = listOf("в сентябре трат не было", "в октябре трат не было", "в мае трат не было")
+        val row = heldOverRow.copy(allocated = Money(500_000, AMD), held = Money(90_000, AMD), pending = true)
+        val expected = "в конверте 900\u00A0֏"
 
         // Do
-        val actual = listOf(september, october, may).map { AllocateEditor.spentCaption(firstRow, it) }
+        val actual = AllocateEditor.caption(row)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN last month chip built EXPECT amount without currency sign`() {
+    fun `WHEN plain envelope is in the red EXPECT caption drawn as over`() {
         // Prepare
-        val expected = "как в октябре · 37 ⁠500"
+        val expected = listOf(true, false)
 
         // Do
-        val actual = AllocateEditor.lastMonthChip(bigSpentRow, october)
+        val actual = listOf(heldOverRow, heldRow).map { AllocateEditor.captionIsOver(it) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN last month chip built EXPECT allocated amount without currency sign`() {
+        // Prepare
+        val expected = "как в октябре · 50${SEP}000"
+
+        // Do
+        val actual = AllocateEditor.lastMonthChip(allocatedBeforeRow, october)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN last spent chip built EXPECT spent amount in prepositional month`() {
+        // Prepare
+        val expected = "потрачено в октябре · 37${SEP}500"
+
+        // Do
+        val actual = AllocateEditor.lastSpentChip(allocatedBeforeRow, october)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spent equals allocated last month EXPECT no spent chip`() {
+        // Prepare
+        val row = allocatedBeforeRow.copy(lastMonthSpent = Money(5_000_000, AMD))
+
+        // Do
+        val actual = AllocateEditor.lastSpentChip(row, october)
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN screen opens with an envelope in the red EXPECT focus on it`() {
+        // Prepare
+        val expected = third
+
+        // Do
+        val actual = AllocateEditor.resolveFocus(listOf(firstRow, secondRow, heldOverRow.copy(categoryId = third)), null, 0)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN screen opens on a parent with zero own money EXPECT focus on its first subcategory`() {
+        // Prepare
+        val parent = firstRow.copy(role = EnvelopeRole.Pool)
+        val child = secondRow.copy(role = EnvelopeRole.Child)
+        val expected = second
+
+        // Do
+        val actual = AllocateEditor.resolveFocus(listOf(parent, child), null, 0)
 
         // Check
         assertEquals(expected, actual)
@@ -474,7 +549,7 @@ class AllocateEditorTest {
         val expected = "всего 14${SEP}000\u00A0֏ · покрыл Интернет 1${SEP}500\u00A0֏"
 
         // Do
-        val actual = AllocateEditor.spentCaption(row, october)
+        val actual = AllocateEditor.caption(row)
 
         // Check
         assertEquals(expected, actual)
@@ -487,7 +562,7 @@ class AllocateEditorTest {
         val expected = "всего 14${SEP}000\u00A0֏ · покрыл перерасход 1${SEP}500\u00A0֏"
 
         // Do
-        val actual = AllocateEditor.spentCaption(row, october)
+        val actual = AllocateEditor.caption(row)
 
         // Check
         assertEquals(expected, actual)
@@ -500,7 +575,7 @@ class AllocateEditorTest {
         val expected = "всего 14${SEP}000\u00A0֏"
 
         // Do
-        val actual = AllocateEditor.spentCaption(row, october)
+        val actual = AllocateEditor.caption(row)
 
         // Check
         assertEquals(expected, actual)
@@ -513,7 +588,7 @@ class AllocateEditorTest {
         val expected = "перерасход напрямую · 1${SEP}500\u00A0֏"
 
         // Do
-        val actual = AllocateEditor.spentCaption(row, october)
+        val actual = AllocateEditor.caption(row)
 
         // Check
         assertEquals(expected, actual)
@@ -526,7 +601,7 @@ class AllocateEditorTest {
         val expected = "не покрыто 1${SEP}000\u00A0֏"
 
         // Do
-        val actual = AllocateEditor.spentCaption(row, october)
+        val actual = AllocateEditor.caption(row)
 
         // Check
         assertEquals(expected, actual)
@@ -539,7 +614,7 @@ class AllocateEditorTest {
         val expected = "покрыто родителем 1${SEP}500\u00A0֏"
 
         // Do
-        val actual = AllocateEditor.spentCaption(row, october)
+        val actual = AllocateEditor.caption(row)
 
         // Check
         assertEquals(expected, actual)

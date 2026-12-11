@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
@@ -34,6 +36,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,7 +72,9 @@ import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
+import app.moneta.feature.budget.state.AllocateBulk
 import app.moneta.feature.budget.state.AllocateDone
+import app.moneta.feature.budget.state.AllocatePlan
 import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.core.designsystem.component.TreeLine
 import app.moneta.feature.budget.state.AllocateGroupHeader
@@ -99,6 +105,9 @@ internal fun AllocateScreen(
     onNewCategory: () -> Unit = {},
     initialKeypadShown: Boolean = true,
     onKeypadShown: (Boolean) -> Unit = {},
+    onSetAll: (Map<CategoryId, Money>) -> Unit = {},
+    /** Tells what a quick action did; true when the person asked to put it back. */
+    onBulkDone: suspend (AllocatePlan) -> Boolean = { false },
 ) {
     val rows = state.rows
     val digits = CurrencyMinorUnits.of(state.mainCurrency)
@@ -141,6 +150,40 @@ internal fun AllocateScreen(
         fresh = false
         val id = focused ?: return
         AllocateEditor.valueToSave(newText, digits)?.let { onSetAllocated(id, it) }
+    }
+
+    val scope = rememberCoroutineScope()
+    fun setAll(values: Map<CategoryId, Money>) {
+        if (values.isEmpty()) return
+        onSetAll(values)
+        // The focused field holds its own text: a quick action must not be overwritten by the next key.
+        values[focused]?.let {
+            text = AllocateEditor.seed(it, digits)
+            fresh = true
+        }
+    }
+    fun runBulk(plan: AllocatePlan) {
+        setAll(plan.after)
+        scope.launch { if (onBulkDone(plan)) setAll(plan.before) }
+    }
+    val monthName = RuDates.prepositional(state.previousMonth)
+    val lastMonthPlan = AllocateBulk.lastMonth(rows, state.mainCurrency)
+    val bulk = @Composable {
+        val lastMonthLabel = AllocateBulk.lastMonthChip(lastMonthPlan, monthName)
+        val coverLabel = AllocateBulk.coverChip(rows, state.mainCurrency)
+        if (lastMonthLabel != null || coverLabel != null) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.space4, vertical = Spacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
+            ) {
+                if (lastMonthLabel != null) {
+                    MtFilterChip(lastMonthLabel, selected = false, onClick = { runBulk(lastMonthPlan) }, leadingIcon = "history")
+                }
+                if (coverLabel != null) {
+                    MtFilterChip(coverLabel, selected = false, onClick = { runBulk(AllocateBulk.coverAll(state.rows, state.free)) })
+                }
+            }
+        }
     }
 
     val listState = rememberLazyListState()
@@ -191,6 +234,7 @@ internal fun AllocateScreen(
                             },
                             onOpen = { breakdownKey = entry.categoryId.value.toString() },
                             onLastMonth = { commit(AllocateEditor.lastMonthText(entry)) },
+                            onLastSpent = { commit(AllocateEditor.lastSpentText(entry)) },
                             onCover = { AllocateEditor.coverAmount(entry)?.let { commit(AllocateEditor.coverText(text, it)) } },
                         )
                     }
@@ -218,6 +262,7 @@ internal fun AllocateScreen(
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 AllocateHeader(state.month, onClose)
                 AllocateFreeCard(state.free)
+                bulk()
                 list(Modifier.weight(1f))
             }
             if (keypadShown) Box(
@@ -234,6 +279,7 @@ internal fun AllocateScreen(
         Column(Modifier.fillMaxSize()) {
             AllocateHeader(state.month, onClose)
             AllocateFreeCard(state.free)
+            bulk()
             list(Modifier.weight(1f))
             if (keypadShown) Box(
                 Modifier
@@ -304,15 +350,11 @@ private fun AllocateFreeCard(free: Money) {
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             val labelStyle = MonetaTheme.typography.labelMedium
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-                Text(
-                    if (free.amountMinor < 0) "Распределено больше, чем есть" else "Свободно для распределения",
-                    style = labelStyle,
-                    color = content,
-                    modifier = Modifier.weight(1f),
-                )
-                if (free.amountMinor >= 0) Text("осталось раздать", style = labelStyle, color = content)
-            }
+            Text(
+                if (free.amountMinor < 0) "Распределено больше, чем есть" else "Свободно для распределения",
+                style = labelStyle,
+                color = content,
+            )
             Text(
                 withCurrencyGlyphs(formatAmount(free, AmountSign.Auto)),
                 style = MonetaTheme.amountTypography.large.copy(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
@@ -375,6 +417,7 @@ private fun AllocateRowItem(
     onFocus: () -> Unit,
     onOpen: () -> Unit,
     onLastMonth: () -> Unit,
+    onLastSpent: () -> Unit,
     onCover: () -> Unit,
 ) {
     val colors = MonetaTheme.colors
@@ -434,9 +477,9 @@ private fun AllocateRowItem(
                     MtIcon("chevron_right", size = 18.dp, tint = colors.onSurfaceVariant)
                 }
                 Text(
-                    withCurrencyGlyphs(AllocateEditor.spentCaption(row, previousMonth)),
+                    withCurrencyGlyphs(AllocateEditor.caption(row)),
                     style = MonetaTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = if ((row.role == EnvelopeRole.Child || row.role == EnvelopeRole.Pool) && row.overspending != null) MonetaTheme.extendedColors.budgetOver else colors.onSurfaceVariant,
+                    color = if (AllocateEditor.captionIsOver(row)) MonetaTheme.extendedColors.budgetOver else colors.onSurfaceVariant,
                     softWrap = false,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -446,14 +489,16 @@ private fun AllocateRowItem(
         }
         if (focused) {
             val lastMonth = AllocateEditor.lastMonthChip(row, previousMonth)
+            val lastSpent = AllocateEditor.lastSpentChip(row, previousMonth)
             val cover = AllocateEditor.coverChip(row)
-            if (lastMonth != null || cover != null) {
+            if (lastMonth != null || lastSpent != null || cover != null) {
                 FlowRow(
                     Modifier.padding(start = 32.dp + ROW_GAP, top = Spacing.space2),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (lastMonth != null) MtFilterChip(lastMonth, selected = false, onClick = onLastMonth, compact = true, leadingIcon = "history")
+                    if (lastSpent != null) MtFilterChip(lastSpent, selected = false, onClick = onLastSpent, compact = true)
                     if (cover != null) MtFilterChip(cover, selected = false, onClick = onCover, compact = true)
                 }
             }

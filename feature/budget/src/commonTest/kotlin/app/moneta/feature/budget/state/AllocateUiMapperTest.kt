@@ -201,6 +201,22 @@ class AllocateUiMapperTest {
     }
 
     @Test
+    fun `WHEN previous month had an allocation EXPECT row carries it`() {
+        // Prepare
+        val octoberAllocated = BudgetSnapshot.Ready(
+            activeOctober.copy(envelopes = listOf(Envelope(rent, zero, rentAllocated, zero, rentAllocated, zero), Envelope(food, zero, zero, foodActivity, zero, zero))),
+        )
+        val expected = listOf(Money(3_000_000, AMD), null)
+
+        // Do
+        val actual = (AllocateUiMapper.allocate(current, octoberAllocated, categoryList, emptyMap()) as AllocateUiState.Ready)
+            .rows.filter { it.categoryId == rent || it.categoryId == food }.sortedBy { it.categoryId != rent }.map { it.lastMonthAllocated }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN previous month has no spending EXPECT spent is null`() {
         // Prepare
         val expected: Money? = null
@@ -236,7 +252,7 @@ class AllocateUiMapperTest {
             free = Money(5_000_000, AMD),
             items = readyNovember.items.map {
                 when (it) {
-                    rentRow -> rentRow.copy(allocated = Money(5_000_000, AMD), pending = true)
+                    rentRow -> rentRow.copy(allocated = Money(5_000_000, AMD), held = Money(5_000_000, AMD), pending = true)
                     homePoolRow -> homePoolRow.copy(groupTotal = Money(5_000_000, AMD))
                     else -> it
                 }
