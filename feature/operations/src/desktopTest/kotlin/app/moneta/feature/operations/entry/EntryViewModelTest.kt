@@ -2558,6 +2558,78 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `WHEN an old transfer without goal edited EXPECT it stays outside goals`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput)
+        goals.create(deposit, tripGoal)
+        val id = operations.create(OperationInput(today, OperationDetails.Transfer(card, 500_000, deposit, 500_000, null), null, emptySet()))
+        val viewModel = EntryViewModel(
+            EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = goals.goalOf(id)
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN a transfer linked to a closed goal edited EXPECT the link kept`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput)
+        val trip = goals.create(deposit, tripGoal)
+        val id = operations.create(OperationInput(today, OperationDetails.Transfer(card, 500_000, deposit, 500_000, null), null, emptySet()))
+        goals.link(id, today, trip)
+        goals.setClosed(trip, true)
+        val viewModel = EntryViewModel(
+            EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = trip
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = goals.goalOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account with goals is in the budget EXPECT no goal row`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput)
+        goals.create(deposit, tripGoal)
+        accounts.update(deposit, depositInput.copy(inBudget = true))
+        val viewModel = EntryViewModel(
+            EntryTarget.NewOfKind(EntryKind.Transfer, card), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+
+        // Do
+        viewModel.selectToAccount(deposit)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).goalRow
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
     fun `WHEN a linked transfer edited to unassigned EXPECT the link dropped`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)

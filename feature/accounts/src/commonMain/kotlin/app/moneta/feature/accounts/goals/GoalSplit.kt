@@ -40,6 +40,21 @@ internal object GoalSplit {
         return if (name == null) "Не разложено только $money" else "В «$name» только $money"
     }
 
+    /** «Убрать из целей»: the typed amounts leave their goals for the unassigned money. */
+    fun takeBackMoves(typed: Map<SavingsGoalId, Long>): Map<SavingsGoalId, Long> =
+        typed.filterValues { it != 0L }.mapValues { (_, amount) -> -amount }
+
+    /** What is still laid out above the balance after taking the typed amounts back; 0 when nothing is. */
+    fun overMinor(goals: AccountGoals, typed: Map<SavingsGoalId, Long>): Long =
+        (-goals.unassignedMinor - typed.values.sum()).coerceAtLeast(0)
+
+    /** Why the amounts cannot be taken back; null when they can. A goal gives no more than it holds. */
+    fun takeBackError(goals: AccountGoals, typed: Map<SavingsGoalId, Long>, currency: CurrencyCode): String? {
+        if (typed.values.any { it < 0 }) return "Сумма — больше нуля"
+        val short = goals.goals.firstOrNull { state -> (typed[state.goal.id] ?: 0L) > state.savedMinor.coerceAtLeast(0) } ?: return null
+        return "В «${short.goal.name}» только ${formatAmount(Money(short.savedMinor.coerceAtLeast(0), currency), AmountSign.Auto)}"
+    }
+
     private fun destinations(source: SavingsGoalId?, typed: Map<SavingsGoalId?, Long>): Map<SavingsGoalId?, Long> =
         typed.filter { (id, amount) -> amount != 0L && id != source && (source != null || id != null) }
 }

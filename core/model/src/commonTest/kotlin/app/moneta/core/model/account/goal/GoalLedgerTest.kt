@@ -149,4 +149,19 @@ class GoalLedgerTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN withdrawal with an earlier date written after the goal was filled EXPECT it takes from the goal`() {
+        // Prepare
+        val laterMeta = meta.copy(createdAt = Instant.fromEpochMilliseconds(5_000))
+        val filledToday = handIn.copy(date = today)
+        val backdated = linkedWithdrawal.copy(date = LocalDate(2026, 11, 5), meta = laterMeta)
+        val expected = 0L
+
+        // Do
+        val actual = GoalLedger.savedOf(listOf(filledToday, backdated), savings, mapOf(withdrawalId to bigWithdrawal))
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

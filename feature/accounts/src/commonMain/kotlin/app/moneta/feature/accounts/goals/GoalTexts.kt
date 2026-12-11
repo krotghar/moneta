@@ -41,7 +41,7 @@ internal data class GoalRowUi(
 internal data class GoalsBlockUi(
     val open: List<GoalRowUi>,
     val closed: List<GoalRowUi>,
-    /** «Не разложено · 80 000 ֏»; negative when more is laid out than the account holds. */
+    /** «Не разложено · 80 000 ֏»; «Разложено больше, чем на счёте, на N» when more is laid out than the account holds. */
     val unassigned: String,
     val unassignedNegative: Boolean,
     val canSplit: Boolean,
@@ -55,7 +55,11 @@ internal object GoalTexts {
     fun block(goals: AccountGoals, currency: CurrencyCode, today: LocalDate): GoalsBlockUi = GoalsBlockUi(
         open = goals.open.map { row(it, currency, today) },
         closed = goals.closed.map { row(it, currency, today) },
-        unassigned = "Не разложено · ${formatAmount(Money(goals.unassignedMinor, currency), AmountSign.Auto)}",
+        unassigned = if (goals.unassignedMinor < 0) {
+            "Разложено больше, чем на счёте, на ${formatAmount(Money(-goals.unassignedMinor, currency), AmountSign.None)}"
+        } else {
+            "Не разложено · ${formatAmount(Money(goals.unassignedMinor, currency), AmountSign.Auto)}"
+        },
         unassignedNegative = goals.unassignedMinor < 0,
         canSplit = goals.open.isNotEmpty() && goals.unassignedMinor > 0,
     )
@@ -114,8 +118,8 @@ internal object GoalTexts {
         currency: CurrencyCode,
     ): List<GoalHistoryRowUi> {
         var saved = 0L
-        val rows = mutableListOf<GoalHistoryRowUi>()
-        moves.filter { it.goalId == state.goal.id }.sortedWith(compareBy({ it.date }, { it.meta.createdAt })).forEach { move ->
+        val rows = mutableListOf<Pair<GoalMove, GoalHistoryRowUi>>()
+        moves.filter { it.goalId == state.goal.id }.sortedWith(compareBy({ it.meta.createdAt }, { it.date })).forEach { move ->
             val own = move.amountMinor
             val operation = move.operationId?.let { operations[it] }
             val (title, amount) = when {
@@ -127,9 +131,10 @@ internal object GoalTexts {
                 }
             }
             saved += amount
-            rows += GoalHistoryRowUi(RuDates.dayMonth(move.date), title, formatAmount(Money(amount, currency), AmountSign.Explicit))
+            rows += move to GoalHistoryRowUi(RuDates.dayMonth(move.date), title, formatAmount(Money(amount, currency), AmountSign.Explicit))
         }
-        return rows.asReversed()
+        return rows.sortedWith(compareByDescending<Pair<GoalMove, GoalHistoryRowUi>> { it.first.date }.thenByDescending { it.first.meta.createdAt })
+            .map { it.second }
     }
 
     private fun kindText(details: OperationDetails): String = when (details) {

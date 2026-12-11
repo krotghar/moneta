@@ -32,9 +32,10 @@ data class AccountGoals(
 object GoalLedger {
 
     /**
-     * What each goal of [accountId] holds: its moves in date order. A move linked to an operation takes the
-     * operation's effect on the account; a withdrawal takes no more than the goal holds — the rest comes from the
-     * unassigned money (decision 8.7). A deleted operation or one moved to another account counts nothing.
+     * What each goal of [accountId] holds: its moves in the order they were written, so a withdrawal entered with an
+     * earlier date takes from what the goal held when it was entered, as the entry form showed. A move linked to an
+     * operation takes the operation's effect on the account; a withdrawal takes no more than the goal holds — the rest
+     * comes from the unassigned money (decision 8.7). A deleted operation or one moved to another account counts nothing.
      */
     fun of(
         accountId: AccountId,
@@ -67,7 +68,7 @@ object GoalLedger {
 
     fun savedOf(moves: List<GoalMove>, accountId: AccountId, operations: Map<OperationId, Operation>): Long {
         var saved = 0L
-        for (move in moves.sortedWith(compareBy({ it.date }, { it.meta.createdAt }))) {
+        for (move in moves.sortedWith(compareBy({ it.meta.createdAt }, { it.date }))) {
             val own = move.amountMinor
             saved += if (own != null) {
                 own

@@ -51,12 +51,12 @@ internal object GoalChoice {
 
     /**
      * The goal the operation goes to: the user's pick on this account; else the goal it was linked to, if that goal is
-     * on this account; else the only open goal; else «Не разложено».
+     * on this account; else, for a new operation ([defaultToSingle]), the only open goal; else «Не разложено».
      */
-    fun resolve(side: GoalSide, pick: GoalPick?, linked: SavingsGoalId?, goals: AccountGoals): SavingsGoalId? {
+    fun resolve(side: GoalSide, pick: GoalPick?, linked: SavingsGoalId?, goals: AccountGoals, defaultToSingle: Boolean = true): SavingsGoalId? {
         if (pick != null && pick.accountId == side.accountId) return pick.goalId
         if (linked != null && goals.goals.any { it.goal.id == linked }) return linked
-        return goals.open.singleOrNull()?.goal?.id
+        return if (defaultToSingle) goals.open.singleOrNull()?.goal?.id else null
     }
 
     /** [effectMinor] — how the typed operation changes the account: minus for a withdrawal. */

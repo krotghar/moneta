@@ -16,11 +16,9 @@ import kotlinx.serialization.json.jsonPrimitive
  * Список записей, в котором записи неизвестного клиенту [EntityType] пропускаются: новый сервер с новым типом
  * не должен ронять разбор pull у старого клиента. Остальные ошибки разбора не скрываются.
  */
-object SkippingUnknownTypesSerializer : KnownTypesSerializer(EntityType.entries.map { it.name }.toSet())
-
-/** Пропускает записи с типом не из [known]; отдельно от объекта — чтобы тест разобрал ответ набором типов старого клиента. */
-open class KnownTypesSerializer(private val known: Set<String>) : KSerializer<List<SyncRecord>> {
+object SkippingUnknownTypesSerializer : KSerializer<List<SyncRecord>> {
     private val delegate = ListSerializer(SyncRecord.serializer())
+    private val known = EntityType.entries.map { it.name }.toSet()
 
     override val descriptor: SerialDescriptor = delegate.descriptor
 

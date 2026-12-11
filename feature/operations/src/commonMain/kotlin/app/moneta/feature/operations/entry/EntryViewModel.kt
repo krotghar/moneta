@@ -136,8 +136,11 @@ internal class EntryViewModel(
     private val goals: SavingsGoalRepository? = null,
 ) : ViewModel() {
 
-    /** The goal the operation goes to on [side]; [selected] null — «Не разложено». */
-    private data class GoalView(val side: GoalSide, val selected: SavingsGoalId?, val row: GoalRowUi)
+    /**
+     * The goal the operation goes to on [side]; [selected] null — «Не разложено». [write] — the link is saved: always
+     * for a new operation, for an edited one only after a pick on this side, so opening and saving it changes nothing.
+     */
+    private data class GoalView(val side: GoalSide, val selected: SavingsGoalId?, val row: GoalRowUi, val write: Boolean)
 
     private sealed interface Load {
         data object Loading : Load
@@ -253,8 +256,11 @@ internal class EntryViewModel(
     } else {
         combine(goals.observeGoals(), goals.observeMoves(), data.filterNotNull()) { goalList, moves, loaded ->
             val byId = loaded.operations.associateBy { it.id }
-            goalList.map { it.accountId }.distinct().associateWith { id ->
-                GoalLedger.of(id, loaded.balances[id]?.amountMinor ?: 0L, goalList, moves, byId, today(), needStepMinor = 1L)
+            // Goals belong to accounts outside the budget; the edited operation's own move is left out of what it shows.
+            val offBudget = loaded.accounts.filter { !it.inBudget }.map { it.id }.toSet()
+            val others = moves.filter { editId == null || it.operationId != editId }
+            goalList.map { it.accountId }.distinct().filter { it in offBudget }.associateWith { id ->
+                GoalLedger.of(id, loaded.balances[id]?.amountMinor ?: 0L, goalList, others, byId, today(), needStepMinor = 1L)
             }
         }.catch { emit(emptyMap()) }
     }
@@ -265,10 +271,11 @@ internal class EntryViewModel(
         val side = GoalChoice.side(current.kind, current.accountId, current.toAccountId, byAccount) ?: return@combine null
         val accountGoalsNow = byAccount.getValue(side.accountId)
         val currency = loaded.accounts.firstOrNull { it.id == side.accountId }?.currency ?: return@combine null
-        val selected = GoalChoice.resolve(side, pick, linked, accountGoalsNow)
+        val picked = pick?.takeIf { it.accountId == side.accountId }
+        val selected = GoalChoice.resolve(side, picked, linked, accountGoalsNow, defaultToSingle = editId == null)
         val input = (current.toInput(loaded.accounts, editId != null) as? EntryResult.Valid)?.input
         val effect = input?.let { GoalLedger.effectOn(it.details, side.accountId) } ?: 0L
-        GoalView(side, selected, GoalChoice.row(side, selected, accountGoalsNow, currency, effect))
+        GoalView(side, selected, GoalChoice.row(side, selected, accountGoalsNow, currency, effect), write = editId == null || picked != null)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val state: StateFlow<EntryUiState> = combine(
@@ -581,7 +588,7 @@ internal class EntryViewModel(
                         SaveWay.Reschedule -> recurring.update(requireNotNull(post).recurringId, OneTimePlan.input(input)).let { null }
                         SaveWay.FuturePostRefused -> null
                     }
-                    if (saved != null) linkGoal(saved, input.date, goal?.selected)
+                    if (saved != null && goal != null && goal.write) linkGoal(saved, input.date, goal.selected)
                 }
             }
         }

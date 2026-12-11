@@ -58,6 +58,8 @@ internal sealed interface GoalsSheet {
     data class Form(val id: SavingsGoalId?) : GoalsSheet
     /** [source] null — «Разложить» the unassigned money; a goal — «Переложить» out of it. */
     data class Split(val source: SavingsGoalId?) : GoalsSheet
+    /** «Убрать из целей»: more is laid out than the account holds. */
+    data object TakeBack : GoalsSheet
 }
 
 private val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
@@ -88,6 +90,9 @@ internal fun GoalsBlock(ui: AccountGoalsUi, onOpen: (GoalsSheet) -> Unit) {
                 )
                 if (block.canSplit) {
                     MtButton("Разложить", { onOpen(GoalsSheet.Split(null)) }, variant = ButtonVariant.Text)
+                }
+                if (block.unassignedNegative) {
+                    MtButton("Убрать из целей", { onOpen(GoalsSheet.TakeBack) }, variant = ButtonVariant.Text)
                 }
             }
         }
@@ -148,6 +153,7 @@ internal fun GoalsSheetHost(
                 is GoalsSheet.Goal -> GoalContent(ui, sheet.id, onOpen, onDismiss, actions)
                 is GoalsSheet.Form -> FormContent(ui, sheet.id, onDismiss, actions)
                 is GoalsSheet.Split -> SplitContent(ui, sheet.source, onDismiss, actions)
+                GoalsSheet.TakeBack -> TakeBackContent(ui, onDismiss, actions)
             }
         }
     }
@@ -183,7 +189,7 @@ private fun GoalContent(ui: AccountGoalsUi, id: SavingsGoalId, onOpen: (GoalsShe
     }
     when {
         closed -> MtButton("Открыть снова", { actions.setClosed(id, false); onDismiss() }, variant = ButtonVariant.Text)
-        state.savedMinor == 0L && hasMoves -> MtButton("Цель достигнута — закрыть", { actions.setClosed(id, true); onDismiss() }, variant = ButtonVariant.Text)
+        state.savedMinor <= 0L && hasMoves -> MtButton(if (state.savedMinor == 0L) "Цель достигнута — закрыть" else "Закрыть цель", { actions.setClosed(id, true); onDismiss() }, variant = ButtonVariant.Text)
         !hasMoves -> MtButton("Удалить цель", { actions.delete(id); onDismiss() }, variant = ButtonVariant.Text, contentColor = colors.error)
     }
     Text("Движения", style = MonetaTheme.typography.titleSmall, color = colors.onSurface, modifier = Modifier.padding(top = Spacing.space2))
@@ -284,7 +290,7 @@ private fun SplitContent(ui: AccountGoalsUi, source: SavingsGoalId?, onDismiss: 
                 }
                 val rest = left + (typed[key] ?: 0L)
                 if (rest > 0) {
-                    MtButton("Всё сюда", { texts.clear(); texts[key] = Money(rest, currency).toDecimalString().replace('.', ',').removeSuffix(",00") }, variant = ButtonVariant.Text)
+                    MtButton("Всё сюда", { texts[key] = decimalText(rest, currency) }, variant = ButtonVariant.Text)
                 }
             }
             TextInputField(
@@ -305,5 +311,59 @@ private fun SplitContent(ui: AccountGoalsUi, source: SavingsGoalId?, onDismiss: 
         enabled = error == null && moves.isNotEmpty(),
     )
 }
+
+@Composable
+private fun TakeBackContent(ui: AccountGoalsUi, onDismiss: () -> Unit, actions: GoalsActions) {
+    val colors = MonetaTheme.colors
+    val currency = ui.account.currency
+    val goals = ui.goals
+    val texts = remember { mutableStateMapOf<SavingsGoalId, String>() }
+    val typed: Map<SavingsGoalId, Long> = texts.mapNotNull { (key, text) -> GoalForm.parseMinor(text, currency)?.let { key to it } }.toMap()
+    val over = GoalSplit.overMinor(goals, typed)
+    val error = GoalSplit.takeBackError(goals, typed, currency)
+    val moves = GoalSplit.takeBackMoves(typed)
+    Text("Убрать из целей", style = MonetaTheme.typography.titleLarge, color = colors.onSurface)
+    Text("Разложено больше, чем на счёте, на", style = MonetaTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+    Text(
+        withCurrencyGlyphs(formatAmount(Money(over, currency), AmountSign.None)),
+        style = MonetaTheme.amountTypography.large,
+        color = if (over > 0) colors.error else colors.onSurface,
+    )
+    goals.open.filter { it.savedMinor > 0 }.forEach { state ->
+        val key = state.goal.id
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.space1)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(state.goal.name, style = MonetaTheme.typography.titleMedium, color = colors.onSurface)
+                    Text(
+                        "в цели ${plainAmount(state.savedMinor, currency)}",
+                        style = MonetaTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                val take = minOf(state.savedMinor, over + (typed[key] ?: 0L))
+                if (take > 0) MtButton("Убрать отсюда", { texts[key] = decimalText(take, currency) }, variant = ButtonVariant.Text)
+            }
+            TextInputField(
+                "remove",
+                texts[key].orEmpty(),
+                { texts[key] = it },
+                placeholder = "0",
+                visualTransformation = GroupedAmountTransformation,
+                keyboardOptions = decimal,
+            )
+        }
+    }
+    error?.let { Text(withCurrencyGlyphs(it), style = MonetaTheme.typography.bodySmall, color = colors.error) }
+    MtButton(
+        "Готово",
+        { actions.move(moves); onDismiss() },
+        modifier = Modifier.fillMaxWidth(),
+        enabled = error == null && moves.isNotEmpty(),
+    )
+}
+
+private fun decimalText(minor: Long, currency: CurrencyCode): String =
+    Money(minor, currency).toDecimalString().replace('.', ',').removeSuffix(",00")
 
 private const val EMPTY_HINT = "Разделите деньги счёта на несколько целей: отпуск, ремонт, подушка. Остальное — «не разложено»."

@@ -213,4 +213,44 @@ class GoalsLogicTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN more laid out than the account holds EXPECT the over line`() {
+        // Prepare
+        val over = GoalLedger.of(savings, 180_000_000, listOf(trip, repair), listOf(tripIn, repairIn), emptyMap(), today, 100_000)
+        val expected = "Разложено больше, чем на счёте, на ${formatAmount(Money(12_000_000, AMD), AmountSign.None)}"
+
+        // Do
+        val actual = GoalTexts.block(over, AMD, today).unassigned
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money taken back from a goal EXPECT a minus move and the rest still over`() {
+        // Prepare
+        val over = GoalLedger.of(savings, 180_000_000, listOf(trip, repair), listOf(tripIn, repairIn), emptyMap(), today, 100_000)
+        val typed = mapOf(tripId to 5_000_000L)
+        val expected = Triple(mapOf(tripId to -5_000_000L), 7_000_000L, null)
+
+        // Do
+        val actual = Triple(GoalSplit.takeBackMoves(typed), GoalSplit.overMinor(over, typed), GoalSplit.takeBackError(over, typed, AMD))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN more taken back than a goal holds EXPECT error with its name`() {
+        // Prepare
+        val typed = mapOf(tripId to 100_000_000L)
+        val expected = "В «Отпуск» только ${formatAmount(Money(90_000_000, AMD), AmountSign.Auto)}"
+
+        // Do
+        val actual = GoalSplit.takeBackError(twoGoals, typed, AMD)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
