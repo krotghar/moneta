@@ -17,21 +17,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.analytics.report.CategoryDetail
 import app.moneta.core.analytics.report.CategoryTrend
-import app.moneta.core.analytics.report.ComparisonBase
 import app.moneta.core.analytics.report.TrendDirection
-import app.moneta.core.analytics.report.category
 import app.moneta.core.designsystem.chart.BarChart
 import app.moneta.core.designsystem.chart.BarGroup
 import app.moneta.core.designsystem.component.CategoryAvatar
-import app.moneta.core.designsystem.component.MtExtendedFab
 import app.moneta.core.designsystem.component.ShareBarRow
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.icon.MtIcon
@@ -41,27 +42,28 @@ import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.navigation.AnalyticsCategoryRoute
-import app.moneta.core.navigation.AnalyticsOpsRoute
 import app.moneta.core.navigation.AnalyticsWhyRoute
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
-import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.ReportState
 import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.label
 import kotlin.uuid.Uuid
 
-/** One top-level category: twelve months with the average, the trend, the subcategories of the period. */
+/**
+ * One top-level category: twelve months with the average, the trend, the subcategories of the period and its
+ * operations; a tap on a subcategory narrows the operations to it.
+ */
 @Composable
 internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
     val id = CategoryId(Uuid.parse(route.categoryId))
     val routeTag = route.tagId?.let { TagId(Uuid.parse(it)) }
-    val viewModel = reportViewModel("category-${route.categoryId}-${route.tagId}", routeTag) { book, period, tag ->
-        book.category(id, period, ComparisonBase.AVERAGE_3, tag)
+    val viewModel = reportViewModel("category-${route.categoryId}-${route.tagId}", CategoryParams(tagId = routeTag)) { book, period, params ->
+        categoryReport(book, id, period, params)
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val tagId by viewModel.params.collectAsStateWithLifecycle()
-    val tagArg = tagId?.value?.toString()
+    val params by viewModel.params.collectAsStateWithLifecycle()
+    val tagId = params.tagId
     val ready = state as? ReportState.Ready
     val refs = ready?.data?.refs
     val title = refs?.categoryName(id) ?: ""
@@ -73,6 +75,10 @@ internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
         if (lastMonth != null && lastMonth != pickedFor) picked = null
     }
     val selected = picked?.takeIf { pickedFor == lastMonth }
+    val period = ready?.data?.period
+    LaunchedEffect(period) {
+        if (period != null) viewModel.updateParams { it.forPeriod(period) }
+    }
     ReportScaffold(
         title = title,
         state = state,
@@ -88,31 +94,24 @@ internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
             { data ->
                 RemovableChip(
                     "#${data.refs.tagName(tag).orEmpty()}",
-                    onRemove = { viewModel.updateParams { null } },
+                    onRemove = { viewModel.updateParams { it.copy(tagId = null) } },
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                 )
             }
         },
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = FabListPadding),
-        fab = { data ->
-            MtExtendedFab(
-                "Операции · ${data.report.operationCount}",
-                onClick = { nav.open(AnalyticsOpsRoute(categoryId = route.categoryId, tagId = tagArg)) },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                icon = "receipt_long",
-            )
-        },
+        contentPadding = PaddingValues(top = 0.dp, bottom = 16.dp),
     ) { data ->
-        val detail = data.report
+        val detail = data.report.detail
         val index = (selected ?: detail.months.lastIndex).coerceIn(0, detail.months.lastIndex)
-        item("selected") { SelectedMonth(data, index) }
+        val periodName = (data.period as? AnalyticsPeriod.Month)?.let { RuMonths.lowerNominative(it.month) } ?: data.period.label()
+        item("selected") { SelectedMonth(detail, data.period, index, Modifier.padding(horizontal = 16.dp)) }
         item("chart") {
             BarChart(
                 groups = detail.months.map { BarGroup(RuMonths.short(it.month), listOf(it.amount.whole()), it.isPartial) },
                 colors = listOf(MonetaTheme.extendedColors.chartExpense),
                 contentDescription = "${data.refs.categoryName(id)} по месяцам, " +
                     "${RuMonths.range(detail.months.first().month, detail.months.last().month)}",
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
                 selectedIndex = index,
                 onSelect = {
                     pickedFor = lastMonth
@@ -122,60 +121,65 @@ internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
                 groupDescription = { i -> "${RuMonths.nominative(detail.months[i].month)} ${detail.months[i].month.year}: ${detail.months[i].amount.text()}" },
             )
         }
-        item("legend") { CategoryLegend(detail) }
+        item("legend") { CategoryLegend(detail, Modifier.padding(horizontal = 16.dp)) }
         detail.trend?.takeIf { it.direction != TrendDirection.NONE }?.let { trend ->
             item("trend") {
-                TrendPlate(trend) { nav.open(AnalyticsWhyRoute(route.categoryId)) }
+                TrendPlate(trend, Modifier.padding(horizontal = 16.dp)) { nav.open(AnalyticsWhyRoute(route.categoryId)) }
             }
         }
         val subs = detail.subcategories.filterNot { it.isParentItself && it.operationCount == 0 }
         if (subs.any { !it.isParentItself }) {
             item("subs-head") {
-                val periodName = (data.period as? AnalyticsPeriod.Month)?.let { RuMonths.lowerNominative(it.month) } ?: data.period.label()
                 ReportSectionHeader(
                     "Подкатегории · $periodName",
+                    modifier = Modifier.padding(horizontal = 16.dp),
                     trailing = if (detail.subcategories.any { it.delta != null }) "к среднему" else null,
                 )
             }
+            val pick = data.report.pick
             val max = subs.maxOf { it.amount.amountMinor }.takeIf { it > 0 }?.toFloat() ?: 1f
             subs.forEach { sub ->
                 item("sub-${sub.categoryId.value}-${sub.isParentItself}") {
                     val name = if (sub.isParentItself) "Без подкатегории" else data.refs.categoryName(sub.categoryId)
+                    val picked = pick == sub.categoryId
                     ShareBarRow(
                         name = name,
                         amount = sub.amount.text(),
                         fraction = (sub.amount.amountMinor / max).coerceIn(0f, 1f),
-                        modifier = Modifier.padding(vertical = 6.dp),
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .clip(MtShapes.md)
+                            .background(if (picked) MonetaTheme.colors.secondaryContainer else Color.Transparent)
+                            .clickable(role = Role.Button) { viewModel.updateParams { it.toggle(sub.categoryId, data.period) } }
+                            .alpha(if (pick != null && !picked) DIMMED_ALPHA else 1f)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .semantics { this.selected = picked },
                         share = operationsCount(sub.operationCount),
                         delta = sub.delta?.toDeltaValue(),
                         amountWidth = 96.dp,
-                        onClick = {
-                            nav.open(
-                                AnalyticsOpsRoute(
-                                    categoryId = sub.categoryId.value.toString(), includeSubcategories = false, tagId = tagArg,
-                                ),
-                            )
-                        },
                     )
                 }
             }
         }
+        categoryOps(data, periodName, onRemovePick = { viewModel.updateParams { it.copy(pick = null, pickedIn = null) } }, nav = nav)
     }
 }
 
+/** The other subcategory rows while one is picked. */
+private const val DIMMED_ALPHA = 0.45f
+
 @Composable
-private fun SelectedMonth(data: ReportData<CategoryDetail>, index: Int) {
+private fun SelectedMonth(detail: CategoryDetail, period: AnalyticsPeriod, index: Int, modifier: Modifier = Modifier) {
     val colors = MonetaTheme.colors
-    val detail = data.report
     val month = detail.months[index]
     val last = detail.months.last()
-    val isPeriodMonth = index == detail.months.lastIndex && data.period is AnalyticsPeriod.Month
+    val isPeriodMonth = index == detail.months.lastIndex && period is AnalyticsPeriod.Month
     val note = if (isPeriodMonth) {
         categoryPeriodNote(detail.delta, detail.shareOfAll, detail.clip)
     } else {
         againstAverageNote(month.amount, detail.average3)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             monthHeading(month.month, month.isPartial, detail.clip.through, last.month),
             style = MonetaTheme.typography.labelMedium,
@@ -195,7 +199,7 @@ private fun SelectedMonth(data: ReportData<CategoryDetail>, index: Int) {
 }
 
 @Composable
-private fun CategoryLegend(detail: CategoryDetail) {
+private fun CategoryLegend(detail: CategoryDetail, modifier: Modifier = Modifier) {
     val colors = MonetaTheme.colors
     val last = detail.months.last()
     val items = buildList {
@@ -208,15 +212,15 @@ private fun CategoryLegend(detail: CategoryDetail) {
             add(LegendMark.DashedBox(MonetaTheme.extendedColors.chartExpense) to "${RuMonths.lowerNominative(last.month)} по ${detail.clip.through.day}-е")
         }
     }
-    if (items.isNotEmpty()) OverviewLegend(items, Modifier.padding(top = 8.dp))
+    if (items.isNotEmpty()) OverviewLegend(items, modifier.padding(top = 8.dp))
 }
 
 @Composable
-private fun TrendPlate(trend: CategoryTrend, onClick: () -> Unit) {
+private fun TrendPlate(trend: CategoryTrend, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
     val rising = trend.direction == TrendDirection.RISING
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(top = 10.dp)
             .clip(MtShapes.md)

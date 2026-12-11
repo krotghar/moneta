@@ -2,6 +2,8 @@ package app.moneta.feature.accounts.list
 
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.PlannerExpectedRecurring
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
@@ -9,7 +11,9 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.OperationRepository
@@ -22,6 +26,7 @@ import app.moneta.feature.accounts.USD
 import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.accounts.AMD
+import app.moneta.feature.accounts.logic.BudgetEquation
 import app.moneta.feature.accounts.today
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +39,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.plus
 import org.koin.dsl.koinApplication
 import java.util.Properties
@@ -62,10 +68,19 @@ class AccountsViewModelTest {
     private val settings = application.koin.get<SettingsRepository>()
     private val operations = application.koin.get<OperationRepository>()
     private val exchangeRates = application.koin.get<ExchangeRateRepository>()
-    private fun viewModel() = AccountsViewModel(
+    private fun viewModel(budget: BudgetService? = null) = AccountsViewModel(
         accounts, settings, exchangeRates, application.koin.get<RateConverter>(), { flowOf(today) }, operations,
-        application.koin.get<PayeeRepository>(),
+        application.koin.get<PayeeRepository>(), budget,
     )
+
+    private fun budgetService(): BudgetService {
+        val planner = RecurringPlanner(application.koin.get(), { flowOf(today) })
+        return BudgetService(
+            settings = settings, accounts = accounts, categories = application.koin.get(), operations = operations,
+            budget = application.koin.get(), rates = exchangeRates, expectedRecurring = PlannerExpectedRecurring(planner, accounts),
+            recurringPlanner = planner, today = { flowOf(today) }, computeDispatcher = dispatcher,
+        )
+    }
 
     @BeforeTest
     fun setUp() {
@@ -76,6 +91,24 @@ class AccountsViewModelTest {
     fun tearDown() {
         Dispatchers.resetMain()
         application.close()
+    }
+
+    @Test
+    fun `WHEN budget is started EXPECT budget money split into envelopes and free`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel(budgetService())
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(YearMonth(today.year, today.month))
+        accounts.create(cashInput)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = BudgetEquation(inEnvelopes = Money(0, AMD), free = Money(100_000, AMD), gap = null)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountsUiState.Content).summary.budget
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test

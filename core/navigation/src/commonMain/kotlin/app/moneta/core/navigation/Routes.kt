@@ -18,7 +18,8 @@ data object OperationsRoute : Route
  * currency, [prefillDate] is ISO. [prefillOriginalAmountMinor] with [prefillOriginalCurrency] is the amount of a
  * purchase in a foreign currency. [prefillKind] alone (`EXPENSE`, `INCOME` or `TRANSFER`, no amount) opens an empty new
  * operation on that kind, as the app shortcuts do; [prefillKind] with [prefillAccountId] and no amount opens it on that
- * account (the «Счёт» widget).
+ * account (the «Счёт» widget). [prefillToAccountId] with `TRANSFER` and no amount makes that account the receiving one
+ * (a payment to a loan from its card).
  */
 @Serializable
 data class OperationEditorRoute(
@@ -33,6 +34,7 @@ data class OperationEditorRoute(
     val prefillComment: String? = null,
     val prefillOriginalAmountMinor: Long? = null,
     val prefillOriginalCurrency: String? = null,
+    val prefillToAccountId: String? = null,
 ) : Route
 
 /** The list of people with debts («Долги»), opened from «Счета». */
@@ -188,3 +190,7 @@ data object SettingsRoute : Route
 
 @Serializable
 data object SyncRoute : Route
+
+/** The spending without a category to sort out (8.6), opened from «Бюджет» and from the feed. */
+@Serializable
+data object UncategorizedRoute : Route

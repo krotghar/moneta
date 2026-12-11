@@ -5,6 +5,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import app.moneta.core.navigation.DebtEntryRoute
 import app.moneta.core.navigation.Navigator
+import app.moneta.core.navigation.UncategorizedRoute
+import app.moneta.feature.operations.uncategorized.UncategorizedDestination
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.OperationsRoute
 import app.moneta.core.navigation.RecurringFormRoute
@@ -14,6 +16,7 @@ import app.moneta.feature.operations.entry.EntryScreen
 import app.moneta.feature.operations.entry.prefilledTarget
 import app.moneta.feature.operations.entry.startAccount
 import app.moneta.feature.operations.entry.startKind
+import app.moneta.feature.operations.entry.startToAccount
 import app.moneta.feature.operations.entry.RecurringPostRoute
 import app.moneta.feature.operations.entry.debt.DebtEntryHost
 import app.moneta.feature.operations.feed.FeedRoute
@@ -33,12 +36,15 @@ fun NavGraphBuilder.operationsGraph(navigator: Navigator) {
         } else if (prefilled != null) {
             EntryScreen(navigator, prefilled)
         } else {
-            EntryRoute(navigator, route.operationId, startKind(route), startAccount(route))
+            EntryRoute(navigator, route.operationId, startKind(route), startAccount(route), startToAccount(route))
         }
     }
     composable<DebtEntryRoute> { entry ->
         val route = entry.toRoute<DebtEntryRoute>()
         DebtEntryHost(navigator, route.payeeId, route.kind)
+    }
+    composable<UncategorizedRoute> {
+        UncategorizedDestination(navigator)
     }
     composable<RecurringRoute> {
         RecurringListRoute(navigator)

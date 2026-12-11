@@ -37,7 +37,14 @@ internal object AllocateEditor {
     fun reseed(text: String, row: AllocateRow, minorDigits: Int): String? =
         if (row.pending || row.typed || valueToSave(text, minorDigits) == row.allocated.amountMinor) null else seed(row.allocated, minorDigits)
 
+    /** The field text for «как в прошлом месяце»: what was allocated then. */
     fun lastMonthText(row: AllocateRow): String {
+        val allocated = row.lastMonthAllocated ?: return ""
+        return textOf(allocated.amountMinor, CurrencyMinorUnits.of(allocated.currency))
+    }
+
+    /** The field text for «как потрачено в прошлом месяце». */
+    fun lastSpentText(row: AllocateRow): String {
         val spent = row.lastMonthSpent ?: return ""
         return textOf(spent.amountMinor, CurrencyMinorUnits.of(spent.currency))
     }
@@ -68,20 +75,29 @@ internal object AllocateEditor {
 
     /**
      * The row to keep the focus on after the list changed: [focused] if it is still there, otherwise the row at
-     * [lastIndex] (not past the end); without a focus — the first one.
+     * [lastIndex] (not past the end); without a focus — [startFocus].
      */
     fun resolveFocus(rows: List<AllocateRow>, focused: CategoryId?, lastIndex: Int): CategoryId? {
         if (rows.isEmpty()) return null
-        if (focused == null) return rows.first().categoryId
+        if (focused == null) return startFocus(rows)
         if (rows.any { it.categoryId == focused }) return focused
         return rows[lastIndex.coerceIn(0, rows.lastIndex)].categoryId
     }
 
     /**
-     * «в октябре потрачено 14 200 ֏»; the parent of a group tells the group total and what it covered, a subcategory —
+     * Where the screen opens: the first envelope in the red; without one, the first that is not a parent's own money
+     * left at zero (its subcategories are where the money goes).
+     */
+    fun startFocus(rows: List<AllocateRow>): CategoryId? =
+        (rows.firstOrNull { it.heldOverspending != null }
+            ?: rows.firstOrNull { !(it.role == EnvelopeRole.Pool && it.allocated.isZero) }
+            ?: rows.firstOrNull())?.categoryId
+
+    /**
+     * «в конверте 130 000 ֏» or «перерасход 4 100 ֏»; the parent of a group tells the group total and what it covered, a subcategory —
      * what is covered or not.
      */
-    fun spentCaption(row: AllocateRow, previousMonth: YearMonth): String {
+    fun caption(row: AllocateRow): String {
         when (row.role) {
             EnvelopeRole.Pool -> {
                 val covered = row.covered?.let { formatAmount(it, AmountSign.None, wholeUnits = true) }
@@ -104,15 +120,28 @@ internal object AllocateEditor {
             }
             EnvelopeRole.Plain -> Unit
         }
-        val month = RuDates.prepositional(previousMonth)
-        val spent = row.lastMonthSpent ?: return "в $month трат не было"
-        return "в $month потрачено ${formatAmount(spent, AmountSign.None, wholeUnits = true)}"
+        val over = row.heldOverspending
+        if (over != null) return "перерасход ${formatAmount(over, AmountSign.None, wholeUnits = true)}"
+        return "в конверте ${formatAmount(row.held, AmountSign.None, wholeUnits = true)}"
     }
 
-    /** «как в октябре · 37 500». */
+    /** Whether the caption tells a minus and is drawn in red. */
+    fun captionIsOver(row: AllocateRow): Boolean = when (row.role) {
+        EnvelopeRole.Pool, EnvelopeRole.Child -> row.overspending != null || (row.role == EnvelopeRole.Child && row.covered == null && row.heldOverspending != null)
+        EnvelopeRole.Plain -> row.heldOverspending != null
+    }
+
+    /** «как в октябре · 37 500» — what was allocated then. */
     fun lastMonthChip(row: AllocateRow, previousMonth: YearMonth): String? {
+        val allocated = row.lastMonthAllocated ?: return null
+        return "как в ${RuDates.prepositional(previousMonth)} · ${plain(allocated)}"
+    }
+
+    /** «потрачено в октябре · 14 200»; null when nothing was spent or it equals what was allocated. */
+    fun lastSpentChip(row: AllocateRow, previousMonth: YearMonth): String? {
         val spent = row.lastMonthSpent ?: return null
-        return "как в ${RuDates.prepositional(previousMonth)} · ${plain(spent)}"
+        if (spent == row.lastMonthAllocated) return null
+        return "потрачено в ${RuDates.prepositional(previousMonth)} · ${plain(spent)}"
     }
 
     /**

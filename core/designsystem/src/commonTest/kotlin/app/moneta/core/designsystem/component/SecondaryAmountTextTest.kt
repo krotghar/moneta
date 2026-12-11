@@ -15,7 +15,7 @@ class SecondaryAmountTextTest {
     @Test
     fun `WHEN approx prefix EXPECT amount without minor units rounded half away from zero`() {
         // Prepare
-        val expected = "≈ 193\u2009\u2060751\u00A0֏"
+        val expected = "≈ 193\u2006\u2060751\u00A0֏"
 
         // Do
         val actual = secondaryAmountText(amd193750and50, "≈")
@@ -27,7 +27,7 @@ class SecondaryAmountTextTest {
     @Test
     fun `WHEN arrow prefix EXPECT exact amount with minor units`() {
         // Prepare
-        val expected = "→ 193\u2009\u2060750,40\u00A0֏"
+        val expected = "→ 193\u2006\u2060750,40\u00A0֏"
 
         // Do
         val actual = secondaryAmountText(amd193750and40, "→")

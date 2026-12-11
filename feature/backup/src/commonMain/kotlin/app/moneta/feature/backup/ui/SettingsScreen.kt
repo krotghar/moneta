@@ -1,5 +1,6 @@
 package app.moneta.feature.backup.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.account.AccountId
@@ -36,13 +38,17 @@ import app.moneta.core.model.common.RowProgress
 import app.moneta.core.model.common.RowTone
 import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.navigation.BackupRoute
 import app.moneta.core.navigation.CategoriesRoute
+import app.moneta.core.navigation.CurrencyCalculatorRoute
 import app.moneta.core.navigation.CurrenciesRoute
 import app.moneta.core.navigation.ImportRoute
 import app.moneta.core.navigation.Navigator
+import app.moneta.core.navigation.PayeesRoute
+import app.moneta.core.navigation.RecurringRoute
 import app.moneta.core.navigation.SyncRoute
-import app.moneta.feature.backup.settings.BackupViewModel
 import app.moneta.feature.backup.settings.ColorSource
+import app.moneta.feature.backup.settings.MoreLines
 import app.moneta.feature.backup.settings.SettingsUiState
 import app.moneta.feature.backup.settings.SettingsViewModel
 import app.moneta.feature.backup.settings.ThemeMode
@@ -59,11 +65,13 @@ import kotlinx.datetime.toLocalDateTime
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.time.Clock
 
+/** Subtitles of the «Ещё» rows that summarise other screens; `null` — not read yet. */
+internal data class MoreRowLines(val recurring: String?, val payees: String?, val backup: String?)
+
 /** Root of the "More" tab: stateful wrapper that wires the view models. */
 @Composable
 internal fun SettingsScreen(navigator: Navigator) {
     val settingsViewModel = koinViewModel<SettingsViewModel>()
-    val backup = koinViewModel<BackupViewModel>()
     val settings by settingsViewModel.state.collectAsState()
     val updateRow by settingsViewModel.updateRow.collectAsState()
     val syncLine by settingsViewModel.syncLine.collectAsState()
@@ -71,6 +79,13 @@ internal fun SettingsScreen(navigator: Navigator) {
     val reportAvailable by settingsViewModel.reportAvailable.collectAsState()
     val reportBusy by settingsViewModel.reportBusy.collectAsState()
     val signInIdentity by settingsViewModel.signInIdentity.collectAsState()
+    val recurringLine by settingsViewModel.recurringLine.collectAsState()
+    val payeesLine by settingsViewModel.payeesLine.collectAsState()
+    val lastExport by settingsViewModel.lastExport.collectAsState()
+    LifecycleResumeEffect(settingsViewModel) {
+        settingsViewModel.refreshLastExport()
+        onPauseOrDispose {}
+    }
     val uriHandler = LocalUriHandler.current
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(settingsViewModel) {
@@ -108,7 +123,15 @@ internal fun SettingsScreen(navigator: Navigator) {
         onSelectDefaultAccount = settingsViewModel::setDefaultAccount,
         onSelectThemeMode = settingsViewModel::setThemeMode,
         onSelectColorSource = settingsViewModel::setColorSource,
-        backupSection = { BackupSection(backup) },
+        lines = MoreRowLines(
+            recurring = recurringLine,
+            payees = payeesLine,
+            backup = MoreLines.backup(lastExport, timeZone, today),
+        ),
+        onOpenRecurring = { navigator.navigateTo(RecurringRoute) },
+        onOpenPayees = { navigator.navigateTo(PayeesRoute) },
+        onOpenCalculator = { navigator.navigateTo(CurrencyCalculatorRoute) },
+        onOpenBackup = { navigator.navigateTo(BackupRoute) },
         reminderEnabled = reminderEnabled,
         onReminderChange = settingsViewModel::setReminderEnabled,
     )
@@ -135,7 +158,11 @@ internal fun SettingsContent(
     onSelectDefaultAccount: (AccountId) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectColorSource: (ColorSource) -> Unit,
-    backupSection: @Composable () -> Unit,
+    lines: MoreRowLines,
+    onOpenRecurring: () -> Unit,
+    onOpenPayees: () -> Unit,
+    onOpenCalculator: () -> Unit,
+    onOpenBackup: () -> Unit,
     reminderEnabled: Boolean? = null,
     onReminderChange: (Boolean) -> Unit = {},
 ) {
@@ -157,49 +184,47 @@ internal fun SettingsContent(
         },
     ) { inner ->
         Column(Modifier.padding(inner).verticalScroll(rememberScrollState()).padding(bottom = Spacing.space4)) {
-            SectionCaption("Данные", first = true)
+            val pinnedUpdate = updateRow?.takeIf { it.badge }
+            if (pinnedUpdate != null) {
+                Column(Modifier.background(colors.surfaceContainerHigh)) { UpdateRow(pinnedUpdate, onUpdateRowClick) }
+            }
+            SectionCaption("Бюджет", first = pinnedUpdate == null)
             SettingsRow(
                 icon = "category",
-                title = "Категории и метки",
+                title = "Категории и группы",
                 subtitle = loaded?.let { categoriesSubtitle(it.categoryCount, it.tagCount) },
                 onClick = onOpenCategories,
             )
             SettingsRow(
-                icon = "move_to_inbox",
-                title = "Импорт из Дзен-мани",
-                subtitle = loaded?.let { importSubtitle(it.lastImportAt, timeZone, today) },
-                onClick = onOpenImport,
-            )
-            SectionCaption("Бюджет и валюты")
-            SettingsRow(
-                icon = "currency_exchange",
-                title = "Основная валюта",
-                subtitle = when {
-                    loaded == null -> null
-                    loaded.canChangeMainCurrency -> "конверты, «Свободные», итоги и отчёты"
-                    else -> "задаётся один раз"
-                },
-                onClick = if (loaded != null && loaded.canChangeMainCurrency) ({ currencySheetVisible = true }) else null,
-                trailing = loaded?.let {
-                    {
-                        CurrencyTrailing(
-                            label = it.mainCurrency?.let(::currencyLabel) ?: "не выбрана",
-                            enabled = it.canChangeMainCurrency,
-                        )
-                    }
-                },
+                icon = "event_repeat",
+                title = "Регулярные платежи",
+                subtitle = lines.recurring,
+                onClick = onOpenRecurring,
             )
             SettingsRow(
-                icon = "account_balance_wallet",
-                title = "Счёт по умолчанию",
-                subtitle = loaded?.let { it.defaultAccount?.name ?: "нет счетов" },
-                onClick = if (loaded != null && loaded.accountOptions.isNotEmpty()) ({ accountSheetVisible = true }) else null,
+                icon = "storefront",
+                title = "Получатели",
+                subtitle = lines.payees,
+                onClick = onOpenPayees,
+            )
+            SectionCaption("Инструменты")
+            SettingsRow(
+                icon = "calculate",
+                title = "Калькулятор валют",
+                subtitle = "сколько это в другой валюте",
+                onClick = onOpenCalculator,
             )
             SettingsRow(
                 icon = "sync",
                 title = "Курсы валют",
                 subtitle = loaded?.let { ratesSubtitle(it.ratesUpdatedAt, timeZone, today) },
                 onClick = onOpenCurrencies,
+            )
+            SettingsRow(
+                icon = "account_balance_wallet",
+                title = "Счёт по умолчанию",
+                subtitle = loaded?.let { it.defaultAccount?.name ?: "нет счетов" },
+                onClick = if (loaded != null && loaded.accountOptions.isNotEmpty()) ({ accountSheetVisible = true }) else null,
             )
             SectionCaption("Семья")
             SettingsRow(
@@ -210,8 +235,6 @@ internal fun SettingsContent(
                 subtitleColor = syncLine?.tone?.color(),
                 onClick = onOpenSync,
             )
-            SectionCaption("Резервная копия")
-            backupSection()
             if (reminderEnabled != null) {
                 val blocked = rememberNotificationsBlocked()
                 SectionCaption("Уведомления")
@@ -242,9 +265,41 @@ internal fun SettingsContent(
                     onClick = { colorSheetVisible = true },
                 )
             }
-            if (updateRow != null || onReportProblem != null) {
+            SectionCaption("Данные")
+            SettingsRow(
+                icon = "backup",
+                title = "Резервная копия",
+                subtitle = lines.backup,
+                onClick = onOpenBackup,
+            )
+            SettingsRow(
+                icon = "move_to_inbox",
+                title = "Импорт из Дзен-мани",
+                subtitle = loaded?.let { importSubtitle(it.lastImportAt, timeZone, today) },
+                onClick = onOpenImport,
+            )
+            SettingsRow(
+                icon = "currency_exchange",
+                title = "Основная валюта",
+                subtitle = when {
+                    loaded == null -> null
+                    loaded.canChangeMainCurrency -> "конверты, «Свободные», итоги и отчёты"
+                    else -> "задаётся один раз"
+                },
+                onClick = if (loaded != null && loaded.canChangeMainCurrency) ({ currencySheetVisible = true }) else null,
+                trailing = loaded?.let {
+                    {
+                        CurrencyTrailing(
+                            label = it.mainCurrency?.let(::currencyLabel) ?: "не выбрана",
+                            enabled = it.canChangeMainCurrency,
+                        )
+                    }
+                },
+            )
+            val appUpdate = updateRow?.takeIf { !it.badge }
+            if (appUpdate != null || onReportProblem != null) {
                 SectionCaption("Приложение")
-                if (updateRow != null) UpdateRow(updateRow, onUpdateRowClick)
+                if (appUpdate != null) UpdateRow(appUpdate, onUpdateRowClick)
                 if (onReportProblem != null) {
                     SettingsRow(
                         icon = "bug_report",

@@ -107,9 +107,6 @@ internal fun loanTermsText(terms: LoanTerms, plan: LoanPlan?, currency: Currency
     return parts.joinToString(" · ")
 }
 
-/** `до июня 2027`: the end of a deposit in a link text. */
-internal fun untilMonthText(date: LocalDate): String = "до ${monthYear(date)}"
-
 private fun farAway(date: LocalDate, today: LocalDate): Boolean = date > today.plus(12, DateTimeUnit.MONTH)
 
 /** `Цель: 3 000 000 ֏ к июню`, `к июню 2028` when the date is more than 12 months away, no date — no tail. */

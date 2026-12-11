@@ -6,6 +6,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(projects.core.rates)
+            implementation(projects.core.budget)
             implementation(libs.androidx.navigationevent.compose)
         }
         commonTest.dependencies {

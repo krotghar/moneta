@@ -32,7 +32,7 @@ private val meta = RecordMeta(
     AuthorId(Uuid.parse("00000000-0000-0000-0000-00000000aaaa")),
 )
 private val date = LocalDate(2026, 11, 30)
-private const val THOUSANDS = "\u2009\u2060"
+private const val THOUSANDS = "\u2006\u2060"
 
 private val cardId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000011"))
 private val cashId = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000012"))

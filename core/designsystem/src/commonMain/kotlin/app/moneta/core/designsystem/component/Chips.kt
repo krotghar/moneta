@@ -143,22 +143,24 @@ fun MtAddChip(
 
 /** Badge «↻ по плану · 5 дек» on everything that came from a recurring operation and is not posted yet. */
 @Composable
-fun PlannedBadge(text: String, modifier: Modifier = Modifier) {
+fun PlannedBadge(text: String, modifier: Modifier = Modifier, late: Boolean = false) {
     val extended = MonetaTheme.extendedColors
+    val container = if (late) MonetaTheme.colors.errorContainer else extended.plannedContainer
+    val content = if (late) MonetaTheme.colors.onErrorContainer else extended.onPlannedContainer
     Row(
         modifier
             .height(20.dp)
             .clip(MtShapes.xs)
-            .background(extended.plannedContainer)
+            .background(container)
             .padding(start = Spacing.space1, end = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MtIcon(MtIcons.PLANNED, size = 14.dp, tint = extended.onPlannedContainer)
+        MtIcon(MtIcons.PLANNED, size = 14.dp, tint = content)
         Text(
             text,
             style = MonetaTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
-            color = extended.onPlannedContainer,
+            color = content,
             maxLines = 1,
         )
     }

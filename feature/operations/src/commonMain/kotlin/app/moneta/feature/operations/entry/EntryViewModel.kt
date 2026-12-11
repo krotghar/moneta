@@ -1,5 +1,8 @@
 package app.moneta.feature.operations.entry
 
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.DraftBudget
+import app.moneta.core.budget.DraftChange
 import app.moneta.core.model.common.AuthorDirectory
 import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.account.DefaultAccount
@@ -10,6 +13,10 @@ import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.account.goal.AccountGoals
+import app.moneta.core.model.account.goal.GoalLedger
+import app.moneta.core.model.account.goal.SavingsGoalId
+import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.CurrencyCode
@@ -41,8 +48,13 @@ import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.entry.debt.DebtEntryTarget
 import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.GoalChoice
+import app.moneta.feature.operations.entry.logic.GoalPick
+import app.moneta.feature.operations.entry.logic.GoalRowUi
+import app.moneta.feature.operations.entry.logic.GoalSide
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
+import app.moneta.feature.operations.entry.logic.BudgetState
 import app.moneta.feature.operations.entry.logic.CategoryGrid
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
@@ -50,6 +62,7 @@ import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.EntryResult
+import app.moneta.feature.operations.entry.logic.EnvelopeLine
 import app.moneta.feature.operations.entry.logic.PostChange
 import app.moneta.feature.operations.entry.logic.PrefillKey
 import app.moneta.feature.operations.entry.logic.PrefillState
@@ -68,21 +81,28 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minus
+import kotlinx.datetime.yearMonth
 
 private const val STOP_TIMEOUT_MILLIS = 5_000L
 
@@ -91,6 +111,8 @@ private const val PREFILL_DEBOUNCE_MILLIS = 400L
 private const val GRID_DEBOUNCE_MILLIS = 400L
 
 private const val ALREADY_POSTED_MESSAGE = "Уже проведена"
+
+private const val GOAL_LINK_FAILED_MESSAGE = "Операция сохранена, но цель не выбрана — цель удалили"
 
 private const val RATE_PENDING_MESSAGE = "Ищем курс — подождите или введите сумму в валюте счёта"
 
@@ -110,7 +132,15 @@ internal class EntryViewModel(
     private val bankRatesRefresher: BankRatesRefresher,
     authors: AuthorDirectory = AuthorDirectory.None,
     private val defaultAccount: DefaultAccountPreference = DefaultAccountPreference.None,
+    private val budget: BudgetService? = null,
+    private val goals: SavingsGoalRepository? = null,
 ) : ViewModel() {
+
+    /**
+     * The goal the operation goes to on [side]; [selected] null — «Не разложено». [write] — the link is saved: always
+     * for a new operation, for an edited one only after a pick on this side, so opening and saving it changes nothing.
+     */
+    private data class GoalView(val side: GoalSide, val selected: SavingsGoalId?, val row: GoalRowUi, val write: Boolean)
 
     private sealed interface Load {
         data object Loading : Load
@@ -130,6 +160,8 @@ internal class EntryViewModel(
     )
 
     private data class PrefillRequest(val key: PrefillKey, val tick: Int)
+
+    private data class BudgetRequest(val month: YearMonth, val change: DraftChange)
 
     private val editId: OperationId? = (target as? EntryTarget.Edit)?.id
     private val post: EntryTarget.Post? = target as? EntryTarget.Post
@@ -187,7 +219,64 @@ internal class EntryViewModel(
         }
     }
 
+    /** The month of the draft and what saving it changes; a draft without a valid amount changes nothing yet. */
+    private val budgetRequest: StateFlow<BudgetRequest?> = combine(draft, data) { current, loaded ->
+        if (current == null || loaded == null || post != null) {
+            null
+        } else {
+            val input = (current.toInput(loaded.accounts, editId != null) as? EntryResult.Valid)?.input
+            BudgetRequest(current.date.yearMonth, if (input == null) DraftChange.NONE else DraftChange(editId, input))
+        }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * The month of the draft with the draft counted in: the envelope row of the amount field (8.1). A failure of the
+     * budget takes only the row away, not the entry screen.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val budgetState: Flow<BudgetState> = budgetRequest.map { it?.month }.distinctUntilChanged().flatMapLatest { month ->
+        if (month == null || budget == null) {
+            flowOf(BudgetState.Counted(null))
+        } else {
+            budget.observeDraft(month, budgetRequest.filterNotNull().filter { it.month == month }.map { it.change })
+                .map<DraftBudget?, BudgetState> { BudgetState.Counted(it) }
+                .onStart { emit(BudgetState.Pending) }
+        }
+    }.catch { emit(BudgetState.Counted(null)) }
+
     private val authorId = MutableStateFlow<AuthorId?>(null)
+
+    private val goalPick = MutableStateFlow<GoalPick?>(null)
+
+    /** The goal the edited operation was linked to when the screen opened. */
+    private val linkedGoal = MutableStateFlow<SavingsGoalId?>(null)
+
+    private val accountGoals: Flow<Map<AccountId, AccountGoals>> = if (goals == null) {
+        flowOf(emptyMap())
+    } else {
+        combine(goals.observeGoals(), goals.observeMoves(), data.filterNotNull()) { goalList, moves, loaded ->
+            val byId = loaded.operations.associateBy { it.id }
+            // Goals belong to accounts outside the budget; the edited operation's own move is left out of what it shows.
+            val offBudget = loaded.accounts.filter { !it.inBudget }.map { it.id }.toSet()
+            val others = moves.filter { editId == null || it.operationId != editId }
+            goalList.map { it.accountId }.distinct().filter { it in offBudget }.associateWith { id ->
+                GoalLedger.of(id, loaded.balances[id]?.amountMinor ?: 0L, goalList, others, byId, today(), needStepMinor = 1L)
+            }
+        }.catch { emit(emptyMap()) }
+    }
+
+    /** «В цель» / «Из цели» of the draft (8.7); null while its accounts have no open goals. */
+    private val goalView: StateFlow<GoalView?> = combine(accountGoals, draft, data, goalPick, linkedGoal) { byAccount, current, loaded, pick, linked ->
+        if (current == null || loaded == null) return@combine null
+        val side = GoalChoice.side(current.kind, current.accountId, current.toAccountId, byAccount) ?: return@combine null
+        val accountGoalsNow = byAccount.getValue(side.accountId)
+        val currency = loaded.accounts.firstOrNull { it.id == side.accountId }?.currency ?: return@combine null
+        val picked = pick?.takeIf { it.accountId == side.accountId }
+        val selected = GoalChoice.resolve(side, picked, linked, accountGoalsNow, defaultToSingle = editId == null)
+        val input = (current.toInput(loaded.accounts, editId != null) as? EntryResult.Valid)?.input
+        val effect = input?.let { GoalLedger.effectOn(it.details, side.accountId) } ?: 0L
+        GoalView(side, selected, GoalChoice.row(side, selected, accountGoalsNow, currency, effect), write = editId == null || picked != null)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val state: StateFlow<EntryUiState> = combine(
         combine(load, draft, data, dayConverted, keypad) { loadState, current, loaded, converted, keypadVisible ->
@@ -214,8 +303,13 @@ internal class EntryViewModel(
                     )
                 }
         }
+    }.combine(budgetState) { state, budgetNow ->
+        // A separate step: a counted budget fills the row without mapping the whole screen again.
+        if (state is EntryUiState.Ready) state.withEnvelope(EnvelopeLine.fill(state.envelopeSpec, budgetNow)) else state
     }.combine(combine(authorId, authors.observeNames()) { id, names -> id?.let(names::get) }) { state, author ->
         if (state is EntryUiState.Ready && author != null) state.copy(author = author) else state
+    }.combine(goalView) { state, goal ->
+        if (state is EntryUiState.Ready && goal != null) state.copy(goalRow = goal.row) else state
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EntryUiState.Loading)
 
     val messages: Flow<String> = messageChannel.receiveAsFlow()
@@ -270,6 +364,9 @@ internal class EntryViewModel(
                 ?: DefaultAccount.of(loaded.accounts, defaultAccount.observe().first())
             draft.value = EntryDraft.empty(today(), account?.id, null)
             (target as? EntryTarget.NewOfKind)?.let { setKind(it.kind) }
+            (target as? EntryTarget.NewOfKind)?.toAccountId
+                ?.takeIf { wanted -> loaded.accounts.any { it.id == wanted && !it.archived } }
+                ?.let { selectToAccount(it) }
             markReady()
             return
         }
@@ -284,6 +381,7 @@ internal class EntryViewModel(
             return
         }
         authorId.value = operation.meta.authorId
+        linkedGoal.value = goals?.goalOf(editId)
         val existing = EntryDraft.fromOperation(operation, loaded.accounts)
         if (existing == null) {
             load.value = Load.NotFound
@@ -477,21 +575,44 @@ internal class EntryViewModel(
                     viewModelScope.launch { messageChannel.send(SaveWay.FUTURE_POST_MESSAGE) }
                     return
                 }
+                val goal = goalView.value
                 run(failure = ::saveErrorText) {
-                    when (way) {
+                    val saved: OperationId? = when (way) {
                         SaveWay.Create -> operations.create(input)
-                        SaveWay.Plan -> recurring.create(OneTimePlan.input(input))
-                        SaveWay.Update -> operations.update(requireNotNull(editId), input)
-                        SaveWay.Replan -> recurring.plan(requireNotNull(editId), input)
+                        SaveWay.Plan -> recurring.create(OneTimePlan.input(input)).let { null }
+                        SaveWay.Update -> requireNotNull(editId).also { operations.update(it, input) }
+                        SaveWay.Replan -> recurring.plan(requireNotNull(editId), input).let { null }
                         SaveWay.Post -> requireNotNull(post).let {
                             recurring.post(it.recurringId, it.occurrenceDate, input, ruleUpdate(current, loaded))
                         }
-                        SaveWay.Reschedule -> recurring.update(requireNotNull(post).recurringId, OneTimePlan.input(input))
-                        SaveWay.FuturePostRefused -> Unit
+                        SaveWay.Reschedule -> recurring.update(requireNotNull(post).recurringId, OneTimePlan.input(input)).let { null }
+                        SaveWay.FuturePostRefused -> null
                     }
+                    if (saved != null && goal != null && goal.write) linkGoal(saved, input.date, goal.selected)
                 }
             }
         }
+    }
+
+    /**
+     * Only when there is a goal to link or an earlier link to drop: an operation outside goals writes nothing. The
+     * operation is already saved here, so a failed link only says so: the screen still closes, a second «Сохранить»
+     * would make a copy.
+     */
+    private suspend fun linkGoal(id: OperationId, date: LocalDate, goalId: SavingsGoalId?) {
+        val repository = goals ?: return
+        if (goalId == null && linkedGoal.value == null) return
+        try {
+            repository.link(id, date, goalId)
+        } catch (_: DomainException) {
+            messageChannel.send(GOAL_LINK_FAILED_MESSAGE)
+        }
+    }
+
+    /** A goal of the «В цель» / «Из цели» row; null — «Не разложено». */
+    fun selectGoal(goalId: SavingsGoalId?) {
+        val side = goalView.value?.side ?: return
+        goalPick.value = GoalPick(side.accountId, goalId)
     }
 
     /** The rule with the typed amounts, only while the switch is on and the amounts really differ from the rule's. */

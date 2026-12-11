@@ -10,7 +10,7 @@ private val AMD = CurrencyCode("AMD")
 private val USD = CurrencyCode("USD")
 private val JPY = CurrencyCode("JPY")
 private const val NBSP = " "
-private const val THOUSANDS = "\u2009\u2060"
+private const val THOUSANDS = "\u2006\u2060"
 
 class TransferRateTest {
 

@@ -3,8 +3,8 @@ package app.moneta.feature.operations.recurring.logic
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.format.RecurrenceText
-import app.moneta.core.designsystem.mapping.categoryPath
 import app.moneta.core.designsystem.mapping.categoryVisualOf
+import app.moneta.core.designsystem.mapping.recurringTitle
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
@@ -63,7 +63,6 @@ internal class RecurringRefs(
 }
 
 internal object RecurringListMapper {
-    private const val NO_CATEGORY = "Без категории"
     private const val SEPARATOR = " · "
 
     private class Entry(val next: LocalDate?, val title: String, val row: RecurringRowUi)
@@ -93,18 +92,8 @@ internal object RecurringListMapper {
 
     fun title(rule: RecurringOperation, refs: RecurringRefs): String = title(rule.details, rule.comment, refs)
 
-    fun title(details: OperationDetails, comment: String?, refs: RecurringRefs): String = when (details) {
-        is OperationDetails.Expense -> categoryOrFallback(details.categoryId, comment, details.payeeId, refs)
-        is OperationDetails.Income -> categoryOrFallback(details.categoryId, comment, details.payeeId, refs)
-        is OperationDetails.Transfer -> "${refs.accountName(details.fromAccountId)} → ${refs.accountName(details.toAccountId)}"
-        is OperationDetails.Debt -> refs.payees[details.counterpartyId]?.name?.let { "Долг · $it" } ?: "Долг"
-    }
-
-    private fun categoryOrFallback(categoryId: CategoryId?, comment: String?, payeeId: PayeeId?, refs: RecurringRefs): String {
-        val category = categoryId?.let(refs.categories::get)
-        if (category != null) return categoryPath(category, refs.categories)
-        return comment?.takeIf { it.isNotBlank() } ?: payeeId?.let { refs.payees[it]?.name } ?: NO_CATEGORY
-    }
+    fun title(details: OperationDetails, comment: String?, refs: RecurringRefs): String =
+        recurringTitle(details, comment, refs.categories, { refs.payees[it]?.name }, refs::accountName)
 
     private fun row(rule: RecurringOperation, next: LocalDate?, finished: Boolean, refs: RecurringRefs, today: LocalDate): RecurringRowUi {
         val schedule = RecurrenceText.describe(rule.rule)

@@ -75,6 +75,7 @@ import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.goal.SavingsGoalId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
@@ -84,6 +85,7 @@ import app.moneta.feature.operations.entry.debt.DebtEntryScreen
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.EntryKind
+import app.moneta.feature.operations.entry.logic.GoalRowUi
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
 import app.moneta.feature.operations.picker.PayeePickerPage
@@ -108,9 +110,12 @@ internal fun EntryRoute(
     operationId: String?,
     startKind: EntryKind? = null,
     startAccount: AccountId? = null,
+    startToAccount: AccountId? = null,
 ) {
-    val target = remember(operationId, startKind, startAccount) {
-        operationId?.let { EntryTarget.Edit(OperationId(Uuid.parse(it))) } ?: startKind?.let { EntryTarget.NewOfKind(it, startAccount) } ?: EntryTarget.New
+    val target = remember(operationId, startKind, startAccount, startToAccount) {
+        operationId?.let { EntryTarget.Edit(OperationId(Uuid.parse(it))) }
+            ?: startKind?.let { EntryTarget.NewOfKind(it, startAccount, startToAccount) }
+            ?: EntryTarget.New
     }
     EntryScreen(navigator, target)
 }
@@ -375,6 +380,9 @@ private fun EntryForm(
                     label = state.from.label,
                     labelEnd = state.from.labelEnd,
                     labelEndNegative = state.from.labelEndNegative,
+                    footer = state.from.envelope?.label,
+                    footerEnd = state.from.envelope?.amount,
+                    footerNegative = state.from.envelope?.negative == true,
                     kind = state.from.kind,
                     hint = state.from.hint,
                     showCaret = state.keypadVisible,
@@ -401,6 +409,7 @@ private fun EntryForm(
                 AccountChips(state.fromAccounts, viewModel::selectAccount, state.showMoreAccounts, viewModel::expandAccounts)
             }
         }
+        state.goalRow?.let { GoalRow(it, viewModel::selectGoal) }
         // Right under the amount: the form scrolls above the keypad, and the switch must not hide below the fold.
         if (state.post?.switchVisible == true) {
             SwitchRow(
@@ -456,6 +465,19 @@ private fun EntryForm(
         if (showDelete) DeleteOperationButton(viewModel::delete, Modifier.offset(x = (-12).dp))
     }
     if (currencySheet) CurrencySheet(state.currencySheet, onPick = viewModel::selectCurrency, onDismiss = { currencySheet = false })
+}
+
+@Composable
+private fun GoalRow(row: GoalRowUi, onSelect: (SavingsGoalId?) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+        AccountRowLabel(row.label, balance = null)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+            items(row.options, key = { it.goalId?.value?.toString() ?: "unassigned" }) { option ->
+                MtFilterChip("${option.name} · ${option.caption}", option.selected, onClick = { onSelect(option.goalId) })
+            }
+        }
+        row.note?.let { Text(it, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant) }
+    }
 }
 
 @Composable

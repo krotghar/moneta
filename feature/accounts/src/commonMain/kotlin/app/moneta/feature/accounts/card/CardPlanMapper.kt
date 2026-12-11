@@ -21,12 +21,10 @@ import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.lastDate
 import app.moneta.feature.accounts.logic.approx
-import app.moneta.feature.accounts.logic.approxPlain
 import app.moneta.feature.accounts.logic.goalHint
 import app.moneta.feature.accounts.logic.goalTitle
 import app.moneta.feature.accounts.logic.loanPlanOf
 import app.moneta.feature.accounts.logic.plainAmount
-import app.moneta.feature.accounts.logic.untilMonthText
 import kotlinx.datetime.LocalDate
 
 /** The goal block of a card: [fraction] is 0..1 of the bar, [percent] the number next to it. */
@@ -41,7 +39,8 @@ data class LoanRuleUi(val id: RecurringOperationId, val text: String)
 
 enum class LoanRowState { Paid, Next, Future }
 
-data class LoanRowUi(val date: String, val payment: String, val remaining: String, val state: LoanRowState)
+/** The next loan payment on the card: [payment] carries the currency. */
+data class LoanNextUi(val date: String, val payment: String)
 
 /** The extra blocks of the account card: a goal for any account, interest for a deposit, the schedule for a loan. */
 sealed interface CardPlan {
@@ -50,19 +49,16 @@ sealed interface CardPlan {
     data class Deposit(
         val goal: GoalUi?,
         val accruals: List<AccrualUi>,
-        val canExpand: Boolean,
         val expanded: Boolean,
-        val endLabel: String?,
     ) : CardPlan
 
     /** [schedule] — the schedule is built, so the link to the full one is shown; otherwise [note] says why not. */
     data class Loan(
         val progress: LoanProgressUi?,
         val rule: LoanRuleUi?,
-        val rows: List<LoanRowUi>,
+        val next: LoanNextUi?,
         val schedule: Boolean,
         val note: String?,
-        val hasNext: Boolean = false,
     ) : CardPlan
 }
 
@@ -71,8 +67,6 @@ internal object CardPlanMapper {
     const val BELOW_INTEREST_NOTE = "Платёж меньше процентов — проверьте условия"
     const val NO_PLAN_NOTE = "График не построить: не задана сумма кредита"
     private const val COLLAPSED_ROWS = 4
-    private const val LOAN_WINDOW_BEFORE = 2
-    private const val LOAN_WINDOW_SIZE = 6
 
     fun map(account: Account, balanceMinor: Long, today: LocalDate, depositExpanded: Boolean, rule: LoanRuleUi?): CardPlan? {
         val goal = goalUi(account, balanceMinor, today)
@@ -98,9 +92,9 @@ internal object CardPlanMapper {
         val terms = account.loanTerms
         val end = terms?.endDate()
         val all = if (terms == null) emptyList() else accruals(balanceMinor, terms, today, null)
-        val canExpand = end != null && all.size > COLLAPSED_ROWS
-        val shown = if (expanded && canExpand) all else all.take(COLLAPSED_ROWS)
-        val showYear = expanded && canExpand
+        val whole = expanded && end != null
+        val shown = if (whole) all else all.take(COLLAPSED_ROWS)
+        val showYear = whole
         return CardPlan.Deposit(
             goal = goal,
             accruals = shown.map {
@@ -110,9 +104,7 @@ internal object CardPlanMapper {
                     balanceAfter = formatAmount(approx(it.balanceAfterMinor, account.currency), AmountSign.Auto, wholeUnits = true),
                 )
             },
-            canExpand = canExpand,
-            expanded = expanded && canExpand,
-            endLabel = end?.let(::untilMonthText),
+            expanded = expanded && all.isNotEmpty(),
         )
     }
 
@@ -130,31 +122,19 @@ internal object CardPlanMapper {
         }
         val terms = account.loanTerms
         val plan = loanPlanOf(account)
-        if (terms == null) return CardPlan.Loan(progress, rule, emptyList(), schedule = false, note = CardPlanMapper.NO_TERM_NOTE)
-        if (plan == null) return CardPlan.Loan(progress, rule, emptyList(), schedule = false, note = NO_PLAN_NOTE)
+        if (terms == null) return CardPlan.Loan(progress, rule, next = null, schedule = false, note = CardPlanMapper.NO_TERM_NOTE)
+        if (plan == null) return CardPlan.Loan(progress, rule, next = null, schedule = false, note = NO_PLAN_NOTE)
         return when (val built = schedule(terms, plan)) {
-            LoanSchedule.NoTerm -> CardPlan.Loan(progress, rule, emptyList(), schedule = false, note = NO_TERM_NOTE)
-            LoanSchedule.PaymentBelowInterest -> CardPlan.Loan(progress, rule, emptyList(), schedule = false, note = BELOW_INTEREST_NOTE)
+            LoanSchedule.NoTerm -> CardPlan.Loan(progress, rule, next = null, schedule = false, note = NO_TERM_NOTE)
+            LoanSchedule.PaymentBelowInterest -> CardPlan.Loan(progress, rule, next = null, schedule = false, note = BELOW_INTEREST_NOTE)
             is LoanSchedule.Rows -> {
-                val next = built.rows.nextIndex(today)
-                val from = if (next == null) {
-                    maxOf(0, built.rows.size - LOAN_WINDOW_SIZE)
-                } else {
-                    maxOf(0, minOf(next - LOAN_WINDOW_BEFORE, built.rows.size - LOAN_WINDOW_SIZE))
-                }
-                val rows = built.rows.withIndex().drop(from).take(LOAN_WINDOW_SIZE).map { (index, row) ->
-                    LoanRowUi(
-                        date = RuDates.dayMonthShort(row.date),
-                        payment = approxPlain(row.paymentMinor, account.currency),
-                        remaining = approxPlain(row.remainingMinor, account.currency),
-                        state = when {
-                            next == null || index < next -> LoanRowState.Paid
-                            index == next -> LoanRowState.Next
-                            else -> LoanRowState.Future
-                        },
+                val next = built.rows.nextIndex(today)?.let { built.rows[it] }?.let {
+                    LoanNextUi(
+                        date = RuDates.dayMonthShort(it.date),
+                        payment = formatAmount(approx(it.paymentMinor, account.currency), AmountSign.None, wholeUnits = true),
                     )
                 }
-                CardPlan.Loan(progress, rule, rows, schedule = built.rows.isNotEmpty(), note = null, hasNext = next != null)
+                CardPlan.Loan(progress, rule, next, schedule = built.rows.isNotEmpty(), note = null)
             }
         }
     }

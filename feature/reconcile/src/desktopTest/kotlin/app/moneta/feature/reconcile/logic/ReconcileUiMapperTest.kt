@@ -33,7 +33,7 @@ private val AMD = CurrencyCode("AMD")
 private val USD = CurrencyCode("USD")
 private val today = LocalDate(2026, 12, 1)
 
-private const val THIN = " ⁠"
+private const val THIN = " ⁠"
 private const val NBSP = " "
 private const val MINUS = "−"
 

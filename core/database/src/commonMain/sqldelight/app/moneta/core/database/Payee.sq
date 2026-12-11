@@ -34,3 +34,21 @@ countLiveReferences:
 SELECT
     (SELECT COUNT(*) FROM operation o WHERE o.deleted_at IS NULL AND o.payee_id = :id)
     + (SELECT COUNT(*) FROM recurring_operation r WHERE r.deleted_at IS NULL AND r.payee_id = :id);
+
+selectOperationIds:
+SELECT id FROM operation WHERE payee_id = :payeeId;
+
+selectRecurringIds:
+SELECT id FROM recurring_operation WHERE payee_id = :payeeId;
+
+selectExternal:
+SELECT external_source, external_id FROM payee WHERE id = :id;
+
+setExternal:
+UPDATE payee SET external_source = :source, external_id = :externalId, updated_at = :updatedAt WHERE id = :id;
+
+reassignOperation:
+UPDATE operation SET payee_id = :intoId, updated_at = :updatedAt WHERE id = :id;
+
+reassignRecurring:
+UPDATE recurring_operation SET payee_id = :intoId, updated_at = :updatedAt WHERE id = :id;

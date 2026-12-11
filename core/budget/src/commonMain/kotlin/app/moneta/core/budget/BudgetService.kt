@@ -3,12 +3,16 @@ package app.moneta.core.budget
 import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.budget.BudgetSettings
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.EnvelopeRelease
+import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.common.shareLatest
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.rate.ExchangeRate
 import app.moneta.core.model.recurring.PlannedView
 import app.moneta.core.model.recurring.RecurringPlanner
@@ -33,12 +37,23 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.plusMonth
+import kotlinx.datetime.yearMonth
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 sealed interface BudgetSnapshot {
     data class NotConfigured(val missingMainCurrency: Boolean, val missingStartMonth: Boolean) : BudgetSnapshot
-    data class Ready(val month: BudgetMonth, val expectedIncome: ExpectedIncome = ExpectedIncome.NONE) : BudgetSnapshot
+    data class Ready(
+        val month: BudgetMonth,
+        val expectedIncome: ExpectedIncome = ExpectedIncome.NONE,
+        /** [BudgetLedger.uncategorized]: the same for every month, from the start through today. */
+        val uncategorized: List<BreakdownLine.OperationLine> = emptyList(),
+    ) : BudgetSnapshot
 }
 
 /**
@@ -87,13 +102,22 @@ class BudgetService(
             .map { it.toHealth() }
             .distinctUntilChanged()
 
-    private fun observeConfigured(mainCurrency: CurrencyCode, startMonth: YearMonth, month: YearMonth): Flow<BudgetSnapshot> {
+    /** Operations without a category to sort out ([BudgetLedger.uncategorized]); empty while the budget is not started. */
+    fun observeUncategorized(): Flow<List<BreakdownLine.OperationLine>> =
+        today.observeToday()
+            .map { YearMonth(it.year, it.month) }
+            .distinctUntilChanged()
+            .flatMapLatest { observeMonth(it) }
+            .map { (it as? BudgetSnapshot.Ready)?.uncategorized.orEmpty() }
+            .distinctUntilChanged()
+
+    private fun observeInput(mainCurrency: CurrencyCode, startMonth: YearMonth): Flow<(LocalDate) -> BudgetInput> {
         val accountsFlow = accounts.observeAccounts(includeArchived = true)
         val ratesFlow = accountsFlow
             .map { list -> list.map { it.currency }.filter { it != mainCurrency }.toSet() }
             .distinctUntilChanged()
             .flatMapLatest { currencies -> observeRates(currencies, mainCurrency) }
-        val inputOnDay = combine(
+        return combine(
             accountsFlow,
             categories.observeCategories(includeArchived = true),
             operations.observeOperations(),
@@ -113,6 +137,76 @@ class BudgetService(
                 )
             }
         }
+    }
+
+    /**
+     * [month] as it is and as it would be once [change] is saved: the entry screen shows an envelope after the typed
+     * amount. `null` while the budget is not configured. Counted by the same calculator as [observeMonth], so the figure
+     * does not move after saving; a draft dated after today counts nothing, as in the budget itself.
+     */
+    fun observeDraft(month: YearMonth, change: Flow<DraftChange>): Flow<DraftBudget?> =
+        settings.observeBudgetSettings().distinctUntilChanged().flatMapLatest { budgetSettings ->
+            val mainCurrency = budgetSettings.mainCurrency
+            val startMonth = budgetSettings.startMonth
+            if (mainCurrency == null || startMonth == null) {
+                flowOf(null)
+            } else {
+                val before = combine(observeInput(mainCurrency, startMonth), today.observeToday()) { input, day -> input(day) }
+                    .conflate()
+                    .map { input -> input to BudgetCalculator.calculate(input, month).month(month, emptyList()) }
+                combine(before, change.distinctUntilChanged()) { (input, base), next -> Triple(input, base, next) }
+                    .conflate()
+                    .map { (input, base, next) -> draftBudget(input, base, month, next) }
+            }
+        }.flowOn(computeDispatcher)
+
+    private fun draftBudget(input: BudgetInput, base: BudgetMonth, month: YearMonth, change: DraftChange): DraftBudget {
+        if (change == DraftChange.NONE) return DraftBudget(base, base, draftWithoutRate = false)
+        val draft = change.added?.let { added ->
+            Operation(DRAFT_ID, added.date, added.details, added.comment, added.tagIds, null, null, null, DRAFT_META)
+        }
+        val changed = input.copy(operations = input.operations.filter { it.id != change.removed } + listOfNotNull(draft))
+        val after = BudgetCalculator.calculate(changed, month).month(month, emptyList())
+        val withoutRate = draft != null &&
+            after.warnings.any { it is BudgetWarning.MissingRateForOperation && it.operationId == DRAFT_ID }
+        return DraftBudget(base, after, withoutRate)
+    }
+
+    /**
+     * Envelopes below zero in every month from the budget start to the current one: the current month as it is now,
+     * past ones at their end. Values are the available money after group coverage, as the budget list shows it. Empty
+     * while the budget is not configured. One calculation for all months.
+     */
+    fun observeOverspent(): Flow<Map<YearMonth, Map<CategoryId, Money>>> =
+        settings.observeBudgetSettings().distinctUntilChanged().flatMapLatest { budgetSettings ->
+            val mainCurrency = budgetSettings.mainCurrency
+            val startMonth = budgetSettings.startMonth
+            if (mainCurrency == null || startMonth == null) {
+                flowOf(emptyMap())
+            } else {
+                combine(observeInput(mainCurrency, startMonth), today.observeToday()) { input, day -> input(day) }
+                    .conflate()
+                    .map { input -> overspent(input) }
+            }
+        }.distinctUntilChanged().flowOn(computeDispatcher)
+
+    private fun overspent(input: BudgetInput): Map<YearMonth, Map<CategoryId, Money>> {
+        val current = input.today.yearMonth
+        if (current < input.startMonth) return emptyMap()
+        val ledger = BudgetCalculator.calculate(input, current)
+        val result = LinkedHashMap<YearMonth, Map<CategoryId, Money>>()
+        var month = input.startMonth
+        while (month <= current) {
+            val envelopes = (ledger.month(month) as? BudgetMonth.Active)?.envelopes.orEmpty()
+            val below = envelopes.filter { it.isOverspent }.associate { it.categoryId to it.available.total }
+            if (below.isNotEmpty()) result[month] = below
+            month = month.plusMonth()
+        }
+        return result
+    }
+
+    private fun observeConfigured(mainCurrency: CurrencyCode, startMonth: YearMonth, month: YearMonth): Flow<BudgetSnapshot> {
+        val inputOnDay = observeInput(mainCurrency, startMonth)
         val awaited = recurringPlanner.observe { month.lastDay }.distinctUntilChanged()
         val expectedFlow = expectedRecurring.observeExpected(month).distinctUntilChanged()
         return combine(inputOnDay, today.observeToday(), expectedFlow, awaited) { input, day, exp, planned ->
@@ -123,6 +217,7 @@ class BudgetService(
             BudgetSnapshot.Ready(
                 ledger.month(month, expected),
                 ExpectedIncomeCalculator.calculate(built, month, planned.expected),
+                ledger.uncategorized(),
             ) as BudgetSnapshot
         }.flowOn(computeDispatcher)
     }
@@ -138,11 +233,38 @@ class BudgetService(
         return combine(flows) { lists -> lists.flatMap { it } }
     }
 
+    /** Writes of allocations; [move] reads the current amounts before writing, so they must not interleave. */
+    private val writeLock = Mutex()
+
     /** Sets the allocated amount of the envelope as typed by the user. */
-    suspend fun setAllocated(categoryId: CategoryId, month: YearMonth, amount: Money) {
+    suspend fun setAllocated(categoryId: CategoryId, month: YearMonth, amount: Money) = writeLock.withLock {
         val config = requireConfigured(month)
         requireMainCurrency(amount, config)
         budget.setAllocations(listOf(AllocationChange(categoryId, month, amount)))
+    }
+
+    /**
+     * Moves [amount] of [month] from one envelope to another in one transaction; `null` is «Свободные»: from it the
+     * receiver's allocation grows, to it the source's allocation shrinks. The source may go below zero.
+     */
+    suspend fun move(from: CategoryId?, to: CategoryId?, month: YearMonth, amount: Money) = writeLock.withLock {
+        if (from == to) throw DomainException.InvalidInput("Move ends must differ")
+        val config = requireConfigured(month)
+        requireMainCurrency(amount, config)
+        if (amount.amountMinor <= 0) throw DomainException.InvalidInput("Amount must be positive")
+        val current = budget.observeAllocations(month, month).first()
+        fun allocated(categoryId: CategoryId): Long {
+            val existing = current.firstOrNull { it.categoryId == categoryId } ?: return 0
+            if (existing.amount.currency != config.mainCurrency) {
+                throw DomainException.Conflict("Allocation of $categoryId in $month is in ${existing.amount.currency}")
+            }
+            return existing.amount.amountMinor
+        }
+        val changes = listOfNotNull(
+            from?.let { AllocationChange(it, month, Money(allocated(it) - amount.amountMinor, config.mainCurrency)) },
+            to?.let { AllocationChange(it, month, Money(allocated(it) + amount.amountMinor, config.mainCurrency)) },
+        )
+        budget.setAllocations(changes)
     }
 
     /**
@@ -201,5 +323,7 @@ class BudgetService(
         val RATES_TO = LocalDate(2999, 12, 31)
         val ALLOCATIONS_FROM = YearMonth(1900, 1)
         val ALLOCATIONS_TO = YearMonth(2999, 12)
+        val DRAFT_ID = OperationId(Uuid.NIL)
+        val DRAFT_META = RecordMeta(Instant.DISTANT_PAST, Instant.DISTANT_PAST, null, AuthorId(Uuid.NIL))
     }
 }

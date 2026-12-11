@@ -1,0 +1,29 @@
+CREATE TABLE goal_move (
+    id TEXT NOT NULL PRIMARY KEY,
+    goal_id TEXT NOT NULL REFERENCES savings_goal(id),
+    date INTEGER NOT NULL,
+    amount INTEGER,
+    operation_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    author_id TEXT NOT NULL
+);
+
+CREATE INDEX goal_move_goal ON goal_move(goal_id);
+CREATE INDEX goal_move_operation ON goal_move(operation_id) WHERE operation_id IS NOT NULL;
+
+selectAlive:
+SELECT * FROM goal_move WHERE deleted_at IS NULL;
+
+selectAliveByOperation:
+SELECT * FROM goal_move WHERE operation_id = :operationId AND deleted_at IS NULL;
+
+countAliveByGoal:
+SELECT COUNT(*) FROM goal_move WHERE goal_id = :goalId AND deleted_at IS NULL;
+
+insert:
+INSERT INTO goal_move VALUES ?;
+
+softDelete:
+UPDATE goal_move SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;

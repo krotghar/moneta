@@ -81,7 +81,8 @@ data class AccountForm(
     val currency: String,
     val startBalance: String,
     val startDate: LocalDate,
-    val inBudget: Boolean,
+    /** `null` means «by type»: a deposit and a loan stay off budget until the switch is touched. */
+    val inBudget: Boolean?,
     val archived: Boolean,
     val loanTerms: LoanTerms?,
     /** The bank whose rate converts purchases in another currency; only a card has it. */
@@ -117,6 +118,8 @@ data class AccountForm(
         (type == AccountType.DEPOSIT || type == AccountType.LOAN) && baseline != null && planKey() == baseline.planKey()
 
     fun savingsOn(): Boolean = countInSavings ?: type.countsInSavingsByDefault()
+
+    fun budgetOn(): Boolean = inBudget ?: type.inBudgetByDefault()
 
     fun goalActive(): Boolean = type != AccountType.LOAN && (goalOn ?: (type == AccountType.DEPOSIT))
 
@@ -278,7 +281,7 @@ data class AccountForm(
                 name = name.trim(),
                 type = type,
                 currency = currencyCode,
-                inBudget = inBudget,
+                inBudget = budgetOn(),
                 archived = archived,
                 startBalanceMinor = if (newLoan) -plan.principalMinor else balanceMinor,
                 startDate = if (newLoan) terms.startDate else startDate,
@@ -301,7 +304,7 @@ data class AccountForm(
             currency = currency.value,
             startBalance = "",
             startDate = today,
-            inBudget = true,
+            inBudget = null,
             archived = false,
             loanTerms = null,
         )
@@ -354,6 +357,9 @@ data class AccountForm(
         )
     }
 }
+
+/** Money people spend from goes into the budget; a deposit and a loan are only tracked. */
+internal fun AccountType.inBudgetByDefault(): Boolean = this != AccountType.DEPOSIT && this != AccountType.LOAN
 
 internal fun Account.toInput(inBudget: Boolean = this.inBudget, archived: Boolean = this.archived): AccountInput =
     AccountInput(

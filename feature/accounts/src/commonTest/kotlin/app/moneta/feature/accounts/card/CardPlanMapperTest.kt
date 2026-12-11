@@ -25,7 +25,7 @@ import kotlin.test.assertNull
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-private const val SEP = " ⁠"
+private const val SEP = " ⁠"
 private const val NB = " "
 
 private val planToday = LocalDate(2026, 12, 1)
@@ -85,19 +85,6 @@ class CardPlanMapperTest {
     }
 
     @Test
-    fun `WHEN deposit has more than four accruals EXPECT link to the whole schedule until the end`() {
-        // Prepare
-        val expected = Triple(true, false, "до июня 2027")
-
-        // Do
-        val plan = CardPlanMapper.map(deposit, 200_000_000, planToday, depositExpanded = false, rule = null) as CardPlan.Deposit
-        val actual = Triple(plan.canExpand, plan.expanded, plan.endLabel)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
     fun `WHEN deposit schedule is expanded EXPECT every accruals until the end with the year`() {
         // Prepare
         val expected = listOf("15 декабря", "15 января 2027", "15 февраля 2027", "15 марта 2027", "15 апреля 2027", "15 мая 2027", "15 июня 2027")
@@ -111,15 +98,17 @@ class CardPlanMapperTest {
     }
 
     @Test
-    fun `WHEN deposit has no end EXPECT no way to expand`() {
+    fun `WHEN deposit without end is expanded EXPECT table of the first four accruals`() {
         // Prepare
         val account = deposit.copy(loanTerms = depositTerms.copy(periodCount = null, periodUnit = null))
+        val expected = true to 4
 
         // Do
-        val actual = (CardPlanMapper.map(account, 200_000_000, planToday, depositExpanded = true, rule = null) as CardPlan.Deposit).canExpand
+        val plan = CardPlanMapper.map(account, 200_000_000, planToday, depositExpanded = true, rule = null) as CardPlan.Deposit
+        val actual = plan.expanded to plan.accruals.size
 
         // Check
-        assertEquals(false, actual)
+        assertEquals(expected, actual)
     }
 
     @Test
@@ -181,22 +170,12 @@ class CardPlanMapperTest {
     }
 
     @Test
-    fun `WHEN loan payment is next EXPECT window of six rows with paid next and later ones`() {
+    fun `WHEN loan payment is ahead EXPECT next payment date and amount with currency`() {
         // Prepare
-        val row = { date: String, remaining: String, state: LoanRowState ->
-            LoanRowUi(date, "64${SEP}300", remaining, state)
-        }
-        val expected = listOf(
-            row("20 янв", "1${SEP}764${SEP}070", LoanRowState.Paid),
-            row("20 фев", "1${SEP}720${SEP}350", LoanRowState.Paid),
-            row("20 мар", "1${SEP}676${SEP}120", LoanRowState.Next),
-            row("20 апр", "1${SEP}631${SEP}370", LoanRowState.Future),
-            row("20 мая", "1${SEP}586${SEP}110", LoanRowState.Future),
-            row("20 июн", "1${SEP}540${SEP}310", LoanRowState.Future),
-        )
+        val expected = LoanNextUi("20 мар", "64${SEP}300${NB}֏")
 
         // Do
-        val actual = (CardPlanMapper.map(loan, -185_000_000, laterToday, depositExpanded = false, rule = null) as CardPlan.Loan).rows
+        val actual = (CardPlanMapper.map(loan, -185_000_000, laterToday, depositExpanded = false, rule = null) as CardPlan.Loan).next
 
         // Check
         assertEquals(expected, actual)
@@ -205,25 +184,24 @@ class CardPlanMapperTest {
     @Test
     fun `WHEN loan payment date is today EXPECT that row next`() {
         // Prepare
-        val expected = LoanRowState.Next
+        val expected = "20 дек"
 
         // Do
-        val rows = (CardPlanMapper.map(loan, -185_000_000, LocalDate(2026, 12, 20), depositExpanded = false, rule = null) as CardPlan.Loan).rows
-        val actual = rows.first { it.date == "20 дек" }.state
+        val actual = (CardPlanMapper.map(loan, -185_000_000, LocalDate(2026, 12, 20), depositExpanded = false, rule = null) as CardPlan.Loan).next?.date
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN loan has no term in months EXPECT note instead of rows`() {
+    fun `WHEN loan has no term in months EXPECT note instead of next payment`() {
         // Prepare
         val account = loan.copy(loanTerms = loanTerms.copy(periodUnit = PeriodUnit.DAY))
-        val expected = Triple(emptyList<LoanRowUi>(), false, CardPlanMapper.NO_TERM_NOTE)
+        val expected = Triple(null, false, CardPlanMapper.NO_TERM_NOTE)
 
         // Do
         val plan = CardPlanMapper.map(account, -185_000_000, planToday, depositExpanded = false, rule = null) as CardPlan.Loan
-        val actual = Triple(plan.rows, plan.schedule, plan.note)
+        val actual = Triple(plan.next, plan.schedule, plan.note)
 
         // Check
         assertEquals(expected, actual)
@@ -305,22 +283,10 @@ class CardPlanMapperTest {
     @Test
     fun `WHEN every payment is in the past EXPECT no next payment`() {
         // Prepare
-        val expected = false
+        val expected = null
 
         // Do
-        val actual = (CardPlanMapper.map(loan, -185_000_000, LocalDate(2035, 1, 1), depositExpanded = false, rule = null) as CardPlan.Loan).hasNext
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN a payment is ahead EXPECT next payment`() {
-        // Prepare
-        val expected = true
-
-        // Do
-        val actual = (CardPlanMapper.map(loan, -185_000_000, planToday, depositExpanded = false, rule = null) as CardPlan.Loan).hasNext
+        val actual = (CardPlanMapper.map(loan, -185_000_000, LocalDate(2035, 1, 1), depositExpanded = false, rule = null) as CardPlan.Loan).next
 
         // Check
         assertEquals(expected, actual)

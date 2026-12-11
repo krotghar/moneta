@@ -83,10 +83,11 @@ internal fun EnvelopeSheet(
     onPostRecurring: ((RecurringOperationId, LocalDate) -> Unit)? = null,
     onRelease: (() -> Unit)? = null,
     onOpen: ((CategoryId) -> Unit)? = null,
+    onMove: ((Money?) -> Unit)? = null,
 ) {
     val group = state.groups.firstOrNull { it.categoryId == categoryId && it.hasSubcategories }
     if (group != null) {
-        GroupSheet(state, group, onEdit, onOpenChild = { onOpen?.invoke(it) }, onPostRecurring = onPostRecurring, onRelease = onRelease)
+        GroupSheet(state, group, onEdit, onOpenChild = { onOpen?.invoke(it) }, onPostRecurring = onPostRecurring, onRelease = onRelease, onMove = onMove)
         return
     }
     val envelope = state.envelopes.firstOrNull { it.categoryId == categoryId }
@@ -111,7 +112,7 @@ internal fun EnvelopeSheet(
             modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
         )
         when (tab) {
-            0 -> AvailableTab(envelope, state, onShowAllocated = { tab = 1 }, onShowSpent = { tab = 2 }, onEdit = onEdit, onPostRecurring = onPostRecurring, onOpen = onOpen)
+            0 -> AvailableTab(envelope, state, onShowAllocated = { tab = 1 }, onShowSpent = { tab = 2 }, onEdit = onEdit, onPostRecurring = onPostRecurring, onOpen = onOpen, onMove = onMove)
             1 -> AllocatedTab(envelope, state, onEdit)
             else -> SpentTab(envelope, state)
         }
@@ -173,6 +174,7 @@ private fun AvailableTab(
     onEdit: ((Money?) -> Unit)?,
     onPostRecurring: ((RecurringOperationId, LocalDate) -> Unit)?,
     onOpen: ((CategoryId) -> Unit)?,
+    onMove: ((Money?) -> Unit)?,
 ) {
     val main = state.mainCurrency
     val spending = envelope.activity.lines.filter { it.amount.amountMinor < 0 }
@@ -278,8 +280,10 @@ private fun AvailableTab(
                 { onEdit(envelope.allocated.total - total) },
                 icon = "input",
             )
+            onMove?.let { CoverFromEnvelopeButton { it(-total) } }
         }
         EditAmountButton(onEdit)
+        if (total.amountMinor >= 0 && !envelope.archived) onMove?.let { MoveButton { it(null) } }
     }
 }
 
@@ -337,6 +341,18 @@ internal fun ExpectedRecurringBlock(
 @Composable
 private fun EditAmountButton(onEdit: (Money?) -> Unit) {
     MtButton("Изменить сумму", { onEdit(null) }, variant = ButtonVariant.Outlined, icon = "edit")
+}
+
+/** Opens the move sheet with this envelope as the receiver of its overspending. */
+@Composable
+internal fun CoverFromEnvelopeButton(onClick: () -> Unit) {
+    MtButton("Покрыть из конверта", onClick, variant = ButtonVariant.Tonal, icon = "swap_horiz")
+}
+
+/** Opens the move sheet with this envelope as the source. */
+@Composable
+internal fun MoveButton(onClick: () -> Unit) {
+    MtButton("Перевести", onClick, variant = ButtonVariant.Outlined, icon = "swap_horiz")
 }
 
 @Composable

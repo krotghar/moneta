@@ -18,7 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
-private const val SEP = " ⁠"
+private const val SEP = " ⁠"
 private const val DRAM = " ֏"
 private val today = LocalDate(2026, 12, 2)
 private val card = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000011"))

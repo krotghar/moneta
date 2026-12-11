@@ -25,6 +25,12 @@ internal fun startAccount(route: OperationEditorRoute): AccountId? {
     return runCatching { AccountId(Uuid.parse(route.prefillAccountId ?: return null)) }.getOrNull()
 }
 
+/** The receiving account a new transfer starts on: [OperationEditorRoute.prefillToAccountId], when it parses. */
+internal fun startToAccount(route: OperationEditorRoute): AccountId? {
+    if (startKind(route) != EntryKind.Transfer) return null
+    return runCatching { AccountId(Uuid.parse(route.prefillToAccountId ?: return null)) }.getOrNull()
+}
+
 /** The target of a route in the prefill mode (`prefillAmountMinor` is set); `null` when its arguments do not parse. */
 internal fun prefilledTarget(route: OperationEditorRoute): EntryTarget.Prefilled? {
     val amount = route.prefillAmountMinor ?: return null

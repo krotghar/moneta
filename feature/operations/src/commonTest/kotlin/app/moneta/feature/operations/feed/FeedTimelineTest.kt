@@ -38,7 +38,7 @@ private val rentToday = FeedItem.Recurring(
     rentSheet,
 )
 private val rentOverdue = FeedItem.Recurring(
-    rentRow.copy(key = OccurrenceKey(recurringId, november28), date = november28, badge = "с 28 ноября", actionable = true),
+    rentRow.copy(key = OccurrenceKey(recurringId, november28), date = november28, badge = "ждёт с 28 ноя", actionable = true),
     rentSheet,
 )
 
@@ -56,6 +56,7 @@ private val coffeeRow = FeedRow(
     tags = emptyList(),
 )
 private val todayDay = FeedDay(today, "Сегодня, 30 ноября", listOf(coffeeRow))
+private val todayWithTotal = FeedDay(today, "Сегодня, 30 ноября", listOf(coffeeRow), total = "−1 000 ֏")
 private val yesterdayDay = FeedDay(november29, "Вчера, 29 ноября", listOf(coffeeRow))
 
 class FeedTimelineTest {
@@ -95,17 +96,20 @@ class FeedTimelineTest {
     }
 
     @Test
-    fun `WHEN occurrence is overdue EXPECT row under today after the ones due today and before the operations`() {
+    fun `WHEN occurrences await EXPECT one block above today with the overdue first`() {
         // Prepare
         val expected = listOf(
-            FeedItem.Header(today, "Сегодня, 30 ноября"),
-            rentToday,
+            FeedItem.Awaiting("Ждут «Провести» · 2", "−20 000 ֏"),
             rentOverdue,
+            rentToday,
+            FeedItem.Header(today, "Сегодня, 30 ноября"),
             FeedItem.Operation(coffeeRow),
         )
 
         // Do
-        val actual = FeedTimelineBuilder.build(listOf(todayDay), emptyList(), listOf(rentOverdue, rentToday), today, horizon).items
+        val actual = FeedTimelineBuilder.build(
+            listOf(todayDay), emptyList(), listOf(rentToday, rentOverdue), today, horizon, awaitingTotal = "−20 000 ֏",
+        ).items
 
         // Check
         assertEquals(expected, actual)
@@ -143,9 +147,9 @@ class FeedTimelineTest {
     }
 
     @Test
-    fun `WHEN only overdue exist EXPECT today header shown`() {
+    fun `WHEN only overdue exist EXPECT the block without a today header`() {
         // Prepare
-        val expected = listOf(FeedItem.Header(today, "Сегодня, 30 ноября"), rentOverdue)
+        val expected = listOf(FeedItem.Awaiting("Ждут «Провести» · 1", null), rentOverdue)
 
         // Do
         val actual = FeedTimelineBuilder.build(emptyList(), emptyList(), listOf(rentOverdue), today, horizon).items
@@ -173,6 +177,18 @@ class FeedTimelineTest {
         // Do
         val actual = FeedTimelineBuilder.build(listOf(todayDay), listOf(farOperation), emptyList(), today, horizon).items
             .filterIsInstance<FeedItem.Anchor>().single().title
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN day has a total EXPECT it on the header`() {
+        // Prepare
+        val expected = listOf(FeedItem.Header(today, "Сегодня, 30 ноября", "−1 000 ֏"), FeedItem.Operation(coffeeRow))
+
+        // Do
+        val actual = FeedTimelineBuilder.build(listOf(todayWithTotal), emptyList(), emptyList(), today, horizon).items
 
         // Check
         assertEquals(expected, actual)

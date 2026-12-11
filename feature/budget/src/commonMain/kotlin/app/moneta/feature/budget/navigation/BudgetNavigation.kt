@@ -7,10 +7,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.navigation.BudgetRoute
+import app.moneta.core.navigation.CategoriesRoute
 import app.moneta.core.navigation.CategoryEditorRoute
 import app.moneta.core.navigation.EnvelopeDetailsRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.OperationEditorRoute
+import app.moneta.core.navigation.UncategorizedRoute
 import app.moneta.feature.budget.state.AllocateViewModel
 import app.moneta.feature.budget.state.BudgetViewModel
 import app.moneta.feature.budget.ui.BudgetScreen
@@ -57,5 +59,7 @@ private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: (()
             navigator.navigateTo(OperationEditorRoute(recurringId = id.value.toString(), occurrenceDate = date.toString()))
         },
         onNewCategory = { navigator.navigateTo(CategoryEditorRoute()) },
+        onEditCategories = { navigator.navigateTo(CategoriesRoute) },
+        onOpenUncategorized = { navigator.navigateTo(UncategorizedRoute) },
     )
 }

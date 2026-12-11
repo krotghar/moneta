@@ -34,6 +34,8 @@ data class PlannedRowUi(
     val badge: String,
     /** «Пропустить» and «Провести» are on the row: the date has come or is overdue. */
     val actionable: Boolean,
+    /** The date has passed and the occurrence still waits: the badge is drawn as late. */
+    val overdue: Boolean = false,
 )
 
 /** A line of the planned sheet: icon, [label] with an optional small [caption] and the [value] on the right. */
@@ -95,6 +97,7 @@ object PlannedOccurrenceUi {
                 else -> RecurrenceText.frequencyBadge(rule.rule)
             },
             actionable = due,
+            overdue = due && occurrence.date < today,
         )
     }
 

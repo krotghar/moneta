@@ -19,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,6 +47,8 @@ import app.moneta.core.designsystem.component.FabMenuItem
 import app.moneta.core.designsystem.component.LinkField
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFabStack
+import app.moneta.core.designsystem.component.SwitchRow
+import app.moneta.feature.accounts.logic.budgetFormHint
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.RuDatePickerDialog
 import app.moneta.core.designsystem.component.TextInputField
@@ -175,47 +176,27 @@ internal fun AccountFormContent(
                 Labeled("Дата начала") {
                     LinkField("calendar_today", fullDate(form.startDate), { datePickerOpen = true })
                 }
-                // An existing account changes the flag only in its card, where P7 asks for confirmation.
-                if (onArchiveToggle == null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "Учитывать в бюджете",
-                            style = MonetaTheme.typography.titleMedium,
-                            color = colors.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Switch(checked = form.inBudget, onCheckedChange = { form = form.copy(inBudget = it) })
-                    }
-                }
-                if (!form.inBudget) {
+                val budgetOn = form.budgetOn()
+                SwitchRow(
+                    title = "Учитывать в бюджете",
+                    checked = budgetOn,
+                    onCheckedChange = { form = form.copy(inBudget = it) },
+                    subtitle = budgetFormHint(budgetOn),
+                )
+                if (!budgetOn) {
                     val on = form.savingsOn()
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "Учитывать в сбережениях",
-                                style = MonetaTheme.typography.titleMedium,
-                                color = colors.onSurface,
-                            )
-                            Text(
-                                if (on) "Остаток входит в «Запас» в аналитике"
-                                else "В «Запас» не входит — по умолчанию так у кредита",
-                                style = MonetaTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                        Switch(checked = on, onCheckedChange = { form = form.copy(countInSavings = it) })
-                    }
+                    SwitchRow(
+                        title = "Учитывать в сбережениях",
+                        checked = on,
+                        onCheckedChange = { form = form.copy(countInSavings = it) },
+                        subtitle = if (on) "Остаток входит в «Запас» в аналитике" else "В «Запас» не входит — по умолчанию так у кредита",
+                    )
                 }
                 when (form.type) {
                     AccountType.DEPOSIT -> DepositSection(form) { form = it }
                     AccountType.LOAN -> LoanSection(form, today) { form = it }
                     else -> Unit
                 }
-                if (form.type != AccountType.LOAN) GoalSection(form) { form = it }
                 Column(Modifier.height(FAB_STACK_SPACE)) {}
             }
         }

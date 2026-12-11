@@ -33,7 +33,12 @@ import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.SourceLine
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
+import app.moneta.feature.operations.entry.logic.BudgetTarget
+import app.moneta.feature.operations.entry.logic.EnvelopeLineUi
+import app.moneta.feature.operations.entry.logic.EnvelopeSlot
+import app.moneta.feature.operations.entry.logic.EnvelopeSpec
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -379,7 +384,7 @@ class EntryUiMapperTest {
             AmountFieldUi(
                 "Спишется со счёта",
                 "баланс ${formatAmount(Money(40_312_500, AMD), AmountSign.Auto)}",
-                "9\u2009\u2060725",
+                "9\u2006\u2060725",
                 "֏ AMD",
                 AmountFieldKind.Neutral,
             ),
@@ -438,7 +443,7 @@ class EntryUiMapperTest {
         // Prepare
         val draft = foreignExpenseDraft.copy(accountAmountManual = true, conversionSource = ConversionSource.MANUAL)
         val prefill = PrefillState.Ready(requireNotNull(PrefillKey.of(draft, card)), nonCashPrefill)
-        val expected = SourceLine("edit", "Правлено вручную", resetText = "вернуть 9\u2009\u2060725\u00A0֏")
+        val expected = SourceLine("edit", "Правлено вручную", resetText = "вернуть 9\u2006\u2060725\u00A0֏")
 
         // Do
         val actual = EntryUiMapper.ready(draft, data, false, null, date, true, prefill).foreign?.source
@@ -463,7 +468,7 @@ class EntryUiMapperTest {
     @Test
     fun `WHEN posting amount above rule EXPECT more than rule hint`() {
         // Prepare
-        val expected = "Больше, чем по правилу, на 1\u2009\u2060450\u00A0֏"
+        val expected = "Больше, чем по правилу, на 1\u2006\u2060450\u00A0֏"
 
         // Do
         val actual = EntryUiMapper.ready(higherDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false)).from.hint
@@ -475,7 +480,7 @@ class EntryUiMapperTest {
     @Test
     fun `WHEN posting amount below rule EXPECT less than rule hint`() {
         // Prepare
-        val expected = "Меньше, чем по правилу, на 2\u2009\u2060000\u00A0֏"
+        val expected = "Меньше, чем по правилу, на 2\u2006\u2060000\u00A0֏"
 
         // Do
         val actual = EntryUiMapper.ready(lowerDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false)).from.hint
@@ -500,7 +505,7 @@ class EntryUiMapperTest {
     @Test
     fun `WHEN posting amount other than rule EXPECT switch visible with rule amount in caption`() {
         // Prepare
-        val expected = true to "выкл. — правило остаётся с 12\u2009\u2060000\u00A0֏"
+        val expected = true to "выкл. — правило остаётся с 12\u2006\u2060000\u00A0֏"
 
         // Do
         val post = EntryUiMapper.ready(higherDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false)).post
@@ -574,7 +579,7 @@ class EntryUiMapperTest {
     @Test
     fun `WHEN posting with switch on EXPECT caption with new amount`() {
         // Prepare
-        val expected = "вкл. — следующие будут на 13\u2009\u2060450\u00A0֏"
+        val expected = "вкл. — следующие будут на 13\u2006\u2060450\u00A0֏"
 
         // Do
         val actual = EntryUiMapper.ready(higherDraft, data, false, null, date, true, post = PostContext(postRule, planDate, true)).post?.switchSubtitle
@@ -586,7 +591,7 @@ class EntryUiMapperTest {
     @Test
     fun `WHEN posting EXPECT title amount meta and plan text of rule`() {
         // Prepare
-        val expected = Triple("Провести", "по правилу 12\u2009\u2060000\u00A0֏", "по плану 28 ноября, не проведена")
+        val expected = Triple("Провести", "по правилу 12\u2006\u2060000\u00A0֏", "по плану 28 ноября, не проведена")
 
         // Do
         val ready = EntryUiMapper.ready(ruleDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false))
@@ -603,7 +608,7 @@ class EntryUiMapperTest {
         val expected = AmountFieldUi(
             "Сумма расхода",
             "баланс ${formatAmount(Money(39_445_000, AMD), AmountSign.Auto)}",
-            "18\u2009\u2060400",
+            "18\u2006\u2060400",
             "֏ AMD",
             AmountFieldKind.Expense,
         )
@@ -694,7 +699,7 @@ class EntryUiMapperTest {
     fun `WHEN posting a rule from an account below zero EXPECT rule amount label not negative`() {
         // Prepare
         val balanceData = data.copy(balances = mapOf(cardId to Money(-500_000, AMD)))
-        val expected = "по правилу 12\u2009\u2060000\u00A0֏" to false
+        val expected = "по правилу 12\u2006\u2060000\u00A0֏" to false
 
         // Do
         val from = EntryUiMapper.ready(ruleDraft, balanceData, false, null, date, true, post = PostContext(postRule, planDate, false)).from
@@ -715,6 +720,56 @@ class EntryUiMapperTest {
         // Do
         val ready = EntryUiMapper.ready(draft, balanceData, false, null, date, true, post = PostContext(rule, planDate, false))
         val actual = ready.fromBalance to ready.toBalance
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN transfer from off-budget account in other currency to budget EXPECT free money row on the receiving field`() {
+        // Prepare
+        val usdDeposit = deposit.copy(currency = USD)
+        val draft = EntryDraft.empty(date, depositId, null).copy(kind = EntryKind.Transfer, toAccountId = cardId)
+        val expected = EnvelopeSpec(BudgetTarget.Free, "свободно", YearMonth(2026, 11), EnvelopeSlot.To)
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, data.copy(accounts = listOf(card, usdDeposit)), false, null, date, true).envelopeSpec
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN purchase in other currency EXPECT the row on the account amount field`() {
+        // Prepare
+        val expected = EnvelopeSpec(BudgetTarget.Free, "свободно", YearMonth(2026, 11), EnvelopeSlot.Account)
+
+        // Do
+        val actual = EntryUiMapper.ready(foreignExpenseDraft, data, false, null, date, true).envelopeSpec
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule is posted EXPECT no envelope row`() {
+        // Do
+        val actual = EntryUiMapper.ready(ruleDraft, data, false, null, date, true, post = PostContext(postRule, planDate, false)).envelopeSpec
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN envelope row filled for the account amount field EXPECT it on that field only`() {
+        // Prepare
+        val line = EnvelopeLineUi("свободно", "1 000 ֏", negative = false)
+        val ready = EntryUiMapper.ready(foreignExpenseDraft, data, false, null, date, true)
+        val expected = Pair(line, null)
+
+        // Do
+        val filled = ready.withEnvelope(line)
+        val actual = Pair(filled.foreign?.account?.envelope, filled.foreign?.original?.envelope)
 
         // Check
         assertEquals(expected, actual)

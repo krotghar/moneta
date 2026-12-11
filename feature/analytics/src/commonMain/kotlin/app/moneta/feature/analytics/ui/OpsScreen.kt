@@ -241,14 +241,14 @@ private fun LazyListScope.opsList(data: ReportData<OpsResult>, params: OpsParams
     }
 }
 
+/** A flow as the feed draws it; [title] — the category path by default. */
 @Composable
-private fun FlowRow(flow: AnalyticsFlow, refs: AnalyticsRefs, onClick: () -> Unit) {
+internal fun FlowRow(flow: AnalyticsFlow, refs: AnalyticsRefs, title: String = refs.categoryPathName(flow.categoryId), onClick: () -> Unit) {
     val avatar = refs.avatar(flow.categoryId)
-    val path = refs.categoryPathName(flow.categoryId)
     val refund = flow.type == FlowType.REFUND
     val foreign = flow.original.currency != flow.amount.currency
     OperationRow(
-        title = if (refund) "$path · возврат" else path,
+        title = if (refund) "$title · возврат" else title,
         subtitle = listOfNotNull(refs.payeeName(flow.payeeId), refs.accountName(flow.accountId), flow.comment?.takeIf { it.isNotBlank() })
             .joinToString(" · "),
         avatar = OperationAvatar.Category(avatar.icon, avatar.color),

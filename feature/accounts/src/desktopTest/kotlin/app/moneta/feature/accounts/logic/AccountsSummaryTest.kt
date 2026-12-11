@@ -2,9 +2,13 @@ package app.moneta.feature.accounts.logic
 
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.core.budget.BreakdownLine
+import app.moneta.core.budget.BudgetMonth
+import app.moneta.core.budget.Figure
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.debt.DebtBalance
 import app.moneta.core.model.debt.DebtPerson
 import app.moneta.core.model.money.FixedDecimal
@@ -28,11 +32,13 @@ import app.moneta.feature.accounts.today
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.YearMonth
 import org.koin.dsl.koinApplication
 import kotlin.test.AfterTest
 import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.uuid.Uuid
 
 private val balances = mapOf(
@@ -62,6 +68,13 @@ private val davitOwes = DebtPerson(payeeOf(4), "Давит", listOf(DebtBalance(
 private val eleneOwes = DebtPerson(payeeOf(5), "Элен", listOf(DebtBalance(AMD, 1_000, today, 1_000, 0)), today)
 private val settledPerson = DebtPerson(payeeOf(6), "Норайр", listOf(DebtBalance(AMD, 0, null, 0, 0)), today)
 private val dollarDebtor = DebtPerson(payeeOf(7), "Сурен", listOf(DebtBalance(USD, 100, today, 100, 0)), today)
+
+/** A started budget month with nothing in envelopes: all of [freeMinor] is «Свободно». */
+private fun budgetMonth(freeMinor: Long): BudgetMonth.Active {
+    val december = YearMonth(2026, 12)
+    val free = Figure.of(AMD, listOf(BreakdownLine.AllocationLine(CategoryId(Uuid.fromLongs(0, 99)), december, Money(freeMinor, AMD))))
+    return BudgetMonth.Active(december, AMD, december, free, emptyList(), emptyList())
+}
 
 class AccountsSummaryTest {
     private val platform = object : DatabasePlatform {
@@ -261,7 +274,7 @@ class AccountsSummaryTest {
     fun `WHEN account has a goal EXPECT strip with percent of the goal and amount without currency`() = runTest {
         // Prepare
         val withGoal = depositAmdOffBudget.copy(goal = AccountGoal(300_000, null))
-        val expected = GoalStripUi(0.67f, "67\u00A0% из 3\u2009\u2060000")
+        val expected = GoalStripUi(0.67f, "67\u00A0% из 3\u2006\u2060000")
 
         // Do
         val summary = AccountsSummaryBuilder.compute(listOf(withGoal), balances, AMD, converter.table(setOf(USD), today), today)
@@ -269,5 +282,33 @@ class AccountsSummaryTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a hidden account is in budget EXPECT its money in the budget equation without a gap`() = runTest {
+        // Prepare
+        val rates = converter.table(setOf(USD), today)
+
+        // Do
+        val actual = AccountsSummaryBuilder.compute(
+            listOf(cashAmd, archivedCashAmd), balances, AMD, rates, today, budgetMonth = budgetMonth(599_900),
+        ).budget?.gap
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN a budget account has no rate EXPECT budget equation without a gap`() = runTest {
+        // Prepare
+        val rates = converter.table(setOf(USD), today)
+
+        // Do
+        val actual = AccountsSummaryBuilder.compute(
+            listOf(cashAmd, cardUsd), balances, AMD, rates, today, budgetMonth = budgetMonth(100_000),
+        ).budget?.gap
+
+        // Check
+        assertNull(actual)
     }
 }

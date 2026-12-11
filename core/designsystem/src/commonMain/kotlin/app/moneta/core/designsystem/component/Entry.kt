@@ -93,7 +93,8 @@ enum class AmountFieldKind { Expense, Income, Neutral }
  * Outline: none when idle, 2 `primary` when [focused], 2 `error` on [error].
  * [labelContent] replaces the [label] text, e.g. with an account chooser chip. [currencyContent] replaces the currency
  * text at the right of the value, e.g. with a currency chooser chip. [labelEndNegative] paints [labelEnd] `error`, like a
- * negative balance.
+ * negative balance. [footer] and [footerEnd] — a last row under the value, e.g. the envelope after saving;
+ * [footerNegative] paints it `error`.
  */
 @Composable
 fun AmountField(
@@ -109,6 +110,9 @@ fun AmountField(
     focused: Boolean = false,
     error: Boolean = false,
     hint: String? = null,
+    footer: String? = null,
+    footerEnd: String? = null,
+    footerNegative: Boolean = false,
     labelContent: (@Composable RowScope.() -> Unit)? = null,
     currencyContent: (@Composable () -> Unit)? = null,
 ) {
@@ -179,6 +183,16 @@ fun AmountField(
                 style = MonetaTheme.amountTypography.small,
                 color = if (error) colors.error else colors.onSurfaceVariant,
             )
+        }
+        if (footer != null) {
+            val footerStyle = MonetaTheme.amountTypography.small
+            val footerColor = if (footerNegative) colors.error else colors.onSurfaceVariant
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+                Text(footer, Modifier.weight(1f), style = footerStyle, color = footerColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (footerEnd != null) {
+                    Text(withCurrencyGlyphs(footerEnd), style = footerStyle, color = footerColor, maxLines = 1, softWrap = false)
+                }
+            }
         }
     }
 }

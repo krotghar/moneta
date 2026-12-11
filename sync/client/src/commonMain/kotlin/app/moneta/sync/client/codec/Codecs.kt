@@ -5,11 +5,13 @@ import app.moneta.core.database.Budget_allocation
 import app.moneta.core.database.Category
 import app.moneta.core.database.Category_goal
 import app.moneta.core.database.Exchange_rate
+import app.moneta.core.database.Goal_move
 import app.moneta.core.database.Hidden_recurring_pattern
 import app.moneta.core.database.Operation
 import app.moneta.core.database.Payee
 import app.moneta.core.database.Recurring_occurrence
 import app.moneta.core.database.Recurring_operation
+import app.moneta.core.database.Savings_goal
 import app.moneta.core.database.Setting
 import app.moneta.core.database.SyncQueries
 import app.moneta.core.database.Tag
@@ -22,7 +24,7 @@ internal object Codecs {
     val all: List<EntityCodec> = listOf(
         AccountCodec, CategoryCodec, PayeeCodec, TagCodec, RecurringOperationCodec, OperationCodec,
         RecurringOccurrenceCodec, BudgetAllocationCodec, CategoryGoalCodec, ExchangeRateCodec, SettingCodec,
-        HiddenPatternCodec,
+        HiddenPatternCodec, SavingsGoalCodec, GoalMoveCodec,
     )
     private val byType = all.associateBy { it.type }
 
@@ -454,6 +456,62 @@ internal object HiddenPatternCodec : EntityCodec(EntityType.HIDDEN_RECURRING_PAT
             q.insertHiddenPatternRow(row)
         } else {
             q.updateHiddenPatternRow(row.created_at, row.updated_at, row.deleted_at, row.author_id, row.key)
+        }
+    }
+}
+
+internal object SavingsGoalCodec : EntityCodec(EntityType.SAVINGS_GOAL) {
+    override fun protocolId(q: SyncQueries, localId: String) = localId
+    override fun read(q: SyncQueries, id: String) = q.savingsGoalById(id).executeAsOneOrNull()?.let(::encode)
+    override fun readAll(q: SyncQueries) = q.allSavingsGoals().executeAsList().map(::encode)
+
+    private fun encode(r: Savings_goal) = record(
+        r.id, r.created_at, r.updated_at, r.author_id,
+        "accountId" to V.str(r.account_id), "name" to V.str(r.name), "targetAmount" to V.long(r.target_amount),
+        "targetDate" to V.date(r.target_date), "sortOrder" to V.long(r.sort_order), "closedAt" to V.long(r.closed_at),
+        deleted(r.deleted_at),
+    )
+
+    override fun write(q: SyncQueries, id: String, fields: Fields, meta: RowMeta, newId: () -> String) {
+        val row = Savings_goal(
+            id, fields.reqStr("accountId"), fields.reqStr("name"), fields.reqLong("targetAmount"), fields.date("targetDate"),
+            fields.reqLong("sortOrder"), fields.long("closedAt"), meta.createdAt, meta.updatedAt, fields.long("deletedAt"),
+            meta.authorId,
+        )
+        if (q.savingsGoalById(id).executeAsOneOrNull() == null) {
+            q.insertSavingsGoalRow(row)
+        } else {
+            q.updateSavingsGoalRow(
+                row.account_id, row.name, row.target_amount, row.target_date, row.sort_order, row.closed_at,
+                row.created_at, row.updated_at, row.deleted_at, row.author_id, row.id,
+            )
+        }
+    }
+}
+
+internal object GoalMoveCodec : EntityCodec(EntityType.GOAL_MOVE) {
+    override fun protocolId(q: SyncQueries, localId: String) = localId
+    override fun read(q: SyncQueries, id: String) = q.goalMoveById(id).executeAsOneOrNull()?.let(::encode)
+    override fun readAll(q: SyncQueries) = q.allGoalMoves().executeAsList().map(::encode)
+
+    private fun encode(r: Goal_move) = record(
+        r.id, r.created_at, r.updated_at, r.author_id,
+        "goalId" to V.str(r.goal_id), "date" to V.date(r.date), "amount" to V.long(r.amount),
+        "operationId" to V.str(r.operation_id), deleted(r.deleted_at),
+    )
+
+    override fun write(q: SyncQueries, id: String, fields: Fields, meta: RowMeta, newId: () -> String) {
+        val row = Goal_move(
+            id, fields.reqStr("goalId"), fields.reqDate("date"), fields.long("amount"), fields.str("operationId"),
+            meta.createdAt, meta.updatedAt, fields.long("deletedAt"), meta.authorId,
+        )
+        if (q.goalMoveById(id).executeAsOneOrNull() == null) {
+            q.insertGoalMoveRow(row)
+        } else {
+            q.updateGoalMoveRow(
+                row.goal_id, row.date, row.amount, row.operation_id, row.created_at, row.updated_at, row.deleted_at,
+                row.author_id, row.id,
+            )
         }
     }
 }

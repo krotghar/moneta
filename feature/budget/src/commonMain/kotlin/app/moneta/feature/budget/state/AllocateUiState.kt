@@ -49,6 +49,10 @@ data class AllocateRow(
     val available: Money,
     /** Spending of the previous month in whole units; null when there was none. */
     val lastMonthSpent: Money?,
+    /** What was allocated in the previous month; null when nothing was. */
+    val lastMonthAllocated: Money? = null,
+    /** What the envelope holds now with the typed amount: [available] moved by the draft. */
+    val held: Money = available,
     /** A typed amount the budget does not show yet: the screen must not mistake [allocated] for an outside change. */
     val pending: Boolean = false,
     /** [allocated] is a value typed on this screen at some point: not an outside change, even when it arrives late. */
@@ -64,7 +68,12 @@ data class AllocateRow(
     val coveredChildren: List<String> = emptyList(),
     /** Parent of a group with subcategories: what is allocated in the whole group, drafts included. */
     val groupTotal: Money? = null,
+    /** The category is archived: shown while it holds money, but a quick action puts nothing new into it. */
+    val archived: Boolean = false,
 ) : AllocateItem {
     /** How much is missing to bring [available] back to zero; null unless it is negative. */
     val overspending: Money? get() = if (available.amountMinor < 0) -available else null
+
+    /** How much is missing to bring [held] back to zero; null unless it is negative. */
+    val heldOverspending: Money? get() = if (held.amountMinor < 0) -held else null
 }

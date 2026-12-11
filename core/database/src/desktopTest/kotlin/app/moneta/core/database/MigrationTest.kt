@@ -8,6 +8,8 @@ import app.moneta.core.database.repository.SqlBankRateRepository
 import app.moneta.core.database.repository.SqlHiddenRecurringPatternRepository
 import app.moneta.core.database.repository.SqlOperationRepository
 import app.moneta.core.database.repository.SqlRecurringOperationRepository
+import app.moneta.core.database.repository.SqlSavingsGoalRepository
+import app.moneta.core.model.account.goal.SavingsGoalInput
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.PaymentSystem
 import app.moneta.core.model.common.AuthorId
@@ -157,6 +159,21 @@ class MigrationTest {
 
         // Do
         val actual = listOf(account, AccountId(depositUuid), AccountId(loanUuid)).map { accounts.observeAccount(it).first()?.countInSavings }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN schema 1 migrated EXPECT goal envelopes writable on the deposit`() = runTest(dispatcher) {
+        // Prepare
+        migrateFromSchema1()
+        val goals = SqlSavingsGoalRepository(database, writer, { Uuid.parse("00000000-0000-0000-0000-0000000000e1") }, dispatcher)
+        val expected = listOf("Отпуск")
+
+        // Do
+        goals.create(AccountId(depositUuid), SavingsGoalInput("Отпуск", 100_000, null))
+        val actual = goals.observeGoals().first().map { it.name }
 
         // Check
         assertEquals(expected, actual)

@@ -51,8 +51,6 @@ class SummaryReportTest {
             compare = yearBook.compare(november, ComparisonBase.PREVIOUS),
             recurring = RecurringSummary(0, 0, Money(0, AMD), 0),
             top = yearBook.top(november, limit = 3),
-            calendar = yearBook.calendarMonth(YearMonth(2026, 11)),
-            weekdays = yearBook.weekdays(november),
             reserve = yearBook.reserve(november),
         )
 

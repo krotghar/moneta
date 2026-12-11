@@ -10,7 +10,6 @@ import app.moneta.core.analytics.report.EnvelopePace
 import app.moneta.core.analytics.report.PaceBase
 import app.moneta.core.analytics.report.PaceReport
 import app.moneta.core.analytics.report.PaceStatus
-import app.moneta.core.analytics.report.RecurringSummary
 import app.moneta.core.analytics.report.ReservePoint
 import app.moneta.core.analytics.report.TrendDirection
 import app.moneta.core.designsystem.format.AmountSign
@@ -83,16 +82,17 @@ internal fun envelopePaceNote(envelope: EnvelopePace): String {
     return when (envelope.status) {
         PaceStatus.EVEN -> "Ровно: $spentPercent денег за ${percentText(envelope.elapsedRatio)} месяца"
         PaceStatus.FASTER -> {
-            val left = envelope.allocated.amountMinor - envelope.spent.amountMinor
+            val left = envelope.budget.amountMinor - envelope.spent.amountMinor
             val tail = if (left >= 0) {
-                "осталось ${Money(left, envelope.allocated.currency).number()}"
+                "осталось ${Money(left, envelope.budget.currency).number()}"
             } else {
-                "перерасход ${Money(-left, envelope.allocated.currency).number()}"
+                "перерасход ${Money(-left, envelope.budget.currency).number()}"
             }
             "Быстрее месяца: $spentPercent — $tail"
         }
         PaceStatus.SLOWER -> "Медленнее месяца: $spentPercent"
-        PaceStatus.NO_ALLOCATION -> "Не распределено — потрачено ${envelope.spent.number()}"
+        PaceStatus.NO_ALLOCATION -> "Конверт был пуст — потрачено ${envelope.spent.number()}"
+        PaceStatus.PAID -> "Оплачено"
     }
 }
 
@@ -215,30 +215,6 @@ internal fun compareHead(delta: Delta, period: AnalyticsPeriod, clip: PeriodClip
         ratio > 0 -> "На ${percentText(ratio)} больше, $reference"
         else -> "На ${percentText(-ratio)} меньше, $reference"
     }
-}
-
-/** Two lines of the subscriptions widget. */
-internal fun recurringSummaryTexts(summary: RecurringSummary, fullMonths: Int): Pair<String, String> {
-    if (summary.count == 0) {
-        return "Пока не видно" to if (fullMonths < 3) {
-            "Нужны хотя бы 3 повтора — через пару месяцев появятся"
-        } else {
-            "Повторяющихся платежей не нашлось"
-        }
-    }
-    val count = "${summary.count} ${ruPlural(summary.count, "повторяющийся", "повторяющихся", "повторяющихся")}"
-    val head = if (summary.notRegular > 0) {
-        "$count · ${summary.notRegular} не ${ruPlural(summary.notRegular, "заведён регулярным", "заведены регулярными", "заведены регулярными")}"
-    } else {
-        "$count · все заведены регулярными"
-    }
-    val note = buildList {
-        if (summary.priceIncreased > 0) {
-            add("${ruPlural(summary.priceIncreased, "Подорожал", "Подорожали", "Подорожали")} ${summary.priceIncreased}")
-        }
-        if (summary.notRegular > 0) add("незаведённые — ${summary.notRegularAnnualCost.text()} в год")
-    }.joinToString(" · ").replaceFirstChar { it.uppercase() }
-    return head to note
 }
 
 private val weekdaysDative = listOf("понедельникам", "вторникам", "средам", "четвергам", "пятницам", "субботам", "воскресеньям")

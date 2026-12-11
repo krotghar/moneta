@@ -1,6 +1,7 @@
 package app.moneta.core.designsystem.format
 
 import app.moneta.core.model.money.FixedDecimal
+import app.moneta.core.model.money.Money
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
@@ -25,6 +26,9 @@ private val weekdaysShort = mapOf(
 private val monthsNominative = listOf(
     "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
     "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
+)
+private val monthsPrepositional = listOf(
+    "январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре",
 )
 private val weekdays = mapOf(
     DayOfWeek.MONDAY to "понедельник",
@@ -70,6 +74,12 @@ object RuDates {
         return if (month.year == currentYear) name else "$name ${month.year}"
     }
 
+    /** `в ноябре`, `в ноябре 2025` (other year). */
+    fun inMonth(month: YearMonth, currentYear: Int): String {
+        val name = "в ${monthsPrepositional[month.month.ordinal]}"
+        return if (month.year == currentYear) name else "$name ${month.year}"
+    }
+
     /** `28 ноября` — without the weekday and the year. */
     fun dayMonth(date: LocalDate): String = "${date.day} ${monthsGenitive[date.month.ordinal]}"
 
@@ -102,7 +112,7 @@ fun ruPlural(n: Int, one: String, few: String, many: String): String {
     }
 }
 
-/** Exchange rate with [decimals] places, comma as separator, thousands by thin space (U+2009 + U+2060): `387,50`. */
+/** Exchange rate with [decimals] places, comma as separator, thousands by six-per-em space (U+2006 + U+2060): `387,50`. */
 fun formatRate(rate: FixedDecimal, decimals: Int = 2): String {
     require(decimals in 0..FixedDecimal.SCALE) { "decimals out of range: $decimals" }
     val dropped = pow10(FixedDecimal.SCALE - decimals)
@@ -119,3 +129,7 @@ private fun pow10(power: Int): Long {
     repeat(power) { result *= 10 }
     return result
 }
+
+/** «2 операции без категории · 3 500 ֏»: the line that leads to the spending to categorize (budget and feed, 8.6). */
+fun uncategorizedTitle(count: Int, total: Money): String =
+    "$count ${ruPlural(count, "операция", "операции", "операций")} без категории · ${formatAmount(total, AmountSign.None)}"

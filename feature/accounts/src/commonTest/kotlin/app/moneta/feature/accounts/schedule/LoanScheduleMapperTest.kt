@@ -13,7 +13,7 @@ import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-private const val SEP = " ⁠"
+private const val SEP = " ⁠"
 
 private val loan = cashAmd.copy(
     type = AccountType.LOAN,

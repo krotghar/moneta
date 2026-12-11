@@ -147,4 +147,29 @@ class PrefilledTargetTest {
         // Check
         assertNull(actual)
     }
+
+    @Test
+    fun `WHEN transfer route has a receiving account EXPECT that account as the receiving one`() {
+        // Prepare
+        val route = OperationEditorRoute(prefillKind = "TRANSFER", prefillToAccountId = accountUuid.toString())
+        val expected = AccountId(accountUuid)
+
+        // Do
+        val actual = startToAccount(route)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense route has a receiving account EXPECT no receiving account`() {
+        // Prepare
+        val route = OperationEditorRoute(prefillKind = "EXPENSE", prefillToAccountId = accountUuid.toString())
+
+        // Do
+        val actual = startToAccount(route)
+
+        // Check
+        assertNull(actual)
+    }
 }

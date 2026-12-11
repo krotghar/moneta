@@ -36,7 +36,11 @@ import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.Tag
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.model.tag.TagInput
+import app.moneta.feature.backup.model.ExportTarget
+import app.moneta.feature.backup.model.PreparedRestore
+import app.moneta.feature.backup.model.RestoreSource
 import app.moneta.feature.backup.settings.ColorSource
+import app.moneta.feature.backup.settings.LastExport
 import app.moneta.feature.backup.settings.ColorSourcePreference
 import app.moneta.feature.backup.settings.SettingsUiState
 import app.moneta.feature.backup.settings.SettingsViewModel
@@ -646,6 +650,37 @@ class SettingsViewModelTest {
         // Do
         advanceUntilIdle()
         val actual = (viewModel.state.value as SettingsUiState.Loaded).defaultAccount
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a copy was made while away EXPECT its date after the screen shows up again`() = runTest {
+        // Prepare
+        var stored: Instant? = null
+        val backups = object : BackupOperations {
+            override fun suggestedFileName() = "unused"
+            override suspend fun lastExportAt(): Instant? = stored
+            override suspend fun export(target: ExportTarget) = error("unexpected")
+            override suspend fun prepareRestore(source: RestoreSource) = error("unexpected")
+            override suspend fun restore(prepared: PreparedRestore) = error("unexpected")
+            override fun discard(prepared: PreparedRestore) = error("unexpected")
+        }
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+            backups = backups,
+        )
+        viewModel.refreshLastExport()
+        advanceUntilIdle()
+        stored = importedAt
+        val expected = listOf<LastExport>(LastExport.Never, LastExport.At(importedAt))
+
+        // Do
+        val before = viewModel.lastExport.value
+        viewModel.refreshLastExport()
+        advanceUntilIdle()
+        val actual = listOf(before, viewModel.lastExport.value)
 
         // Check
         assertEquals(expected, actual)

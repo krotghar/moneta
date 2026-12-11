@@ -1,0 +1,43 @@
+CREATE TABLE savings_goal (
+    id TEXT NOT NULL PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES account(id),
+    name TEXT NOT NULL,
+    target_amount INTEGER NOT NULL,
+    target_date INTEGER,
+    sort_order INTEGER NOT NULL,
+    closed_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    author_id TEXT NOT NULL
+);
+
+CREATE INDEX savings_goal_account ON savings_goal(account_id);
+
+selectAlive:
+SELECT * FROM savings_goal WHERE deleted_at IS NULL;
+
+selectById:
+SELECT * FROM savings_goal WHERE id = :id;
+
+nextSortOrder:
+SELECT COALESCE(MAX(sort_order), -1) + 1 FROM savings_goal WHERE account_id = :accountId AND deleted_at IS NULL;
+
+insert:
+INSERT INTO savings_goal VALUES ?;
+
+update:
+UPDATE savings_goal SET name = :name, target_amount = :targetAmount, target_date = :targetDate, updated_at = :updatedAt
+WHERE id = :id;
+
+setClosed:
+UPDATE savings_goal SET closed_at = :closedAt, updated_at = :updatedAt WHERE id = :id;
+
+setSortOrder:
+UPDATE savings_goal SET sort_order = :sortOrder, updated_at = :updatedAt WHERE id = :id;
+
+restore:
+UPDATE savings_goal SET deleted_at = NULL, updated_at = :updatedAt WHERE id = :id;
+
+softDelete:
+UPDATE savings_goal SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
