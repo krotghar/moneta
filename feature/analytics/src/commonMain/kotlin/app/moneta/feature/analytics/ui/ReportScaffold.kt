@@ -3,7 +3,6 @@ package app.moneta.feature.analytics.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -49,13 +48,10 @@ import app.moneta.feature.analytics.state.toPick
 import app.moneta.feature.analytics.state.yearsWithData
 import kotlinx.coroutines.delay
 
-/** Bottom padding of a list under an extended FAB: 56 + 16 + a gap. */
-internal val FabListPadding: Dp = 88.dp
-
 /**
  * Common frame of the analytics screens: header (title-large with «назад», or headline-small for the tab root when
  * [onBack] is null), the tab [PeriodBar] with the «Период» sheet when [onPeriodChange] is given, and the
- * [content] list once the report is ready. [fab] sits in the bottom-right corner over the list.
+ * [content] list once the report is ready.
  */
 @Composable
 internal fun <T> ReportScaffold(
@@ -69,33 +65,29 @@ internal fun <T> ReportScaffold(
     contentPadding: PaddingValues = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
     verticalSpacing: Dp = 0.dp,
     belowPeriod: (@Composable (ReportData<T>) -> Unit)? = null,
-    fab: (@Composable BoxScope.(ReportData<T>) -> Unit)? = null,
     content: LazyListScope.(ReportData<T>) -> Unit,
 ) {
-    Box(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            ReportHeader(title, onBack, titleLeading)
-            when (state) {
-                ReportState.Loading -> ReportSkeleton(withPeriodBar = onPeriodChange != null, contentPadding)
-                ReportState.NotConfigured -> CenteredNote(
-                    icon = "currency_exchange",
-                    title = "Нет основной валюты",
-                    text = "Аналитика считает всё в основной валюте, как бюджет. Выберите её на вкладке «Бюджет».",
-                )
-                is ReportState.Ready -> {
-                    val data = state.data
-                    if (onPeriodChange != null) TabPeriodBar(data, onPeriodChange)
-                    belowPeriod?.invoke(data)
-                    LazyColumn(
-                        Modifier.fillMaxWidth().weight(1f),
-                        state = listState,
-                        contentPadding = contentPadding,
-                        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
-                    ) { content(data) }
-                }
+    Column(modifier.fillMaxSize()) {
+        ReportHeader(title, onBack, titleLeading)
+        when (state) {
+            ReportState.Loading -> ReportSkeleton(withPeriodBar = onPeriodChange != null, contentPadding)
+            ReportState.NotConfigured -> CenteredNote(
+                icon = "currency_exchange",
+                title = "Нет основной валюты",
+                text = "Аналитика считает всё в основной валюте, как бюджет. Выберите её на вкладке «Бюджет».",
+            )
+            is ReportState.Ready -> {
+                val data = state.data
+                if (onPeriodChange != null) TabPeriodBar(data, onPeriodChange)
+                belowPeriod?.invoke(data)
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f),
+                    state = listState,
+                    contentPadding = contentPadding,
+                    verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+                ) { content(data) }
             }
         }
-        if (state is ReportState.Ready && fab != null) fab(state.data)
     }
 }
 
