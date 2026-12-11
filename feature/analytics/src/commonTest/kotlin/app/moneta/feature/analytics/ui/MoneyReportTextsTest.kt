@@ -408,6 +408,18 @@ class MoneyReportTextsTest {
     }
 
     @Test
+    fun `WHEN current month spent exactly the allocation EXPECT paid cell`() {
+        // Prepare
+        val expected = BudgetMatrixCell("100\u00A0%", 1f, over = false, partial = true, paid = true)
+
+        // Do
+        val actual = matrixCell(PlanFactCell(month, Money(25_000_000, amd), Money(25_000_000, amd), 1.0, isPartial = true))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN nothing allocated EXPECT empty cell`() {
         // Do
         val actual = matrixCell(PlanFactCell(month, Money(0, amd), Money(500_000, amd), null, isPartial = false))

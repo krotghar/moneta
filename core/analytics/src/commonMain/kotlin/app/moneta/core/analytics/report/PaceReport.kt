@@ -19,7 +19,8 @@ import kotlin.math.abs
 
 enum class PaceBase { PREVIOUS_MONTH, AVERAGE_3 }
 
-enum class PaceStatus { EVEN, FASTER, SLOWER, NO_ALLOCATION }
+/** [PAID] — spent exactly the allocation (a bill paid as planned): neither ahead of the month nor a warning. */
+enum class PaceStatus { EVEN, FASTER, SLOWER, NO_ALLOCATION, PAID }
 
 /** Spending counts as even while it differs from the share of the month that has passed by no more than this. */
 const val PACE_EVEN_TOLERANCE = 0.10
@@ -128,11 +129,12 @@ fun AnalyticsBook.pace(period: AnalyticsPeriod, base: PaceBase = PaceBase.PREVIO
                 elapsedRatio = elapsedRatio,
                 status = when {
                     ratio == null -> PaceStatus.NO_ALLOCATION
+                    spentHere == allocated -> PaceStatus.PAID
                     abs(ratio - elapsedRatio) <= PACE_EVEN_TOLERANCE -> PaceStatus.EVEN
                     ratio > elapsedRatio -> PaceStatus.FASTER
                     else -> PaceStatus.SLOWER
                 },
-                isWarning = ratio != null && ratio > PACE_WARNING_RATIO,
+                isWarning = ratio != null && ratio > PACE_WARNING_RATIO && spentHere != allocated,
             )
         }
     }.orEmpty()

@@ -93,6 +93,7 @@ internal fun envelopePaceNote(envelope: EnvelopePace): String {
         }
         PaceStatus.SLOWER -> "Медленнее месяца: $spentPercent"
         PaceStatus.NO_ALLOCATION -> "Не распределено — потрачено ${envelope.spent.number()}"
+        PaceStatus.PAID -> "Оплачено"
     }
 }
 

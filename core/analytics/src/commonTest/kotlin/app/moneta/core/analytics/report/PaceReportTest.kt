@@ -46,6 +46,9 @@ private val novemberFoodFaster = novemberFoodEven.copy(
 private val novemberFoodWarning = novemberFoodEven.copy(
     id = OperationId(Uuid.fromLongs(0, 5007)), details = OperationDetails.Expense(card, 950_000, food, null),
 )
+private val novemberFoodPaid = novemberFoodEven.copy(
+    id = OperationId(Uuid.fromLongs(0, 5009)), details = OperationDetails.Expense(card, 1_000_000, food, null),
+)
 private val novemberTaxi = novemberFoodEven.copy(
     id = OperationId(Uuid.fromLongs(0, 5008)), details = OperationDetails.Expense(card, 100_000, taxi, null),
 )
@@ -189,6 +192,30 @@ class PaceReportTest {
 
         // Do
         val actual = envelopeBook(novemberFoodWarning).pace(november).envelopes.single { it.categoryId == food }.isWarning
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope spent exactly its allocation EXPECT paid status`() {
+        // Prepare
+        val expected = PaceStatus.PAID
+
+        // Do
+        val actual = envelopeBook(novemberFoodPaid).pace(november).envelopes.single { it.categoryId == food }.status
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope spent exactly its allocation EXPECT no warning`() {
+        // Prepare
+        val expected = false
+
+        // Do
+        val actual = envelopeBook(novemberFoodPaid).pace(november).envelopes.single { it.categoryId == food }.isWarning
 
         // Check
         assertEquals(expected, actual)

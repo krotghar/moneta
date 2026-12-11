@@ -113,6 +113,19 @@ class OverviewTextsTest {
     }
 
     @Test
+    fun `WHEN envelope spent exactly its allocation EXPECT paid note`() {
+        // Prepare
+        val envelope = EnvelopePace(cafe, amd(250_000), amd(250_000), 1.0, 0.6, PaceStatus.PAID, isWarning = false)
+        val expected = "Оплачено"
+
+        // Do
+        val actual = envelopePaceNote(envelope)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN envelope spends evenly EXPECT money share against month share`() {
         // Prepare
         val envelope = EnvelopePace(cafe, amd(60_000), amd(41_300), 41_300.0 / 60_000, 0.6, PaceStatus.EVEN, isWarning = false)
