@@ -48,6 +48,7 @@ import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.DialogSystemBars
 import app.moneta.core.designsystem.component.MtButton
+import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -171,11 +172,13 @@ internal const val EMPTY_TEXT = "Получателей пока нет — он
 
 /** `12 операций и 1 регулярный платёж перейдут к «Ереван Сити», «Yerevan City» удалится. Отменить нельзя.` */
 internal fun mergeConsequence(from: PayeeRowUi, into: PayeeRowUi): String {
+    val counts = listOf(from.operationCount, from.ruleCount).filter { it > 0 }
     val parts = buildList {
         if (from.operationCount > 0) add(CategoriesTree.operationsText(from.operationCount))
         if (from.ruleCount > 0) add(PayeesList.rulesText(from.ruleCount))
     }
-    val moved = if (parts.isEmpty()) "Операций у него нет" else "${parts.joinToString(" и ")} перейдут к «${into.name}»"
+    val verb = counts.singleOrNull()?.let { ruPlural(it, "перейдёт", "перейдут", "перейдут") } ?: "перейдут"
+    val moved = if (parts.isEmpty()) "Операций у него нет" else "${parts.joinToString(" и ")} $verb к «${into.name}»"
     return "$moved, «${from.name}» удалится. Отменить нельзя."
 }
 

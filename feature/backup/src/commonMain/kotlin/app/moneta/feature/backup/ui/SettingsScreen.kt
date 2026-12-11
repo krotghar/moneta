@@ -191,7 +191,7 @@ internal fun SettingsContent(
             SectionCaption("Бюджет", first = pinnedUpdate == null)
             SettingsRow(
                 icon = "category",
-                title = "Категории и метки",
+                title = "Категории и группы",
                 subtitle = loaded?.let { categoriesSubtitle(it.categoryCount, it.tagCount) },
                 onClick = onOpenCategories,
             )
