@@ -41,16 +41,23 @@ internal class FeedSums(private val mainCurrency: CurrencyCode?, private val rat
         if (flows.isEmpty()) return null
         val target = mainCurrency ?: flows.map { it.money.currency }.distinct().singleOrNull() ?: return null
         var sum = 0L
+        var counted = 0
         var approximate = false
         flows.forEach { flow ->
             if (flow.money.currency == target) {
                 sum += flow.money.amountMinor
+                counted++
             } else {
                 approximate = true
                 val converted = rates?.invoke(flow.money, target, flow.date) as? Conversion.Converted
-                if (converted != null) sum += converted.result.amountMinor
+                if (converted != null) {
+                    sum += converted.result.amountMinor
+                    counted++
+                }
             }
         }
+        // Nothing had a rate: «≈ −0 ֏» would say there was no spending.
+        if (counted == 0) return null
         return Total(Money(sum, target), approximate)
     }
 
@@ -76,18 +83,21 @@ internal class FeedSums(private val mainCurrency: CurrencyCode?, private val rat
 /**
  * The «конверт −3 200 ֏» line: for every envelope below zero in a month, the latest expense from a budget account in
  * that envelope and month carries it. [operations] are newest first, as the repository gives them; [overspent] —
- * from `BudgetService.observeOverspent`. Spending without a category is left to the «Без категории» counter.
+ * from `BudgetService.observeOverspent`. Operations after [today] are not counted by the budget and are left out; so
+ * are spending without a category (the «Без категории» counter) and given debts (their row is not an envelope's).
  */
 internal object EnvelopeAlerts {
     fun of(
         operations: List<Operation>,
         accounts: Map<AccountId, Account>,
         overspent: Map<YearMonth, Map<CategoryId, Money>>,
+        today: LocalDate,
     ): Map<OperationId, Money> {
         if (overspent.isEmpty()) return emptyMap()
         val seen = HashSet<Pair<YearMonth, CategoryId>>()
         val result = HashMap<OperationId, Money>()
-        operations.sortedByDescending { it.date }.forEach { operation ->
+        operations.forEach { operation ->
+            if (operation.date > today) return@forEach
             val details = operation.details as? OperationDetails.Expense ?: return@forEach
             val categoryId = details.categoryId ?: return@forEach
             if (accounts[details.accountId]?.inBudget != true) return@forEach

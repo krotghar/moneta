@@ -3,8 +3,7 @@ package app.moneta.feature.operations.feed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
-import androidx.compose.foundation.interaction.DragInteraction
+import kotlin.math.abs
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
@@ -297,13 +296,13 @@ private fun FilterChips(
         horizontalArrangement = Arrangement.spacedBy(Spacing.space1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (filter.hasChips) {
+            MtButton("Сбросить", onResetChips, variant = ButtonVariant.Text)
+        }
         FilterChip(state.chips.month, filter.month != null, state.menus.months, "Месяц", "Всё время", onMonth)
         FilterChip(state.chips.account, filter.accountId != null, state.menus.accounts, "Счёт", "Все счета", onAccount)
         FilterChip(state.chips.category, filter.categoryId != null, state.menus.categories, "Категория", "Все категории", onCategory)
         FilterChip(state.chips.tag, filter.tagId != null, state.menus.tags, "Метка", "Все метки", onTag)
-        if (filter.hasChips) {
-            MtButton("Сбросить", onResetChips, variant = ButtonVariant.Text)
-        }
     }
 }
 
@@ -525,33 +524,27 @@ private fun FeedList(
             .filter { it >= 0 && hasMore }
             .collect { onLoadMore() }
     }
-    // The anchor may move while the feed fills in (rules and rates come after the first list): until the user scrolls,
-    // the list keeps standing on it instead of on whatever item happened to be there first.
-    var touched by remember(state.filter) { mutableStateOf(start.atTop) }
-    LaunchedEffect(listState) {
-        // A drag of the finger, not the list's own scrollToItem below.
-        listState.interactionSource.interactions.first { it is DragInteraction.Start }
-        touched = true
-    }
-    // A short feed ends before the anchor can reach the top, and the list stops on half a planned row: the space under
-    // the last item grows so that the anchor can always stand first. Until the user drags, the list keeps standing on
-    // the anchor while the feed fills in (rules and rates come after the first list).
+    // A short feed ends before the anchor can reach the top: the list stops at its end with the planned rows above the
+    // anchor, the lowest one cut in half. The space under the last item is sized so that the anchor can stand first, and a
+    // list that was stopped at its end goes back to the anchor once the space has grown. Nothing else moves the list.
     val density = LocalDensity.current
-    var tail by remember { mutableStateOf(FAB_SPACE) }
+    var tail by remember(state.filter) { mutableStateOf(FAB_SPACE) }
     LaunchedEffect(listState, anchorIndex) {
         if (anchorIndex <= 0) return@LaunchedEffect
+        var backToAnchor = false
         snapshotFlow { listState.layoutInfo }.collect { info ->
-            val anchor = info.visibleItemsInfo.firstOrNull { it.index == anchorIndex }
-            val end = info.visibleItemsInfo.lastOrNull()?.takeIf { it.key == FAB_SPACE_KEY }
-            if (anchor != null && end != null) {
-                val missing = info.viewportEndOffset - info.viewportStartOffset - (end.offset - anchor.offset)
-                val needed = maxOf(FAB_SPACE, with(density) { missing.toDp() })
-                if (needed > tail) {
-                    tail = needed
-                    return@collect
-                }
+            if (backToAnchor) {
+                backToAnchor = false
+                listState.scrollToItem(anchorIndex)
+                return@collect
             }
-            if (!touched && listState.firstVisibleItemIndex != anchorIndex) listState.scrollToItem(anchorIndex)
+            val anchor = info.visibleItemsInfo.firstOrNull { it.index == anchorIndex } ?: return@collect
+            val end = info.visibleItemsInfo.lastOrNull()?.takeIf { it.key == FAB_SPACE_KEY } ?: return@collect
+            val missing = info.viewportEndOffset - info.viewportStartOffset - (end.offset - anchor.offset)
+            val needed = maxOf(FAB_SPACE, with(density) { missing.toDp() })
+            if (abs((needed - tail).value) < 1f) return@collect
+            backToAnchor = needed > tail && !listState.canScrollForward && listState.firstVisibleItemIndex < anchorIndex
+            tail = needed
         }
     }
 

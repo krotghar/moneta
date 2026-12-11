@@ -293,6 +293,7 @@ private fun ChipSection() {
             MtTagChip("отпуск", TagColor.Blue)
             MtTagChip("для дома", TagColor.Green)
             PlannedBadge("по плану · 5 дек")
+            PlannedBadge("ждёт с 28 ноя", late = true)
         }
     }
 }
@@ -310,12 +311,26 @@ private fun OperationSection() {
         onSkip = {},
         onPost = {},
     )
-    ListHeader("Сегодня, 30 ноября")
+    PlannedOperationRow(
+        title = "Связь",
+        subtitle = "Карта Ameria",
+        icon = "smartphone",
+        badge = "ждёт с 28 ноя",
+        amount = amd(1_550),
+        onClick = {},
+        onSkip = null,
+        onPost = null,
+        badgeLate = true,
+    )
+    ListHeader("Сегодня, 30 ноября", trailing = "−20 300 ֏")
     OperationRow(
         "Продукты", "Ереван Сити · Карта Ameria", OperationAvatar.Category("shopping_cart", CategoryColor.Green),
         amd(18_400), AmountKind.Expense, onClick = {}, tags = listOf(TagLabel("для дома", TagColor.Green)),
     )
-    OperationRow("Такси", "Наличные AMD", OperationAvatar.Category("local_taxi", CategoryColor.Blue), amd(1_900), AmountKind.Expense, onClick = {})
+    OperationRow(
+        "Такси", "Наличные AMD", OperationAvatar.Category("local_taxi", CategoryColor.Blue), amd(1_900), AmountKind.Expense,
+        onClick = {}, alert = "конверт −3 200 ֏",
+    )
     OperationRow("Зарплата", "Карта Ameria", OperationAvatar.Category("payments", CategoryColor.Teal), amd(850_000), AmountKind.Income, onClick = {})
     OperationRow(
         "Кафе · возврат", "Пиццерия · Карта Ameria · в конверт «Кафе»", OperationAvatar.Category("restaurant", CategoryColor.Ochre),

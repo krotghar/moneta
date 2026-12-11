@@ -110,6 +110,30 @@ class PlannedOccurrenceUiTest {
     }
 
     @Test
+    fun `WHEN occurrence is overdue EXPECT row marked late`() {
+        // Prepare
+        val expected = true
+
+        // Do
+        val actual = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, november28), today, lookup)!!.overdue
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence is due today EXPECT row not marked late`() {
+        // Prepare
+        val expected = false
+
+        // Do
+        val actual = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, today), today, lookup)!!.overdue
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN rule is an expense with category and payee EXPECT category path as title and payee with account as subtitle`() {
         // Prepare
         val expected = "Жильё / Аренда" to "Арендодатель · Карта Ameria"

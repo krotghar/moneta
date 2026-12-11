@@ -121,6 +121,7 @@ internal class OperationsFeedViewModel(
     }.flatMapLatest { ref -> withRates(ref) }
 
     private val overspent = budget.observeOverspent()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyMap())
 
     val state: StateFlow<FeedUiState> = query.map { it.filter }.distinctUntilChanged().flatMapLatest { current ->
         combine(
@@ -250,7 +251,7 @@ internal class OperationsFeedViewModel(
             rates = ref.rates,
             today = today,
             oneTimeRules = oneTimeRules,
-            alerts = EnvelopeAlerts.of(allOperations, names.accounts, overspent),
+            alerts = EnvelopeAlerts.of(allOperations, names.accounts, overspent, today),
         )
         val lookup = PlannedLookup.of(ref.accounts, ref.categories, ref.payees)
         // The search looks for what happened: nothing planned is shown while it is on.

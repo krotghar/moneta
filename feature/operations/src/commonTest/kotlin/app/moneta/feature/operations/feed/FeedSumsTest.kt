@@ -44,6 +44,10 @@ private val trackingCafe = expense.copy(
     date = LocalDate(2026, 11, 29),
     details = OperationDetails.Expense(oldAccountId, 5_000, cafeId, null),
 )
+private val futureCafe = expense.copy(
+    id = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000005")),
+    date = LocalDate(2026, 12, 2),
+)
 private val uncategorized = expense.copy(details = OperationDetails.Expense(cardId, 1_000, null, null))
 private val cafeBelow = Money(-320_000, AMD)
 private val octoberBelow = Money(-1_000, AMD)
@@ -87,6 +91,18 @@ class FeedSumsTest {
     }
 
     @Test
+    fun `WHEN no foreign expense has a rate EXPECT no total`() {
+        // Prepare
+        val expected: String? = null
+
+        // Do
+        val actual = FeedSums(AMD, noRates).dayTotal(listOf(usdExpense), accountsById)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN filtered operations have spending and income EXPECT both sums with transfers left out`() {
         // Prepare
         val expected = formatAmount(Money(450_000, AMD), AmountSign.Minus) + " · " + formatAmount(Money(970_000, AMD), AmountSign.Plus)
@@ -105,7 +121,20 @@ class FeedSumsTest {
         val expected = mapOf(firstOperationId to cafeBelow, thirdOperationId to octoberBelow)
 
         // Do
-        val actual = EnvelopeAlerts.of(listOf(earlierCafe, octoberCafe, trackingCafe, expense, uncategorized), accountsById, overspent)
+        val actual = EnvelopeAlerts.of(listOf(expense, uncategorized, trackingCafe, earlierCafe, octoberCafe), accountsById, overspent, today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope has a planned expense after today EXPECT the latest past expense carries it`() {
+        // Prepare
+        val overspent = mapOf(november to mapOf(cafeId to cafeBelow), YearMonth(2026, 12) to mapOf(cafeId to cafeBelow))
+        val expected = mapOf(firstOperationId to cafeBelow)
+
+        // Do
+        val actual = EnvelopeAlerts.of(listOf(futureCafe, expense, earlierCafe), accountsById, overspent, today)
 
         // Check
         assertEquals(expected, actual)
@@ -117,7 +146,7 @@ class FeedSumsTest {
         val expected = emptyMap<OperationId, Money>()
 
         // Do
-        val actual = EnvelopeAlerts.of(listOf(expense, earlierCafe), accountsById, emptyMap())
+        val actual = EnvelopeAlerts.of(listOf(expense, earlierCafe), accountsById, emptyMap(), today)
 
         // Check
         assertEquals(expected, actual)

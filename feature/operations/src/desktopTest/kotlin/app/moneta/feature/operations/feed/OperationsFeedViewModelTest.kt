@@ -268,6 +268,31 @@ class OperationsFeedViewModelTest {
     }
 
     @Test
+    fun `WHEN expense and income await posting EXPECT block total of the expense only`() = runTest(dispatcher) {
+        // Prepare
+        koin.get<SettingsRepository>().setMainCurrency(dram)
+        val card = accounts.create(cardInput)
+        monthlyRule(card, amountMinor = 8_000)
+        recurringRules.create(
+            RecurringOperationInput(
+                OperationDetails.Income(card, 50_000, null, null),
+                null,
+                RecurrenceRule(november30, november30, PeriodUnit.MONTH, 1),
+            ),
+        )
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = formatAmount(Money(8_000, dram), AmountSign.Minus)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).timeline.items.filterIsInstance<FeedItem.Awaiting>().single().total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN occurrence is skipped EXPECT its row gone and the skip reported`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
