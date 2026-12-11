@@ -20,9 +20,6 @@ data class AnalyticsSummary(
     val recurring: RecurringSummary,
     /** The three biggest expenses. */
     val top: TopReport,
-    /** The last month of the period. */
-    val calendar: CalendarMonth,
-    val weekdays: WeekdayReport,
     val reserve: ReserveReport,
 )
 
@@ -38,7 +35,5 @@ fun AnalyticsBook.summary(period: AnalyticsPeriod): AnalyticsSummary = Analytics
     compare = compare(period, ComparisonBase.PREVIOUS),
     recurring = recurringSummary(),
     top = top(period, limit = 3),
-    calendar = calendarMonth(period.lastMonth),
-    weekdays = weekdays(period),
     reserve = reserve(period),
 )

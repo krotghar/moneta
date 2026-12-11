@@ -98,7 +98,13 @@ private fun EnvelopeRow(envelope: EnvelopePlanFact, refs: AnalyticsRefs, onClick
 internal fun matrixCell(cell: PlanFactCell): BudgetMatrixCell? {
     val ratio = cell.spentRatio ?: return null
     val percent = (ratio * 100).roundToInt()
-    return BudgetMatrixCell("$percent\u00A0%", ratio.toFloat(), over = ratio > 1.0 && percent > 100, partial = cell.isPartial)
+    return BudgetMatrixCell(
+        "$percent\u00A0%",
+        ratio.toFloat(),
+        over = ratio > 1.0 && percent > 100,
+        partial = cell.isPartial,
+        paid = cell.spent == cell.allocated,
+    )
 }
 
 /** «Распределено 30 000, тратится в среднем 33 300 ֏». */

@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 private val amd = CurrencyCode("AMD")
-private const val T = " ⁠"
+private const val T = " ⁠"
 private const val NB = " "
 private val today = LocalDate(2026, 11, 18)
 private val november = AnalyticsPeriod.Month(YearMonth(2026, 11))

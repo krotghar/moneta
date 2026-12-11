@@ -67,7 +67,7 @@ class EnvelopeTextTest {
     @Test
     fun `WHEN envelope has spending and a refund EXPECT caption with spending net of the refund of what was in it`() {
         // Prepare
-        val expected = listOf("потрачено 11\u2009\u2060300\u00A0֏ из 10\u2009\u2060000\u00A0֏", "потрачено 11\u2009\u2060300\u00A0֏")
+        val expected = listOf("потрачено 11\u2006\u2060300\u00A0֏ из 10\u2006\u2060000\u00A0֏", "потрачено 11\u2006\u2060300\u00A0֏")
 
         // Do
         val actual = envelopeCaptionVariants(overspent)
@@ -79,7 +79,7 @@ class EnvelopeTextTest {
     @Test
     fun `WHEN envelope has carryover and no spending EXPECT caption with carryover and allocation`() {
         // Prepare
-        val expected = listOf("перенос 3\u2009\u2060000\u00A0֏ · распределено 10\u2009\u2060000\u00A0֏", "перенос 3\u2009\u2060000\u00A0֏")
+        val expected = listOf("перенос 3\u2006\u2060000\u00A0֏ · распределено 10\u2006\u2060000\u00A0֏", "перенос 3\u2006\u2060000\u00A0֏")
 
         // Do
         val actual = envelopeCaptionVariants(untouched)
@@ -92,7 +92,7 @@ class EnvelopeTextTest {
     fun `WHEN envelope had nothing and was spent from EXPECT only how much was spent`() {
         // Prepare
         val envelope = overspent.copy(allocated = zero, activity = Figure(Money(-1_250_000, AMD), listOf(spendingLine)), available = Figure(Money(-1_250_000, AMD), emptyList()))
-        val expected = listOf("потрачено 12\u2009\u2060500\u00A0֏")
+        val expected = listOf("потрачено 12\u2006\u2060500\u00A0֏")
 
         // Do
         val actual = envelopeCaptionVariants(envelope)
@@ -134,7 +134,7 @@ class EnvelopeTextTest {
             cafe, "Группа", listOf(overspent), false, greenVisual, Money(-130_000, AMD), Money(1_000_000, AMD), Money(1_250_000, AMD),
             Money(0, AMD), emptyList(), Money(0, AMD),
         )
-        val expected = listOf("потрачено 11\u2009\u2060300\u00A0֏ из 10\u2009\u2060000\u00A0֏", "потрачено 11\u2009\u2060300\u00A0֏")
+        val expected = listOf("потрачено 11\u2006\u2060300\u00A0֏ из 10\u2006\u2060000\u00A0֏", "потрачено 11\u2006\u2060300\u00A0֏")
 
         // Do
         val actual = groupCaptionVariants(group)
@@ -146,7 +146,7 @@ class EnvelopeTextTest {
     @Test
     fun `WHEN amounts have minor units EXPECT whole amounts rounded half away from zero`() {
         // Prepare
-        val expected = listOf("1\u2009\u2060000\u00a0֏", "13\u00a0֏", "\u221213\u00a0֏")
+        val expected = listOf("1\u2006\u2060000\u00a0֏", "13\u00a0֏", "\u221213\u00a0֏")
 
         // Do
         val actual = listOf(
@@ -220,7 +220,7 @@ class EnvelopeTextTest {
             role = EnvelopeRole.Child,
             covered = Figure(Money(50_000, AMD), emptyList()),
         )
-        val expected = EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход · покрыто родителем 500\u00A0֏ из 1\u2009\u2060800\u00A0֏")
+        val expected = EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход · покрыто родителем 500\u00A0֏ из 1\u2006\u2060800\u00A0֏")
 
         // Do
         val actual = envelopeNote(envelope)
@@ -233,7 +233,7 @@ class EnvelopeTextTest {
     fun `WHEN subcategory overspending is fully covered EXPECT covered note`() {
         // Prepare
         val envelope = untouched.copy(role = EnvelopeRole.Child, covered = Figure(Money(150_000, AMD), emptyList()))
-        val expected = EnvelopeNote(EnvelopeNoteKind.Covered, "перерасход 1\u2009\u2060500\u00A0֏ покрыт родителем")
+        val expected = EnvelopeNote(EnvelopeNoteKind.Covered, "перерасход 1\u2006\u2060500\u00A0֏ покрыт родителем")
 
         // Do
         val actual = envelopeNote(envelope)
@@ -323,7 +323,7 @@ class EnvelopeTextTest {
     fun `WHEN one subcategory stays overspent in a collapsed group EXPECT note names it`() {
         // Prepare
         val child = overspent.copy(name = "Интернет", role = EnvelopeRole.Child, available = Figure(Money(-100_000, AMD), emptyList()))
-        val expected = EnvelopeNote(EnvelopeNoteKind.Overspent, "Интернет в минусе на 1\u2009\u2060000\u00A0֏, родителю нечем покрыть")
+        val expected = EnvelopeNote(EnvelopeNoteKind.Overspent, "Интернет в минусе на 1\u2006\u2060000\u00A0֏, родителю нечем покрыть")
 
         // Do
         val actual = groupNote(collapsedGroup(listOf(child), uncovered = listOf(child), uncoveredTotal = 100_000), collapsed = true)
@@ -337,7 +337,7 @@ class EnvelopeTextTest {
         // Prepare
         val pool = untouched.copy(role = EnvelopeRole.Pool, available = Figure(Money(-50_000, AMD), emptyList()))
         val child = overspent.copy(role = EnvelopeRole.Child, available = Figure(Money(-100_000, AMD), emptyList()))
-        val expected = EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход группы · 1\u2009\u2060500\u00A0֏")
+        val expected = EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход группы · 1\u2006\u2060500\u00A0֏")
 
         // Do
         val actual = groupNote(collapsedGroup(listOf(child), uncovered = listOf(child), uncoveredTotal = 100_000, own = pool), collapsed = true)
@@ -349,7 +349,7 @@ class EnvelopeTextTest {
     @Test
     fun `WHEN parent covered subcategories in a collapsed group EXPECT covered note`() {
         // Prepare
-        val expected = EnvelopeNote(EnvelopeNoteKind.Covered, "покрыл перерасход · 1\u2009\u2060500\u00A0֏")
+        val expected = EnvelopeNote(EnvelopeNoteKind.Covered, "покрыл перерасход · 1\u2006\u2060500\u00A0֏")
 
         // Do
         val actual = groupNote(collapsedGroup(listOf(untouched), uncovered = emptyList(), uncoveredTotal = 0, coveredTotal = 150_000), collapsed = true)

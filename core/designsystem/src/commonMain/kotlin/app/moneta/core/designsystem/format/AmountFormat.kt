@@ -22,8 +22,11 @@ enum class AmountSign {
     Explicit,
 }
 
-/** Thin space (U+2009) plus word joiner (U+2060): looks like a thin space, but a number is never split across lines. */
-internal const val THOUSANDS_SEPARATOR = "\u2009\u2060"
+/**
+ * Six-per-em space (U+2006) plus word joiner (U+2060). Onest has no U+2006 (the system font draws it) and its thin space is
+ * ~0.1 em, invisible in small text; the word joiner keeps a number on one line.
+ */
+internal const val THOUSANDS_SEPARATOR = "\u2006\u2060"
 /** Six-per-em space (U+2006): thousands separator of amount input fields, where digits are proportional. */
 const val INPUT_THOUSANDS_SEPARATOR = "\u2006"
 internal const val NBSP = '\u00A0'
@@ -50,7 +53,7 @@ fun currencySymbol(currency: CurrencyCode): String = symbols[currency.value] ?: 
 
 /**
  * Russian money format (with [wholeUnits] — rounded to whole units, no minor digits, for `≈`): `18 400 ֏`, `−42,50 $`, `+850 000 ֏`. Thousands are separated by a
- * thin space with a word joiner (U+2009 U+2060), decimals by a comma, the currency sign follows after a no-break space.
+ * six-per-em space with a word joiner (U+2006 U+2060), decimals by a comma, the currency sign follows after a no-break space.
  */
 fun formatAmount(exactMinor: Long, currency: CurrencyCode, sign: AmountSign, wholeUnits: Boolean = false): String {
     val amountMinor = if (wholeUnits) roundToWholeUnits(exactMinor, currency) else exactMinor
@@ -94,7 +97,7 @@ fun roundToWholeUnits(amountMinor: Long, currency: CurrencyCode): Long {
     return if (amountMinor < 0) -magnitude else magnitude
 }
 
-/** Groups digits by three with a thin space and word joiner: `1284650` → `1 284 650`. */
+/** Groups digits by three with a six-per-em space and word joiner: `1284650` → `1 284 650`. */
 fun groupThousands(digits: String, separator: String = THOUSANDS_SEPARATOR): String =
     digits.reversed().chunked(3).map { it.reversed() }.reversed().joinToString(separator)
 

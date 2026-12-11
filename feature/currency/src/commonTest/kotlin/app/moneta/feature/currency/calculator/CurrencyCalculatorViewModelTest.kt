@@ -251,7 +251,7 @@ class CurrencyCalculatorViewModelTest {
         viewModel.onKey(CalcKey.Digit(0))
         viewModel.onKey(CalcKey.Digit(0))
         val expected = listOf(
-            CalcRow(AMD, "1\u00A0$ = 387,50\u00A0֏", "38\u2009\u2060750\u00A0֏", enabled = true),
+            CalcRow(AMD, "1\u00A0$ = 387,50\u00A0֏", "38\u2006\u2060750\u00A0֏", enabled = true),
             CalcRow(EUR, "1\u00A0$ = 0,9182\u00A0€", "91,82\u00A0€", enabled = true),
         )
 

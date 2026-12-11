@@ -219,7 +219,7 @@ class MoneyReportTextsTest {
     @Test
     fun `WHEN price rose in the main currency EXPECT difference since the month`() {
         // Prepare
-        val expected = "+10\u2009\u2060000 с ноября"
+        val expected = "+10\u2006\u2060000 с ноября"
 
         // Do
         val actual = recurringNoteText(monthlyUsd.copy(priceChange = amdIncrease), amd, today)
@@ -365,7 +365,7 @@ class MoneyReportTextsTest {
     @Test
     fun `WHEN more was taken from savings than put EXPECT honest label and positive amount`() {
         // Prepare
-        val expected = "забрали из накоплений больше, чем отложили" to "50\u2009\u2060000\u00A0֏"
+        val expected = "забрали из накоплений больше, чем отложили" to "50\u2006\u2060000\u00A0֏"
 
         // Do
         val actual = savingsTransfersLine(Money(-5_000_000, amd))
@@ -408,6 +408,18 @@ class MoneyReportTextsTest {
     }
 
     @Test
+    fun `WHEN current month spent exactly the allocation EXPECT paid cell`() {
+        // Prepare
+        val expected = BudgetMatrixCell("100\u00A0%", 1f, over = false, partial = true, paid = true)
+
+        // Do
+        val actual = matrixCell(PlanFactCell(month, Money(25_000_000, amd), Money(25_000_000, amd), 1.0, isPartial = true))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN nothing allocated EXPECT empty cell`() {
         // Do
         val actual = matrixCell(PlanFactCell(month, Money(0, amd), Money(500_000, amd), null, isPartial = false))
@@ -419,7 +431,7 @@ class MoneyReportTextsTest {
     @Test
     fun `WHEN stable overspending note EXPECT allocation and average`() {
         // Prepare
-        val expected = "Распределено 30\u2009\u2060000, тратится в среднем 33\u2009\u2060300\u00A0֏"
+        val expected = "Распределено 30\u2006\u2060000, тратится в среднем 33\u2006\u2060300\u00A0֏"
         val envelope = EnvelopePlanFact(categoryId, emptyList(), 3, true, Money(3_330_000, amd), Money(3_000_000, amd))
 
         // Do

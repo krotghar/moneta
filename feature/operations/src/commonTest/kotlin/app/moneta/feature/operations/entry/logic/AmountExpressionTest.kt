@@ -16,7 +16,7 @@ private val plus = KeypadKey.Plus
 private val minus = KeypadKey.Minus
 private val backspace = KeypadKey.Backspace
 
-private const val THOUSANDS = "\u2009\u2060"
+private const val THOUSANDS = "\u2006\u2060"
 private const val MINUS_SIGN = "−"
 
 class AmountExpressionTest {

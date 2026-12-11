@@ -209,7 +209,7 @@ class PlannedOccurrenceUiTest {
     @Test
     fun `WHEN expense with category is on a budget account EXPECT hint names the envelope`() {
         // Prepare
-        val expected = "Пока не проведена, баланс счёта и бюджет не меняются. У конверта «Аренда» она видна справочно: «ожидается 2\u2009\u2060500\u00A0֏»."
+        val expected = "Пока не проведена, баланс счёта и бюджет не меняются. У конверта «Аренда» она видна справочно: «ожидается 2\u2006\u2060500\u00A0֏»."
 
         // Do
         val actual = PlannedOccurrenceUi.sheet(PlannedOccurrence(rentRule, december10), lookup)!!.hint

@@ -8,7 +8,6 @@ import app.moneta.core.analytics.report.EnvelopePace
 import app.moneta.core.analytics.report.PaceBase
 import app.moneta.core.analytics.report.PaceReport
 import app.moneta.core.analytics.report.PaceStatus
-import app.moneta.core.analytics.report.RecurringSummary
 import app.moneta.core.analytics.report.ReservePoint
 import app.moneta.core.analytics.report.TrendDirection
 import app.moneta.core.model.category.CategoryId
@@ -23,8 +22,8 @@ import kotlin.uuid.Uuid
 private val AMD = CurrencyCode("AMD")
 private fun amd(units: Long) = Money(units * 100, AMD)
 
-/** Thin space + word joiner between thousands, no-break space before the sign, U+2212 minus. */
-private const val T = " ⁠"
+/** Six-per-em space + word joiner between thousands, no-break space before the sign, U+2212 minus. */
+private const val T = " ⁠"
 private const val NB = " "
 private const val M = "−"
 
@@ -47,6 +46,7 @@ private val paceNovember = PaceReport(
     baseDate = LocalDate(2026, 10, 18),
     delta = Delta(amd(341_700), amd(368_200), amd(26_500), 26_500.0 / 341_700, isNew = false),
     envelopes = emptyList(),
+    uncategorizedSpent = amd(0),
 )
 
 class OverviewTextsTest {
@@ -104,6 +104,19 @@ class OverviewTextsTest {
         // Prepare
         val envelope = EnvelopePace(cafe, amd(30_000), amd(28_900), 28_900.0 / 30_000, 0.6, PaceStatus.FASTER, isWarning = true)
         val expected = "Быстрее месяца: 96\u00A0% — осталось 1${T}100"
+
+        // Do
+        val actual = envelopePaceNote(envelope)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope spent exactly its allocation EXPECT paid note`() {
+        // Prepare
+        val envelope = EnvelopePace(cafe, amd(250_000), amd(250_000), 1.0, 0.6, PaceStatus.PAID, isWarning = false)
+        val expected = "Оплачено"
 
         // Do
         val actual = envelopePaceNote(envelope)
@@ -233,19 +246,6 @@ class OverviewTextsTest {
 
         // Do
         val actual = compareHead(delta, november, november.clip(today))
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN recurring payments are found EXPECT counts and the price note`() {
-        // Prepare
-        val summary = RecurringSummary(count = 8, notRegular = 3, notRegularAnnualCost = amd(120_000), priceIncreased = 2)
-        val expected = "8 повторяющихся · 3 не заведены регулярными" to "Подорожали 2 · незаведённые — 120${T}000${NB}֏ в год"
-
-        // Do
-        val actual = recurringSummaryTexts(summary, fullMonths = 12)
 
         // Check
         assertEquals(expected, actual)

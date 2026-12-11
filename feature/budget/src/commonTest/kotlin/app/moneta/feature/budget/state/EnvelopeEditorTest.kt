@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 
 private val AMD = CurrencyCode("AMD")
 private val october = YearMonth(2026, 10)
-private const val SEP = " ⁠"
+private const val SEP = " ⁠"
 
 private fun amd(units: Long) = Money(units * 100, AMD)
 
