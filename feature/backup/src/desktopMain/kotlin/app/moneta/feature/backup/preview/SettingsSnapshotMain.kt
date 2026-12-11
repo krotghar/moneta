@@ -26,6 +26,7 @@ import app.moneta.feature.backup.model.BackupInfo
 import app.moneta.feature.backup.settings.BackupUiState
 import app.moneta.feature.backup.settings.ColorSource
 import app.moneta.feature.backup.settings.LastExport
+import app.moneta.feature.backup.settings.MoreLines
 import app.moneta.feature.backup.settings.SettingsUiState
 import app.moneta.feature.backup.settings.ThemeMode
 import app.moneta.feature.backup.ui.BackupContent
@@ -33,6 +34,7 @@ import app.moneta.feature.backup.ui.BackupSectionContent
 import app.moneta.feature.backup.ui.ColorSourceSheet
 import app.moneta.feature.backup.ui.MainCurrencyConfirmDialog
 import app.moneta.feature.backup.ui.MainCurrencySheet
+import app.moneta.feature.backup.ui.MoreRowLines
 import app.moneta.feature.backup.ui.ThemeSheet
 import app.moneta.feature.backup.ui.SettingsContent
 import kotlinx.datetime.LocalDate
@@ -100,9 +102,13 @@ private fun BackupSectionSample(state: BackupUiState, lastExport: LastExport = L
 }
 
 @Composable
+private fun BackupSample(state: BackupUiState) {
+    BackupContent(onBack = {}, backupSection = { BackupSectionSample(state) })
+}
+
+@Composable
 private fun SettingsSample(
     settings: SettingsUiState = sampleSettings,
-    state: BackupUiState = BackupUiState.Idle,
     lastExport: LastExport = LastExport.At(lastExportAt),
     updateRow: AppUpdateRow? = availableRow,
     syncLine: SyncSummaryLine? = SyncSummaryLine("Семья · 5 мин назад", "cloud_done", RowTone.Normal),
@@ -126,7 +132,15 @@ private fun SettingsSample(
         onSelectDefaultAccount = {},
         onSelectThemeMode = {},
         onSelectColorSource = {},
-        backupSection = { BackupSectionSample(state, lastExport) },
+        lines = MoreRowLines(
+            recurring = "7 активных · ближайший — Жильё / Аренда, 10 дек",
+            payees = "124 получателя · по частоте",
+            backup = MoreLines.backup(lastExport, timeZone, today),
+        ),
+        onOpenRecurring = {},
+        onOpenPayees = {},
+        onOpenCalculator = {},
+        onOpenBackup = {},
     )
 }
 
@@ -137,19 +151,14 @@ private val snapshots: List<Pair<String, @Composable () -> Unit>> = listOf(
     "settings-loading" to { SettingsSample(SettingsUiState.Loading) },
     "settings-currency-unset" to { SettingsSample(unsetCurrency) },
     "settings-theme-dark" to { SettingsSample(sampleSettings.copy(themeMode = ThemeMode.Dark)) },
+    "settings-no-update" to { SettingsSample(updateRow = availableRow.copy(subtitle = "проверено сегодня, 10:12", badge = false, action = null, tone = RowTone.Normal)) },
+    "settings-whole-tall" to { SettingsSample(updateRow = availableRow.copy(subtitle = "проверено сегодня, 10:12", badge = false, action = null, tone = RowTone.Normal)) },
     "settings-backup-never" to { SettingsSample(lastExport = LastExport.Never) },
-    "settings-backup-loading" to { SettingsSample(lastExport = LastExport.Loading) },
-    "settings-exporting" to { SettingsSample(state = BackupUiState.Exporting) },
-    "settings-exported" to {
-        SettingsSample(state = BackupUiState.Exported("moneta-backup-2026-11-30-1015.sqlite", lastExportAt))
-    },
-    "settings-failed" to { SettingsSample(state = BackupUiState.Failed(BackupError.NotABackup)) },
-    "settings-restored" to { SettingsSample(state = BackupUiState.Restored(lastExportAt)) },
-    "settings-confirm" to {
-        SettingsSample(
-            state = BackupUiState.ConfirmRestore(BackupInfo(lastExportAt, schemaVersion = 1, needsMigration = true)),
-        )
-    },
+    "backup-exporting" to { BackupSample(BackupUiState.Exporting) },
+    "backup-exported" to { BackupSample(BackupUiState.Exported("moneta-backup-2026-11-30-1015.sqlite", lastExportAt)) },
+    "backup-failed" to { BackupSample(BackupUiState.Failed(BackupError.NotABackup)) },
+    "backup-restored" to { BackupSample(BackupUiState.Restored(lastExportAt)) },
+    "backup-confirm" to { BackupSample(BackupUiState.ConfirmRestore(BackupInfo(lastExportAt, schemaVersion = 1, needsMigration = true))) },
     "currency-sheet" to {
         SettingsSample(unsetCurrency)
         MainCurrencySheet(options = unsetCurrency.currencyOptions, onSelect = {}, onDismiss = {})
@@ -170,7 +179,10 @@ private val snapshots: List<Pair<String, @Composable () -> Unit>> = listOf(
     "backup-route" to { BackupContent(onBack = {}, backupSection = { BackupSectionSample(BackupUiState.Idle) }) },
 )
 
-/** `./gradlew :feature:backup:run --args="snapshot <dir>"` renders every state of the screens in both themes to PNG. */
+/**
+ * `./gradlew :feature:backup:run --args="snapshot <dir>"` renders every state of the screens in both themes to PNG;
+ * a `-tall` one is twice as high, to show a whole long screen.
+ */
 fun main(args: Array<String>) {
     if (args.firstOrNull() != "snapshot") {
         println("Usage: snapshot <dir>")
@@ -181,7 +193,7 @@ fun main(args: Array<String>) {
         snapshots.forEach { (name, snapshot) ->
             ImageComposeScene(
                 width = (WIDTH_DP * SCALE).toInt(),
-                height = (HEIGHT_DP * SCALE).toInt(),
+                height = ((if (name.endsWith("-tall")) 2 * HEIGHT_DP else HEIGHT_DP) * SCALE).toInt(),
                 density = Density(SCALE),
             ) {
                 MonetaTheme(darkTheme = dark) {

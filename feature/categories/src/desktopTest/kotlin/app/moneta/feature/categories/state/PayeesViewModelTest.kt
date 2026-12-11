@@ -1,0 +1,107 @@
+package app.moneta.feature.categories.state
+
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.core.database.DatabasePlatform
+import app.moneta.core.database.MonetaDatabase
+import app.moneta.core.database.databaseModule
+import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
+import org.koin.dsl.koinApplication
+import java.util.Properties
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+private val walletInput = AccountInput("Wallet", AccountType.CASH, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PayeesViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val platform = object : DatabasePlatform {
+        override val dispatcher: CoroutineDispatcher = this@PayeesViewModelTest.dispatcher
+        override fun createDriver(): SqlDriver = JdbcSqliteDriver(
+            JdbcSqliteDriver.IN_MEMORY,
+            Properties().apply { put("foreign_keys", "true") },
+            MonetaDatabase.Schema,
+        )
+    }
+    private val application = koinApplication { modules(databaseModule(platform)) }
+    private val payees = application.koin.get<PayeeRepository>()
+    private val accounts = application.koin.get<AccountRepository>()
+    private val operations = application.koin.get<OperationRepository>()
+    private val recurring = application.koin.get<RecurringOperationRepository>()
+    private val categories = application.koin.get<CategoryRepository>()
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+        application.close()
+    }
+
+    @Test
+    fun `WHEN duplicate merged EXPECT one payee with the operations of both`() = runTest(dispatcher) {
+        // Prepare
+        val wallet = accounts.create(walletInput)
+        val latin = payees.create("Yerevan City")
+        val cyrillic = payees.create("Ереван Сити")
+        listOf(latin, cyrillic, cyrillic).forEach {
+            operations.create(OperationInput(LocalDate(2026, 3, 1), OperationDetails.Expense(wallet, 1_000, null, it), null, emptySet()))
+        }
+        val viewModel = PayeesViewModel(payees, operations, recurring, categories)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf("Ереван Сити" to 3)
+
+        // Do
+        viewModel.merge(latin, cyrillic)
+        advanceUntilIdle()
+        val actual = viewModel.state.value.rows.map { it.name to it.operationCount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN payee with operations deleted EXPECT message to merge instead`() = runTest(dispatcher) {
+        // Prepare
+        val wallet = accounts.create(walletInput)
+        val shop = payees.create("Shop")
+        operations.create(OperationInput(LocalDate(2026, 3, 1), OperationDetails.Expense(wallet, 1_000, null, shop), null, emptySet()))
+        val viewModel = PayeesViewModel(payees, operations, recurring, categories)
+        val messages = mutableListOf<String>()
+        backgroundScope.launch { viewModel.messages.collect { messages += it } }
+        val expected = listOf("Получателя нельзя удалить: у него есть операции или регулярные платежи. Его можно объединить с другим.")
+
+        // Do
+        viewModel.delete(shop)
+        advanceUntilIdle()
+        val actual = messages.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

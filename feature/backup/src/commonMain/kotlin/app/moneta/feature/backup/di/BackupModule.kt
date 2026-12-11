@@ -34,6 +34,9 @@ val backupModule: Module = module {
             getOrNull() ?: ProblemReports.None,
             defaultAccountPreference = get(),
             reminders = if (remindersOnPlatform) get() else null,
+            planner = get(),
+            payees = get(),
+            backups = get(),
         )
     }
 }

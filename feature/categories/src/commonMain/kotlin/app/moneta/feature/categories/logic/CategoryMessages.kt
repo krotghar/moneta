@@ -32,4 +32,21 @@ object CategoryMessages {
         is DomainException.NotFound -> "Метка уже удалена"
         is DomainException.InvalidInput -> "Не удалось удалить метку"
     }
+
+    fun renamePayee(error: DomainException): String = when (error) {
+        is DomainException.InvalidInput -> ENTER_NAME
+        is DomainException.NotFound -> "Получатель уже удалён"
+        is DomainException.Conflict -> "Не удалось переименовать получателя"
+    }
+
+    fun mergePayee(error: DomainException): String = when (error) {
+        is DomainException.NotFound -> "Получатель уже удалён"
+        is DomainException.InvalidInput, is DomainException.Conflict -> "Не удалось объединить получателей"
+    }
+
+    fun deletePayee(error: DomainException): String = when (error) {
+        is DomainException.Conflict -> "Получателя нельзя удалить: у него есть операции или регулярные платежи. Его можно объединить с другим."
+        is DomainException.NotFound -> "Получатель уже удалён"
+        is DomainException.InvalidInput -> "Не удалось удалить получателя"
+    }
 }
