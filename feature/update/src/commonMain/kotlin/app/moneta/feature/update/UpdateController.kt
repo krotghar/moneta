@@ -76,6 +76,14 @@ class UpdateController(
     /** A new version is found and not installed yet: the dot on the «Ещё» tab and on the row. */
     val hasUpdate: StateFlow<Boolean> = mutableHasUpdate.asStateFlow()
 
+    private val mutableRequired = MutableStateFlow(if (platform.supported) null else false)
+
+    /**
+     * The server requires a newer version than the installed one: the app is blocked until it is updated.
+     * `null` until the start check has read the stored answer.
+     */
+    val required: StateFlow<Boolean?> = mutableRequired.asStateFlow()
+
     private val checkRunning = MutableStateFlow(false)
 
     @Volatile
@@ -99,6 +107,10 @@ class UpdateController(
     @Volatile
     private var started = false
 
+    // The sync server refused this version before the start check: that check goes to the network in any case.
+    @Volatile
+    private var outdatedPending = false
+
     private sealed interface Fetched {
         data class Found(val info: UpdateInfo) : Fetched
 
@@ -110,16 +122,54 @@ class UpdateController(
     /** Automatic check at app start: the cached found version, then the network when due; silent on errors. */
     suspend fun checkOnStart() {
         if (!platform.supported) return
-        val current = platform.currentVersionCode() ?: return
+        val current = platform.currentVersionCode()
+        if (current == null) {
+            mutableRequired.value = false
+            return
+        }
         try {
             mutableLastCheckAt.value = store.lastCheckAt()
+            // After the restore: a blocking screen without the restored state would show the wrong page first.
             restoreFromCache(current)
+            mutableRequired.value = UpdatePolicy.isRequired(store.available(), current)
             val server = serverAddress.current()
-            if (server != null && isCheckDue()) runCheck(server, current, auto = true)
+            if (server != null && (outdatedPending || isCheckDue())) {
+                outdatedPending = false
+                runCheck(server, current, auto = true)
+            }
             offerNudge()
         } finally {
+            if (mutableRequired.value == null) mutableRequired.value = false
             started = true
+            // A refusal that came after the network decision above is not lost.
+            if (outdatedPending) {
+                outdatedPending = false
+                scope.launch { checkOutdated() }
+            }
         }
+    }
+
+    /** Whether sync must stay off: read from the stored answer, so it works in a process without the UI. */
+    suspend fun blocksSync(): Boolean {
+        if (!platform.supported) return false
+        val current = platform.currentVersionCode() ?: return false
+        return UpdatePolicy.isRequired(store.available(), current)
+    }
+
+    /** The sync server refused this version (426): the manifest is asked now, without the 10-minute limit. */
+    fun onServerOutdated() {
+        if (!platform.supported) return
+        if (!started) {
+            outdatedPending = true
+            return
+        }
+        scope.launch { checkOutdated() }
+    }
+
+    private suspend fun checkOutdated() {
+        val current = platform.currentVersionCode() ?: return
+        val server = serverAddress.current() ?: return
+        runCheck(server, current, auto = true)
     }
 
     /** Manual check: ignores the 10-minute limit and shows errors. */
@@ -210,7 +260,7 @@ class UpdateController(
         if (started) scope.launch { checkOnReturn() }
         val current = state.value as? UpdateState.ReadyToInstall ?: return
         if (current.needsPermission) {
-            if (mutableSheetVisible.value && platform.canInstall()) scope.launch { proceedInstall(current) }
+            if ((mutableSheetVisible.value || mutableRequired.value == true) && platform.canInstall()) scope.launch { proceedInstall(current) }
         } else if (installerPending) {
             // The file was ready while the app was in the background: the system did not let the installer open.
             installerPending = false
@@ -225,7 +275,9 @@ class UpdateController(
 
     private fun nowMillis(): Long = clock.now().toEpochMilliseconds()
 
-    private fun isCheckDue(): Boolean = UpdatePolicy.isCheckDue(nowMillis(), lastAttemptAt ?: mutableLastCheckAt.value)
+    // While blocked, every start and return asks the server: a lifted minimum unblocks the app at once.
+    private fun isCheckDue(): Boolean =
+        mutableRequired.value == true || UpdatePolicy.isCheckDue(nowMillis(), lastAttemptAt ?: mutableLastCheckAt.value)
 
     private suspend fun checkOnReturn() {
         val current = platform.currentVersionCode() ?: return
@@ -318,6 +370,7 @@ class UpdateController(
     }
 
     private suspend fun offerNudge() {
+        if (mutableRequired.value == true) return
         val available = state.value as? UpdateState.Available ?: return
         if (UpdatePolicy.isNudgeDue(nowMillis(), available.info.versionCode, store.nudge())) mutableNudge.value = available.info
     }
@@ -343,15 +396,20 @@ class UpdateController(
                     saveCheckTime()
                     if (UpdatePolicy.isNewer(fetched.info, current)) {
                         store.setAvailable(fetched.info)
+                        val required = UpdatePolicy.isRequired(fetched.info, current)
+                        if (required) dropBelowMinimum(fetched.info)
+                        mutableRequired.value = required
                         applyAvailable(fetched.info, auto)
                     } else {
                         store.setAvailable(null)
+                        mutableRequired.value = false
                         applyUpToDate(auto)
                     }
                 }
                 Fetched.NoManifest -> {
                     saveCheckTime()
                     store.setAvailable(null)
+                    mutableRequired.value = false
                     applyUpToDate(auto)
                 }
                 is Fetched.Error -> transition(if (auto) UpdateState.Idle else UpdateState.CheckFailed(fetched.reason)) { it == UpdateState.Checking }
@@ -365,6 +423,21 @@ class UpdateController(
         val now = nowMillis()
         store.setLastCheckAt(now)
         mutableLastCheckAt.value = now
+    }
+
+    /** A version below the new minimum that is being downloaded or waits to be installed gives way to [info]. */
+    private suspend fun dropBelowMinimum(info: UpdateInfo) {
+        val min = info.minVersionCode ?: return
+        val current = state.value
+        val stale = infoOf(current) ?: return
+        if (stale.versionCode >= min) return
+        val path = (current as? UpdateState.ReadyToInstall)?.path ?: (current as? UpdateState.Downloading)?.let { downloadPath }
+        // Download progress replaces the state object: the version is compared, not the object.
+        if (!transition(UpdateState.Available(info, auto = true)) { it !is UpdateState.Available && infoOf(it)?.versionCode == stale.versionCode }) return
+        downloadId++
+        if (current is UpdateState.Downloading) downloadJob?.cancel()
+        path?.let { runCatching { platform.delete(it) } }
+        store.setAwaitingPermission(null)
     }
 
     private fun applyAvailable(info: UpdateInfo, auto: Boolean) {

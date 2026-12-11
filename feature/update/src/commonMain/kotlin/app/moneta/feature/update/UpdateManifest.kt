@@ -22,6 +22,7 @@ object UpdateManifest {
         val changes: List<String> = emptyList(),
         val size: Long? = null,
         val date: String? = null,
+        val minVersionCode: Int? = null,
     )
 
     /** Parses `android.json`; a relative `apk` is resolved against the directory of [manifestUrl]. */
@@ -43,6 +44,8 @@ object UpdateManifest {
             manifestUrl.substringBeforeLast('/') + "/" + apk.trimStart('/')
         }
         val publishedOn = raw.date?.let { runCatching { LocalDate.parse(it.trim()) }.getOrNull() }
-        return UpdateInfo(versionCode, versionName, apkUrl, sha256.lowercase(), raw.changes, raw.size?.takeIf { it > 0 }, publishedOn)
+        // A minimum above the published version could not be met by updating: it is ignored.
+        val minVersionCode = raw.minVersionCode?.takeIf { it in 1..versionCode }
+        return UpdateInfo(versionCode, versionName, apkUrl, sha256.lowercase(), raw.changes, raw.size?.takeIf { it > 0 }, publishedOn, minVersionCode)
     }
 }

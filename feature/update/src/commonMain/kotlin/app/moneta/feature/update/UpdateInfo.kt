@@ -13,4 +13,6 @@ data class UpdateInfo(
     val changes: List<String>,
     val sizeBytes: Long? = null,
     val publishedOn: LocalDate? = null,
+    /** Versions below this one may not be used any more; `null` — no minimum. */
+    val minVersionCode: Int? = null,
 )
