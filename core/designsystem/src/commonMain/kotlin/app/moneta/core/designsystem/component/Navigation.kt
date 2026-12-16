@@ -1,6 +1,21 @@
 package app.moneta.core.designsystem.component
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.background
+import app.moneta.core.designsystem.theme.Elevation
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.State
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -157,7 +172,7 @@ fun MtNavigationRail(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     header: (@Composable ColumnScope.() -> Unit)? = null,
-    windowInsets: WindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
+    windowInsets: WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
 ) {
     Column(
         modifier
@@ -165,6 +180,7 @@ fun MtNavigationRail(
             .background(MonetaTheme.colors.surfaceContainer)
             .windowInsetsPadding(windowInsets)
             .width(80.dp)
+            .verticalScroll(rememberScrollState())
             .padding(top = Spacing.space6, bottom = Spacing.space4),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -258,5 +274,60 @@ private fun NavItemColumn(item: NavItem, selected: Boolean, onClick: () -> Unit,
             maxLines = 1,
             modifier = if (item.badgeDescription != null) Modifier.clearAndSetSemantics {} else Modifier,
         )
+    }
+}
+
+/**
+ * FAB of the [MtNavigationRail] header: an icon and a short label under it («Новая операция» in two lines), 64 wide —
+ * an extended FAB does not fit the rail.
+ */
+@Composable
+fun MtRailFab(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: String = "add") {
+    val colors = MonetaTheme.colors
+    Column(
+        modifier
+            .width(64.dp)
+            .shadow(Elevation.level3, MtShapes.lg)
+            .clip(MtShapes.lg)
+            .background(colors.primary)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = Spacing.space3, horizontal = Spacing.space1),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.space1),
+    ) {
+        MtIcon(icon, tint = colors.onPrimary)
+        Text(text, style = MonetaTheme.typography.labelSmall, color = colors.onPrimary, textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * The action of the rail header button. The shell gives it a default; a screen shown on a wide window may take it over
+ * with [OverrideRailAction] while it is composed (the feed opens a new operation in its detail column).
+ */
+@Stable
+class RailAction internal constructor() {
+    private val overrides = mutableStateListOf<State<() -> Unit>>()
+
+    /** The latest override, or `null` — then the default runs. */
+    val override: (() -> Unit)? get() = overrides.lastOrNull()?.value
+
+    internal fun add(action: State<() -> Unit>) = overrides.add(action)
+
+    internal fun remove(action: State<() -> Unit>) = overrides.remove(action)
+}
+
+val LocalRailAction = staticCompositionLocalOf<RailAction?> { null }
+
+@Composable
+fun rememberRailAction(): RailAction = remember { RailAction() }
+
+/** While composed and [enabled], the rail header button calls [onClick] instead of its default. */
+@Composable
+fun OverrideRailAction(enabled: Boolean = true, onClick: () -> Unit) {
+    val rail = LocalRailAction.current ?: return
+    val current = rememberUpdatedState(onClick)
+    DisposableEffect(rail, enabled) {
+        if (enabled) rail.add(current)
+        onDispose { rail.remove(current) }
     }
 }

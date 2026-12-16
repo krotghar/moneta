@@ -70,8 +70,7 @@ internal const val CARD_HELP = "Выданный долг — расход из 
 @Composable
 fun DebtPersonScreen(navigator: Navigator, payeeId: String, onClose: (() -> Unit)? = null) {
     val id = remember(payeeId) { PayeeId(Uuid.parse(payeeId)) }
-    // Keyed by the person: in the detail pane the view models of all persons live in the store of the list screen.
-    val viewModel = koinViewModel<DebtPersonViewModel>(key = "debt-person-$payeeId") { parametersOf(id) }
+    val viewModel = koinViewModel<DebtPersonViewModel> { parametersOf(id) }
     val back: (() -> Unit)? = if (onClose == null) navigator::navigateBack else null
     val state by viewModel.state.collectAsState()
     var menuExpanded by rememberSaveable { mutableStateOf(false) }

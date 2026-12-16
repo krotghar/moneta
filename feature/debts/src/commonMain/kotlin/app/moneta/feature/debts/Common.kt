@@ -1,5 +1,6 @@
 package app.moneta.feature.debts
 
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,13 +70,14 @@ internal fun PersonAvatar(initial: String, color: CategoryColor, size: Dp = 40.d
 
 /** A person of the list: avatar, name, the line under it and the saldo on the right. */
 @Composable
-internal fun DebtPersonRow(row: DebtRowUi, onClick: () -> Unit, selected: Boolean = false) {
+internal fun DebtPersonRow(row: DebtRowUi, onClick: () -> Unit, selected: Boolean? = null) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .background(if (selected) MonetaTheme.colors.secondaryContainer else Color.Transparent)
-            .clickable(onClick = onClick)
+            .background(if (selected == true) MonetaTheme.colors.secondaryContainer else Color.Transparent)
+            // A row of the list beside the detail column is a choice: TalkBack reads which person is open.
+            .then(if (selected == null) Modifier.clickable(onClick = onClick) else Modifier.selectable(selected, onClick = onClick))
             .padding(horizontal = Spacing.space4, vertical = Spacing.space2),
         horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
         verticalAlignment = Alignment.CenterVertically,

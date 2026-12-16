@@ -43,6 +43,8 @@ import app.moneta.core.designsystem.component.AmountField
 import app.moneta.core.designsystem.component.AmountFieldKind
 import app.moneta.core.designsystem.component.CalcKey
 import app.moneta.core.designsystem.component.CalcKeypad
+import app.moneta.core.designsystem.component.calcKeypadHardwareKeys
+import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -107,7 +109,9 @@ internal fun CurrencyCalculatorContent(
             }
         }
     }
-    Box(modifier.fillMaxSize().background(colors.surface)) {
+    // A physical keyboard types into the keypad; Esc leaves the calculator.
+    val keysFocus = rememberKeypadFocus()
+    Box(modifier.fillMaxSize().background(colors.surface).calcKeypadHardwareKeys(keysFocus, onKey, onDismiss = onBack)) {
         if (landscape) {
             Row(Modifier.fillMaxSize()) {
                 content(Modifier.weight(1f).fillMaxHeight())

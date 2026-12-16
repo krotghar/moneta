@@ -66,7 +66,8 @@ fun DebtsScreen(navigator: Navigator) {
         list = {
             DebtsPane(
                 state = state,
-                selected = selected.takeIf { wide },
+                wide = wide,
+                selected = selected,
                 onBack = navigator::navigateBack,
                 onOpen = { id -> if (wide) selected = id else navigator.navigateTo(DebtPersonRoute(id)) },
                 onAdd = { navigator.navigateTo(DebtEntryRoute()) },
@@ -81,6 +82,7 @@ fun DebtsScreen(navigator: Navigator) {
 @Composable
 private fun DebtsPane(
     state: DebtsUiState,
+    wide: Boolean,
     selected: String?,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
@@ -96,7 +98,7 @@ private fun DebtsPane(
                 DebtsUiState.Loading -> Unit
                 is DebtsUiState.Content ->
                     if (state.hasDebts) {
-                        DebtsList(state, selected, onOpen = { onOpen(it.value.toString()) })
+                        DebtsList(state, selected.takeIf { wide }, wide, onOpen = { onOpen(it.value.toString()) })
                     } else {
                         EmptyDebts(onAdd = onAdd)
                     }
@@ -131,7 +133,7 @@ private fun EmptyDebts(onAdd: () -> Unit) {
 }
 
 @Composable
-private fun DebtsList(state: DebtsUiState.Content, selected: String?, onOpen: (PayeeId) -> Unit) {
+private fun DebtsList(state: DebtsUiState.Content, selected: String?, wide: Boolean, onOpen: (PayeeId) -> Unit) {
     val content = state.content
     var settledExpanded by rememberSaveable { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize()) {
@@ -144,8 +146,8 @@ private fun DebtsList(state: DebtsUiState.Content, selected: String?, onOpen: (P
                 Tile("Я должен", content.iOwe.total, Modifier.weight(1f))
             }
         }
-        group(content.owedToMe, "Мне должны", selected, onOpen)
-        group(content.iOwe, "Я должен", selected, onOpen)
+        group(content.owedToMe, "Мне должны", selected, wide, onOpen)
+        group(content.iOwe, "Я должен", selected, wide, onOpen)
         if (content.missingRates.isNotEmpty()) {
             item {
                 val codes = content.missingRates.joinToString(", ") { it.value }
@@ -167,22 +169,23 @@ private fun DebtsList(state: DebtsUiState.Content, selected: String?, onOpen: (P
                     icon = "done_all",
                 )
             }
-            if (settledExpanded) rows(content.settled, selected, onOpen)
+            if (settledExpanded) rows(content.settled, selected, wide, onOpen)
         }
         item { InfoPlate(HELP_TEXT, Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space4)) }
         item { Spacer(Modifier.height(88.dp)) }
     }
 }
 
-private fun LazyListScope.group(group: DebtGroupUi, title: String, selected: String?, onOpen: (PayeeId) -> Unit) {
+private fun LazyListScope.group(group: DebtGroupUi, title: String, selected: String?, wide: Boolean, onOpen: (PayeeId) -> Unit) {
     if (group.rows.isEmpty()) return
     item { ListHeader(title = title, trailing = formatAmount(group.total, AmountSign.None)) }
-    rows(group.rows, selected, onOpen)
+    rows(group.rows, selected, wide, onOpen)
 }
 
-private fun LazyListScope.rows(rows: List<DebtRowUi>, selected: String?, onOpen: (PayeeId) -> Unit) {
+/** On a wide window the rows are a choice of the detail column ([selected] — the open person); on a narrow one — links. */
+private fun LazyListScope.rows(rows: List<DebtRowUi>, selected: String?, wide: Boolean, onOpen: (PayeeId) -> Unit) {
     items(rows, key = { it.payeeId.value.toString() + (it.amount?.currency?.value ?: "") }) { row ->
-        DebtPersonRow(row, onClick = { onOpen(row.payeeId) }, selected = row.payeeId.value.toString() == selected)
+        DebtPersonRow(row, onClick = { onOpen(row.payeeId) }, selected = if (wide) row.payeeId.value.toString() == selected else null)
     }
 }
 

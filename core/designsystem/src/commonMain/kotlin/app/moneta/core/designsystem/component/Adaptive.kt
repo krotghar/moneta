@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,8 +30,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +43,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
@@ -59,7 +67,7 @@ data class WindowLayout(val width: Dp, val height: Dp) {
 }
 
 /** The window size set by [MtWindowLayout]; without it the layout is narrow (feature previews, tests). */
-val LocalWindowLayout = staticCompositionLocalOf { WindowLayout(0.dp, 0.dp) }
+val LocalWindowLayout = compositionLocalOf { WindowLayout(0.dp, 0.dp) }
 
 @Composable
 fun isWideLayout(): Boolean = LocalWindowLayout.current.isWide
@@ -84,7 +92,8 @@ enum class SheetWideStyle {
 /**
  * A modal sheet that fits the window: a bottom sheet on a narrow one, a dialog or a right side panel
  * ([wideStyle]) on a wide one. Same colors and shape as the sheets of the app; [content] starts right at the top, as in
- * `ModalBottomSheet` (`DialogSystemBars()` is already called). Dismissed by the scrim, back, Esc.
+ * `ModalBottomSheet` (`DialogSystemBars()` is already called). Dismissed by the scrim, back, Esc. Crossing the width with
+ * the sheet open moves [content] to another window: keep its state above the sheet (the caller, a view model).
  *
  * [sheetState] and [showDragHandle] are used by the bottom sheet only: on a wide window `sheetState.hide()` has nothing
  * to animate — close by [onDismissRequest]'s state change there.
@@ -122,12 +131,12 @@ fun MtAdaptiveSheet(
             Modifier
                 .fillMaxSize()
                 .background(if (adaptiveSheetDrawsScrim) colors.scrim else Color.Transparent)
-                .pointerInput(onDismissRequest) { detectTapGestures { onDismissRequest() } }
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+                .pointerInput(onDismissRequest) { detectTapGestures { onDismissRequest() } },
             contentAlignment = if (wideStyle == SheetWideStyle.Dialog) Alignment.Center else Alignment.CenterEnd,
         ) {
             val surface = when (wideStyle) {
                 SheetWideStyle.Dialog -> Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(Spacing.space6)
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
@@ -143,6 +152,14 @@ fun MtAdaptiveSheet(
                     .background(colors.surfaceContainerLow)
                     // Taps inside the sheet must not reach the scrim under it.
                     .pointerInput(Unit) { detectTapGestures() }
+                    // The side panel's background goes under the system bars, its content stays inside them.
+                    .then(
+                        if (wideStyle == SheetWideStyle.SidePanel) {
+                            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
+                        } else {
+                            Modifier
+                        },
+                    )
                     // In place of the drag handle's gap: content written for a sheet with a handle has no top padding.
                     .padding(top = if (showDragHandle) Spacing.space4 else 0.dp),
                 content = content,
@@ -172,7 +189,8 @@ object MtListDetailDefaults {
 /**
  * List and detail. On a narrow window only [list] is shown: opening an item navigates to its screen, as before. On a
  * wide one the list keeps [listWidth] at the left and the detail of [selected] fills the rest; with nothing selected —
- * [placeholder]. The detail is keyed by [selected]: state inside it is not carried from one item to the next.
+ * [placeholder]. The detail is keyed by [selected]: state inside it is not carried from one item to the next, and it gets a
+ * `ViewModelStoreOwner` of its own, so `koinViewModel()` there needs no key.
  */
 @Composable
 fun <T : Any> MtListDetail(
@@ -183,17 +201,53 @@ fun <T : Any> MtListDetail(
     listWidth: Dp = MtListDetailDefaults.ListWidth,
     placeholder: @Composable () -> Unit = {},
 ) {
-    if (!isWideLayout()) {
-        Box(modifier.fillMaxSize()) { list() }
-        return
-    }
+    val wide = isWideLayout()
+    val stores = LocalViewModelStoreOwner.current?.let { viewModel { DetailStores() } }
+    LaunchedEffect(stores, selected) { if (selected == null) stores?.clear() }
+    // One place of the list in both layouts: crossing the width keeps its scroll and saved state.
     Row(modifier.fillMaxSize()) {
-        Box(Modifier.width(listWidth).fillMaxHeight()) { list() }
+        Box((if (wide) Modifier.width(listWidth) else Modifier.weight(1f)).fillMaxHeight()) { list() }
+        if (!wide) return@Row
         VerticalDivider(color = MonetaTheme.colors.outlineVariant)
         Box(Modifier.weight(1f).fillMaxHeight()) {
-            if (selected == null) placeholder() else key(selected) { detail(selected) }
+            when {
+                selected == null -> placeholder()
+                stores == null -> key(selected) { detail(selected) }
+                else -> key(selected) {
+                    CompositionLocalProvider(LocalViewModelStoreOwner provides stores.ownerFor(selected)) { detail(selected) }
+                }
+            }
         }
     }
+}
+
+/**
+ * View models of the detail column: one store for the shown item, cleared when another item (or none) is selected and
+ * when the list screen goes. Kept in the list screen's store, so a rotation does not lose them.
+ */
+private class DetailStores : ViewModel() {
+    private var key: Any? = null
+    private var owner: ViewModelStoreOwner? = null
+
+    fun ownerFor(item: Any): ViewModelStoreOwner {
+        owner?.takeIf { key == item }?.let { return it }
+        clear()
+        val store = ViewModelStore()
+        return object : ViewModelStoreOwner {
+            override val viewModelStore = store
+        }.also {
+            key = item
+            owner = it
+        }
+    }
+
+    fun clear() {
+        owner?.viewModelStore?.clear()
+        owner = null
+        key = null
+    }
+
+    override fun onCleared() = clear()
 }
 
 /** The detail column of [MtListDetail] with nothing selected: an icon and a hint in the middle. */

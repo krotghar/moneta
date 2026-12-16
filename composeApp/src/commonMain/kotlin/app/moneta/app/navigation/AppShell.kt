@@ -19,6 +19,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -45,7 +46,10 @@ import app.moneta.core.budget.BudgetHealth
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.designsystem.component.MtFab
 import app.moneta.core.designsystem.component.MtNavigationBar
+import app.moneta.core.designsystem.component.LocalRailAction
 import app.moneta.core.designsystem.component.MtNavigationRail
+import app.moneta.core.designsystem.component.MtRailFab
+import app.moneta.core.designsystem.component.rememberRailAction
 import app.moneta.core.designsystem.component.MtWindowLayout
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.NavBadge
@@ -233,6 +237,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
         }
     }
     val showsNavigation = screens.showsNavigationBar()
+    val railAction = rememberRailAction()
     MtWindowLayout {
         val wide = isWideLayout()
         Row(Modifier.fillMaxSize()) {
@@ -242,7 +247,9 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                     selectedIndex = stacks.selected,
                     onSelect = stacks::onTabTap,
                     // On a wide window the new operation is at hand from every section, in the stack of the open one.
-                    header = { MtFab(onClick = { navigator.navigateTo(OperationEditorRoute()) }, contentDescription = "Новая операция") },
+                    header = {
+                        MtRailFab("Новая операция", onClick = { railAction.override?.invoke() ?: navigator.navigateTo(OperationEditorRoute()) })
+                    },
                 )
             }
             Scaffold(
@@ -259,7 +266,9 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
             ) { padding ->
                 Box(Modifier.padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.safeDrawing)) {
                     tabStates.SaveableStateProvider(stacks.selected) {
-                        AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route)
+                        CompositionLocalProvider(LocalRailAction provides railAction) {
+                            AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route)
+                        }
                     }
                     // The FAB stands above the snackbar, as on the canvas (the M3 Scaffold slots put the snackbar above the FAB).
                     Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -284,6 +293,6 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                 }
             }
         }
+        UpdateSheetHost()
     }
-    UpdateSheetHost()
 }
