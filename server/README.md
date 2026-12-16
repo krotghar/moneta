@@ -5,7 +5,8 @@ Ktor + Postgres. Хранит семью (участники, устройств
 написан, сервер проверяется тестами и сценарием «два устройства».
 
 Эндпоинты: `/v1/health`, `/v1/families`, `/v1/join`, `/v1/family`, `/v1/invites`, `/v1/devices/{id}`,
-`/v1/sync/push`, `/v1/sync/pull`, `/v1/rates`, `/v1/families/{familyId}/owner-invites`. Токен устройства —
+`/v1/sync/push`, `/v1/sync/pull`, `/v1/rates`, `/v1/families/{familyId}/owner-invites`, `/v1/web/login…` (вход в
+веб-версию, см. ниже). Токен устройства —
 заголовок `Authorization: Bearer <token>`; в базе хранится только SHA-256 токена и кода приглашения.
 
 ## Локальный запуск (Docker)
@@ -93,7 +94,8 @@ curl -X POST https://<домен>/v1/families/<familyId>/owner-invites -H 'X-Boo
 
 `familyId` есть в ответе `GET /v1/family` с любого устройства семьи или в таблице `family` базы. В ответе — код
 вида `XXXX-XXXX`; на новом устройстве вступите по нему: оно станет новым устройством существующего владельца. Потерянное
-устройство отзовите с нового: `DELETE /v1/devices/<id>` (последнее активное устройство владельца отозвать нельзя).
+устройство отзовите с нового: `DELETE /v1/devices/<id>` (последнее активное устройство владельца в приложении отозвать
+нельзя; вкладки веб-версии при этом не считаются).
 
 ### Обновление
 
@@ -281,3 +283,79 @@ scripts/fetch-reports.sh --delete 12   # удалить отчёт на серв
 
 Без приложения или до проверки домена ссылка открывает `join.html` на лендинге: кнопка скачивания и код крупно.
 Проверка на устройстве: `adb shell pm get-app-links app.moneta` — домен в состоянии `verified`.
+
+## Веб-версия `/app`
+
+Веб-версия — статика (Compose под wasm) на сайте лендинга `MONETA_SITE_DOMAIN` по пути `/app`. Данные она берёт тем же
+синком: запросы относительные (`/v1/...`), и Caddy этого сайта проксирует `/v1/*` на сервер. Один origin — поэтому
+CORS и куки не нужны, а адрес сервера в сборку не вшивается. Выкладку файлов в `~/moneta/www/app` делает релиз (CI).
+
+### Вход кодом с телефона
+
+1. Браузер: `POST /v1/web/login` `{"deviceName": "Chrome · macOS"}` → `201 {id, code, expiresAt}`; показывает `code`
+   (6 символов, 10 минут, запросы в памяти сервера) и опрашивает `GET /v1/web/login/{id}`.
+2. Телефон («Ещё» → «Войти в веб-версию»), под токеном устройства-приложения: `POST /v1/web/login/inspect` `{code}` →
+   `{deviceName, expiresAt}` — экран «Браузер «…» получит доступ ко всем данным семьи»; затем
+   `POST /v1/web/login/approve` `{code}` → 204.
+3. Опрос один раз отдаёт `{"status": "approved", "session": {familyId, memberId, deviceId, role, token, serverTime}}` —
+   новое устройство `kind = web` того участника, чей телефон подтвердил, с обычным токеном синка. Повторный опрос — 404.
+
+Правила:
+- код сайта отчётов («Войти на сайт») в веб не пускает, и наоборот — реестры разные;
+- подтверждать может только приложение: вкладка веб-версии получает 403;
+- отозвали подтвердивший телефон до опроса — 404, входа нет;
+- веб-устройство без запросов 30 дней сервер отзывает при следующем обращении (401 `device_revoked`);
+- участник отзывает любые устройства своего участника (в том числе вкладку), владелец — любые устройства семьи;
+- `GET /v1/family` отдаёт у устройства `kind` (`app` или `web`); старые клиенты поле игнорируют.
+
+Порядок выкатки: сначала сервер (миграция `V4__device_kind.sql`, применяется сама), потом APK с экраном «Войти в
+веб-версию». Старый сервер на `inspect`/`approve` ответит 404 — телефон покажет «Код не подошёл».
+
+### Caddy сайта лендинга
+
+`Caddyfile` в репозитории пока не меняется — описание того, что добавить в блок `{$MONETA_SITE_DOMAIN}` вместе с
+выкаткой веба:
+
+```caddy
+{$MONETA_SITE_DOMAIN:site.localhost} {
+	encode zstd gzip
+	request_body {
+		max_size 8MB
+	}
+
+	# API для веб-версии — тот же сервер, что на основном домене.
+	handle /v1/* {
+		reverse_proxy server:8080
+	}
+
+	handle_path /updates/* {
+		# … как сейчас …
+	}
+
+	handle /app* {
+		root * /srv/www
+		# Сборка кладёт рядом предсжатые .br и .gz: Caddy отдаёт их по Accept-Encoding (brotli сам Caddy не сжимает).
+		file_server {
+			precompressed br gzip
+		}
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+		header Referrer-Policy no-referrer
+		header X-Content-Type-Options nosniff
+		header Cache-Control "no-cache"
+		@hashed path_regexp \.[0-9a-f]{8,}\.(js|wasm|css)$
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+	}
+
+	handle {
+		# … лендинг как сейчас …
+	}
+}
+```
+
+- `index.html` и файлы без хеша в имени — `no-cache` (проверка по ETag, повторно — 304), с хешем — `immutable`: новая
+  версия подхватывается перезагрузкой страницы.
+- `.wasm` Caddy отдаёт с `application/wasm` сам.
+- CSP: `'wasm-unsafe-eval'` нужен для wasm; если рантайму Compose понадобится больше — ослаблять точечно.
+- Токен вкладка держит в `sessionStorage` (переживает перезагрузку, новая вкладка — снова код), «Выйти» — `DELETE
+  /v1/devices/<свой id>`. Ни данных семьи, ни токена на сервере статики нет: это обычные файлы.
+- Применить: обновить `Caddyfile` на VPS и `docker compose restart caddy`. Сервер с веб-входом выкатывается раньше.
