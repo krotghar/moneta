@@ -1,6 +1,8 @@
 # Лендинг
 
-Статичная страница для скачивания APK. Caddy раздаёт её на корне домена (`MONETA_SITE_DOMAIN`) из
+Статичная страница о проекте: возможности, как пользоваться (без сервера или свой сервер), установка APK и вход в
+веб-версию (`app/`). Скриншоты в `img/` — снимки desktop-превью фич на синтетике (`:feature:*:run --args="snapshot …"`),
+webp по теме. Иконки — SVG-пути Material Symbols Rounded из шрифта `core:designsystem`, спрайтом в странице. Caddy раздаёт её на корне домена (`MONETA_SITE_DOMAIN`) из
 `MONETA_WWW_DIR` (на VPS `~/moneta/www`), а рядом по `/updates/` — файлы, которые выкладывает
 `scripts/publish-android.sh`. Версию, хэш и размер страница берёт из `updates/android.json`. Без JS кнопка ведёт
 на `updates/moneta.apk`.
