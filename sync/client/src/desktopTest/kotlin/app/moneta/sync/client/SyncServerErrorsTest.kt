@@ -20,6 +20,7 @@ import app.moneta.sync.protocol.api.PushRequest
 import app.moneta.sync.protocol.api.PushResponse
 import app.moneta.sync.protocol.api.ReportLoginApproveRequest
 import app.moneta.sync.protocol.api.WebLoginCodeRequest
+import app.moneta.sync.protocol.api.WebLoginStartRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
@@ -214,6 +215,8 @@ private class FaultySyncApi : SyncApi {
         delegate.inspectWebLogin(server, token, request)
     override suspend fun approveWebLogin(server: String, token: String, request: WebLoginCodeRequest) =
         delegate.approveWebLogin(server, token, request)
+    override suspend fun startWebLogin(server: String, request: WebLoginStartRequest) = delegate.startWebLogin(server, request)
+    override suspend fun webLoginStatus(server: String, id: String) = delegate.webLoginStatus(server, id)
 }
 
 private class StubUpdateGate : UpdateGate {

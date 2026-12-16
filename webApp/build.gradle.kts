@@ -44,11 +44,13 @@ kotlin {
                 implementation(projects.core.model)
                 implementation(projects.core.database)
                 implementation(projects.core.designsystem)
+                implementation(projects.sync.client)
                 implementation(libs.compose.runtime)
                 implementation(libs.compose.ui)
+                implementation(libs.compose.foundation)
+                implementation(libs.compose.material3)
                 implementation(project.dependencies.platform(libs.koin.bom))
                 implementation(libs.koin.core)
-                implementation(libs.ktor.client.js)
             }
         }
     }

@@ -73,6 +73,7 @@ class TestClient(
     startMillis: Long,
     vacuumMinFreeBytes: Long = SyncEngine.DEFAULT_VACUUM_MIN_FREE_BYTES,
     updateGate: UpdateGate = UpdateGate.None,
+    val tokens: SyncTokenStore = InMemorySyncTokenStore(),
     wrapApi: (SyncApi) -> SyncApi = { it },
 ) : AutoCloseable {
     private val dir: File = Files.createTempDirectory("moneta-sync-$name").toFile()
@@ -81,14 +82,14 @@ class TestClient(
         modules(databaseModule(DesktopDatabasePlatform(File(dir, "moneta.db"))), module { single<Clock> { clock } })
     }.koin
     private val http = syncHttpClient()
-    val tokens = InMemorySyncTokenStore()
     val database: MonetaDatabase = koin.get()
     val accounts: AccountRepository = koin.get()
     val categories: CategoryRepository = koin.get()
     val payees: PayeeRepository = koin.get()
     val tags: TagRepository = koin.get()
     val operations: OperationRepository = koin.get()
-    val engine = SyncEngine(database, koin.get<SqlDriver>(), wrapApi(KtorSyncApi(http)), tokens, clock, Dispatchers.IO, vacuumMinFreeBytes = vacuumMinFreeBytes, updateGate = updateGate)
+    val api: SyncApi = wrapApi(KtorSyncApi(http))
+    val engine = SyncEngine(database, koin.get<SqlDriver>(), api, tokens, clock, Dispatchers.IO, vacuumMinFreeBytes = vacuumMinFreeBytes, updateGate = updateGate)
 
     inline fun <reified T : Any> get(): T = koin.get()
 
