@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'sprint*']
+    branches: [main, 'sprint*', web-v1]
   pull_request:
 
 permissions:
@@ -36,6 +36,15 @@ jobs:
           :androidApp:lint
           :androidApp:assembleDebug
           :desktopApp:assemble
+          :webApp:wasmJsBrowserDistribution
+
+      - name: Дерево сайта с веб-версией собирается
+        run: |
+          command -v brotli >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q brotli; }
+          scripts/publish-site.sh --dry-run
+
+      - name: Демо-данные веба компилируются
+        run: ./gradlew -Pmoneta.webDemo=true :webApp:compileKotlinWasmJs
 
       - name: Отчёты тестов и lint
         if: failure()

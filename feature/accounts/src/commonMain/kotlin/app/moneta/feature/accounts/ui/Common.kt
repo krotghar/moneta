@@ -19,6 +19,9 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 
+/** How wide the content of the detail column of a wide window gets; its FABs and snackbar stay at the column's edge. */
+internal val DETAIL_CONTENT_MAX_WIDTH = 720.dp
+
 /** 48 dp icon button of a screen header. */
 @Composable
 internal fun HeaderIconButton(icon: String, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {

@@ -9,7 +9,7 @@ import app.moneta.server.report.VideoDto
 import app.moneta.server.report.LoginStartResponse
 import app.moneta.server.report.LoginStatusResponse
 import app.moneta.server.report.ReportLinks
-import app.moneta.server.report.ReportLogins
+import app.moneta.server.auth.CodeLogins
 import app.moneta.server.report.ReportSessions
 import app.moneta.server.report.WhoamiResponse
 import app.moneta.sync.protocol.api.ReportLoginApproveRequest
@@ -671,7 +671,7 @@ class ReportRoutesTest {
         val client = jsonClient()
         val device = client.createFamily(fixture.bootstrapSecret).token
         val start = client.startLogin()
-        fixture.clock.millis += ReportLogins.TTL_MILLIS
+        fixture.clock.millis += CodeLogins.TTL_MILLIS
 
         // Do
         val actual = client.approveLogin(device, ReportLoginApproveRequest(start.code)).status
@@ -804,14 +804,14 @@ class ReportRoutesTest {
     @Test
     fun `WHEN the server holds the most sign-in requests EXPECT no new request`() {
         // Prepare
-        val logins = ReportLogins(TestClock(), maxPending = 1)
-        logins.start()
+        val logins = CodeLogins<Unit>(TestClock(), maxPending = 1)
+        logins.start(Unit)
 
         // Do
-        val actual = logins.start()
+        val actual = logins.start(Unit)
 
         // Check
-        val expected: ReportLogins.Start? = null
+        val expected: CodeLogins.Start? = null
         assertEquals(expected, actual)
     }
 

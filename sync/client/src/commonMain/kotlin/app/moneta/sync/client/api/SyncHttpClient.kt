@@ -1,5 +1,6 @@
 package app.moneta.sync.client.api
 
+import app.moneta.core.rates.net.NetworkErrors
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.compression.ContentEncoding
@@ -19,4 +20,5 @@ fun syncHttpClient(): HttpClient = HttpClient {
         connectTimeoutMillis = CONNECT_TIMEOUT_MILLIS
         socketTimeoutMillis = SOCKET_TIMEOUT_MILLIS
     }
+    install(NetworkErrors)
 }

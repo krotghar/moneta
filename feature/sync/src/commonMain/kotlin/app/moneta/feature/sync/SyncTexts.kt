@@ -22,6 +22,24 @@ import kotlin.time.Instant
 /** What the user was doing when an error came: the same server answer means different things. */
 internal enum class SyncAction { Create, Join, Sync, Invite, Revoke, Leave, Refresh }
 
+internal data class LeaveDialogTexts(val title: String, val text: String, val confirm: String)
+
+internal fun leaveDialogTexts(tab: Boolean, pending: Long): LeaveDialogTexts = if (tab) {
+    LeaveDialogTexts(
+        title = "Выйти из веб-версии?",
+        text = "Чтобы вернуться, понадобится новый код с телефона." +
+            if (pending > 0) " Неотправленные изменения пропадут." else "",
+        confirm = "Выйти",
+    )
+} else {
+    LeaveDialogTexts(
+        title = "Выйти из семьи?",
+        text = "Синхронизация остановится. Данные останутся на этом устройстве, но изменения больше не будут " +
+            "отправляться. Вернуться можно только по новому коду — с заменой данных.",
+        confirm = "Выйти",
+    )
+}
+
 internal const val NO_CONNECTION = "Нет связи с сервером. Проверьте адрес и интернет"
 
 internal fun syncErrorText(error: Throwable, action: SyncAction): String = when (error) {
@@ -87,11 +105,14 @@ internal fun momentText(epochMillis: Long, now: Instant, timeZone: TimeZone): St
 }
 
 /** Second line of a device row. */
-internal fun deviceSubtitle(device: DeviceUi, now: Instant, timeZone: TimeZone): String = when {
-    device.revoked -> "отключено"
-    device.isCurrent -> "это устройство"
-    device.lastSeenAt != null -> "был в сети ${momentText(device.lastSeenAt, now, timeZone)}"
-    else -> "ещё не подключалось"
+internal fun deviceSubtitle(device: DeviceUi, now: Instant, timeZone: TimeZone): String {
+    val state = when {
+        device.revoked -> "отключено"
+        device.isCurrent -> "это устройство"
+        device.lastSeenAt != null -> "был в сети ${momentText(device.lastSeenAt, now, timeZone)}"
+        else -> "ещё не подключалось"
+    }
+    return if (device.isWeb) "веб-версия · $state" else state
 }
 
 /** «ABCD-EFGH» for an 8-character code; other lengths as they are. */
@@ -103,15 +124,15 @@ internal fun normalizeInviteCode(input: String): String =
     input.filter { it.isLetterOrDigit() }.uppercase()
 
 /**
- * The link a member opens on the phone; [server] is `null` when the app has the address built in. With the built-in
- * server on `sync.<domain>` ([builtIn]) — an https link to the site, which messengers recognise and App Links open.
+ * The link a member opens on the phone. A family on our server ([ourServer], on `sync.<domain>`) gets an https link to
+ * the site, which messengers recognise and App Links open; any other family gets `moneta://join` with its [server].
  */
-internal fun inviteLink(server: String?, code: String, builtIn: String? = null): String {
-    val site = builtIn?.let(::siteAddress)
-    return when {
-        !server.isNullOrBlank() -> "moneta://join?server=$server&code=$code"
-        site != null -> httpsJoinLink(site, code)
-        else -> "moneta://join?code=$code"
+internal fun inviteLink(server: String, code: String, ourServer: String?): String {
+    val site = siteAddress(server)
+    return if (site != null && site == ourServer?.let(::siteAddress)) {
+        httpsJoinLink(site, code)
+    } else {
+        "moneta://join?server=$server&code=$code"
     }
 }
 
@@ -136,15 +157,6 @@ internal fun inviteExpiryText(expiresAt: Long, now: Instant, timeZone: TimeZone)
 internal fun inviteShareText(code: String, link: String, expiresAt: Long, now: Instant, timeZone: TimeZone): String =
     "Приглашение в семью moneta. Откройте ссылку на телефоне: $link  " +
         "Или введите код вручную: ${formatInviteCode(code)}. Действует до ${expiryMoment(expiresAt, now, timeZone)}."
-
-private fun normalizeServer(url: String?): String? = url?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
-
-/** The server field starts open when there is no built-in address or this device already uses another one. */
-internal fun serverFieldExpanded(saved: String?, builtIn: String?): Boolean {
-    val savedUrl = normalizeServer(saved)
-    val builtInUrl = normalizeServer(builtIn)
-    return builtInUrl == null || (savedUrl != null && savedUrl != builtInUrl)
-}
 
 /** `sync.example.org`: the address without the scheme and the trailing slash. */
 internal fun serverHost(url: String): String =

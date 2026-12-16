@@ -24,12 +24,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -146,7 +145,7 @@ sealed interface PeriodPick {
 }
 
 /**
- * Bottom sheet «Период» (wraps `ModalBottomSheet`, `DialogSystemBars`, scrim token): segment Месяц / Квартал / Год /
+ * Sheet «Период» ([MtAdaptiveSheet]: a bottom sheet on a phone, a dialog on a wide window): segment Месяц / Квартал / Год /
  * Свой; month grid of a year with ‹ › (months after [today] disabled, no year after today's), quarter grid 2×2
  * (future disabled), grid of [years] (with data, 3 columns); «Свой» — fields «С» / «По» opening
  * [RuDatePickerDialog] (no dates after [today], «По» ≥ «С») and chips «Последние 30 дней», «90 дней», «С начала
@@ -162,27 +161,36 @@ fun PeriodSheet(
     onApply: (PeriodPick) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = MonetaTheme.colors
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = MtShapes.sheet,
-        containerColor = colors.surfaceContainerLow,
-        scrimColor = colors.scrim,
-        dragHandle = {
-            Box(Modifier.padding(top = Spacing.space2).size(32.dp, 4.dp).clip(MtShapes.full).background(colors.outline))
-        },
-    ) {
-        DialogSystemBars()
-        PeriodSheetContent(initial, today, years, onApply, onDismiss, Modifier.navigationBarsPadding())
+    // Above the sheet: crossing the wide threshold moves the content between a sheet and a dialog.
+    val state = remember { PeriodSheetState(initial, today) }
+    MtAdaptiveSheet(onDismissRequest = onDismiss) {
+        PeriodSheetContent(initial, today, years, onApply, onDismiss, Modifier.navigationBarsPadding(), state)
     }
+}
+
+/** What is picked in the «Период» sheet, before «Применить». */
+@Stable
+internal class PeriodSheetState(initial: PeriodPick, today: LocalDate) {
+    var kind by mutableStateOf(kindOf(initial))
+    var month by mutableStateOf((initial as? PeriodPick.Month)?.month ?: YearMonth(today.year, today.month))
+    var quarter by mutableStateOf(initial as? PeriodPick.Quarter ?: PeriodPick.Quarter(today.year, quarterOf(today)))
+    var year by mutableStateOf((initial as? PeriodPick.Year)?.year ?: today.year)
+    var range by mutableStateOf(initial as? PeriodPick.Range ?: quickRange(QuickRange.Last30Days, today))
+    var gridYear by mutableStateOf(
+        when (initial) {
+            is PeriodPick.Month -> initial.month.year
+            is PeriodPick.Quarter -> initial.year
+            else -> today.year
+        },
+    )
+    var editing by mutableStateOf<DateField?>(null)
 }
 
 private val KIND_LABELS = listOf("Месяц", "Квартал", "Год", "Свой")
 private val MONTH_LABELS = listOf("Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек")
 private val QUARTER_LABELS = listOf("I квартал", "II квартал", "III квартал", "IV квартал")
 
-private enum class DateField { From, To }
+internal enum class DateField { From, To }
 
 /** Body of [PeriodSheet] without the sheet window, so the showcase can render it. */
 @Composable
@@ -193,25 +201,18 @@ internal fun PeriodSheetContent(
     onApply: (PeriodPick) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    state: PeriodSheetState = remember { PeriodSheetState(initial, today) },
 ) {
     val colors = MonetaTheme.colors
     val typography = MonetaTheme.typography
     val shownYears = remember(years, today) { years.filter { it <= today.year }.sorted() }
-    var kind by remember { mutableStateOf(kindOf(initial)) }
-    var month by remember { mutableStateOf((initial as? PeriodPick.Month)?.month ?: YearMonth(today.year, today.month)) }
-    var quarter by remember { mutableStateOf(initial as? PeriodPick.Quarter ?: PeriodPick.Quarter(today.year, quarterOf(today))) }
-    var year by remember { mutableStateOf((initial as? PeriodPick.Year)?.year ?: today.year) }
-    var range by remember { mutableStateOf(initial as? PeriodPick.Range ?: quickRange(QuickRange.Last30Days, today)) }
-    var gridYear by remember {
-        mutableStateOf(
-            when (initial) {
-                is PeriodPick.Month -> initial.month.year
-                is PeriodPick.Quarter -> initial.year
-                else -> today.year
-            },
-        )
-    }
-    var editing by remember { mutableStateOf<DateField?>(null) }
+    var kind by state::kind
+    var month by state::month
+    var quarter by state::quarter
+    var year by state::year
+    var range by state::range
+    var gridYear by state::gridYear
+    var editing by state::editing
     val minYear = shownYears.firstOrNull()?.coerceAtMost(gridYear) ?: gridYear
 
     Column(

@@ -76,6 +76,19 @@ jobs:
           echo "CHANGES=$CHANGES" >> "$GITHUB_ENV"
           cat "$CHANGES"
 
+      # До публикации APK: сломанная сборка веба не должна оставить APK без сайта.
+      - name: Сборка веба
+        if: env.SKIP_RELEASE != 'true'
+        run: |
+          command -v brotli >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q brotli; }
+          ./gradlew :webApp:wasmJsBrowserDistribution
+          scripts/publish-site.sh --dry-run
+          # Архив для своих серверов (server/deploy/fetch-web.sh): то же app/ с .br/.gz. Сразу — publish-android.sh
+          # дальше стирает build/publish.
+          WEB_ARCHIVE="$RUNNER_TEMP/moneta-web-$VERSION.tar.gz"
+          tar --owner=0 --group=0 --numeric-owner -C build/publish/site/app -czf "$WEB_ARCHIVE" .
+          echo "WEB_ARCHIVE=$WEB_ARCHIVE" >> "$GITHUB_ENV"
+
       - name: Папка подписи
         if: env.SKIP_RELEASE != 'true'
         env:
@@ -136,14 +149,14 @@ jobs:
           fi
           sha256sum "build/publish/moneta-$VERSION.apk"
 
-      - name: Лендинг и форма баг-репорта
+      - name: Лендинг, веб-версия и форма баг-репорта
         if: env.DRY_RUN != 'true' && env.SKIP_RELEASE != 'true'
         run: |
+          scripts/publish-site.sh moneta-vps:www/
           SITE="$RUNNER_TEMP/site"
           mkdir -p "$SITE/issue"
           rsync -a --exclude README.md web/issue/ "$SITE/issue/"
           rsync -a web/landing/fonts/ "$SITE/issue/fonts/"
-          rsync -rlt -O --delete --exclude README.md web/landing/ moneta-vps:www/
           rsync -rlt -O --delete "$SITE/issue/" moneta-vps:issue/
 
       - name: GitHub Release
@@ -157,5 +170,5 @@ jobs:
             echo
             echo "SHA-256: \`$(sha256sum "build/publish/moneta-$VERSION.apk" | cut -d ' ' -f 1)\`"
           } > "$NOTES"
-          gh release create "$TAG" "build/publish/moneta-$VERSION.apk" \
+          gh release create "$TAG" "build/publish/moneta-$VERSION.apk" "$WEB_ARCHIVE" \
             --title "moneta $VERSION" --notes-file "$NOTES" --target "$GITHUB_SHA"

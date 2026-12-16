@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,6 +32,7 @@ import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtExtendedFab
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.dashedBorder
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
@@ -52,63 +55,67 @@ internal fun ReconcileStartContent(
     onCompare: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().height(64.dp).padding(start = Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                    MtIcon("close", contentDescription = ReconcileTexts.CLOSE, tint = MonetaTheme.colors.onSurface)
-                }
-                Text(ReconcileTexts.START_TITLE, style = MonetaTheme.typography.titleLarge, color = MonetaTheme.colors.onSurface)
+    // On a wide screen the form stays a readable column in the middle, «Сверить» at its corner.
+    val bodyWidth = if (isWideLayout()) Modifier.widthIn(max = WIDE_BODY_WIDTH) else Modifier
+    Column(modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().height(64.dp).padding(start = Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                MtIcon("close", contentDescription = ReconcileTexts.CLOSE, tint = MonetaTheme.colors.onSurface)
             }
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.space4),
-                verticalArrangement = Arrangement.spacedBy(Spacing.space4),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-                    Text(
-                        ReconcileTexts.ACCOUNT_LABEL.uppercase(),
-                        style = MonetaTheme.typography.labelSmall,
-                        color = MonetaTheme.colors.onSurfaceVariant,
-                    )
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-                        state.accounts.forEach { chip ->
-                            MtFilterChip(
-                                label = chip.name,
-                                selected = chip.id == state.selectedAccountId,
-                                onClick = { onSelectAccount(chip.id) },
-                                leadingIcon = chip.icon,
-                            )
-                        }
-                    }
-                }
-                when (val file = state.file) {
-                    FileUi.Empty -> EmptyZone(onPick)
-                    FileUi.Loading -> Box(Modifier.fillMaxWidth().padding(vertical = Spacing.space6), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                    is FileUi.Loaded -> {
-                        LoadedCard(file, onPick)
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-                            MtIcon("info", size = 18.dp, tint = MonetaTheme.colors.onSurfaceVariant)
-                            Text(
-                                ReconcileTexts.COMPARE_HINT,
-                                style = MonetaTheme.typography.bodySmall,
-                                color = MonetaTheme.colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    is FileUi.Error -> ErrorCard(file, onPick)
-                }
-                Box(Modifier.height(88.dp))
-            }
+            Text(ReconcileTexts.START_TITLE, style = MonetaTheme.typography.titleLarge, color = MonetaTheme.colors.onSurface)
         }
-        if (state.canCompare && state.file is FileUi.Loaded) {
-            MtExtendedFab(
-                ReconcileTexts.COMPARE,
-                onCompare,
-                Modifier.align(Alignment.BottomEnd).padding(Spacing.space4),
-                icon = "compare_arrows",
-            )
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Box(bodyWidth.fillMaxHeight()) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.space4),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.space4),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+                        Text(
+                            ReconcileTexts.ACCOUNT_LABEL.uppercase(),
+                            style = MonetaTheme.typography.labelSmall,
+                            color = MonetaTheme.colors.onSurfaceVariant,
+                        )
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+                            state.accounts.forEach { chip ->
+                                MtFilterChip(
+                                    label = chip.name,
+                                    selected = chip.id == state.selectedAccountId,
+                                    onClick = { onSelectAccount(chip.id) },
+                                    leadingIcon = chip.icon,
+                                )
+                            }
+                        }
+                    }
+                    when (val file = state.file) {
+                        FileUi.Empty -> EmptyZone(onPick)
+                        FileUi.Loading -> Box(Modifier.fillMaxWidth().padding(vertical = Spacing.space6), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                        is FileUi.Loaded -> {
+                            LoadedCard(file, onPick)
+                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+                                MtIcon("info", size = 18.dp, tint = MonetaTheme.colors.onSurfaceVariant)
+                                Text(
+                                    ReconcileTexts.COMPARE_HINT,
+                                    style = MonetaTheme.typography.bodySmall,
+                                    color = MonetaTheme.colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        is FileUi.Error -> ErrorCard(file, onPick)
+                    }
+                    Box(Modifier.height(88.dp))
+                }
+                if (state.canCompare && state.file is FileUi.Loaded) {
+                    MtExtendedFab(
+                        ReconcileTexts.COMPARE,
+                        onCompare,
+                        Modifier.align(Alignment.BottomEnd).padding(Spacing.space4),
+                        icon = "compare_arrows",
+                    )
+                }
+            }
         }
     }
 }
@@ -192,3 +199,5 @@ private fun ErrorCard(error: FileUi.Error, onPick: () -> Unit) {
         MtButton(ReconcileTexts.PICK_OTHER_FILE, onPick, variant = ButtonVariant.Outlined, icon = "upload_file")
     }
 }
+
+private val WIDE_BODY_WIDTH = 640.dp

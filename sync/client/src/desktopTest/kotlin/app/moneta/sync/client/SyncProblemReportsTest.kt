@@ -2,7 +2,6 @@ package app.moneta.sync.client
 
 import app.moneta.core.model.common.AppVersion
 import app.moneta.core.model.common.SignInResult
-import app.moneta.core.model.common.SyncServerAddress
 import app.moneta.server.report.LoginStartResponse
 import app.moneta.server.report.LoginStatusResponse
 import app.moneta.sync.protocol.api.SyncJson
@@ -26,7 +25,7 @@ class SyncProblemReportsTest {
     private val server = TestServer()
     private val client = TestClient("reporter", System.currentTimeMillis())
     private val http = HttpClient(OkHttp)
-    private val reports = SyncProblemReports(client.engine, SyncServerAddress { server.url }, AppVersion { "0.2.1" })
+    private val reports = SyncProblemReports(client.engine, { server.url }, AppVersion { "0.2.1" })
 
     @AfterTest
     fun tearDown() {
@@ -144,7 +143,7 @@ class SyncProblemReportsTest {
         silent.bind(InetSocketAddress("127.0.0.1", port))
         val held = mutableListOf<Socket>()
         val acceptor = thread(isDaemon = true) { runCatching { while (true) held += silent.accept() } }
-        val quick = SyncProblemReports(client.engine, SyncServerAddress { server.url }, AppVersion { "0.2.1" }, linkTimeout = 300.milliseconds)
+        val quick = SyncProblemReports(client.engine, { server.url }, AppVersion { "0.2.1" }, linkTimeout = 300.milliseconds)
 
         // Do
         val started = System.nanoTime()

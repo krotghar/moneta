@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <base href="/app/">
+    <title>moneta.</title>
+    <style>
+        html, body { margin: 0; height: 100%; overflow: hidden; background: #F6FAF7; color: #171D1B; }
+        #loading {
+            position: fixed; inset: 0; z-index: 1; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; gap: 20px; background: inherit;
+            font: 500 20px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        }
+        #loading .spinner {
+            width: 32px; height: 32px; border-radius: 50%;
+            border: 3px solid currentColor; border-right-color: transparent;
+            opacity: .6; animation: spin .9s linear infinite;
+        }
+        #loading.failed .spinner { display: none; }
+        #loading .error { max-width: 320px; text-align: center; font-size: 15px; font-weight: 400; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @media (prefers-color-scheme: dark) {
+            html, body { background: #0F1513; color: #DEE4E0; }
+        }
+    </style>
+    <script src="loading.js"></script>
+    <script src="sql-wasm.js"></script>
+    <script src="moneta.js"></script>
+</head>
+<body>
+<div id="loading" role="status" aria-live="polite">
+    <div>moneta.</div>
+    <div class="spinner" aria-hidden="true"></div>
+</div>
+</body>
+</html>

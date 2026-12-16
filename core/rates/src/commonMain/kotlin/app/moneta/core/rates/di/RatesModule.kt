@@ -18,8 +18,10 @@ import app.moneta.core.rates.internal.DefaultRatesHistoryLoader
 import app.moneta.core.rates.internal.DefaultRatesRefresher
 import app.moneta.core.rates.internal.DefaultServerRatesWriter
 import app.moneta.core.rates.internal.RateStore
+import app.moneta.core.rates.net.NetworkErrors
 import app.moneta.core.rates.source.MarketRatesSource
 import app.moneta.core.rates.source.OfficialRatesSource
+import app.moneta.core.rates.source.UnreachableRatesSource
 import app.moneta.core.rates.source.bank.AcbaRatesSource
 import app.moneta.core.rates.source.bank.ArdshinbankRatesSource
 import app.moneta.core.rates.source.bank.RateAmRatesSource
@@ -42,15 +44,20 @@ val ratesModule: Module = module {
                 requestTimeoutMillis = 60_000
                 connectTimeoutMillis = 15_000
             }
+            install(NetworkErrors)
         }
     } onClose { it?.close() }
-    single<OfficialRatesSource> { CbaRatesSource(get(ratesHttpClient)) }
-    single<MarketRatesSource> { FawazRatesSource(get(ratesHttpClient)) }
+    single<OfficialRatesSource> { if (rateSourcesReachable) CbaRatesSource(get(ratesHttpClient)) else UnreachableRatesSource }
+    single<MarketRatesSource> { if (rateSourcesReachable) FawazRatesSource(get(ratesHttpClient)) else UnreachableRatesSource }
     single { RateStore(get()) }
     single<TrackedCurrencies> { RepositoryTrackedCurrencies(get(), get()) }
     single<BankRatesRefresher> {
         val client = get<HttpClient>(ratesHttpClient)
-        val sources = listOf(AcbaRatesSource(client), ArdshinbankRatesSource(client), RateAmRatesSource(client))
+        val sources = if (rateSourcesReachable) {
+            listOf(AcbaRatesSource(client), ArdshinbankRatesSource(client), RateAmRatesSource(client))
+        } else {
+            emptyList()
+        }
         DefaultBankRatesRefresher(sources, get(), get(), get(), get())
     }
     single<RatesRefresher> { DailyRatesRefresher(DefaultRatesRefresher(get(), get(), get(), get(), get()), get(), getOrNull()) }

@@ -11,8 +11,10 @@ import app.moneta.sync.client.store.SyncStore
 import app.moneta.sync.protocol.Hlc
 import app.moneta.sync.protocol.api.CreateFamilyRequest
 import app.moneta.sync.protocol.api.CreateInviteResponse
+import app.moneta.sync.protocol.api.DeviceDto
 import app.moneta.sync.protocol.api.FamilyResponse
 import app.moneta.sync.protocol.api.JoinRequest
+import app.moneta.sync.protocol.api.MemberDto
 import app.moneta.sync.protocol.api.PushRequest
 import app.moneta.sync.protocol.api.RatesResponse
 import app.moneta.sync.protocol.api.Role
@@ -21,6 +23,8 @@ import app.moneta.sync.protocol.api.SyncJson
 import app.moneta.sync.protocol.api.SyncLimits
 import app.moneta.sync.protocol.api.ReportLinkResponse
 import app.moneta.sync.protocol.api.ReportLoginApproveRequest
+import app.moneta.sync.protocol.api.WebLoginCodeRequest
+import app.moneta.sync.protocol.api.WebLoginInspectResponse
 import app.moneta.sync.protocol.merge.SyncRecord
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -165,6 +169,37 @@ class SyncEngine(
         sync()
     }
 
+    /**
+     * Web tab: becomes the device of an approved web sign-in and pulls the whole family into the (empty, in-memory)
+     * database. [onPulled] gets the number of records received so far. Also used after a page reload with the stored session.
+     */
+    suspend fun signIn(server: String, session: SessionResponse, onPulled: (Int) -> Unit = {}): SyncResult {
+        lock.withLock {
+            tokens.save(session.token)
+            db {
+                wipe()
+                adopt(normalize(server), session)
+                local.appliedFieldsRevision = FieldRevisions.CURRENT
+            }
+            problem = null
+            outdated = false
+            publish()
+        }
+        return syncOnce(onPulled)
+    }
+
+    /** Web tab signs out (left or revoked): forgets the token, the family and all its data. */
+    suspend fun signOut() = lock.withLock {
+        tokens.clear()
+        db {
+            wipe()
+            local.clearFamily()
+        }
+        _family.value = null
+        problem = null
+        publish()
+    }
+
     suspend fun createInvite(): CreateInviteResponse = authorized { url, token -> api.createInvite(url, token) }
 
     /** One-time link to the bug-report form signed by this device; `null` outside a family. */
@@ -180,8 +215,30 @@ class SyncEngine(
         false
     }
 
+    /** The browser asking to sign in to the web version by [code]; `null` — no such live request. */
+    suspend fun inspectWebLogin(code: String): WebLoginInspectResponse? = try {
+        authorized { url, token -> api.inspectWebLogin(url, token, WebLoginCodeRequest(code)) }
+    } catch (e: SyncApiException) {
+        if (e.status != 404) throw e
+        null
+    }
+
+    /** Lets the browser that shows [code] in as a device of this member; `false` — no such live request. */
+    suspend fun approveWebLogin(code: String): Boolean = try {
+        authorized { url, token -> api.approveWebLogin(url, token, WebLoginCodeRequest(code)) }
+        true
+    } catch (e: SyncApiException) {
+        if (e.status != 404) throw e
+        false
+    }
+
     /** «Member (device)» as the server signs reports of this device; `null` outside a family. */
-    suspend fun reporterName(): String? {
+    suspend fun reporterName(): String? = currentDevice()?.let { (member, device) -> "${member.name} (${device.name})" }
+
+    /** The member of this device; `null` outside a family. */
+    suspend fun memberName(): String? = currentDevice()?.first?.name
+
+    private suspend fun currentDevice(): Pair<MemberDto, DeviceDto>? {
         if (!isActive()) return null
         val family = _family.value ?: run {
             refreshFamily()
@@ -189,7 +246,7 @@ class SyncEngine(
         } ?: return null
         val device = family.devices.firstOrNull { it.id == family.currentDeviceId } ?: return null
         val member = family.members.firstOrNull { it.id == device.memberId } ?: return null
-        return "${member.name} (${device.name})"
+        return member to device
     }
 
     /** Owner revokes any device of the family. */
@@ -199,14 +256,16 @@ class SyncEngine(
     }
 
     /** Leaves the family: the server forgets this device, local data stays and is not synced anymore. */
-    suspend fun leave() {
-        val own = db { local.deviceId } ?: return
-        authorized { url, token -> api.revokeDevice(url, token, own) }
-        disconnect()
+    suspend fun leave() = lock.withLock {
+        val own = db { local.deviceId } ?: return@withLock
+        authorized(locked = true) { url, token -> api.revokeDevice(url, token, own) }
+        forget()
     }
 
     /** Forgets the family locally (after leaving or after a revocation the user acknowledged). */
-    suspend fun disconnect() = lock.withLock {
+    suspend fun disconnect() = lock.withLock { forget() }
+
+    private suspend fun forget() {
         tokens.clear()
         db {
             store.clearAll()
@@ -224,6 +283,13 @@ class SyncEngine(
         publish()
     }
 
+    /**
+     * Local edits not on the server yet, read right now: the status counts them only after the next capture. Synchronous for
+     * the browser's «leave the page?», where the in-memory database is read on the page's only thread.
+     */
+    fun hasUnsentChanges(): Boolean =
+        local.familyId != null && q.countOutboxPending().executeAsOne() + q.countUnsyncedChanges().executeAsOne() > 0
+
     /** Captures local edits into the outbox; cheap, called after local changes. */
     suspend fun capture() = lock.withLock {
         if (!db { local.familyId != null && local.state == null }) return@withLock
@@ -239,7 +305,7 @@ class SyncEngine(
     suspend fun sync(): Boolean = syncOnce().ok
 
     /** [sync] with the number of records received from the family. */
-    suspend fun syncOnce(): SyncResult = lock.withLock {
+    suspend fun syncOnce(onPulled: (Int) -> Unit = {}): SyncResult = lock.withLock {
         val url = db { local.serverUrl }
         val token = tokens.read()
         if (url == null || token == null || !db { local.familyId != null && local.state == null } || updateGate.blocksSync()) {
@@ -255,7 +321,7 @@ class SyncEngine(
                 replica(s).capture()
                 saveHlc(s)
             }
-            var received = pullAndApply(url, token)
+            var received = pullAndApply(url, token, onPulled)
             push(url, token)
             received += pullAndApply(url, token)
             runCatching { refreshFamilyLocked(url, token) }
@@ -326,7 +392,7 @@ class SyncEngine(
 
     private fun replica(stamps: Stamps) = Replica(q, driver, store, stamps, local.appliedFieldsRevision, newId)
 
-    private suspend fun pullAndApply(url: String, token: String): Int {
+    private suspend fun pullAndApply(url: String, token: String, onPulled: (Int) -> Unit = {}): Int {
         var after = db {
             // Protocol §6.9: records of types this version skipped earlier are only seen again from the start.
             if (local.pullScope != PULL_SCOPE) {
@@ -335,8 +401,11 @@ class SyncEngine(
             }
             local.cursor
         }
+        var pulled = 0
         do {
             val page = api.pull(url, token, after, SyncLimits.PULL_DEFAULT_LIMIT)
+            pulled += page.records.size
+            onPulled(pulled)
             db {
                 store.addInbox(page.records)
                 local.cursor = page.after
@@ -399,13 +468,15 @@ class SyncEngine(
         _family.value = family
     }
 
-    private suspend fun <T> authorized(block: suspend (String, String) -> T): T {
+    private suspend fun <T> authorized(locked: Boolean = false, block: suspend (String, String) -> T): T {
         val url = db { local.serverUrl } ?: error("No sync server")
         val token = tokens.read() ?: error("Not in a family")
         return try {
             block(url, token)
         } catch (e: SyncApiException) {
-            if (e.status == 401 || e.status == 426) lock.withLock { handle(e) }
+            if (e.status == 401 || e.status == 426) {
+                if (locked) handle(e) else lock.withLock { handle(e) }
+            }
             throw e
         }
     }

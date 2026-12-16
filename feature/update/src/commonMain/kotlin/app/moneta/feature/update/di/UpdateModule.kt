@@ -2,7 +2,7 @@ package app.moneta.feature.update.di
 
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
-import app.moneta.core.model.common.SyncServerAddress
+import app.moneta.core.model.common.UpdateServerAddress
 import app.moneta.feature.update.SqlUpdateStore
 import app.moneta.feature.update.ControllerAppUpdates
 import app.moneta.feature.update.UpdateController
@@ -26,7 +26,7 @@ import org.koin.dsl.onClose
 private val updateHttpClient = named("updateHttpClient")
 private val updateScope = named("updateScope")
 
-/** Needs `databaseModule`; the server address comes from `syncModule` when it is loaded. */
+/** Needs `databaseModule`; the update server address comes from the app (`UpdateServerAddress`). */
 val updateModule: Module = module {
     includes(platformUpdateModule())
     single(updateHttpClient) {
@@ -42,7 +42,7 @@ val updateModule: Module = module {
     single {
         UpdateController(
             get(updateHttpClient),
-            getOrNull() ?: SyncServerAddress.None,
+            getOrNull() ?: UpdateServerAddress.None,
             get(),
             get(),
             get(),
@@ -54,7 +54,7 @@ val updateModule: Module = module {
         AppVersion { platform.currentVersionName() }
     }
     single<UpdateGate> {
-        // Lazy: the controller needs the sync server address, and the sync engine needs this gate.
+        // Lazy: the sync engine needs this gate, and the controller is built only on first use.
         val controller = lazy { get<UpdateController>() }
         object : UpdateGate {
             override suspend fun blocksSync(): Boolean = controller.value.blocksSync()

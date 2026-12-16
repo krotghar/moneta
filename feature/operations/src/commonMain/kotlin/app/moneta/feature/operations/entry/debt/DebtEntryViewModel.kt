@@ -9,6 +9,7 @@ import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.OneTimePlan
@@ -71,6 +72,9 @@ internal class DebtEntryViewModel(
     private val editId = (target as? DebtEntryTarget.Edit)?.id
     private val post = target as? DebtEntryTarget.Post
     private var rule: RecurringOperation? = null
+
+    /** The operation an edit was loaded from: [refreshIfChanged] compares it with the stored one. */
+    private var loadedOperation: Operation? = null
     private val rememberAmount = MutableStateFlow(false)
     private val firstPerson = (target as? DebtEntryTarget.New)?.payeeId
 
@@ -125,6 +129,26 @@ internal class DebtEntryViewModel(
         viewModelScope.launch { initialize() }
     }
 
+    /**
+     * The edit is shown again after another screen (the right column of a wide window keeps it): an operation changed
+     * meanwhile is loaded anew — saving the old form would undo the change; a deleted one closes the screen.
+     */
+    fun refreshIfChanged() {
+        val id = editId ?: return
+        val known = loadedOperation ?: return
+        if (busy) return
+        viewModelScope.launch {
+            val stored = operations.observeOperation(id).first()
+            when {
+                stored == null -> closedChannel.send(Unit)
+                stored != known -> {
+                    load.value = Load.Loading
+                    initialize()
+                }
+            }
+        }
+    }
+
     private suspend fun initialize() {
         val loaded = data.filterNotNull().first()
         val day = todaySource.observeToday().first()
@@ -154,6 +178,7 @@ internal class DebtEntryViewModel(
             load.value = Load.NotFound
             return
         }
+        loadedOperation = operation
         val account = loaded.accounts.firstOrNull { it.id == details.accountId }
         val digits = account?.let { CurrencyMinorUnits.of(it.currency) } ?: 2
         draft.value = DebtDraft(

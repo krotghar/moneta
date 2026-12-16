@@ -1,6 +1,6 @@
 package app.moneta.feature.update
 
-import app.moneta.core.model.common.SyncServerAddress
+import app.moneta.core.model.common.UpdateServerAddress
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.prepareGet
@@ -51,7 +51,7 @@ private fun UpdateState.hasUpdate(): Boolean =
  */
 class UpdateController(
     private val client: HttpClient,
-    private val serverAddress: SyncServerAddress,
+    private val updateServer: UpdateServerAddress,
     private val store: UpdateStore,
     private val platform: UpdatePlatform,
     private val clock: Clock,
@@ -132,7 +132,7 @@ class UpdateController(
             // After the restore: a blocking screen without the restored state would show the wrong page first.
             restoreFromCache(current)
             mutableRequired.value = UpdatePolicy.isRequired(store.available(), current)
-            val server = serverAddress.current()
+            val server = updateServer.get()
             if (server != null && (outdatedPending || isCheckDue())) {
                 outdatedPending = false
                 runCheck(server, current, auto = true)
@@ -168,7 +168,7 @@ class UpdateController(
 
     private suspend fun checkOutdated() {
         val current = platform.currentVersionCode() ?: return
-        val server = serverAddress.current() ?: return
+        val server = updateServer.get() ?: return
         runCheck(server, current, auto = true)
     }
 
@@ -177,7 +177,7 @@ class UpdateController(
         if (!platform.supported) return
         val current = platform.currentVersionCode() ?: return
         if (!canStartCheck(state.value)) return
-        val server = serverAddress.current()
+        val server = updateServer.get()
         if (server == null) {
             transition(UpdateState.CheckFailed(UpdateFailure.NoServer), ::canStartCheck)
             return
@@ -281,7 +281,7 @@ class UpdateController(
 
     private suspend fun checkOnReturn() {
         val current = platform.currentVersionCode() ?: return
-        val server = serverAddress.current() ?: return
+        val server = updateServer.get() ?: return
         if (!isCheckDue()) return
         runCheck(server, current, auto = true)
         offerNudge()

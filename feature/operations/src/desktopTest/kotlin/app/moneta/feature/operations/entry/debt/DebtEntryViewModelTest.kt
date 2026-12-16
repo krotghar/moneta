@@ -139,6 +139,50 @@ class DebtEntryViewModelTest {
     }
 
     @Test
+    fun `WHEN edited debt changed elsewhere and the edit shown again EXPECT the form loaded anew`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        operations.update(id, OperationInput(today, OperationDetails.Debt(card, 7_000, DebtDirection.GIVEN, person), null, emptySet()))
+        advanceUntilIdle()
+        val expected = "70"
+
+        // Do
+        viewModel.refreshIfChanged()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtEntryUiState.Ready).amount.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edited debt deleted elsewhere and the edit shown again EXPECT the screen closed`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        operations.delete(id)
+        advanceUntilIdle()
+        val expected = Unit
+
+        // Do
+        viewModel.refreshIfChanged()
+        advanceUntilIdle()
+        val actual = viewModel.closed.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the only debt is edited and switched to return EXPECT its own amount not counted in the saldo`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)

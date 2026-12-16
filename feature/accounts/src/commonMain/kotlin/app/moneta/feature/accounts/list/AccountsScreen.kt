@@ -14,13 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,6 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -38,11 +40,13 @@ import app.moneta.core.designsystem.component.AccountRow
 import app.moneta.core.designsystem.component.Amount
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.ButtonVariant
-import app.moneta.core.designsystem.component.DialogSystemBars
 import app.moneta.core.designsystem.component.FabMenuItem
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtButton
+import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.MtFabMenu
+import app.moneta.core.designsystem.component.MtListDetail
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatAmount
@@ -79,38 +83,93 @@ internal const val BUDGET_MONEY_TITLE = "Деньги бюджета"
 internal const val OFF_BUDGET_GROUP_TITLE = "Учёт, вне бюджета"
 
 @Composable
-fun AccountsScreen(navigator: Navigator) {
+fun AccountsScreen(navigator: Navigator) = AccountsScreen(navigator, initialDetail = null)
+
+/**
+ * On a wide window the card, the edit form or the new-account form of the selected account is at the right
+ * ([AccountsDetail], [initialDetail] seeds it for previews); on a narrow one an account opens as a screen of its own.
+ * Narrowing the window keeps the selection: it is not shown there and comes back with the width.
+ */
+@Composable
+internal fun AccountsScreen(navigator: Navigator, initialDetail: AccountsDetail?) {
     val viewModel = koinViewModel<AccountsViewModel>()
     val state by viewModel.state.collectAsState()
+    val wide = isWideLayout()
+    var detail by rememberSaveable(stateSaver = AccountsDetailSaver) { mutableStateOf(initialDetail) }
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
+    // Declared before the detail column, so its own handlers (the «⋮» menu, the edit mode) take «back» first.
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = menuExpanded,
-        onBackCompleted = { menuExpanded = false },
+        isBackEnabled = wide && detail != null && !menuExpanded,
+        onBackCompleted = { detail = null },
     )
-    Box(Modifier.fillMaxSize()) {
-        AccountsContent(
-            state = state,
-            onAdd = { navigator.navigateTo(AccountEditorRoute()) },
-            onOpen = { navigator.navigateTo(AccountEditorRoute(it.value.toString())) },
-            onOpenDebts = { navigator.navigateTo(DebtsRoute) },
-            onOpenBudget = { navigator.navigateTo(BudgetRoute()) },
+    val content = state as? AccountsUiState.Content
+    LaunchedEffect(content) {
+        if (content != null) {
+            val summary = content.summary
+            val ids = (summary.inBudget.items + summary.offBudget.items + summary.hidden).map { it.id.value.toString() }.toSet()
+            detail = onAccountsChanged(detail, ids)
+        }
+    }
+    val onNew: () -> Unit = { if (wide) detail = AccountsDetail.New else navigator.navigateTo(AccountEditorRoute()) }
+    MtListDetail(
+        selected = detail,
+        list = {
+            Box(Modifier.fillMaxSize()) {
+                AccountsContent(
+                    state = state,
+                    selectedId = (detail as? AccountsDetail.Card)?.accountId.takeIf { wide },
+                    onAdd = onNew,
+                    onOpen = { id ->
+                        if (wide) detail = AccountsDetail.Card(id.value.toString()) else navigator.navigateTo(AccountEditorRoute(id.value.toString()))
+                    },
+                    onOpenDebts = { navigator.navigateTo(DebtsRoute) },
+                    onOpenBudget = { navigator.navigateTo(BudgetRoute()) },
+                )
+                MtFabMenu(
+                    expanded = menuExpanded,
+                    onExpandedChange = { menuExpanded = it },
+                    items = listOf(
+                        FabMenuItem("Операция", "receipt_long") { navigator.navigateTo(OperationEditorRoute()) },
+                        FabMenuItem("Долг", "handshake") { navigator.navigateTo(DebtEntryRoute()) },
+                        FabMenuItem("Счёт", "account_balance_wallet") { onNew() },
+                    ),
+                )
+            }
+        },
+        detail = { shown -> AccountsDetailPane(navigator, shown, onClose = { detail = null }, onCreated = { detail = AccountsDetail.Card(it) }) },
+        placeholder = { AccountsPlaceholder(onAdd = { detail = AccountsDetail.New }) },
+        modifier = Modifier.background(MonetaTheme.colors.surface),
+    )
+    // Handlers are called last registered first: registered anew when the menu opens, this one takes «back» before the
+    // detail column's handlers (its «⋮» menu, the edit mode), which were registered earlier.
+    key(menuExpanded) {
+        NavigationBackHandler(
+            state = rememberNavigationEventState(NavigationEventInfo.None),
+            isBackEnabled = menuExpanded,
+            onBackCompleted = { menuExpanded = false },
         )
-        MtFabMenu(
-            expanded = menuExpanded,
-            onExpandedChange = { menuExpanded = it },
-            items = listOf(
-                FabMenuItem("Операция", "receipt_long") { navigator.navigateTo(OperationEditorRoute()) },
-                FabMenuItem("Долг", "handshake") { navigator.navigateTo(DebtEntryRoute()) },
-                FabMenuItem("Счёт", "account_balance_wallet") { navigator.navigateTo(AccountEditorRoute()) },
-            ),
-        )
+    }
+}
+
+@Composable
+private fun AccountsPlaceholder(onAdd: () -> Unit) {
+    val colors = MonetaTheme.colors
+    Column(
+        Modifier.fillMaxSize().padding(Spacing.space8),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.space3, Alignment.CenterVertically),
+    ) {
+        MtIcon("account_balance_wallet", size = 48.dp, tint = colors.onSurfaceVariant)
+        Text("Выберите счёт", style = MonetaTheme.typography.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+        MtButton("Добавить счёт", onAdd, icon = "add")
     }
 }
 
 @Composable
 private fun AccountsContent(
     state: AccountsUiState,
+    selectedId: String?,
     onAdd: () -> Unit,
     onOpen: (AccountId) -> Unit,
     onOpenDebts: () -> Unit,
@@ -126,7 +185,7 @@ private fun AccountsContent(
         }
         when (state) {
             AccountsUiState.Loading -> Unit
-            is AccountsUiState.Content -> AccountsList(state, onAdd, onOpen, onOpenDebts, onOpenBudget)
+            is AccountsUiState.Content -> AccountsList(state, selectedId, onAdd, onOpen, onOpenDebts, onOpenBudget)
         }
     }
 }
@@ -134,6 +193,7 @@ private fun AccountsContent(
 @Composable
 private fun AccountsList(
     state: AccountsUiState.Content,
+    selectedId: String?,
     onAdd: () -> Unit,
     onOpen: (AccountId) -> Unit,
     onOpenDebts: () -> Unit,
@@ -157,8 +217,8 @@ private fun AccountsList(
                 }
             }
         }
-        group(summary.inBudget, "В бюджете", "donut_large", true, onOpen)
-        group(summary.offBudget, OFF_BUDGET_GROUP_TITLE, "account_balance", false, onOpen)
+        group(summary.inBudget, "В бюджете", "donut_large", true, selectedId, onOpen)
+        group(summary.offBudget, OFF_BUDGET_GROUP_TITLE, "account_balance", false, selectedId, onOpen)
         summary.debts?.let { debts -> debtsGroup(debts, state.mainCurrency, onOpenDebts) }
         if (summary.hidden.isNotEmpty()) {
             item {
@@ -170,7 +230,7 @@ private fun AccountsList(
                     icon = if (hiddenExpanded) "visibility" else "visibility_off",
                 )
             }
-            if (hiddenExpanded) rows(summary.hidden, onOpen, withBudgetLabel = true)
+            if (hiddenExpanded) rows(summary.hidden, selectedId, onOpen, withBudgetLabel = true)
         }
         capitalLine(summary)?.let { line ->
             item {
@@ -193,6 +253,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.group(
     title: String,
     icon: String,
     primaryIcon: Boolean,
+    selectedId: String?,
     onOpen: (AccountId) -> Unit,
 ) {
     if (group.items.isEmpty()) return
@@ -204,7 +265,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.group(
             trailing = formatAmount(group.total, AmountSign.Auto),
         )
     }
-    rows(group.items, onOpen, withBudgetLabel = false)
+    rows(group.items, selectedId, onOpen, withBudgetLabel = false)
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.debtsGroup(debts: DebtsGroup, main: CurrencyCode, onOpen: () -> Unit) {
@@ -230,7 +291,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.debtsGroup(debts: Deb
 }
 
 /** [withBudgetLabel]: the «вне бюджета» chip, needed only where the group does not say it (hidden accounts). */
-private fun androidx.compose.foundation.lazy.LazyListScope.rows(items: List<AccountItem>, onOpen: (AccountId) -> Unit, withBudgetLabel: Boolean) {
+private fun androidx.compose.foundation.lazy.LazyListScope.rows(
+    items: List<AccountItem>,
+    selectedId: String?,
+    onOpen: (AccountId) -> Unit,
+    withBudgetLabel: Boolean,
+) {
     items(items, key = { it.id.value.toString() }) { item ->
         AccountRow(
             name = item.name,
@@ -238,6 +304,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.rows(items: List<Acco
             icon = item.icon,
             balance = item.balance,
             onClick = { onOpen(item.id) },
+            modifier = if (item.id.value.toString() == selectedId) {
+                Modifier.background(MonetaTheme.colors.secondaryContainer).semantics { selected = true }
+            } else {
+                Modifier
+            },
             convertedBalance = item.converted,
             budgetLabel = if (withBudgetLabel && item.offBudgetLabel) OFF_BUDGET_LABEL else null,
             goal = item.goal?.let { strip -> { AccountGoalStrip(strip.fraction, strip.caption) } },
@@ -337,14 +408,7 @@ private fun BudgetCard(state: AccountsUiState.Content, onOpenBudget: () -> Unit,
 @Composable
 private fun GapSheet(gap: Money, onDismiss: () -> Unit) {
     val colors = MonetaTheme.colors
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surfaceContainerLow,
-        scrimColor = colors.scrim,
-        shape = MtShapes.sheet,
-    ) {
-        DialogSystemBars()
+    MtAdaptiveSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space6),
             verticalArrangement = Arrangement.spacedBy(Spacing.space3),

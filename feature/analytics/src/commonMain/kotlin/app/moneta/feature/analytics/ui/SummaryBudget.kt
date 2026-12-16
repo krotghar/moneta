@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -110,11 +111,11 @@ internal fun overspentEnvelopesText(names: List<String>): String =
     "${names.size} ${ruPlural(names.size, "конверт", "конверта", "конвертов")} в перерасходе: ${namesWithRest(names, SHOWN_OVERSPENT)}"
 
 @Composable
-internal fun BudgetMonthCard(report: PaceReport, refs: AnalyticsRefs, onClick: () -> Unit) {
+internal fun BudgetMonthCard(report: PaceReport, refs: AnalyticsRefs, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val ui = budgetMonthUi(report)
     val colors = MonetaTheme.colors
     val extended = MonetaTheme.extendedColors
-    ReportCard(ui.title, onClick, contentSpacing = 4.dp) {
+    ReportCard(ui.title, onClick, modifier, contentSpacing = 4.dp) {
         Text(ui.label, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         Text(
             withCurrencyGlyphs(ui.value),
@@ -177,8 +178,8 @@ private fun BudgetBar(fraction: Float, marker: Float?, color: Color, modifier: M
 }
 
 @Composable
-internal fun BudgetNotStartedCard(onClick: () -> Unit) {
-    ReportCard("Бюджет месяца", onClick) {
+internal fun BudgetNotStartedCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    ReportCard("Бюджет месяца", onClick, modifier) {
         Text(
             "Бюджет ещё не начат — итог по конвертам появится с первого месяца бюджета",
             style = MonetaTheme.typography.bodySmall,
@@ -231,15 +232,24 @@ internal fun moreReports(summary: AnalyticsSummary): List<MoreReport> = buildLis
 }
 
 @Composable
-internal fun MoreReportsList(reports: List<MoreReport>, onOpen: (Route) -> Unit) {
+internal fun MoreReportsList(reports: List<MoreReport>, onOpen: (Route) -> Unit, opened: Route? = null, wide: Boolean = false) {
     val colors = MonetaTheme.colors
     Column(Modifier.fillMaxWidth().clip(MtShapes.lg).background(colors.surfaceContainerLow)) {
         reports.forEachIndexed { index, report ->
             if (index > 0) Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(colors.outlineVariant))
+            val isOpened = wide && report.route == opened
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button) { onOpen(report.route) }
+                    .then(
+                        if (wide) {
+                            Modifier
+                                .background(if (isOpened) colors.secondaryContainer else Color.Transparent)
+                                .selectable(isOpened, role = Role.Button) { onOpen(report.route) }
+                        } else {
+                            Modifier.clickable(role = Role.Button) { onOpen(report.route) }
+                        },
+                    )
                     .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
