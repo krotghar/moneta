@@ -23,6 +23,7 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.ConversionSource
+import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.payee.PayeeId
@@ -188,6 +189,9 @@ internal class EntryViewModel(
 
     /** The payee of the loaded operation if it was an income: the only payee an income may keep (its field is hidden). */
     private var loadedIncomePayee: PayeeId? = null
+
+    /** The operation an edit was loaded from: [refreshIfChanged] compares it with the stored one. */
+    private var loadedOperation: Operation? = null
     private val refreshedBanks = mutableSetOf<Bank>()
     private var busy = false
 
@@ -323,6 +327,27 @@ internal class EntryViewModel(
         trackGridAmount()
     }
 
+    /**
+     * The edit is shown again after another screen (the right column of a wide window keeps it): an operation changed
+     * meanwhile is loaded anew — saving the old form would undo the change; a deleted one closes the screen.
+     */
+    fun refreshIfChanged() {
+        val id = editId ?: return
+        val known = loadedOperation ?: return
+        if (busy) return
+        viewModelScope.launch {
+            val stored = operations.observeOperation(id).first()
+            when {
+                stored == null -> closedChannel.send(Unit)
+                stored != known -> {
+                    load.value = Load.Loading
+                    goalPick.value = null
+                    initialize()
+                }
+            }
+        }
+    }
+
     /** The first ready state already has the grid ordered by the amount of the draft: no pause, no animation. */
     private fun markReady() {
         draft.value?.let { gridAmount.value = it.amount }
@@ -387,6 +412,7 @@ internal class EntryViewModel(
             load.value = Load.NotFound
         } else {
             loadedIncomePayee = existing.payeeId.takeIf { existing.kind == EntryKind.Income }
+            loadedOperation = operation
             draft.value = existing
             markReady()
         }
