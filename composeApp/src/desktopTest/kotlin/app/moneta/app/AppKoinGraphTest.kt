@@ -9,8 +9,10 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.model.common.AppUpdates
 import app.moneta.core.model.common.SyncControl
+import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.SyncServerAddress
 import app.moneta.core.model.common.SyncSummary
+import app.moneta.core.model.common.UpdateServerAddress
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BankRateRepository
 import app.moneta.core.model.repository.BudgetRepository
@@ -42,6 +44,7 @@ import kotlinx.coroutines.test.runTest
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.stopKoin
 import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 import java.io.File
 import java.util.Properties
 import kotlin.test.Test
@@ -139,6 +142,28 @@ class AppKoinGraphTest {
             application.koin.get<SyncSummary>() is SyncSummary,
             application.koin.get<SyncControl>() is SyncControl,
         )
+        application.close()
+        databaseFile.delete()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN our update server is bound and there is no family EXPECT no sync server address and the report form of our server`() = runTest {
+        // Prepare
+        val databaseFile = File.createTempFile("moneta-graph-update", ".db")
+        val platform = DesktopDatabasePlatform(databaseFile)
+        val application = koinApplication {
+            modules(
+                listOf(appModule, databaseModule(platform), ratesModule, syncModule, module { single<UpdateServerAddress> { UpdateServerAddress { "https://sync.our.example.invalid" } } }) +
+                    featureModules,
+            )
+        }
+        val expected = listOf<String?>(null, "https://issue.our.example.invalid/")
+
+        // Do
+        val actual = listOf(application.koin.get<SyncServerAddress>().current(), application.koin.get<ProblemReports>().formUrl())
         application.close()
         databaseFile.delete()
 

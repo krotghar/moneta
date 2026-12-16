@@ -3,7 +3,6 @@ package app.moneta.sync.client
 import app.moneta.core.model.common.AppVersion
 import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.SignInResult
-import app.moneta.core.model.common.SyncServerAddress
 import app.moneta.core.model.common.issueFormAddress
 import app.moneta.core.model.common.issueFormUrl
 import app.moneta.sync.client.api.SyncApiException
@@ -16,7 +15,8 @@ import kotlin.time.Duration.Companion.seconds
 /** The form next to the sync server; in a family the link is signed by this device, otherwise the form asks for a code. */
 class SyncProblemReports(
     private val engine: SyncEngine,
-    private val address: SyncServerAddress,
+    /** The address of the form's server: the family one, otherwise ours; `null` — no form. */
+    private val address: suspend () -> String?,
     private val version: AppVersion,
     private val linkTimeout: Duration = LINK_TIMEOUT,
 ) : ProblemReports {
@@ -49,7 +49,7 @@ class SyncProblemReports(
         }
     }
 
-    private suspend fun base(): String? = address.current()?.let(::issueFormAddress)
+    private suspend fun base(): String? = address()?.let(::issueFormAddress)
 
     private suspend fun <T> quietly(block: suspend () -> T?): T? = try {
         block()
