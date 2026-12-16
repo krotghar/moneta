@@ -83,6 +83,11 @@ jobs:
           command -v brotli >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q brotli; }
           ./gradlew :webApp:wasmJsBrowserDistribution
           scripts/publish-site.sh --dry-run
+          # Архив для своих серверов (server/deploy/fetch-web.sh): то же app/ с .br/.gz. Сразу — publish-android.sh
+          # дальше стирает build/publish.
+          WEB_ARCHIVE="$RUNNER_TEMP/moneta-web-$VERSION.tar.gz"
+          tar -C build/publish/site/app -czf "$WEB_ARCHIVE" .
+          echo "WEB_ARCHIVE=$WEB_ARCHIVE" >> "$GITHUB_ENV"
 
       - name: Папка подписи
         if: env.SKIP_RELEASE != 'true'
@@ -165,5 +170,5 @@ jobs:
             echo
             echo "SHA-256: \`$(sha256sum "build/publish/moneta-$VERSION.apk" | cut -d ' ' -f 1)\`"
           } > "$NOTES"
-          gh release create "$TAG" "build/publish/moneta-$VERSION.apk" \
+          gh release create "$TAG" "build/publish/moneta-$VERSION.apk" "$WEB_ARCHIVE" \
             --title "moneta $VERSION" --notes-file "$NOTES" --target "$GITHUB_SHA"

@@ -51,6 +51,7 @@ services:
       - caddy_config:/config
       - ${MONETA_UPDATES_DIR:-../updates}:/srv/updates:ro
       - ${MONETA_WWW_DIR:-../www}:/srv/www:ro
+      - ${MONETA_WEB_DIR:-../build/install/web}:/srv/web/app:ro
       - ${MONETA_ISSUE_DIR:-../issue}:/srv/issue:ro
 
 volumes:
