@@ -44,11 +44,13 @@ import app.moneta.core.navigation.AnalyticsPayeesRoute
 import app.moneta.core.navigation.AnalyticsPlanFactRoute
 import app.moneta.core.navigation.AnalyticsRecurringRoute
 import app.moneta.core.navigation.AnalyticsReserveRoute
+import app.moneta.core.navigation.AnalyticsReviewRoute
 import app.moneta.core.navigation.AnalyticsTopRoute
 import app.moneta.core.navigation.AnalyticsTrendsRoute
 import app.moneta.core.navigation.Route
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.RuMonths
+import app.moneta.feature.analytics.state.label
 import kotlin.math.abs
 
 private const val SHOWN_OVERSPENT = 2
@@ -214,6 +216,7 @@ internal fun perDayLineValue(report: PaceReport): String? {
 }
 
 internal fun moreReports(summary: AnalyticsSummary): List<MoreReport> = buildList {
+    add(MoreReport("auto_awesome", "Итоги", reviewPeriod(summary.clip.period, summary.clip.through).label(), AnalyticsReviewRoute()))
     if (!trendsAsCard(summary.trends)) add(MoreReport("trending_up", "Тренды", trendsLineValue(summary.trends), AnalyticsTrendsRoute))
     add(MoreReport("bar_chart", "Доходы и расходы", incomeLineValue(summary.incomeExpense), AnalyticsIncomeExpenseRoute))
     add(MoreReport("fact_check", "План и факт", planFactLineValue(summary.planFact), AnalyticsPlanFactRoute))
