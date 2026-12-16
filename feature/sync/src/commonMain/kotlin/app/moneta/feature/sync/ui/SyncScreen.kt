@@ -194,7 +194,11 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
     revokeTarget?.let { device ->
         ConfirmDialog(
             title = "Отозвать «${device.name}»?",
-            text = "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся.",
+            text = if (device.isWeb) {
+                "Вкладка выйдет из семьи: чтобы вернуться, в браузере придётся снова войти по коду с телефона."
+            } else {
+                "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся."
+            },
             confirm = "Отозвать",
             onConfirm = {
                 revokeTarget = null
@@ -399,7 +403,7 @@ private fun DeviceRow(device: DeviceUi, now: Instant, timeZone: TimeZone, onRevo
         horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MtIcon("devices", size = 20.dp, tint = colors.onSurfaceVariant)
+        MtIcon(if (device.isWeb) "computer" else "devices", size = 20.dp, tint = colors.onSurfaceVariant)
         Column(Modifier.weight(1f).padding(vertical = Spacing.space1)) {
             Text(device.name, style = MonetaTheme.typography.bodyMedium, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(

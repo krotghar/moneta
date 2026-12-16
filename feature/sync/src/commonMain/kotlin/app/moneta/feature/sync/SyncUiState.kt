@@ -2,6 +2,7 @@ package app.moneta.feature.sync
 
 import app.moneta.core.model.common.JoinLink
 import app.moneta.sync.client.engine.SyncStatus
+import app.moneta.sync.protocol.api.DeviceKinds
 import app.moneta.sync.protocol.api.FamilyResponse
 import app.moneta.sync.protocol.api.Role
 
@@ -45,6 +46,7 @@ internal data class DeviceUi(
     val revoked: Boolean,
     val lastSeenAt: Long?,
     val canRevoke: Boolean,
+    val isWeb: Boolean = false,
 )
 
 internal data class InviteUi(val code: String, val expiresAt: Long, val link: String)
@@ -71,9 +73,14 @@ internal fun screenState(status: SyncStatus, family: FamilyResponse?): SyncScree
     }
 }
 
-/** Owners first, then by joining time; inside a member — active devices before the revoked ones. */
-internal fun members(family: FamilyResponse, currentDeviceId: String, viewerIsOwner: Boolean): List<MemberUi> =
-    family.members
+/**
+ * Owners first, then by joining time; inside a member — active devices before the revoked ones. Revoked web tabs are
+ * hidden: every new tab is a new device, so they would pile up. The owner revokes any other device, a member — other
+ * devices of its own member (its web tabs).
+ */
+internal fun members(family: FamilyResponse, currentDeviceId: String, viewerIsOwner: Boolean): List<MemberUi> {
+    val viewerMemberId = family.devices.firstOrNull { it.id == currentDeviceId }?.memberId
+    return family.members
         .sortedWith(compareBy({ it.role != Role.OWNER }, { it.createdAt }))
         .map { member ->
             MemberUi(
@@ -81,7 +88,7 @@ internal fun members(family: FamilyResponse, currentDeviceId: String, viewerIsOw
                 name = member.name,
                 isOwner = member.role == Role.OWNER,
                 devices = family.devices
-                    .filter { it.memberId == member.id }
+                    .filter { it.memberId == member.id && (it.kind != DeviceKinds.WEB || it.revokedAt == null) }
                     .sortedWith(compareBy({ it.revokedAt != null }, { it.createdAt }))
                     .map { device ->
                         val isCurrent = device.id == currentDeviceId
@@ -92,8 +99,10 @@ internal fun members(family: FamilyResponse, currentDeviceId: String, viewerIsOw
                             isCurrent = isCurrent,
                             revoked = revoked,
                             lastSeenAt = device.lastSeenAt,
-                            canRevoke = viewerIsOwner && !isCurrent && !revoked,
+                            canRevoke = (viewerIsOwner || device.memberId == viewerMemberId) && !isCurrent && !revoked,
+                            isWeb = device.kind == DeviceKinds.WEB,
                         )
                     },
             )
         }
+}

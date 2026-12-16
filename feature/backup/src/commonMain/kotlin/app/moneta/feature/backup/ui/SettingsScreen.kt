@@ -79,6 +79,7 @@ internal fun SettingsScreen(navigator: Navigator) {
     val reportAvailable by settingsViewModel.reportAvailable.collectAsState()
     val reportBusy by settingsViewModel.reportBusy.collectAsState()
     val signInIdentity by settingsViewModel.signInIdentity.collectAsState()
+    val webSignInMember by settingsViewModel.webSignInMember.collectAsState()
     val recurringLine by settingsViewModel.recurringLine.collectAsState()
     val payeesLine by settingsViewModel.payeesLine.collectAsState()
     val lastExport by settingsViewModel.lastExport.collectAsState()
@@ -100,6 +101,16 @@ internal fun SettingsScreen(navigator: Navigator) {
             identity = identity,
             approve = settingsViewModel::approveSignIn,
             onDismiss = { signInVisible = false },
+        )
+    }
+    var webSignInVisible by rememberSaveable { mutableStateOf(false) }
+    val webMember = webSignInMember
+    if (webSignInVisible && webMember != null) {
+        WebSignInDialog(
+            member = webMember,
+            inspect = settingsViewModel::inspectWebSignIn,
+            approve = settingsViewModel::approveWebSignIn,
+            onDismiss = { webSignInVisible = false },
         )
     }
     val timeZone = remember { TimeZone.currentSystemDefault() }
@@ -134,6 +145,7 @@ internal fun SettingsScreen(navigator: Navigator) {
         onOpenBackup = { navigator.navigateTo(BackupRoute) },
         reminderEnabled = reminderEnabled,
         onReminderChange = settingsViewModel::setReminderEnabled,
+        onSignInToWeb = if (webSignInMember != null) ({ webSignInVisible = true }) else null,
     )
 }
 
@@ -165,6 +177,7 @@ internal fun SettingsContent(
     onOpenBackup: () -> Unit,
     reminderEnabled: Boolean? = null,
     onReminderChange: (Boolean) -> Unit = {},
+    onSignInToWeb: (() -> Unit)? = null,
 ) {
     val colors = MonetaTheme.colors
     val loaded = settings as? SettingsUiState.Loaded
@@ -235,6 +248,14 @@ internal fun SettingsContent(
                 subtitleColor = syncLine?.tone?.color(),
                 onClick = onOpenSync,
             )
+            if (onSignInToWeb != null) {
+                SettingsRow(
+                    icon = "computer",
+                    title = "Войти в веб-версию",
+                    subtitle = "moneta на компьютере — по коду из браузера",
+                    onClick = onSignInToWeb,
+                )
+            }
             if (reminderEnabled != null) {
                 val blocked = rememberNotificationsBlocked()
                 SectionCaption("Уведомления")

@@ -37,6 +37,8 @@ import app.moneta.feature.backup.ui.MainCurrencySheet
 import app.moneta.feature.backup.ui.MoreRowLines
 import app.moneta.feature.backup.ui.ThemeSheet
 import app.moneta.feature.backup.ui.SettingsContent
+import app.moneta.feature.backup.ui.WebSignInDialogContent
+import app.moneta.feature.backup.ui.WebSignInStep
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import org.jetbrains.skia.EncodedImageFormat
@@ -141,6 +143,16 @@ private fun SettingsSample(
         onOpenPayees = {},
         onOpenCalculator = {},
         onOpenBackup = {},
+        onSignInToWeb = {},
+    )
+}
+
+@Composable
+private fun WebSignInSample(step: WebSignInStep, code: String = "", error: String? = null) {
+    SettingsSample()
+    WebSignInDialogContent(
+        step = step, member = "Мама", code = code, onCodeChange = {}, error = error, busy = false,
+        onNext = {}, onAllow = {}, onDismiss = {},
     )
 }
 
@@ -176,6 +188,12 @@ private val snapshots: List<Pair<String, @Composable () -> Unit>> = listOf(
         SettingsSample(sampleSettings.copy(dynamicColorAvailable = true))
         ColorSourceSheet(selected = ColorSource.Wallpaper, onSelect = {}, onDismiss = {})
     },
+    "web-sign-in-code" to { WebSignInSample(WebSignInStep.Code, code = "K7M2QX") },
+    "web-sign-in-code-error" to {
+        WebSignInSample(WebSignInStep.Code, code = "K7M2QX", error = "Код не подошёл или устарел — обновите страницу в браузере и введите новый.")
+    },
+    "web-sign-in-confirm" to { WebSignInSample(WebSignInStep.Confirm("Chrome · macOS")) },
+    "web-sign-in-done" to { WebSignInSample(WebSignInStep.Done) },
     "backup-route" to { BackupContent(onBack = {}, backupSection = { BackupSectionSample(BackupUiState.Idle) }) },
 )
 

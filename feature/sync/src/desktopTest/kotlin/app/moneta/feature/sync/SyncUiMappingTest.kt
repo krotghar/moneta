@@ -9,6 +9,7 @@ import app.moneta.sync.client.engine.SyncProblem
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.protocol.api.ApiErrors
 import app.moneta.sync.protocol.api.DeviceDto
+import app.moneta.sync.protocol.api.DeviceKinds
 import app.moneta.sync.protocol.api.FamilyResponse
 import app.moneta.sync.protocol.api.MemberDto
 import app.moneta.sync.protocol.api.Role
@@ -50,7 +51,59 @@ private fun connected(role: Role?, deviceId: String = "d1", problem: SyncProblem
         rejected = rejected,
     )
 
+private val familyWithWebTab = family.copy(
+    devices = family.devices + listOf(
+        DeviceDto("d4", "m2", "Chrome · macOS", createdAt = 22, kind = DeviceKinds.WEB),
+        DeviceDto("d5", "m1", "Safari · macOS", createdAt = 23, kind = DeviceKinds.WEB),
+    ),
+)
+
 class SyncUiMappingTest {
+
+    @Test
+    fun `WHEN a member with a web tab looks at the family EXPECT only its own other devices revocable`() {
+        // Prepare
+        val status = connected(Role.MEMBER, deviceId = "d2")
+
+        // Do
+        val screen = screenState(status, familyWithWebTab) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.map { m -> m.name to m.devices.map { it.id to it.canRevoke } }
+        val expected = listOf(
+            "Никита" to listOf("d1" to false, "d5" to false, "d3" to false),
+            "Аня" to listOf("d2" to false, "d4" to true),
+        )
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a web tab is revoked EXPECT it is hidden and a revoked phone stays`() {
+        // Prepare
+        val status = connected(Role.OWNER)
+        val revokedTab = DeviceDto("d6", "m1", "Edge · Windows", createdAt = 24, revokedAt = 50, kind = DeviceKinds.WEB)
+
+        // Do
+        val screen = screenState(status, familyWithWebTab.copy(devices = familyWithWebTab.devices + revokedTab)) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.first { it.name == "Никита" }.devices.map { it.id }
+        val expected = listOf("d1", "d5", "d3")
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a web tab has not synced yet EXPECT the subtitle says it is the web version`() {
+        // Prepare
+        val device = DeviceUi("d4", "Chrome · macOS", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, isWeb = true)
+
+        // Do
+        val actual = deviceSubtitle(device, now, zone)
+
+        // Check
+        val expected = "веб-версия · ещё не подключалось"
+        assertEquals(expected, actual)
+    }
 
     @Test
     fun `WHEN owner looks at the family EXPECT owners first and only other active devices revocable`() {

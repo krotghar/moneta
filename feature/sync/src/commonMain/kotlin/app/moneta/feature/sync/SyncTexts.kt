@@ -87,11 +87,14 @@ internal fun momentText(epochMillis: Long, now: Instant, timeZone: TimeZone): St
 }
 
 /** Second line of a device row. */
-internal fun deviceSubtitle(device: DeviceUi, now: Instant, timeZone: TimeZone): String = when {
-    device.revoked -> "отключено"
-    device.isCurrent -> "это устройство"
-    device.lastSeenAt != null -> "был в сети ${momentText(device.lastSeenAt, now, timeZone)}"
-    else -> "ещё не подключалось"
+internal fun deviceSubtitle(device: DeviceUi, now: Instant, timeZone: TimeZone): String {
+    val state = when {
+        device.revoked -> "отключено"
+        device.isCurrent -> "это устройство"
+        device.lastSeenAt != null -> "был в сети ${momentText(device.lastSeenAt, now, timeZone)}"
+        else -> "ещё не подключалось"
+    }
+    return if (device.isWeb) "веб-версия · $state" else state
 }
 
 /** «ABCD-EFGH» for an 8-character code; other lengths as they are. */
