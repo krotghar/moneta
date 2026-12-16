@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -419,6 +420,16 @@ private fun EntryForm(
 ) {
     var currencySheet by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    // Asked in the key event of the field, the focus stays where it is (seen on the web): the keys get it a frame later.
+    val leaveComment = {
+        focusManager.clearFocus()
+        scope.launch {
+            withFrameNanos { }
+            keysFocus.requestFocus()
+        }
+        Unit
+    }
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
         verticalArrangement = Arrangement.spacedBy(Spacing.space3),
@@ -521,20 +532,12 @@ private fun EntryForm(
                     // Esc in the comment leaves the field, as a text field does elsewhere; the next one closes the screen.
                     .onPreviewKeyEvent { event ->
                         if (!keysFocus.enabled || event.key != Key.Escape) return@onPreviewKeyEvent false
-                        if (event.type == KeyEventType.KeyUp) {
-                            focusManager.clearFocus()
-                            keysFocus.requestFocus()
-                        }
+                        if (event.type == KeyEventType.KeyUp) leaveComment()
                         true
                     },
                 placeholder = "Комментарий",
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        focusManager.clearFocus()
-                        keysFocus.requestFocus()
-                    },
-                ),
+                keyboardActions = KeyboardActions(onDone = { leaveComment() }),
             )
         }
         if (state.author != null) {
