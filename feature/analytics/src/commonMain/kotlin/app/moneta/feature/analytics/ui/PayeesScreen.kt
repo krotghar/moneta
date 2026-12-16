@@ -148,7 +148,7 @@ internal fun PayeesScreen(nav: ReportNav) {
         val scroll = key != null && key != scrolledFor && opsHeadIndex != null
         // The marker goes first: an interrupted animation must not scroll again after the return from the editor.
         scrolledFor = key
-        if (scroll) listState.animateScrollToItem(opsHeadIndex!!)
+        if (scroll) listState.animateScrollToItem(opsHeadIndex)
     }
     ReportScaffold(
         title = "Получатели",
