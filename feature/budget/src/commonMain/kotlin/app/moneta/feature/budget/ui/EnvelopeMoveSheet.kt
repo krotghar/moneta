@@ -175,8 +175,9 @@ private fun MoveForm(
         }
     }
     val onKey = { key: KeypadKey -> onMove { it.copy(text = AllocateEditor.press(it.text, key, it.fresh, digits), fresh = false) } }
-    val onDone = {
-        val current = latest() ?: move
+    val onDone: () -> Unit = done@{
+        // Gone: the move was saved and closed, a second ✓ of the same frame must not write it again.
+        val current = latest() ?: return@done
         val source = EnvelopeMover.find(ends, current.from)
         val target = EnvelopeMover.find(ends, current.to)
         val sum = EnvelopeMover.amountOf(current.text, currency)

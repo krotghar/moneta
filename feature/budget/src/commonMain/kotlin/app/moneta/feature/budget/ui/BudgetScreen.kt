@@ -192,7 +192,7 @@ internal fun BudgetScreen(
         val month = ready?.month ?: return
         // No envelope (an archived parent of a group): its breakdown says so.
         val envelope = ready.envelopes.firstOrNull { it.categoryId == categoryId } ?: run {
-            sheet = BudgetSheet.Envelope(categoryId)
+            show(BudgetSheet.Envelope(categoryId))
             return
         }
         val start = amount ?: envelope.allocated.total
@@ -333,7 +333,8 @@ internal fun BudgetScreen(
 
         // Declared after the edit sheet: a breakdown opened from it lies on top, and closing it returns to the typed amount.
         val openSheet = sheet
-        if (ready != null && openSheet != null) {
+        // Wide, a breakdown is a sheet only over the edit or the move; else it moves to the column (no frame of a dialog).
+        if (ready != null && openSheet != null && (!wide || edit != null || move != null)) {
             MtAdaptiveSheet(onDismissRequest = { sheet = null }, showDragHandle = false) {
                 sheetContent(ready, openSheet, { sheet = it }, { sheet = null }, { sheet = null })
             }

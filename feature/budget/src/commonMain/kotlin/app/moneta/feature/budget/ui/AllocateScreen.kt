@@ -187,8 +187,7 @@ internal fun AllocateScreen(
         typingBase = null
         // The focused field holds its own text: a quick action must not be overwritten by the next key. The focus is
         // read now: «Вернуть» comes seconds later, maybe on another row.
-        val focusedNow = focusKey?.let { CategoryId(Uuid.parse(it)) }
-        values[focusedNow]?.let {
+        values[focusNow()]?.let {
             text = AllocateEditor.seed(it, digits)
             fresh = true
         }
@@ -394,7 +393,7 @@ internal fun AllocateScreen(
         }
     }
 
-    val opened = breakdownId?.takeIf { !wide }
+    val opened = breakdownId?.takeIf { !wide && !breakdownInColumn }
     if (opened != null) {
         MtAdaptiveSheet(onDismissRequest = { breakdownKey = null }, showDragHandle = false) {
             EnvelopeSheet(
