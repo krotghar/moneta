@@ -278,7 +278,7 @@ private fun FeedDetailPane(
             val content = state as? FeedUiState.Content ?: return
             val sheet = content.occurrences[detail.key]
             // Posted or skipped elsewhere: the card goes, as the sheet does on a phone. A filter does not hide it.
-            if (sheet == null || detail.afterOccurrences(content.occurrences.keys) == null) {
+            if (sheet == null) {
                 LaunchedEffect(detail) { onShow(null) }
                 return
             }

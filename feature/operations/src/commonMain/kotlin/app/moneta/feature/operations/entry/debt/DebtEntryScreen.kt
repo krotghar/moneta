@@ -103,6 +103,8 @@ internal fun DebtEntryScreen(navigator: Navigator, target: DebtEntryTarget, onCl
     LaunchedEffect(viewModel) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
         launch { viewModel.closed.collect { close() } }
+        // The right column outlives other screens: the operation may have changed or gone while it was out of sight.
+        if (onClose != null) viewModel.refreshIfChanged()
     }
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),

@@ -2646,6 +2646,37 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `WHEN another goal picked and the transfer changed elsewhere EXPECT the stored goal kept on save`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput)
+        val trip = goals.create(deposit, tripGoal)
+        val repair = goals.create(deposit, repairGoal)
+        val id = operations.create(OperationInput(today, OperationDetails.Transfer(card, 500_000, deposit, 500_000, null), null, emptySet()))
+        goals.link(id, today, trip)
+        val viewModel = EntryViewModel(
+            EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectGoal(repair)
+        operations.update(id, OperationInput(today, OperationDetails.Transfer(card, 600_000, deposit, 600_000, null), null, emptySet()))
+        advanceUntilIdle()
+        val expected = trip
+
+        // Do
+        viewModel.refreshIfChanged()
+        advanceUntilIdle()
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = goals.goalOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a transfer linked to a closed goal edited EXPECT the link kept`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)

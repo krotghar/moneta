@@ -260,12 +260,16 @@ internal class OperationsFeedViewModel(
             alerts = EnvelopeAlerts.of(allOperations, names.accounts, overspent, today),
         )
         val lookup = PlannedLookup.of(ref.accounts, ref.categories, ref.payees)
+        // Every occurrence, whatever the filter: the card open in the right column does not close on a search.
+        val occurrences = view.expected
+            .mapNotNull { occurrence -> PlannedOccurrenceUi.sheet(occurrence, lookup)?.let { occurrence.key to it } }
+            .toMap()
         // The search looks for what happened: nothing planned is shown while it is on.
         val recurringItems = view.expected
             .filter { search.isEmpty && current.accepts(it, categoryIds, today) }
             .mapNotNull { occurrence ->
                 val row = PlannedOccurrenceUi.row(occurrence, today, lookup) ?: return@mapNotNull null
-                val sheet = PlannedOccurrenceUi.sheet(occurrence, lookup) ?: return@mapNotNull null
+                val sheet = occurrences[occurrence.key] ?: return@mapNotNull null
                 FeedItem.Recurring(row, sheet)
             }
         val awaitingSpending = recurringItems
@@ -311,9 +315,7 @@ internal class OperationsFeedViewModel(
             },
             hasMore = shown.size < matching.size,
             found = if (current.isActive) FoundLine("Найдено ${matching.size}", sums.filterTotal(matching, names.accounts)) else null,
-            occurrences = view.expected
-                .mapNotNull { occurrence -> PlannedOccurrenceUi.sheet(occurrence, lookup)?.let { occurrence.key to it } }
-                .toMap(),
+            occurrences = occurrences,
         )
     }
 

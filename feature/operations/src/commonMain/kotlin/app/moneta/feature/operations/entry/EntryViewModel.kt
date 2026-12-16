@@ -341,6 +341,7 @@ internal class EntryViewModel(
                 stored == null -> closedChannel.send(Unit)
                 stored != known -> {
                     load.value = Load.Loading
+                    goalPick.value = null
                     initialize()
                 }
             }
