@@ -80,7 +80,7 @@ internal data class AmountExpression(val text: String = "", val minorDigits: Int
         if (',' in current && current.substringAfter(',').length + digits.length > minorDigits) return this
         val whole = current.substringBefore(',')
         if (',' !in current && whole.length + digits.length > MAX_INTEGER_DIGITS) return this
-        return if (current == "0" && digits != "00") copy(text = text.dropLast(1) + digits) else copy(text = text + digits)
+        return if (current == "0") copy(text = text.dropLast(1) + digits) else copy(text = text + digits)
     }
 
     private fun operator(op: Char): AmountExpression = when {

@@ -153,6 +153,18 @@ class AmountExpressionTest {
     }
 
     @Test
+    fun `WHEN double zero typed on zero EXPECT it ignored`() {
+        // Prepare
+        val expected = "0"
+
+        // Do
+        val actual = AmountExpression().press(zeroKey).press(KeypadKey.DoubleZero).text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN currency has no minor units EXPECT comma ignored`() {
         // Prepare
         val keys = listOf(five, KeypadKey.Comma, three)
