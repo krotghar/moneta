@@ -11,6 +11,7 @@ import app.moneta.core.database.SqlJsDriver
 import app.moneta.core.database.WebDatabasePlatform
 import app.moneta.core.designsystem.theme.rememberFontsLoaded
 import app.moneta.core.model.common.loadTimeZones
+import app.moneta.sync.client.web.NavigatorWebTabLock
 import app.moneta.sync.client.web.WebSignInFlow
 import app.moneta.sync.client.web.WebTabState
 import app.moneta.sync.client.web.browserDeviceName
@@ -32,7 +33,7 @@ fun main() {
             val flow = if (seedDemo(koin)) {
                 null
             } else {
-                WebSignInFlow(koin.get(), koin.get(), koin.get(), pageOrigin(), browserDeviceName(userAgent()))
+                WebSignInFlow(koin.get(), koin.get(), koin.get(), NavigatorWebTabLock(), pageOrigin(), browserDeviceName(userAgent()))
                     .also { launch { it.run() } }
             }
             ComposeViewport(document.body!!) { WebApp(flow) }

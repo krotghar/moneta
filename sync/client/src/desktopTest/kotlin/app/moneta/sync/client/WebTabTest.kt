@@ -12,9 +12,12 @@ import app.moneta.sync.client.api.SyncApiException
 import app.moneta.sync.client.api.SyncNetworkException
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.client.web.InMemoryWebSessionStore
+import app.moneta.sync.client.web.WebSessionStore
 import app.moneta.sync.client.web.WebSessionTokenStore
 import app.moneta.sync.client.web.WebSignInFlow
+import app.moneta.sync.client.web.WebSignInNote
 import app.moneta.sync.client.web.WebSignInProblem
+import app.moneta.sync.client.web.WebTabLock
 import app.moneta.sync.client.web.WebTabState
 import app.moneta.sync.protocol.api.ApiErrors
 import app.moneta.sync.protocol.api.PullResponse
@@ -30,6 +33,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDate
 import java.io.IOException
+import java.util.Collections
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,12 +59,23 @@ class WebTabTest {
         server.close()
     }
 
-    private fun newTab(wrapApi: (SyncApi) -> SyncApi = { it }): TestClient =
-        TestClient("tab", start, wrapApi = wrapApi, tokens = WebSessionTokenStore(store)).also { clients += it }
+    // Devices held by the open pages of the browser, as Web Locks.
+    private val held = Collections.synchronizedSet(mutableSetOf<String>())
+    private val lock = WebTabLock { held.add(it) }
 
-    private fun TestClient.flow() = WebSignInFlow(api, engine, store, server.url, "Chrome · macOS", pollMillis = 20)
+    private fun newTab(tabStore: WebSessionStore = store, wrapApi: (SyncApi) -> SyncApi = { it }): TestClient =
+        TestClient("tab", start, wrapApi = wrapApi, tokens = WebSessionTokenStore(tabStore)).also { clients += it }
+
+    private fun TestClient.flow(tabStore: WebSessionStore = store) =
+        WebSignInFlow(api, engine, tabStore, lock, server.url, "Chrome · macOS", pollMillis = 20)
 
     private val jobs = mutableListOf<Job>()
+
+    /** The pages close: their flows stop and their locks are free. */
+    private fun closePages() {
+        jobs.forEach { it.cancel() }
+        held.clear()
+    }
 
     private fun running(flow: WebSignInFlow): WebSignInFlow = flow.also { jobs += flows.launch { it.run() } }
 
@@ -150,7 +165,7 @@ class WebTabTest {
         val first = newTab()
         approveOnPhone(running(first.flow()))
         val deviceId = store.load()?.session?.deviceId
-        jobs.forEach { it.cancel() }
+        closePages()
 
         // Do
         val reloaded = newTab()
@@ -159,6 +174,45 @@ class WebTabTest {
 
         // Check
         assertEquals(listOf<String?>("lunch") to deviceId, reloaded.comments() to (reloaded.engine.status.value as SyncStatus.Connected).deviceId)
+    }
+
+    @Test
+    fun `WHEN the tab is duplicated EXPECT the copy asks for a new code with the duplicate note and drops the session`() = runBlocking<Unit> {
+        // Prepare
+        phoneFamily()
+        approveOnPhone(running(newTab().flow()))
+        val copy = InMemoryWebSessionStore(store.load())
+        val duplicate = newTab(copy)
+
+        // Do
+        val state = running(duplicate.flow(copy)).awaitState { it is WebTabState.SignIn && it.code != null }
+
+        // Check
+        val expected = listOf<Any?>(WebSignInNote.Duplicate, null, emptyList<String?>())
+        assertEquals(expected, listOf((state as WebTabState.SignIn).note, copy.load(), duplicate.comments()))
+    }
+
+    @Test
+    fun `WHEN the duplicated tab signs in with its code EXPECT its own device and the original tab keeps syncing`() = runBlocking<Unit> {
+        // Prepare
+        phoneFamily()
+        val original = newTab()
+        approveOnPhone(running(original.flow()))
+        val originalDevice = store.load()!!.session.deviceId
+        val copy = InMemoryWebSessionStore(store.load())
+        val duplicate = newTab(copy)
+        approveOnPhone(running(duplicate.flow(copy)))
+        val card = original.accounts.observeAccounts().first().single().id
+
+        // Do
+        original.expense(card, 2_000, "from the original")
+        val synced = original.engine.sync()
+        duplicate.engine.sync()
+
+        // Check
+        val devices = setOf(originalDevice, copy.load()?.session?.deviceId).size
+        val expected = listOf<Any?>(2, true, listOf<String?>("from the original", "lunch"))
+        assertEquals(expected, listOf(devices, synced, duplicate.comments()))
     }
 
     @Test
@@ -219,15 +273,15 @@ class WebTabTest {
         // Prepare
         phoneFamily()
         approveOnPhone(running(newTab().flow()))
-        jobs.forEach { it.cancel() }
+        closePages()
         phone.engine.revokeDevice(store.load()!!.session.deviceId)
         val reloaded = newTab()
 
         // Do
-        val state = running(reloaded.flow()).awaitState { it is WebTabState.SignIn && it.revoked }
+        val state = running(reloaded.flow()).awaitState { it is WebTabState.SignIn && it.note == WebSignInNote.Revoked }
 
         // Check
-        assertEquals(listOf<Any?>(true, null, emptyList<String?>()), listOf((state as WebTabState.SignIn).revoked, store.load(), reloaded.comments()))
+        assertEquals(listOf<Any?>(WebSignInNote.Revoked, null, emptyList<String?>()), listOf((state as WebTabState.SignIn).note, store.load(), reloaded.comments()))
     }
 
     @Test
@@ -261,7 +315,7 @@ class WebTabTest {
 
         // Check
         val tokenStatus = (runCatching { tab.api.family(server.url, token) }.exceptionOrNull() as? SyncApiException)?.status
-        val expected = listOf<Any?>(WebTabState.SignIn(code = null, revoked = false), null, emptyList<String?>(), 401)
+        val expected = listOf<Any?>(WebTabState.SignIn(code = null), null, emptyList<String?>(), 401)
         assertEquals(expected, listOf(state, store.load(), tab.comments(), tokenStatus))
     }
 
@@ -277,10 +331,10 @@ class WebTabTest {
         // Do
         phone.engine.revokeDevice(tabDevice)
         tab.engine.sync()
-        val state = flow.awaitState { it is WebTabState.SignIn && it.revoked }
+        val state = flow.awaitState { it is WebTabState.SignIn && it.note == WebSignInNote.Revoked }
 
         // Check
-        assertEquals(listOf<Any?>(true, null, emptyList<String?>()), listOf((state as WebTabState.SignIn).revoked, store.load(), tab.comments()))
+        assertEquals(listOf<Any?>(WebSignInNote.Revoked, null, emptyList<String?>()), listOf((state as WebTabState.SignIn).note, store.load(), tab.comments()))
     }
 
     @Test
