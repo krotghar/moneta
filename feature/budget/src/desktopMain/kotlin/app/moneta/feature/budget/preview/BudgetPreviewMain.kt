@@ -13,6 +13,10 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.runtime.CompositionLocalProvider
+import app.moneta.core.designsystem.component.LocalWindowLayout
+import app.moneta.core.designsystem.component.MtWindowLayout
+import app.moneta.core.designsystem.component.WindowLayout
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import androidx.compose.ui.window.Window
@@ -77,7 +81,8 @@ fun main(args: Array<String>) {
             val viewModel = remember { koin.get<BudgetViewModel> { parametersOf(PREVIEW_MONTH) } }
             MonetaTheme(darkTheme = dark) {
                 Box(Modifier.fillMaxSize()) {
-                    BudgetScreen(viewModel, PREVIEW_MONTH, previewAllocateViewModel(koin))
+                    // Wider than 840 dp, the window shows the wide layout.
+                    MtWindowLayout(Modifier.fillMaxSize()) { BudgetScreen(viewModel, PREVIEW_MONTH, previewAllocateViewModel(koin)) }
                     Switch(checked = dark, onCheckedChange = { dark = it }, modifier = Modifier.align(Alignment.BottomEnd))
                 }
             }
@@ -128,13 +133,16 @@ private fun snapshot(dir: File) {
         PreviewScenario.entries.forEach { scenario ->
             val koin = previewKoin()
             val categories = runBlocking { seedPreviewData(koin, scenario) }
-            screensOf(scenario, categories, previewAllocateViewModel(koin)).forEach { (name, month, content) ->
+            screensOf(scenario, categories, previewAllocateViewModel(koin)).forEach { (name, month, content, wide) ->
                 val viewModel = koin.get<BudgetViewModel> { parametersOf(month) }
                 val keepAlive = kotlinx.coroutines.MainScope()
                 keepAlive.launch { viewModel.state.collect {} }
                 runBlocking { withTimeout(10_000) { viewModel.state.first { it is BudgetUiState.Ready } } }
-                ImageComposeScene(width = (390 * scale).toInt(), height = (844 * scale).toInt(), density = Density(scale)) {
-                    MonetaTheme(darkTheme = dark) { content(viewModel) }
+                val size = if (wide) WIDE_SIZE else NARROW_SIZE
+                ImageComposeScene(width = (size.width.value * scale).toInt(), height = (size.height.value * scale).toInt(), density = Density(scale)) {
+                    CompositionLocalProvider(LocalWindowLayout provides WindowLayout(size.width, size.height)) {
+                        MonetaTheme(darkTheme = dark) { content(viewModel) }
+                    }
                 }.use { scene ->
                     var time = 0L
                     repeat(SETTLE_FRAMES) {
@@ -152,11 +160,23 @@ private fun snapshot(dir: File) {
     println("Snapshots: ${dir.absolutePath}")
 }
 
-/** A screen of the snapshot: the [month] its model shows and what is drawn on it. */
-private data class PreviewScreen(val name: String, val month: YearMonth, val content: @Composable (BudgetViewModel) -> Unit)
+/** A screen of the snapshot: the [month] its model shows, what is drawn on it, and whether in a wide window. */
+private data class PreviewScreen(
+    val name: String,
+    val month: YearMonth,
+    val content: @Composable (BudgetViewModel) -> Unit,
+    val wide: Boolean = false,
+)
 
 private fun screen(name: String, month: YearMonth = PREVIEW_MONTH, content: @Composable (BudgetViewModel) -> Unit) =
     PreviewScreen(name, month, content)
+
+/** A screen of the wide layout, named `wide-<name>`. */
+private fun wideScreen(name: String, content: @Composable (BudgetViewModel) -> Unit) =
+    PreviewScreen("wide-$name", PREVIEW_MONTH, content, wide = true)
+
+private val NARROW_SIZE = DpSize(390.dp, 844.dp)
+private val WIDE_SIZE = DpSize(1200.dp, 800.dp)
 
 /** The screens of the snapshot taken on the data of [scenario]; the first ones keep their names. */
 private fun screensOf(
@@ -190,6 +210,21 @@ private fun screensOf(
                 BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)
             },
             screen("expected-plain") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
+            wideScreen("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
+            wideScreen("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(cafe)) },
+            wideScreen("edit") { vm ->
+                BudgetScreen(
+                    vm, PREVIEW_MONTH, allocate,
+                    initialSheet = BudgetSheet.Envelope(cafe),
+                    initialEdit = EnvelopeEdit(cafe, PREVIEW_MONTH, "36300", fresh = false),
+                )
+            },
+            wideScreen("move") { vm ->
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialMove = EnvelopeMove(PREVIEW_MONTH, MoveEnd.Free, MoveEnd.Envelope(cafe), "6300"))
+            },
+            wideScreen("allocate-cafe") { vm ->
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)
+            },
         )
         PreviewScenario.Covers -> listOf(
             screen("budget-covers") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
@@ -202,6 +237,7 @@ private fun screensOf(
         PreviewScenario.Overspent -> listOf(
             screen("budget-overspent") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
             screen("overspent-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Overspent) },
+            wideScreen("overspent") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Overspent) },
         )
         PreviewScenario.None -> listOf(
             screen("budget-none") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
@@ -213,6 +249,7 @@ private fun screensOf(
                 screen("budget-tree") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
                 screen("budget-tree-collapsed") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialCollapsed = setOf(group)) },
                 screen("group-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(group)) },
+                wideScreen("group") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(group)) },
                 screen("child-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(internet)) },
                 screen("allocate-tree") { vm ->
                     BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = group)
