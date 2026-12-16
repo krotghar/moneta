@@ -16,6 +16,7 @@ import app.moneta.core.navigation.AnalyticsCompareRoute
 import app.moneta.core.navigation.AnalyticsIncomeExpenseRoute
 import app.moneta.core.navigation.AnalyticsOpsRoute
 import app.moneta.core.navigation.AnalyticsPaceRoute
+import app.moneta.core.navigation.AnalyticsPayeesRoute
 import app.moneta.core.navigation.AnalyticsPlanFactRoute
 import app.moneta.core.navigation.AnalyticsRecurringRoute
 import app.moneta.core.navigation.AnalyticsReserveRoute
@@ -35,6 +36,7 @@ import app.moneta.feature.analytics.ui.CompareScreen
 import app.moneta.feature.analytics.ui.IncomeExpenseScreen
 import app.moneta.feature.analytics.ui.OpsScreen
 import app.moneta.feature.analytics.ui.PaceScreen
+import app.moneta.feature.analytics.ui.PayeesScreen
 import app.moneta.feature.analytics.ui.PlanFactScreen
 import app.moneta.feature.analytics.ui.RecurringScreen
 import app.moneta.feature.analytics.ui.ReserveScreen
@@ -64,6 +66,7 @@ fun NavGraphBuilder.analyticsGraph(navigator: Navigator) {
     composable<AnalyticsPlanFactRoute> { AnalyticsScreen(AnalyticsPlanFactRoute, nav) }
     composable<AnalyticsReserveRoute> { AnalyticsScreen(AnalyticsReserveRoute, nav) }
     composable<AnalyticsTopRoute> { AnalyticsScreen(AnalyticsTopRoute, nav) }
+    composable<AnalyticsPayeesRoute> { AnalyticsScreen(AnalyticsPayeesRoute, nav) }
     composable<AnalyticsCalendarRoute> { AnalyticsScreen(AnalyticsCalendarRoute, nav) }
     composable<AnalyticsRecurringRoute> { AnalyticsScreen(AnalyticsRecurringRoute, nav) }
 }
@@ -86,6 +89,7 @@ internal fun AnalyticsScreen(route: Route, nav: ReportNav) {
         AnalyticsPlanFactRoute -> PlanFactScreen(nav)
         AnalyticsReserveRoute -> ReserveScreen(nav)
         AnalyticsTopRoute -> TopScreen(nav)
+        AnalyticsPayeesRoute -> PayeesScreen(nav)
         AnalyticsCalendarRoute -> CalendarScreen(nav)
         AnalyticsRecurringRoute -> RecurringScreen(nav)
         else -> error("Not an analytics route: $route")

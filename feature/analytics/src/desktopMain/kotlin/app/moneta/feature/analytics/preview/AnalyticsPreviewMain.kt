@@ -41,6 +41,7 @@ import app.moneta.core.navigation.AnalyticsCompareRoute
 import app.moneta.core.navigation.AnalyticsIncomeExpenseRoute
 import app.moneta.core.navigation.AnalyticsOpsRoute
 import app.moneta.core.navigation.AnalyticsPaceRoute
+import app.moneta.core.navigation.AnalyticsPayeesRoute
 import app.moneta.core.navigation.AnalyticsPlanFactRoute
 import app.moneta.core.navigation.AnalyticsRecurringRoute
 import app.moneta.core.navigation.AnalyticsReserveRoute
@@ -183,6 +184,7 @@ private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
             Shot("budget", AnalyticsPlanFactRoute),
             Shot("reserve", AnalyticsReserveRoute),
             Shot("top", AnalyticsTopRoute),
+            Shot("payees", AnalyticsPayeesRoute, 1500),
             Shot("calendar", AnalyticsCalendarRoute),
             Shot("subs", AnalyticsRecurringRoute),
             Shot("review", AnalyticsReviewRoute()),

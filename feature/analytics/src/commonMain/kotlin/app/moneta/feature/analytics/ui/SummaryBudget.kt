@@ -40,6 +40,7 @@ import app.moneta.core.model.money.Money
 import app.moneta.core.navigation.AnalyticsCalendarRoute
 import app.moneta.core.navigation.AnalyticsCapitalRoute
 import app.moneta.core.navigation.AnalyticsIncomeExpenseRoute
+import app.moneta.core.navigation.AnalyticsPayeesRoute
 import app.moneta.core.navigation.AnalyticsPlanFactRoute
 import app.moneta.core.navigation.AnalyticsRecurringRoute
 import app.moneta.core.navigation.AnalyticsReserveRoute
@@ -221,6 +222,7 @@ internal fun moreReports(summary: AnalyticsSummary): List<MoreReport> = buildLis
     add(MoreReport("fact_check", "План и факт", planFactLineValue(summary.planFact), AnalyticsPlanFactRoute))
     add(MoreReport("event_repeat", "Подписки", summary.recurring.count.takeIf { it > 0 }?.toString(), AnalyticsRecurringRoute))
     add(MoreReport("format_list_numbered", "Крупнейшие", summary.top.rows.firstOrNull()?.flow?.amount?.text(), AnalyticsTopRoute))
+    add(MoreReport("storefront", "Получатели", null, AnalyticsPayeesRoute))
     add(MoreReport("calendar_month", "Календарь", perDayLineValue(summary.pace), AnalyticsCalendarRoute))
     add(MoreReport("account_balance", "Капитал", summary.capital.total.text(), AnalyticsCapitalRoute))
     add(MoreReport("savings", "Запас", reserveTexts(summary.reserve.current).first, AnalyticsReserveRoute))
