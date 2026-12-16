@@ -19,6 +19,7 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.app.navigation.AppShell
 import app.moneta.core.model.account.goal.AccountGoalAdopter
 import app.moneta.core.model.recurring.FutureOperationConverter
+import app.moneta.core.rates.RatesRefresher
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.analytics.state.AnalyticsSession
 import app.moneta.feature.backup.settings.ColorSource
@@ -83,6 +84,8 @@ fun App(
 /** Work of the running app: sync, rates and the local writers. */
 @Composable
 private fun AppWork() {
+    val ratesRefresher = koinInject<RatesRefresher>()
+    LaunchedEffect(ratesRefresher) { ratesRefresher.refreshIfStale() }
     PlatformWork()
     val futureOperations = koinInject<FutureOperationConverter>()
     LaunchedEffect(futureOperations) { futureOperations.run() }

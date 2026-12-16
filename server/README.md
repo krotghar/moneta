@@ -335,6 +335,9 @@ CORS и куки не нужны, а адрес сервера в сборку �
 		# … как сейчас …
 	}
 
+	# Страница задаёт <base href="/app/">: без слеша относительные пути ушли бы в корень сайта.
+	redir /app /app/ 308
+
 	@app path /app /app/*
 	handle @app {
 		root * /srv/www
@@ -342,7 +345,7 @@ CORS и куки не нужны, а адрес сервера в сборку �
 		file_server {
 			precompressed br gzip
 		}
-		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
 		header Referrer-Policy no-referrer
 		header X-Content-Type-Options nosniff
 		# Матчеры взаимоисключающие: безусловный header выполнился бы последним и перекрыл immutable.
@@ -360,9 +363,10 @@ CORS и куки не нужны, а адрес сервера в сборку �
 
 - Хеш в имени у сборки `:webApp:wasmJsBrowserDistribution` есть только у wasm-модулей (`<20 hex>.wasm`), им —
   `immutable`. `index.html`, `moneta.js`, `sql-wasm.*`, `composeResources/` — `no-cache` (проверка по ETag, повторно —
-  304): новая версия подхватывается перезагрузкой страницы. `moneta.js.map` на сервер не выкладывать.
+  304): новая версия подхватывается перезагрузкой страницы. Карты исходников в дистрибутив не попадают.
 - `.wasm` Caddy отдаёт с `application/wasm` сам.
-- CSP: `'wasm-unsafe-eval'` нужен для wasm; если рантайму Compose понадобится больше — ослаблять точечно.
+- CSP: `'wasm-unsafe-eval'` нужен для wasm; `base-uri 'self'` — для `<base href>`; встроенных скриптов на странице
+  нет (`loading.js` — файлом). Если рантайму Compose понадобится больше — ослаблять точечно.
 - Токен вкладка держит в `sessionStorage` (переживает перезагрузку, новая вкладка — снова код), «Выйти» — `DELETE
   /v1/devices/<свой id>`. Ни данных семьи, ни токена на сервере статики нет: это обычные файлы.
 - Применить: обновить `Caddyfile` на VPS и `docker compose restart caddy`. Сервер с веб-входом выкатывается раньше.

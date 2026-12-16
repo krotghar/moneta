@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+import org.jetbrains.kotlin.gradle.targets.js.webpack.KotlinWebpackConfig
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -25,6 +26,10 @@ kotlin {
         browser {
             commonWebpackConfig {
                 outputFileName = "moneta.js"
+            }
+            // The distribution for /app goes without the source map of moneta.js.
+            webpackTask {
+                if (mode == KotlinWebpackConfig.Mode.PRODUCTION) sourceMaps = false
             }
         }
         binaries.executable()

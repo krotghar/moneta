@@ -38,6 +38,9 @@ jobs:
           :desktopApp:assemble
           :webApp:wasmJsBrowserDistribution
 
+      - name: Демо-данные веба компилируются
+        run: ./gradlew -Pmoneta.webDemo=true :webApp:compileKotlinWasmJs
+
       - name: Отчёты тестов и lint
         if: failure()
         uses: actions/upload-artifact@v4

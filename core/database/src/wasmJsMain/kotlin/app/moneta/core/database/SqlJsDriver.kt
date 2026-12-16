@@ -149,5 +149,7 @@ private fun setDouble(array: JsAny, index: Int, value: Double): Unit = js("{ arr
 private fun setString(array: JsAny, index: Int, value: String): Unit = js("{ array[index] = value; }")
 private fun isNull(row: JsAny, index: Int): Boolean = js("row[index] === null || row[index] === undefined")
 private fun cellString(row: JsAny, index: Int): String = js("String(row[index])")
-private fun cellLong(row: JsAny, index: Int): Long = js("BigInt.asIntN(64, BigInt(row[index]))")
+// A REAL cell (an expression) is truncated, as SQLite and JDBC do; BigInt alone throws on a fraction.
+private fun cellLong(row: JsAny, index: Int): Long =
+    js("typeof row[index] === 'number' ? BigInt(Math.trunc(row[index])) : BigInt.asIntN(64, BigInt(row[index]))")
 private fun cellDouble(row: JsAny, index: Int): Double = js("Number(row[index])")

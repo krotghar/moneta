@@ -26,16 +26,41 @@ class SqlJsDriverTest {
     }
 
     @Test
-    fun longBindsAsANumber() = runTest {
+    fun longBindsAsAnInteger() = runTest {
         val driver = openWithTable()
-        insert(driver, 0L)
 
-        val matched = driver.executeQuery(null, "SELECT count(*) FROM t WHERE i = ?", { cursor ->
+        val type = driver.executeQuery(null, "SELECT typeof(?)", { cursor ->
             cursor.next()
-            QueryResult.Value(cursor.getLong(0))
+            QueryResult.Value(cursor.getString(0))
         }, 1) { bindLong(0, 0L) }.value
 
-        assertEquals(1L, matched)
+        assertEquals("integer", type)
+    }
+
+    @Test
+    fun longBeyondInt32IsStoredAsAnIntegerExactly() = runTest {
+        val driver = openWithTable()
+        val value = 9_007_199_254_740_000L
+        insert(driver, value)
+
+        val row = driver.executeQuery(null, "SELECT typeof(i), i FROM t", { cursor ->
+            cursor.next()
+            QueryResult.Value(cursor.getString(0) to cursor.getLong(1))
+        }, 0).value
+
+        assertEquals("integer" to value, row)
+    }
+
+    @Test
+    fun longOfARealValueIsTruncated() = runTest {
+        val driver = openWithTable()
+
+        val truncated = driver.executeQuery(null, "SELECT 7 / 2.0", { cursor ->
+            cursor.next()
+            QueryResult.Value(cursor.getLong(0))
+        }, 0).value
+
+        assertEquals(3L, truncated)
     }
 
     @Test

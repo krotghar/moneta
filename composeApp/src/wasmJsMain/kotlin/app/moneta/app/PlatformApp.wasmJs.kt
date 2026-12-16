@@ -25,7 +25,7 @@ internal actual fun NavGraphBuilder.platformDestinations(navigator: Navigator) {
     composable<ImportRoute> { ImportNotInBrowserScreen(onBack = navigator::navigateBack) }
 }
 
-// The browser reaches neither the rate sources (CORS) nor, before signing in, the server.
+// The browser does not run the sync scheduler yet.
 @Composable
 internal actual fun PlatformWork() = Unit
 

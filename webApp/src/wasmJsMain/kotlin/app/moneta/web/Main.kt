@@ -11,6 +11,7 @@ import app.moneta.core.database.WebDatabasePlatform
 import app.moneta.core.designsystem.theme.rememberFontsLoaded
 import app.moneta.core.model.common.loadTimeZones
 import kotlinx.browser.document
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import org.koin.mp.KoinPlatform
@@ -20,10 +21,17 @@ import org.koin.mp.KoinPlatform
 fun main() {
     loadTimeZones()
     MainScope().launch {
-        val driver = SqlJsDriver.open()
-        startAppKoin(WebDatabasePlatform(driver))
-        seedDemo(KoinPlatform.getKoin())
-        ComposeViewport(document.body!!) { WebApp() }
+        try {
+            val driver = SqlJsDriver.open()
+            startAppKoin(WebDatabasePlatform(driver))
+            seedDemo(KoinPlatform.getKoin())
+            ComposeViewport(document.body!!) { WebApp() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            showStartFailure()
+            throw e
+        }
     }
 }
 
@@ -35,3 +43,5 @@ private fun WebApp() {
 }
 
 private fun hideLoadingScreen(): Unit = js("{ document.getElementById('loading')?.remove(); }")
+
+private fun showStartFailure(): Unit = js("{ monetaStartFailed(); }")
