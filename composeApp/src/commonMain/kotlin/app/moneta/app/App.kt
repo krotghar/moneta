@@ -28,17 +28,15 @@ import app.moneta.feature.backup.settings.ThemeMode
 import app.moneta.feature.backup.settings.ThemePreference
 import app.moneta.feature.update.UpdateController
 import app.moneta.feature.update.ui.ForceUpdateScreen
-import app.moneta.imports.zenmoney.di.zenmoneyModule
-import app.moneta.sync.client.SyncScheduler
 import app.moneta.sync.client.di.syncModule
 import org.koin.compose.koinInject
 import org.koin.core.context.startKoin
 import org.koin.core.module.Module
 
-/** Starts the app graph once per process, before any UI or background work: Android `Application`, desktop `main`. */
+/** Starts the app graph once per process, before any UI or background work: Android `Application`, desktop and web `main`. */
 fun startAppKoin(databasePlatform: DatabasePlatform, platformModules: List<Module> = emptyList()) {
     startKoin {
-        modules(listOf(appModule, databaseModule(databasePlatform), ratesModule, zenmoneyModule, syncModule) + featureModules + platformModules)
+        modules(listOf(appModule, databaseModule(databasePlatform), ratesModule, syncModule) + featureModules + platformAppModules + platformModules)
     }
 }
 
@@ -88,8 +86,7 @@ fun App(
 private fun AppWork() {
     val ratesRefresher = koinInject<RatesRefresher>()
     LaunchedEffect(ratesRefresher) { ratesRefresher.refreshIfStale() }
-    val syncScheduler = koinInject<SyncScheduler>()
-    LaunchedEffect(syncScheduler) { syncScheduler.run() }
+    PlatformWork()
     val futureOperations = koinInject<FutureOperationConverter>()
     LaunchedEffect(futureOperations) { futureOperations.run() }
     val accountGoals = koinInject<AccountGoalAdopter>()

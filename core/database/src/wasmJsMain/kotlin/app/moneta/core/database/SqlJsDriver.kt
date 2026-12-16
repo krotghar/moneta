@@ -115,11 +115,14 @@ class SqlJsDriver(private val db: JsAny) : SqlDriver {
 
     companion object {
         /** Loads sql.js (the page includes `sql-wasm.js`, the `.wasm` lies next to it) and opens an empty database. */
-        suspend fun open(): SqlJsDriver {
-            val sql = loadSqlJs().awaitAny()
-            val driver = SqlJsDriver(newDatabase(sql))
+        suspend fun open(): SqlJsDriver = create(loadSqlJs().awaitAny())
+
+        /** An empty database with the schema on the loaded sql.js module [sqlJs]. */
+        internal fun create(sqlJs: JsAny): SqlJsDriver {
+            val driver = SqlJsDriver(newDatabase(sqlJs))
             driver.execute(null, "PRAGMA foreign_keys = ON", 0)
             MonetaDatabase.Schema.create(driver)
+            driver.execute(null, "PRAGMA user_version = ${MonetaDatabase.Schema.version}", 0)
             return driver
         }
     }

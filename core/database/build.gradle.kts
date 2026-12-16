@@ -4,6 +4,14 @@ plugins {
 }
 
 kotlin {
+    wasmJs {
+        browser {
+            testTask {
+                useKarma { useChromeHeadless() }
+            }
+        }
+    }
+
     sourceSets {
         commonMain.dependencies {
             api(projects.core.model)
@@ -20,7 +28,7 @@ kotlin {
         getByName("wasmJsMain").dependencies {
             implementation(npm("sql.js", "1.13.0"))
         }
-        getByName("desktopTest").dependencies {
+        commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
         }
     }

@@ -7,7 +7,6 @@ import app.moneta.feature.budget.di.budgetModule
 import app.moneta.feature.categories.di.categoriesModule
 import app.moneta.feature.currency.di.currencyModule
 import app.moneta.feature.debts.di.debtsModule
-import app.moneta.feature.imports.di.importModule
 import app.moneta.feature.operations.di.operationsModule
 import app.moneta.feature.reconcile.di.reconcileModule
 import app.moneta.feature.sync.di.syncFeatureModule
@@ -22,7 +21,6 @@ internal val featureModules: List<Module> = listOf(
     currencyModule,
     budgetModule,
     analyticsFeatureModule,
-    importModule,
     reconcileModule,
     backupModule,
     syncFeatureModule,

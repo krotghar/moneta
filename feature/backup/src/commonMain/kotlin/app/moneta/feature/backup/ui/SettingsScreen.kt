@@ -47,6 +47,8 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.PayeesRoute
 import app.moneta.core.navigation.RecurringRoute
 import app.moneta.core.navigation.SyncRoute
+import app.moneta.feature.backup.di.backupFilesOnPlatform
+import app.moneta.feature.backup.di.zenmoneyImportOnPlatform
 import app.moneta.feature.backup.settings.ColorSource
 import app.moneta.feature.backup.settings.MoreLines
 import app.moneta.feature.backup.settings.SettingsUiState
@@ -116,7 +118,7 @@ internal fun SettingsScreen(navigator: Navigator) {
         timeZone = timeZone,
         today = today,
         onOpenCategories = { navigator.navigateTo(CategoriesRoute) },
-        onOpenImport = { navigator.navigateTo(ImportRoute) },
+        onOpenImport = if (zenmoneyImportOnPlatform) ({ navigator.navigateTo(ImportRoute) }) else null,
         onOpenCurrencies = { navigator.navigateTo(CurrenciesRoute) },
         onOpenSync = { navigator.navigateTo(SyncRoute) },
         onSelectMainCurrency = settingsViewModel::setMainCurrency,
@@ -131,7 +133,7 @@ internal fun SettingsScreen(navigator: Navigator) {
         onOpenRecurring = { navigator.navigateTo(RecurringRoute) },
         onOpenPayees = { navigator.navigateTo(PayeesRoute) },
         onOpenCalculator = { navigator.navigateTo(CurrencyCalculatorRoute) },
-        onOpenBackup = { navigator.navigateTo(BackupRoute) },
+        onOpenBackup = if (backupFilesOnPlatform) ({ navigator.navigateTo(BackupRoute) }) else null,
         reminderEnabled = reminderEnabled,
         onReminderChange = settingsViewModel::setReminderEnabled,
     )
@@ -151,7 +153,7 @@ internal fun SettingsContent(
     timeZone: TimeZone,
     today: LocalDate,
     onOpenCategories: () -> Unit,
-    onOpenImport: () -> Unit,
+    onOpenImport: (() -> Unit)?,
     onOpenCurrencies: () -> Unit,
     onOpenSync: () -> Unit,
     onSelectMainCurrency: (CurrencyCode) -> Unit,
@@ -162,7 +164,7 @@ internal fun SettingsContent(
     onOpenRecurring: () -> Unit,
     onOpenPayees: () -> Unit,
     onOpenCalculator: () -> Unit,
-    onOpenBackup: () -> Unit,
+    onOpenBackup: (() -> Unit)?,
     reminderEnabled: Boolean? = null,
     onReminderChange: (Boolean) -> Unit = {},
 ) {
@@ -266,18 +268,22 @@ internal fun SettingsContent(
                 )
             }
             SectionCaption("Данные")
-            SettingsRow(
-                icon = "backup",
-                title = "Резервная копия",
-                subtitle = lines.backup,
-                onClick = onOpenBackup,
-            )
-            SettingsRow(
-                icon = "move_to_inbox",
-                title = "Импорт из Дзен-мани",
-                subtitle = loaded?.let { importSubtitle(it.lastImportAt, timeZone, today) },
-                onClick = onOpenImport,
-            )
+            if (onOpenBackup != null) {
+                SettingsRow(
+                    icon = "backup",
+                    title = "Резервная копия",
+                    subtitle = lines.backup,
+                    onClick = onOpenBackup,
+                )
+            }
+            if (onOpenImport != null) {
+                SettingsRow(
+                    icon = "move_to_inbox",
+                    title = "Импорт из Дзен-мани",
+                    subtitle = loaded?.let { importSubtitle(it.lastImportAt, timeZone, today) },
+                    onClick = onOpenImport,
+                )
+            }
             SettingsRow(
                 icon = "currency_exchange",
                 title = "Основная валюта",
