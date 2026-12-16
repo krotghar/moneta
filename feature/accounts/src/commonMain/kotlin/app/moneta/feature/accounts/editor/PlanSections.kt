@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +22,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.ChipRow
-import app.moneta.core.designsystem.component.DialogSystemBars
+import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.LinkField
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFilterChip
@@ -30,7 +30,6 @@ import app.moneta.core.designsystem.component.RuDatePickerDialog
 import app.moneta.core.designsystem.component.TextInputField
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
-import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.account.LoanPaymentKind
 import app.moneta.feature.accounts.logic.AccountForm
@@ -98,8 +97,7 @@ internal fun DepositSection(form: AccountForm, onChange: (AccountForm) -> Unit) 
 private fun PayoffSheet(form: AccountForm, onChange: (AccountForm) -> Unit, onDismiss: () -> Unit) {
     val colors = MonetaTheme.colors
     var openPicker by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss, shape = MtShapes.sheet, containerColor = colors.surfaceContainerLow, scrimColor = colors.scrim) {
-        DialogSystemBars()
+    MtAdaptiveSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
         Column(
             Modifier.navigationBarsPadding().padding(horizontal = Spacing.space4).padding(bottom = Spacing.space4),
             verticalArrangement = Arrangement.spacedBy(Spacing.space3),
@@ -199,8 +197,7 @@ internal fun LoanSection(form: AccountForm, today: LocalDate, onChange: (Account
 @Composable
 private fun PayDaySheet(selected: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     val colors = MonetaTheme.colors
-    ModalBottomSheet(onDismissRequest = onDismiss, shape = MtShapes.sheet, containerColor = colors.surfaceContainerLow, scrimColor = colors.scrim) {
-        DialogSystemBars()
+    MtAdaptiveSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
         Column(
             Modifier.navigationBarsPadding().padding(horizontal = Spacing.space4).padding(bottom = Spacing.space4),
             verticalArrangement = Arrangement.spacedBy(Spacing.space3),

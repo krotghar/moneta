@@ -30,6 +30,7 @@ import app.moneta.core.budget.PlannerExpectedRecurring
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.component.MtWindowLayout
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.common.AppCalendar
 import app.moneta.core.model.common.SyncControl
@@ -60,6 +61,8 @@ import kotlin.time.Instant
 internal class PreviewScreen(
     val name: String,
     val height: Int = 844,
+    /** 390 — a phone; from 840 (with [height] from 480) — the wide layout of W3.0. */
+    val width: Int = 390,
     val content: @Composable (KoinApplication) -> Unit,
 )
 
@@ -69,7 +72,7 @@ internal object PreviewNavigator : Navigator {
     override fun navigateBack() = println("Preview: navigate back")
 }
 
-private fun allPreviews(): List<PreviewScreen> = feedPreviews() + postPreviews() + recurringPreviews() + entryPreviews()
+private fun allPreviews(): List<PreviewScreen> = feedPreviews() + wideFeedPreviews() + postPreviews() + recurringPreviews() + entryPreviews()
 
 /**
  * The «Операции» screens and recurring rules on synthetic data in an in-memory database (the real `~/.moneta` is never
@@ -87,7 +90,7 @@ fun main(args: Array<String>) {
     val app = previewKoin(PREVIEW_TODAY)
     runBlocking { seedPreviewData(app.koin, PREVIEW_TODAY) }
     application {
-        val state = rememberWindowState(size = DpSize(400.dp, 860.dp))
+        val state = rememberWindowState(size = screen?.let { DpSize(it.width.dp, it.height.dp) } ?: DpSize(400.dp, 860.dp))
         Window(onCloseRequest = ::exitApplication, title = "moneta. — операции (синтетика)", state = state) {
             var dark by remember { mutableStateOf(false) }
             PreviewFrame(app, dark) {
@@ -110,7 +113,8 @@ private fun PreviewFrame(app: KoinApplication, dark: Boolean, content: @Composab
     KoinIsolatedContext(context = app) {
         CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
             MonetaTheme(darkTheme = dark) {
-                Surface(color = MonetaTheme.colors.surface) { content() }
+                // The width of the window decides the layout, as in the app: a wider window gets the rail-less two columns.
+                Surface(color = MonetaTheme.colors.surface) { MtWindowLayout { content() } }
             }
         }
     }
@@ -165,7 +169,7 @@ private fun snapshot(dir: File, only: Set<String>) {
             // A fresh database per screen: a screen may change data (posting, skipping).
             val app = previewKoin(PREVIEW_TODAY)
             runBlocking { seedPreviewData(app.koin, PREVIEW_TODAY) }
-            ImageComposeScene(width = (390 * scale).toInt(), height = (screen.height * scale).toInt(), density = Density(scale)) {
+            ImageComposeScene(width = (screen.width * scale).toInt(), height = (screen.height * scale).toInt(), density = Density(scale)) {
                 PreviewFrame(app, dark) { screen.content(app) }
             }.use { scene ->
                 var time = 0L

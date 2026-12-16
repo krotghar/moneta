@@ -200,14 +200,14 @@ class AccountEditorViewModelTest {
     }
 
     @Test
-    fun `WHEN valid form saved EXPECT screen closed`() = runTest(dispatcher) {
+    fun `WHEN valid form saved EXPECT screen closed with id of created account`() = runTest(dispatcher) {
         // Prepare
         val viewModel = viewModel()
-        val expected = Unit
 
         // Do
         viewModel.save(cardForm)
         val actual = viewModel.closed.first()
+        val expected = accounts.observeAccounts().first().single().id
 
         // Check
         assertEquals(expected, actual)

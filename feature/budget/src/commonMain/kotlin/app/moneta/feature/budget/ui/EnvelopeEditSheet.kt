@@ -33,6 +33,8 @@ import app.moneta.core.designsystem.component.BreakdownSheet
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.Keypad
 import app.moneta.core.designsystem.component.KeypadKey
+import app.moneta.core.designsystem.component.keypadHardwareKeys
+import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.currencySymbol
@@ -74,9 +76,11 @@ internal fun EnvelopeEditSheet(
     free: Money,
     lastMonthSpent: Money?,
     edit: EnvelopeEdit,
-    onEdit: (EnvelopeEdit) -> Unit,
+    /** Changes the edit from its latest value: keys typed faster than a frame each see the previous one. */
+    onEdit: ((EnvelopeEdit) -> EnvelopeEdit) -> Unit,
     onOpenBreakdown: () -> Unit,
-    onSave: (Money) -> Unit,
+    /** Saves the amount typed so far: worked out by the caller from the latest edit, not this composition's. */
+    onSave: () -> Unit,
     childrenUncovered: Money = Money.zero(free.currency),
 ) {
     val currency = free.currency
@@ -116,7 +120,7 @@ internal fun EnvelopeEditSheet(
                         MtFilterChip(
                             chip.label,
                             selected = false,
-                            onClick = { onEdit(edit.copy(text = AllocateEditor.seed(chip.value, digits), fresh = true)) },
+                            onClick = { onEdit { it.copy(text = AllocateEditor.seed(chip.value, digits), fresh = true) } },
                             compact = true,
                             leadingIcon = chipIcon(chip.kind),
                         )
@@ -131,11 +135,14 @@ internal fun EnvelopeEditSheet(
             onClick = onOpenBreakdown,
         )
     }
+    val onKey = { key: KeypadKey -> onEdit { it.copy(text = AllocateEditor.press(it.text, key, it.fresh, digits), fresh = false) } }
+    val onDone = onSave
+    val onClear = { onEdit { it.copy(text = "", fresh = false) } }
     val keypad = @Composable { modifier: Modifier ->
         Keypad(
-            onKey = { key: KeypadKey -> onEdit(edit.copy(text = AllocateEditor.press(edit.text, key, edit.fresh, digits), fresh = false)) },
-            onDone = { valueMinor?.let { onSave(Money(it, currency)) } },
-            onClear = { onEdit(edit.copy(text = "", fresh = false)) },
+            onKey = onKey,
+            onDone = onDone,
+            onClear = onClear,
             doneContentDescription = "Сохранить сумму",
             modifier = modifier,
         )
@@ -144,7 +151,8 @@ internal fun EnvelopeEditSheet(
     // A phone on its side has no height for the keypad under the figures: it moves to the right, as in «Распределить».
     val window = LocalWindowInfo.current.containerSize
     val windowHeight = with(LocalDensity.current) { window.height.toDp() }
-    BreakdownSheet {
+    val keys = rememberKeypadFocus()
+    BreakdownSheet(Modifier.keypadHardwareKeys(keys, onKey, onDone, onClear)) {
         if (window.width > window.height && windowHeight < LANDSCAPE_MAX_HEIGHT) {
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { details() }

@@ -61,6 +61,7 @@ import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Clock
@@ -790,6 +791,30 @@ class OperationsFeedViewModelTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN searching EXPECT the cards of planned occurrences kept`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val rule = recurringRules.create(
+            RecurringOperationInput(
+                OperationDetails.Expense(card, 5_000, null, null),
+                "Кофе",
+                RecurrenceRule(november30, null, PeriodUnit.MONTH, 1),
+            ),
+        )
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = OccurrenceKey(rule, november30)
+
+        // Do
+        viewModel.setQuery("такси")
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).occurrences.keys
+
+        // Check
+        assertContains(actual, expected)
     }
 
     @Test

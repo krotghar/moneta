@@ -37,6 +37,7 @@ fun main() {
                     .also { launch { it.run() } }
             }
             ComposeViewport(document.body!!) { WebApp(flow) }
+            keepKeysOnCanvas()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -63,3 +64,23 @@ private fun userAgent(): String = js("window.navigator.userAgent")
 private fun hideLoadingScreen(): Unit = js("{ document.getElementById('loading')?.remove(); }")
 
 private fun showStartFailure(): Unit = js("{ monetaStartFailed(); }")
+
+/**
+ * A text field gives its focus away (Enter → `clearFocus()`, Esc): Compose drops its hidden `<input>`, the browser puts
+ * the focus on `<body>`, and keys stop reaching the canvas — the keypad and Esc are dead until a click. Here the
+ * canvas takes the focus back when nothing else on the page took it.
+ */
+private fun keepKeysOnCanvas(): Unit = js(
+    """{
+    document.addEventListener('focusout', (event) => {
+        const field = event.composedPath()[0];
+        const root = event.target.shadowRoot;
+        if (!root || !(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+        setTimeout(() => {
+            const active = document.activeElement;
+            if (active !== null && active !== document.body) return;
+            root.querySelector('canvas')?.focus({ preventScroll: true });
+        }, 0);
+    }, true);
+}""",
+)

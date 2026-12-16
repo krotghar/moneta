@@ -9,6 +9,7 @@ import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.account.goal.SavingsGoalId
 import app.moneta.core.model.account.goal.SavingsGoalInput
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.repository.AccountRepository
@@ -120,6 +121,78 @@ class AccountGoalsViewModelTest {
         advanceUntilIdle()
         val block = viewModel.state.value!!.block
         val actual = block.open.map { it.name } to block.closed.map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN form sheet opened for a goal EXPECT form filled from the goal`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(savingsInput)
+        val tripId = goals.create(id, tripInput)
+        val viewModel = AccountGoalsViewModel(id, accounts, operations, goals, { flowOf(today) })
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = GoalForm.of(goals.observeGoals().first().single(), AMD)
+
+        // Do
+        viewModel.openSheet(GoalsSheet.Form(tripId))
+        val actual = viewModel.sheetInput.form.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sheet closed EXPECT typed amounts dropped`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(savingsInput)
+        val viewModel = AccountGoalsViewModel(id, accounts, operations, goals, { flowOf(today) })
+        viewModel.openSheet(GoalsSheet.Split(null))
+        viewModel.sheetInput.splitTexts[null] = "1000"
+        val expected = emptyMap<SavingsGoalId?, String>()
+
+        // Do
+        viewModel.openSheet(null)
+        val actual = viewModel.sheetInput.splitTexts.toMap()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another sheet opened EXPECT typed amounts of the previous one dropped`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(savingsInput)
+        val viewModel = AccountGoalsViewModel(id, accounts, operations, goals, { flowOf(today) })
+        viewModel.openSheet(GoalsSheet.Split(null))
+        viewModel.sheetInput.splitTexts[null] = "1000"
+        val expected = GoalsSheet.TakeBack to emptyMap<SavingsGoalId?, String>()
+
+        // Do
+        viewModel.openSheet(GoalsSheet.TakeBack)
+        val actual = viewModel.sheetInput.sheet to viewModel.sheetInput.splitTexts.toMap()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN goal of the open sheet is deleted EXPECT sheet closed`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(savingsInput)
+        val tripId = goals.create(id, tripInput)
+        val viewModel = AccountGoalsViewModel(id, accounts, operations, goals, { flowOf(today) })
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.openSheet(GoalsSheet.Goal(tripId))
+        val expected = null
+
+        // Do
+        goals.delete(tripId)
+        advanceUntilIdle()
+        val actual = viewModel.sheetInput.sheet
 
         // Check
         assertEquals(expected, actual)
