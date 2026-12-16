@@ -312,7 +312,8 @@ private fun PagerDots(state: PagerState, count: Int, wide: Boolean) {
     // On a wide window several slides are in view at once: their dots are all lit (not the one peeking at the edge).
     val shown = if (wide) {
         val perView = with(state.layoutInfo) {
-            (viewportSize.width - beforeContentPadding - afterContentPadding + pageSpacing) / (pageSize + pageSpacing)
+            // Nothing measured before the first layout.
+            if (pageSize <= 0) 1 else (viewportSize.width - beforeContentPadding - afterContentPadding + pageSpacing) / (pageSize + pageSpacing)
         }.coerceIn(1, count.coerceAtLeast(1))
         val first = state.currentPage.coerceAtMost(count - perView).coerceAtLeast(0)
         first until first + perView
