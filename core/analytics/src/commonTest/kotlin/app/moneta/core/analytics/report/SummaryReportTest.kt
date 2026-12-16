@@ -52,6 +52,7 @@ class SummaryReportTest {
             recurring = RecurringSummary(0, 0, Money(0, AMD), 0),
             top = yearBook.top(november, limit = 3),
             reserve = yearBook.reserve(november),
+            ageOfMoney = yearBook.ageOfMoney(),
         )
 
         // Do

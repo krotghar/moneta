@@ -21,6 +21,7 @@ data class AnalyticsSummary(
     /** The three biggest expenses. */
     val top: TopReport,
     val reserve: ReserveReport,
+    val ageOfMoney: AgeOfMoneyReport,
 )
 
 fun AnalyticsBook.summary(period: AnalyticsPeriod): AnalyticsSummary = AnalyticsSummary(
@@ -36,4 +37,5 @@ fun AnalyticsBook.summary(period: AnalyticsPeriod): AnalyticsSummary = Analytics
     recurring = recurringSummary(),
     top = top(period, limit = 3),
     reserve = reserve(period),
+    ageOfMoney = ageOfMoney(),
 )
