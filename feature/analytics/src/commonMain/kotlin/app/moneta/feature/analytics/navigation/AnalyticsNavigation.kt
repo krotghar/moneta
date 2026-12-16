@@ -18,6 +18,7 @@ import app.moneta.core.navigation.AnalyticsOpsRoute
 import app.moneta.core.navigation.AnalyticsPaceRoute
 import app.moneta.core.navigation.AnalyticsPlanFactRoute
 import app.moneta.core.navigation.AnalyticsRecurringRoute
+import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsReserveRoute
 import app.moneta.core.navigation.AnalyticsTopRoute
 import app.moneta.core.navigation.AnalyticsTrendsRoute
@@ -26,6 +27,7 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
 import app.moneta.feature.analytics.state.AnalyticsSession
 import app.moneta.feature.analytics.state.ReportViewModel
+import app.moneta.feature.analytics.ui.AgeOfMoneyScreen
 import app.moneta.feature.analytics.ui.CalendarScreen
 import app.moneta.feature.analytics.ui.CapitalScreen
 import app.moneta.feature.analytics.ui.CategoriesScreen
@@ -60,6 +62,7 @@ fun NavGraphBuilder.analyticsGraph(navigator: Navigator) {
     composable<AnalyticsCapitalRoute> { AnalyticsScreen(AnalyticsCapitalRoute, nav) }
     composable<AnalyticsPlanFactRoute> { AnalyticsScreen(AnalyticsPlanFactRoute, nav) }
     composable<AnalyticsReserveRoute> { AnalyticsScreen(AnalyticsReserveRoute, nav) }
+    composable<AnalyticsAgeOfMoneyRoute> { AnalyticsScreen(AnalyticsAgeOfMoneyRoute, nav) }
     composable<AnalyticsTopRoute> { AnalyticsScreen(AnalyticsTopRoute, nav) }
     composable<AnalyticsCalendarRoute> { AnalyticsScreen(AnalyticsCalendarRoute, nav) }
     composable<AnalyticsRecurringRoute> { AnalyticsScreen(AnalyticsRecurringRoute, nav) }
@@ -81,6 +84,7 @@ internal fun AnalyticsScreen(route: Route, nav: ReportNav) {
         AnalyticsCapitalRoute -> CapitalScreen(nav)
         AnalyticsPlanFactRoute -> PlanFactScreen(nav)
         AnalyticsReserveRoute -> ReserveScreen(nav)
+        AnalyticsAgeOfMoneyRoute -> AgeOfMoneyScreen(nav)
         AnalyticsTopRoute -> TopScreen(nav)
         AnalyticsCalendarRoute -> CalendarScreen(nav)
         AnalyticsRecurringRoute -> RecurringScreen(nav)

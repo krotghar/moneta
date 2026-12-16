@@ -37,6 +37,7 @@ import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
+import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsCalendarRoute
 import app.moneta.core.navigation.AnalyticsCapitalRoute
 import app.moneta.core.navigation.AnalyticsIncomeExpenseRoute
@@ -221,6 +222,7 @@ internal fun moreReports(summary: AnalyticsSummary): List<MoreReport> = buildLis
     add(MoreReport("calendar_month", "Календарь", perDayLineValue(summary.pace), AnalyticsCalendarRoute))
     add(MoreReport("account_balance", "Капитал", summary.capital.total.text(), AnalyticsCapitalRoute))
     add(MoreReport("savings", "Запас", reserveTexts(summary.reserve.current).first, AnalyticsReserveRoute))
+    add(MoreReport("hourglass", "Возраст денег", summary.ageOfMoney.current.days?.let { "$it дн." }, AnalyticsAgeOfMoneyRoute))
 }
 
 @Composable

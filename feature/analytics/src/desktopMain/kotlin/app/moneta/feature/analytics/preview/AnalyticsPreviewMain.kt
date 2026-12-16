@@ -42,6 +42,7 @@ import app.moneta.core.navigation.AnalyticsOpsRoute
 import app.moneta.core.navigation.AnalyticsPaceRoute
 import app.moneta.core.navigation.AnalyticsPlanFactRoute
 import app.moneta.core.navigation.AnalyticsRecurringRoute
+import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsReserveRoute
 import app.moneta.core.navigation.AnalyticsRoute
 import app.moneta.core.navigation.AnalyticsTopRoute
@@ -177,6 +178,7 @@ private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
             Shot("capital", AnalyticsCapitalRoute),
             Shot("budget", AnalyticsPlanFactRoute),
             Shot("reserve", AnalyticsReserveRoute),
+            Shot("age", AnalyticsAgeOfMoneyRoute),
             Shot("top", AnalyticsTopRoute),
             Shot("calendar", AnalyticsCalendarRoute),
             Shot("subs", AnalyticsRecurringRoute),
@@ -186,6 +188,7 @@ private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
             Shot("trends-short", AnalyticsTrendsRoute),
             Shot("compare-short", AnalyticsCompareRoute),
             Shot("reserve-short", AnalyticsReserveRoute),
+            Shot("age-short", AnalyticsAgeOfMoneyRoute),
             Shot("subs-short", AnalyticsRecurringRoute),
         )
         PreviewHistory.Empty -> listOf(Shot("summary-empty", AnalyticsRoute))
