@@ -582,7 +582,6 @@ private fun FeedList(
                             onSkip = null,
                             onPost = null,
                             amountKind = row.amountKind,
-                            dense = row.actionable,
                             badgeLate = row.overdue,
                         )
                     }

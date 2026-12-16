@@ -153,8 +153,8 @@ private fun TodoBadge(text: String) {
 /**
  * Not yet posted operation: dashed `planned` frame, dashed avatar, badge «по плану · дата», amount in `planned`,
  * actions «Пропустить» and «Провести», each when given. Without [onClick] the row is not clickable. Until posted it does not touch balances or envelopes.
- * [secondaryAmount] — the grey `≈` line under the amount (in the main currency); [dense] — smaller vertical padding
- * (the envelope sheet); [badgeLate] — the badge of an overdue occurrence, on `errorContainer`.
+ * [secondaryAmount] — the grey `≈` line under the amount (in the main currency); [badgeLate] — the badge of an overdue
+ * occurrence, on `errorContainer`.
  */
 @Composable
 fun PlannedOperationRow(
@@ -171,11 +171,9 @@ fun PlannedOperationRow(
     skipLabel: String = "Пропустить",
     postLabel: String = "Провести",
     secondaryAmount: Money? = null,
-    dense: Boolean = false,
     badgeLate: Boolean = false,
 ) {
     val planned = MonetaTheme.extendedColors.planned
-    val verticalPadding = if (dense) Spacing.space1 / 2 else Spacing.space2
     Column(
         modifier
             .fillMaxWidth()
@@ -183,7 +181,7 @@ fun PlannedOperationRow(
             .clip(MtShapes.md)
             .dashedBorder(1.5.dp, planned, MtShapes.md)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = Spacing.space2, vertical = verticalPadding),
+            .padding(horizontal = Spacing.space2, vertical = Spacing.space2),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space3), verticalAlignment = Alignment.CenterVertically) {
             Box(
