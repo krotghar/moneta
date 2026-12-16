@@ -20,8 +20,8 @@ import kotlinx.coroutines.flow.first
 sealed interface WebTabState {
     data object Starting : WebTabState
 
-    /** The code to enter on the phone ([code] `null` while it is being requested or after [problem]). */
-    data class SignIn(val code: String?, val problem: WebSignInProblem? = null, val revoked: Boolean = false) : WebTabState
+    /** The code to enter on the phone ([code] `null` while it is being requested or after [problem]); [note] — why again. */
+    data class SignIn(val code: String?, val problem: WebSignInProblem? = null, val note: WebSignInNote? = null) : WebTabState
 
     /** The first load: [received] records so far; [problem] — stopped, waits for [WebSignInFlow.retry]. */
     data class Loading(val received: Int, val problem: WebSignInProblem? = null) : WebTabState
@@ -35,18 +35,22 @@ sealed interface WebTabState {
     data object Failed : WebTabState
 }
 
+/** [Duplicate] — the tab was duplicated: its copy of the session stays with the original tab. */
+enum class WebSignInNote { Revoked, Duplicate }
+
 /** [Local] — only after the first load: the records came but could not be written. */
 enum class WebSignInProblem { Expired, Offline, ServerError, Local }
 
 /**
  * The life of a web tab: sign-in by a code approved on the phone, the first load of the family into the in-memory
  * database, the app, and back to the sign-in when the tab leaves or is revoked. A stored session (page reload)
- * skips the code.
+ * skips the code, unless another open tab holds it (a duplicated tab): then the copy is dropped.
  */
 class WebSignInFlow(
     private val api: SyncApi,
     private val engine: SyncEngine,
     private val store: WebSessionStore,
+    private val lock: WebTabLock,
     private val server: String,
     private val deviceName: String,
     private val pollMillis: Long = 2_000L,
@@ -74,14 +78,20 @@ class WebSignInFlow(
     }
 
     private suspend fun loop() {
-        var revoked = false
+        var note: WebSignInNote? = null
         while (true) {
-            val stored = store.load() ?: signIn(revoked) ?: return outdated()
+            var stored = store.load()
+            if (stored != null && !lock.hold(stored.session.deviceId)) {
+                store.clear()
+                stored = null
+                note = WebSignInNote.Duplicate
+            }
+            if (stored == null) stored = signIn(note)?.also { lock.hold(it.session.deviceId) } ?: return outdated()
             when (load(stored)) {
                 Load.Outdated -> return outdated()
                 Load.Revoked -> {
                     engine.signOut()
-                    revoked = true
+                    note = WebSignInNote.Revoked
                     continue
                 }
                 Load.Ok -> Unit
@@ -92,7 +102,7 @@ class WebSignInFlow(
             }
             if (end is SyncStatus.Outdated) return outdated()
             engine.signOut()
-            revoked = end is SyncStatus.Revoked
+            note = if (end is SyncStatus.Revoked) WebSignInNote.Revoked else null
         }
     }
 
@@ -101,20 +111,20 @@ class WebSignInFlow(
     }
 
     /** `null` — the server is outdated for this page. */
-    private suspend fun signIn(revoked: Boolean): StoredWebSession? {
+    private suspend fun signIn(note: WebSignInNote?): StoredWebSession? {
         while (true) {
-            _state.value = WebTabState.SignIn(code = null, revoked = revoked)
+            _state.value = WebTabState.SignIn(code = null, note = note)
             val start = try {
                 api.startWebLogin(server, WebLoginStartRequest(deviceName))
             } catch (e: SyncApiException) {
                 if (e.status == 426) return null
-                waitForRetry(WebTabState.SignIn(null, WebSignInProblem.ServerError, revoked))
+                waitForRetry(WebTabState.SignIn(null, WebSignInProblem.ServerError, note = note))
                 continue
             } catch (_: SyncNetworkException) {
-                waitForRetry(WebTabState.SignIn(null, WebSignInProblem.Offline, revoked))
+                waitForRetry(WebTabState.SignIn(null, WebSignInProblem.Offline, note = note))
                 continue
             }
-            _state.value = WebTabState.SignIn(start.code, revoked = revoked)
+            _state.value = WebTabState.SignIn(start.code, note = note)
             while (true) {
                 delay(pollMillis)
                 val status = try {
@@ -124,21 +134,21 @@ class WebSignInFlow(
                         404 -> break
                         426 -> return null
                         else -> {
-                            _state.value = WebTabState.SignIn(start.code, WebSignInProblem.ServerError, revoked)
+                            _state.value = WebTabState.SignIn(start.code, WebSignInProblem.ServerError, note = note)
                             continue
                         }
                     }
                 } catch (_: SyncNetworkException) {
-                    _state.value = WebTabState.SignIn(start.code, WebSignInProblem.Offline, revoked)
+                    _state.value = WebTabState.SignIn(start.code, WebSignInProblem.Offline, note = note)
                     continue
                 }
                 val session = status.session
                 if (status.status == WebLoginStatusResponse.APPROVED && session != null) {
                     return StoredWebSession(server, session).also(store::save)
                 }
-                _state.value = WebTabState.SignIn(start.code, revoked = revoked)
+                _state.value = WebTabState.SignIn(start.code, note = note)
             }
-            waitForRetry(WebTabState.SignIn(null, WebSignInProblem.Expired, revoked))
+            waitForRetry(WebTabState.SignIn(null, WebSignInProblem.Expired, note = note))
         }
     }
 
