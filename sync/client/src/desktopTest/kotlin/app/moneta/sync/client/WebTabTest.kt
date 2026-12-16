@@ -210,9 +210,10 @@ class WebTabTest {
         duplicate.engine.sync()
 
         // Check
-        val devices = setOf(originalDevice, copy.load()?.session?.deviceId).size
-        val expected = listOf<Any?>(2, true, listOf<String?>("from the original", "lunch"))
-        assertEquals(expected, listOf(devices, synced, duplicate.comments()))
+        val copyDevice = copy.load()?.session?.deviceId
+        val ownDevice = copyDevice != null && copyDevice != originalDevice
+        val expected = listOf<Any?>(true, true, listOf<String?>("from the original", "lunch"))
+        assertEquals(expected, listOf(ownDevice, synced, duplicate.comments()))
     }
 
     @Test
