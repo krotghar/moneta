@@ -86,7 +86,7 @@ jobs:
           # Архив для своих серверов (server/deploy/fetch-web.sh): то же app/ с .br/.gz. Сразу — publish-android.sh
           # дальше стирает build/publish.
           WEB_ARCHIVE="$RUNNER_TEMP/moneta-web-$VERSION.tar.gz"
-          tar -C build/publish/site/app -czf "$WEB_ARCHIVE" .
+          tar --owner=0 --group=0 --numeric-owner -C build/publish/site/app -czf "$WEB_ARCHIVE" .
           echo "WEB_ARCHIVE=$WEB_ARCHIVE" >> "$GITHUB_ENV"
 
       - name: Папка подписи

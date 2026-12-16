@@ -65,12 +65,20 @@ else
         }
     fi
     [[ -f "$ARCHIVE" ]] || { echo "Нет файла $ARCHIVE" >&2; exit 1; }
-    # Только относительные пути внутри архива.
-    if tar -tzf "$ARCHIVE" | grep -Eq '^/|(^|/)\.\.(/|$)'; then
+    # Только относительные пути внутри архива. Список — файлом: с pipefail grep -q на первом совпадении оборвал бы
+    # tar (SIGPIPE), и проверка прошла бы.
+    tar -tzf "$ARCHIVE" > "$TMP/list"
+    if grep -Eq '^/|(^|/)\.\.(/|$)' "$TMP/list"; then
         echo "В архиве пути вне папки — не распаковываю" >&2
         exit 1
     fi
-    tar -xzf "$ARCHIVE" -C "$TMP/web"
+    tar -xzf "$ARCHIVE" --no-same-owner -C "$TMP/web"
+fi
+
+# Только файлы и каталоги: по симлинку Caddy отдал бы что угодно из своего контейнера (там и TLS-ключи).
+if [[ -n "$(find "$TMP/web" ! -type f ! -type d -print -quit)" ]]; then
+    echo "В веб-версии есть ссылки или особые файлы — не раскладываю" >&2
+    exit 1
 fi
 
 [[ -f "$TMP/web/index.html" && -f "$TMP/web/moneta.js" ]] || {
@@ -80,7 +88,9 @@ fi
 
 mkdir -p "$DEST"
 [[ -w "$DEST" ]] || {
-    echo "Нет прав на $DEST (её мог создать docker от root до первого запуска скрипта): sudo rm -r $DEST" >&2
+    # Не удалять: Caddy смонтировал именно эту папку и новую не увидит до перезапуска.
+    echo "Нет прав на $DEST (её мог создать docker от root до первого запуска скрипта):" >&2
+    echo "sudo chown \"\$(id -u):\$(id -g)\" $DEST" >&2
     exit 1
 }
 rsync -a --delete-after --delay-updates "$TMP/web/" "$DEST/"

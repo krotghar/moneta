@@ -16,7 +16,8 @@ Ktor + Postgres. Хранит семью (участники, устройств
 
 ```bash
 ./gradlew :server:installDist
-server/deploy/fetch-web.sh                  # веб-версия той же версии из GitHub Release, без сборки
+server/deploy/fetch-web.sh                  # веб той же версии из GitHub Release, без сборки; версии без
+                                            # релиза — --from, см. «В комплекте с сервером»
 cp server/deploy/.env.example server/deploy/.env
 # заполнить server/deploy/.env: POSTGRES_PASSWORD и MONETA_BOOTSTRAP_SECRET (openssl rand -base64 32)
 docker compose -f server/deploy/compose.yaml up --build -d
@@ -106,8 +107,19 @@ curl -X POST https://<домен>/v1/families/<familyId>/owner-invites -H 'X-Boo
 ### Обновление
 
 Соберите новый дистрибутив (`./gradlew :server:installDist`) и возьмите веб той же версии
-(`server/deploy/fetch-web.sh`), `rsync` в `moneta/build/install/server/` и `moneta/build/install/web/` (как при
-деплое), на VPS `docker compose up -d --build`. Миграции применятся сами; новый веб Caddy отдаёт без перезапуска.
+(`server/deploy/fetch-web.sh`), скопируйте всё на VPS (первый раз с вебом — сначала
+`mkdir -p moneta/build/install/web` на VPS):
+
+```bash
+rsync -a --exclude .env server/deploy/ <пользователь>@<домен>:moneta/deploy/
+rsync -a server/build/install/server/ <пользователь>@<домен>:moneta/build/install/server/
+rsync -a --delete server/build/install/web/ <пользователь>@<домен>:moneta/build/install/web/
+```
+
+`--exclude .env`: после локального запуска в `server/deploy/.env` лежит локальный `.env`, он не должен затереть
+серверный. На VPS — `docker compose up -d --build --force-recreate caddy server`: `--force-recreate` нужен Caddy,
+чтобы он увидел новый `Caddyfile` и новые тома из `compose.yaml`. Миграции применятся сами; дальше новый веб Caddy
+отдаёт без перезапуска.
 
 ### Бэкап
 
@@ -305,8 +317,8 @@ scripts/fetch-reports.sh --delete 12   # удалить отчёт на серв
 
 Свой сервер раздаёт веб-версию на `https://<домен>/app/` — отдельный домен и сборка не нужны. Готовый веб лежит
 архивом `moneta-web-<версия>.tar.gz` в GitHub Release; `server/deploy/fetch-web.sh` скачивает архив той же версии,
-что в чекауте (`versionName` в `androidApp/build.gradle.kts` — та же, что у собранного из него сервера: веб другой
-версии сервер не пустит, 426), и раскладывает его в `server/build/install/web` рядом с дистрибутивом сервера. Compose
+что в чекауте (`versionName` в `androidApp/build.gradle.kts` — та же, что у собранного из него сервера: веб с другой
+версией протокола сервер не пустит, 426), и раскладывает его в `server/build/install/web` рядом с дистрибутивом сервера. Compose
 монтирует эту папку в Caddy (`MONETA_WEB_DIR`, по умолчанию `../build/install/web`); файлы подменяются на месте,
 перезапуск Caddy не нужен.
 
@@ -317,11 +329,14 @@ scripts/fetch-reports.sh --delete 12   # удалить отчёт на серв
 - форк публикует релизы у себя — `MONETA_WEB_REPO=<owner>/<repo>`.
 
 Скрипт не запускали — `/app/` отвечает 404, сервер и синк работают как обычно. Если docker успел создать пустую
-папку от root, скрипт попросит её удалить.
+папку от root, скрипт попросит вернуть её себе (`sudo chown`); удалять её нельзя — Caddy смонтировал именно её и
+новую не увидит до перезапуска.
 
 Заголовки, CSP и кэш — те же, что на сайте лендинга (общий сниппет `webapp` в `deploy/Caddyfile`, см. ниже). На
 сервере с сайтом лендинга, куда веб выкладывает релиз (`~/moneta/www/app`), основному домену можно отдать ту же папку:
-`MONETA_WEB_DIR=../www/app` в `.env` — тогда `fetch-web.sh` не нужен.
+`MONETA_WEB_DIR=../www/app` в `.env` — тогда `fetch-web.sh` не нужен. Включать, когда `~/moneta/www/app` уже есть
+(после первого релиза с вебом) или создан заранее пользователем выкладки (`mkdir -p ~/moneta/www/app`): иначе docker
+создаст его от root, и выкладка сайта под `moneta-ci` упадёт.
 
 ### Вход кодом с телефона
 
@@ -380,6 +395,7 @@ scripts/fetch-reports.sh --delete 12   # удалить отчёт на серв
 Локально: `./gradlew :webApp:wasmJsBrowserDistribution`, затем `scripts/publish-site.sh --dry-run` (дерево в
 `build/publish/site/`) или `scripts/publish-site.sh <папка>`. Нужен `brotli`.
 
-Порядок выкатки: сервер с веб-входом → `Caddyfile` на VPS и `docker compose restart caddy` (не `caddy reload`:
-Caddyfile смонтирован отдельным файлом, работающий контейнер после подмены файла видит старый) → релиз с вебом. До
+Порядок выкатки: сервер с веб-входом → `Caddyfile` и `compose.yaml` на VPS и `docker compose up -d --force-recreate
+caddy` (не `caddy reload`: Caddyfile смонтирован отдельным файлом, работающий контейнер после подмены файла видит
+старый; `restart` не подхватит новые тома из `compose.yaml`) → релиз с вебом. До
 релиза `/app/` отвечает 404 — для лендинга и телефонов это безвредно.
