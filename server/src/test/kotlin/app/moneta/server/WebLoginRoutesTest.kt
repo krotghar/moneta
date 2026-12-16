@@ -604,10 +604,11 @@ class WebLoginRoutesTest {
         fixture.clock.millis += 20 * DAY
 
         // Do
-        val actual = client.family(web.token).status
+        val actual = client.family(owner.token).body<FamilyResponse>().devices.single { it.id == web.deviceId }.revokedAt
 
         // Check
-        assertEquals(HttpStatusCode.OK, actual)
+        val expected: Long? = null
+        assertEquals(expected, actual)
     }
 
     @Test

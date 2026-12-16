@@ -335,7 +335,8 @@ CORS и куки не нужны, а адрес сервера в сборку �
 		# … как сейчас …
 	}
 
-	handle /app /app/* {
+	@app path /app /app/*
+	handle @app {
 		root * /srv/www
 		# Сборка кладёт рядом предсжатые .br и .gz: Caddy отдаёт их по Accept-Encoding (brotli сам Caddy не сжимает).
 		file_server {

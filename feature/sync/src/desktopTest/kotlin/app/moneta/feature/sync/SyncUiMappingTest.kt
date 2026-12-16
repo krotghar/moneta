@@ -93,15 +93,15 @@ class SyncUiMappingTest {
     }
 
     @Test
-    fun `WHEN a web tab is revoked EXPECT the subtitle says it is the web version`() {
+    fun `WHEN a web tab has not synced yet EXPECT the subtitle says it is the web version`() {
         // Prepare
-        val device = DeviceUi("d4", "Chrome · macOS", isCurrent = false, revoked = true, lastSeenAt = null, canRevoke = false, isWeb = true)
+        val device = DeviceUi("d4", "Chrome · macOS", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, isWeb = true)
 
         // Do
         val actual = deviceSubtitle(device, now, zone)
 
         // Check
-        val expected = "веб-версия · отключено"
+        val expected = "веб-версия · ещё не подключалось"
         assertEquals(expected, actual)
     }
 
