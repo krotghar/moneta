@@ -79,7 +79,8 @@ internal fun EnvelopeEditSheet(
     /** Changes the edit from its latest value: keys typed faster than a frame each see the previous one. */
     onEdit: ((EnvelopeEdit) -> EnvelopeEdit) -> Unit,
     onOpenBreakdown: () -> Unit,
-    onSave: (Money) -> Unit,
+    /** Saves the amount typed so far: worked out by the caller from the latest edit, not this composition's. */
+    onSave: () -> Unit,
     childrenUncovered: Money = Money.zero(free.currency),
 ) {
     val currency = free.currency
@@ -135,7 +136,7 @@ internal fun EnvelopeEditSheet(
         )
     }
     val onKey = { key: KeypadKey -> onEdit { it.copy(text = AllocateEditor.press(it.text, key, it.fresh, digits), fresh = false) } }
-    val onDone = { valueMinor?.let { onSave(Money(it, currency)) }; Unit }
+    val onDone = onSave
     val onClear = { onEdit { it.copy(text = "", fresh = false) } }
     val keypad = @Composable { modifier: Modifier ->
         Keypad(

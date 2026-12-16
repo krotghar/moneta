@@ -31,6 +31,8 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import app.moneta.core.designsystem.component.KeypadKey
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -166,17 +168,19 @@ internal fun AllocateScreen(
         val resolved = AllocateEditor.resolveFocus(rows, focused, lastIndex)
         if (resolved != focused) focus(resolved)
     }
+    val currentRows by rememberUpdatedState(rows)
+    // The focus read from the state, not the composition: Enter and a digit may come within one frame.
+    fun focusNow(): CategoryId? = focusKey?.let { CategoryId(Uuid.parse(it)) }
     fun commit(newText: String) {
-        if (typingBase == null) typingBase = focusedRow
+        val id = focusNow()
+        if (typingBase == null) typingBase = currentRows.firstOrNull { it.categoryId == id }
         text = newText
         fresh = false
-        // Read from the state, not the composition: Enter and a digit may come within one frame.
-        val id = focusKey?.let { CategoryId(Uuid.parse(it)) } ?: return
+        if (id == null) return
         AllocateEditor.valueToSave(newText, digits)?.let { onSetAllocated(id, it) }
     }
 
     val scope = rememberCoroutineScope()
-    val currentRows by rememberUpdatedState(rows)
     fun setAll(values: Map<CategoryId, Money>) {
         if (values.isEmpty()) return
         onSetAll(values)
@@ -244,11 +248,14 @@ internal fun AllocateScreen(
     LaunchedEffect(dragged) { if (dragged && !wide) keypadShown = false }
     val isLast = AllocateEditor.isLast(rows, focused)
     fun onDone() {
-        when (val action = AllocateEditor.done(rows, focused)) {
+        when (val action = AllocateEditor.done(currentRows, focusNow())) {
             is AllocateDone.Next -> focus(action.id)
-            AllocateDone.HideKeypad -> keypadShown = false
+            // Wide: the keypad is always shown, and hiding it here would leave it hidden on a narrow window.
+            AllocateDone.HideKeypad -> if (!wide) keypadShown = false
         }
     }
+    val onKey = { key: KeypadKey -> commit(AllocateEditor.press(text, key, fresh, digits)) }
+    val onClear = { commit("") }
 
     val list = @Composable { modifier: Modifier ->
         LazyColumn(modifier, state = listState, contentPadding = PaddingValues(top = Spacing.space1, bottom = Spacing.space2 + if (snackbarShown) SNACKBAR_ROOM else 0.dp)) {
@@ -290,10 +297,14 @@ internal fun AllocateScreen(
     }
     val keypad = @Composable {
         Keypad(
-            onKey = { commit(AllocateEditor.press(text, it, fresh, digits)) },
+            onKey = onKey,
             onDone = ::onDone,
-            onClear = { commit("") },
-            doneContentDescription = if (isLast) "Готово, скрыть клавиатуру" else "Следующий конверт",
+            onClear = onClear,
+            doneContentDescription = when {
+                !isLast -> "Следующий конверт"
+                wide -> "Готово"
+                else -> "Готово, скрыть клавиатуру"
+            },
             doneIcon = if (isLast) "check" else "arrow_downward",
         )
     }
@@ -303,14 +314,20 @@ internal fun AllocateScreen(
     val keys = rememberKeypadFocus()
     val hardwareKeys = Modifier.keypadHardwareKeys(
         keys,
-        onKey = { commit(AllocateEditor.press(text, it, fresh, digits)) },
+        onKey = onKey,
         onDone = ::onDone,
-        onClear = { commit("") },
+        onClear = onClear,
         onDismiss = onClose,
     )
     val window = LocalWindowInfo.current.containerSize
     val windowHeight = with(LocalDensity.current) { window.height.toDp() }
     val breakdownId = breakdownKey?.let { CategoryId(Uuid.parse(it)) }
+    // A breakdown chosen in the wide column is not a sheet: narrowing the window must not pop it up.
+    var breakdownInColumn by rememberSaveable { mutableStateOf(wide) }
+    LaunchedEffect(wide) {
+        if (!wide && breakdownInColumn) breakdownKey = null
+        breakdownInColumn = wide
+    }
     if (wide) {
         // The list at the left; the keypad and the breakdown of the focused envelope (or the group tapped) at the right.
         Row(Modifier.fillMaxSize().then(hardwareKeys)) {
@@ -330,7 +347,9 @@ internal fun AllocateScreen(
                 val shown = breakdownId ?: focused
                 if (shown != null) {
                     Box(Modifier.weight(1f)) {
-                        EnvelopeSheet(state = budget, categoryId = shown, onEdit = null, onOpen = { breakdownKey = it.value.toString() })
+                        key(shown) {
+                            EnvelopeSheet(state = budget, categoryId = shown, onEdit = null, onOpen = { breakdownKey = it.value.toString() })
+                        }
                     }
                 }
             }

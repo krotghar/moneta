@@ -56,6 +56,7 @@ import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetWarning
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.MtListDetail
+import app.moneta.core.designsystem.component.MtListDetailPlaceholder
 import app.moneta.core.designsystem.component.SheetWideStyle
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.EnvelopeGroupHeader
@@ -143,6 +144,14 @@ internal fun BudgetScreen(
     var edit by rememberSaveable(saver = EnvelopeEditStateSaver) { mutableStateOf(initialEdit) }
     var move by rememberSaveable(saver = EnvelopeMoveStateSaver) { mutableStateOf(initialMove) }
     var allocate by rememberSaveable(saver = AllocateMonthStateSaver) { mutableStateOf(initialAllocate) }
+    // A breakdown sheet open when the window widens moves to the detail column (one over the edit or the move stays).
+    LaunchedEffect(wide) {
+        val open = sheet
+        if (wide && open != null && edit == null && move == null) {
+            selected = open
+            sheet = null
+        }
+    }
     // Collapsed sections of the list: one flag for all months.
     var quietOpen by rememberSaveable { mutableStateOf(initialQuietOpen) }
     // Collapsed groups (ids, comma-separated): one set for all months, everything is expanded by default.
@@ -238,10 +247,11 @@ internal fun BudgetScreen(
             BudgetUiState.Loading -> Unit
             is BudgetUiState.NotConfigured -> NotConfiguredContent(current, currentMonth, viewModel::startBudget)
             is BudgetUiState.Ready -> {
-                // Nothing chosen on a wide window — the breakdown of «Свободно».
-                val shown = selected ?: BudgetSheet.Free
+                // Nothing chosen on a wide window — the breakdown of «Свободно»; before the start there is none.
+                val shown = (selected ?: BudgetSheet.Free).takeIf { current.free != null || it is BudgetSheet.Envelope }
                 MtListDetail(
-                    selected = shown.takeIf { wide },
+                    selected = shown?.takeIf { wide },
+                    placeholder = { MtListDetailPlaceholder("Выберите конверт") },
                     list = {
                         MonthContent(
                             state = current,
@@ -304,7 +314,10 @@ internal fun BudgetScreen(
                     edit = opened,
                     onEdit = { change -> edit = edit?.let(change) },
                     onOpenBreakdown = { sheet = BudgetSheet.Envelope(opened.categoryId) },
-                    onSave = { save(opened.categoryId, it) },
+                    // From the latest edit: keys typed in the frame of ✓ are not in this composition yet.
+                    onSave = {
+                        edit?.let { e -> AllocateEditor.valueToSave(e.text, CurrencyMinorUnits.of(free.currency))?.let { save(e.categoryId, Money(it, free.currency)) } }
+                    },
                     childrenUncovered = ready.groups.firstOrNull { it.categoryId == opened.categoryId }?.uncoveredTotal
                         ?: Money.zero(free.currency),
                 )
@@ -314,7 +327,7 @@ internal fun BudgetScreen(
         val moving = move
         if (ready != null && moving != null && moving.month == ready.month) {
             MtAdaptiveSheet(onDismissRequest = ::closeMove, wideStyle = SheetWideStyle.SidePanel, showDragHandle = false) {
-                EnvelopeMoveSheet(state = ready, move = moving, onMove = { change -> move = move?.let(change) }, onSave = ::saveMove)
+                EnvelopeMoveSheet(state = ready, move = moving, onMove = { change -> move = move?.let(change) }, onSave = ::saveMove, latest = { move })
             }
         }
 
@@ -572,7 +585,7 @@ private fun LazyListScope.envelopeSection(
             }
             BoxWithConstraints {
                 val caption = fittingCaption(
-                    envelopeCaptionVariants(envelope), available, maxWidth, chevron = !state.canEdit,
+                    envelopeCaptionVariants(envelope), available, maxWidth, chevron = !state.canEdit || wide,
                     indent = if (treeLine != null) 42.dp else 0.dp,
                 )
                 EnvelopeRow(
@@ -584,7 +597,7 @@ private fun LazyListScope.envelopeSection(
                     onClick = { onOpenEnvelope(envelope.categoryId) },
                     modifier = Modifier.rowSelection(selected(envelope.categoryId)),
                     note = envelopeNote(envelope),
-                    chevron = !state.canEdit,
+                    chevron = !state.canEdit || wide,
                     treeChild = treeLine,
                 )
             }
@@ -604,7 +617,7 @@ private fun Modifier.rowSelection(selected: Boolean?): Modifier = when (selected
 @Composable
 private fun DetailPane(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surfaceContainerLow), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.widthIn(max = DETAIL_MAX_WIDTH).padding(top = Spacing.space2)) { content() }
+        Box(Modifier.widthIn(max = DETAIL_MAX_WIDTH)) { content() }
     }
 }
 

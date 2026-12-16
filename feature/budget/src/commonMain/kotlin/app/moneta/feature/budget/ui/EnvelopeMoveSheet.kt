@@ -80,6 +80,8 @@ internal fun EnvelopeMoveSheet(
     /** Changes the move from its latest value: keys typed faster than a frame each see the previous one. */
     onMove: ((EnvelopeMove) -> EnvelopeMove) -> Unit,
     onSave: (from: MoveEnd, to: MoveEnd, amount: Money) -> Unit,
+    /** The move as it is now: ✓ reads it, as the keys before ✓ may not have reached this composition. */
+    latest: () -> EnvelopeMove?,
 ) {
     val ends = EnvelopeMover.ends(state)
     val picking = move.picking
@@ -96,7 +98,7 @@ internal fun EnvelopeMoveSheet(
         )
         return
     }
-    MoveForm(state, ends, move, onMove, onSave)
+    MoveForm(state, ends, move, onMove, onSave, latest)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -107,6 +109,7 @@ private fun MoveForm(
     move: EnvelopeMove,
     onMove: ((EnvelopeMove) -> EnvelopeMove) -> Unit,
     onSave: (MoveEnd, MoveEnd, Money) -> Unit,
+    latest: () -> EnvelopeMove?,
 ) {
     val currency = state.mainCurrency
     val digits = CurrencyMinorUnits.of(currency)
@@ -173,11 +176,15 @@ private fun MoveForm(
     }
     val onKey = { key: KeypadKey -> onMove { it.copy(text = AllocateEditor.press(it.text, key, it.fresh, digits), fresh = false) } }
     val onDone = {
+        val current = latest() ?: move
+        val source = EnvelopeMover.find(ends, current.from)
+        val target = EnvelopeMover.find(ends, current.to)
+        val sum = EnvelopeMover.amountOf(current.text, currency)
         when {
-            from == null -> onMove { it.copy(picking = MoveSide.From) }
-            to == null -> onMove { it.copy(picking = MoveSide.To) }
-            amount == null -> onMove { it.copy(attempted = true) }
-            EnvelopeMover.canSave(from.end, to.end, amount) -> onSave(from.end, to.end, amount)
+            source == null -> onMove { it.copy(picking = MoveSide.From) }
+            target == null -> onMove { it.copy(picking = MoveSide.To) }
+            sum == null -> onMove { it.copy(attempted = true) }
+            EnvelopeMover.canSave(source.end, target.end, sum) -> onSave(source.end, target.end, sum)
         }
     }
     val onClear = { onMove { it.copy(text = "", fresh = false) } }
