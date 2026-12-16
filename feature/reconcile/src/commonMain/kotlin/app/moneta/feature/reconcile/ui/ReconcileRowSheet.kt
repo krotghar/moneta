@@ -3,25 +3,24 @@ package app.moneta.feature.reconcile.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,7 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.ButtonVariant
-import app.moneta.core.designsystem.component.DialogSystemBars
+import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.icon.MtIcon
@@ -54,29 +53,51 @@ internal class SheetActions(
     val onDelete: (OperationId) -> Unit,
 )
 
+/**
+ * «Перенести на другой счёт» is choosing the account. Held by the screen: the content moves between the sheet and the
+ * right column when the window crosses the width threshold.
+ */
+internal typealias MovingState = MutableState<Boolean>
+
 /** «Сверка: действия со строкой»: the actions on one row of the statement or one operation of the app. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReconcileRowSheet(sheet: SheetUi, actions: SheetActions) {
-    ModalBottomSheet(
-        onDismissRequest = actions.onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MonetaTheme.colors.surfaceContainerLow,
-        scrimColor = MonetaTheme.colors.scrim,
-        shape = MtShapes.sheet,
-        dragHandle = null,
-    ) {
-        DialogSystemBars()
+internal fun ReconcileRowSheet(sheet: SheetUi, actions: SheetActions, moving: MovingState) {
+    MtAdaptiveSheet(onDismissRequest = actions.onDismiss, showDragHandle = false) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Spacing.space6)) {
             Box(Modifier.fillMaxWidth().padding(top = Spacing.space2, bottom = Spacing.space2), contentAlignment = Alignment.Center) {
                 Box(Modifier.width(32.dp).height(4.dp).clip(MtShapes.full).background(MonetaTheme.colors.outlineVariant))
             }
-            when (sheet) {
-                is SheetUi.MissingApp -> MissingAppContent(sheet, actions)
-                is SheetUi.MissingStatement -> MissingStatementContent(sheet, actions)
-            }
+            ReconcileRowContent(sheet, actions, moving)
         }
     }
+}
+
+/** The same actions in the right column of the wide result. */
+@Composable
+internal fun ReconcileRowPanel(sheet: SheetUi, actions: SheetActions, moving: MovingState) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = Spacing.space4, bottom = Spacing.space6)) {
+        Column(Modifier.widthIn(max = PANEL_CONTENT_WIDTH)) {
+            ReconcileRowContent(sheet, actions, moving)
+        }
+    }
+}
+
+// As wide as the sheet on a large phone: the buttons and the values to the right do not stretch across the window.
+private val PANEL_CONTENT_WIDTH = 560.dp
+
+@Composable
+private fun ReconcileRowContent(sheet: SheetUi, actions: SheetActions, moving: MovingState) {
+    when (sheet) {
+        is SheetUi.MissingApp -> MissingAppContent(sheet, actions)
+        is SheetUi.MissingStatement -> MissingStatementContent(sheet, actions, moving)
+    }
+}
+
+/** Which item of the result lists [this] is about: the key of its row in the list. */
+internal fun SheetUi.selectionKey(): String = when (this) {
+    is SheetUi.MissingApp -> statementRowKey(index)
+    is SheetUi.MissingStatement -> operationRowKey(operation.id)
 }
 
 @Composable
@@ -127,9 +148,9 @@ private fun MissingAppContent(sheet: SheetUi.MissingApp, actions: SheetActions) 
 }
 
 @Composable
-private fun MissingStatementContent(sheet: SheetUi.MissingStatement, actions: SheetActions) {
+private fun MissingStatementContent(sheet: SheetUi.MissingStatement, actions: SheetActions, moving: MovingState) {
     val colors = MonetaTheme.colors
-    var picking by remember { mutableStateOf(false) }
+    val picking = moving.value
     Column(Modifier.padding(horizontal = Spacing.space4)) {
         Overline("phone_iphone", ReconcileTexts.SHEET_APP_OPERATION)
     }
@@ -155,7 +176,7 @@ private fun MissingStatementContent(sheet: SheetUi.MissingStatement, actions: Sh
         }
         MtButton(
             ReconcileTexts.BACK,
-            { picking = false },
+            { moving.value = false },
             Modifier.padding(horizontal = Spacing.space4),
             variant = ButtonVariant.Text,
             icon = "arrow_back",
@@ -185,7 +206,7 @@ private fun MissingStatementContent(sheet: SheetUi.MissingStatement, actions: Sh
         if (sheet.moveTargets.isNotEmpty()) {
             MtButton(
                 ReconcileTexts.MOVE,
-                { picking = true },
+                { moving.value = true },
                 Modifier.fillMaxWidth(),
                 variant = ButtonVariant.Tonal,
                 icon = "swap_horiz",
