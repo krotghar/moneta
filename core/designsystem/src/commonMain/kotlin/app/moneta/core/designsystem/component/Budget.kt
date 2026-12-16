@@ -363,26 +363,30 @@ fun EnvelopeGroupHeader(name: String, trailing: String, modifier: Modifier = Mod
 /**
  * Bottom sheet «из чего сложилась цифра»: grip, then the content — [BreakdownHeader], [BreakdownLine]s,
  * [BreakdownSum]. The sum of the lines always equals the figure on top. Put it into a `ModalBottomSheet` or draw
- * it in place; the surface is `surface-container-low` with the `radius-xl` top corners.
+ * it in place; the surface is `surface-container-low` with the `radius-xl` top corners. On a wide window (a dialog
+ * or a panel of [MtAdaptiveSheet], a column of [MtListDetail]) there is no grip, only the 16 dp top padding.
  */
 @Composable
 fun BreakdownSheet(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val wide = isWideLayout()
     Column(
         modifier
             .fillMaxWidth()
             .clip(MtShapes.sheet)
             .background(MonetaTheme.colors.surfaceContainerLow)
-            .padding(top = Spacing.space2, bottom = Spacing.space4),
+            .padding(top = if (wide) Spacing.space4 else Spacing.space2, bottom = Spacing.space4),
     ) {
-        Box(
-            Modifier
-                .align(Alignment.CenterHorizontally)
-                .padding(bottom = Spacing.space3)
-                .size(width = 32.dp, height = 4.dp)
-                .alpha(0.5f)
-                .clip(MtShapes.full)
-                .background(MonetaTheme.colors.outline),
-        )
+        if (!wide) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = Spacing.space3)
+                    .size(width = 32.dp, height = 4.dp)
+                    .alpha(0.5f)
+                    .clip(MtShapes.full)
+                    .background(MonetaTheme.colors.outline),
+            )
+        }
         content()
     }
 }
