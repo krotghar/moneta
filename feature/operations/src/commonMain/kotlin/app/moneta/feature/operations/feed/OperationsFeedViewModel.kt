@@ -26,6 +26,7 @@ import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.designsystem.mapping.PlannedSheetUi
 import app.moneta.core.model.recurring.PlannedView
 import app.moneta.core.model.recurring.RecurringPlan
 import app.moneta.core.model.recurring.RecurringPlanner
@@ -79,6 +80,11 @@ internal sealed interface FeedUiState {
         val found: FoundLine? = null,
         /** All time shows the operations page by page; `true` while older days are left to load. */
         val hasMore: Boolean = false,
+        /**
+         * The card of every expected occurrence, whatever the filter and the search: the right column of a wide window
+         * keeps showing an occurrence that the filter hides from the list.
+         */
+        val occurrences: Map<OccurrenceKey, PlannedSheetUi> = emptyMap(),
     ) : FeedUiState
 }
 
@@ -305,6 +311,9 @@ internal class OperationsFeedViewModel(
             },
             hasMore = shown.size < matching.size,
             found = if (current.isActive) FoundLine("Найдено ${matching.size}", sums.filterTotal(matching, names.accounts)) else null,
+            occurrences = view.expected
+                .mapNotNull { occurrence -> PlannedOccurrenceUi.sheet(occurrence, lookup)?.let { occurrence.key to it } }
+                .toMap(),
         )
     }
 

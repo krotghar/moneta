@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.entry
 
+import app.moneta.core.designsystem.component.KeypadFocus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,7 @@ internal fun ColumnScope.EntryCurrencyContent(
     state: EntryUiState.Ready,
     foreign: ForeignAmountUi,
     viewModel: EntryViewModel,
+    keysFocus: KeypadFocus,
     onPickCurrency: () -> Unit,
 ) {
     val original = foreign.original
@@ -71,6 +73,7 @@ internal fun ColumnScope.EntryCurrencyContent(
         showCaret = state.keypadVisible && state.focused == AmountSlot.From,
         modifier = Modifier.clickable {
             focusManager.clearFocus()
+            keysFocus.requestFocus()
             viewModel.focus(AmountSlot.From)
         },
         currencyContent = state.currencyChip?.let { chip ->
@@ -94,6 +97,7 @@ internal fun ColumnScope.EntryCurrencyContent(
         showCaret = state.keypadVisible && state.focused == AmountSlot.To,
         modifier = Modifier.clickable {
             focusManager.clearFocus()
+            keysFocus.requestFocus()
             viewModel.focus(AmountSlot.To)
         },
     )

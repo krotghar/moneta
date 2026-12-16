@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.entry
 
+import app.moneta.core.designsystem.component.KeypadFocus
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
@@ -25,7 +26,7 @@ import app.moneta.feature.operations.entry.logic.AmountSlot
 
 /** The two amounts of a transfer between currencies with the rate between them (EntryFx of the canvas). */
 @Composable
-internal fun ColumnScope.EntryFxContent(state: EntryUiState.Ready, viewModel: EntryViewModel) {
+internal fun ColumnScope.EntryFxContent(state: EntryUiState.Ready, viewModel: EntryViewModel, keysFocus: KeypadFocus) {
     val to = requireNotNull(state.to)
     val focusManager = LocalFocusManager.current
     AmountField(
@@ -43,6 +44,7 @@ internal fun ColumnScope.EntryFxContent(state: EntryUiState.Ready, viewModel: En
         showCaret = state.keypadVisible && state.focused == AmountSlot.From,
         modifier = Modifier.clickable {
             focusManager.clearFocus()
+            keysFocus.requestFocus()
             viewModel.focus(AmountSlot.From)
         },
         labelContent = { AccountDropdown(state.from.label, state.fromAccountName, state.fromAccounts, viewModel::selectAccount) },
@@ -64,6 +66,7 @@ internal fun ColumnScope.EntryFxContent(state: EntryUiState.Ready, viewModel: En
         hint = state.dayHint,
         modifier = Modifier.clickable {
             focusManager.clearFocus()
+            keysFocus.requestFocus()
             viewModel.focus(AmountSlot.To)
         },
         labelContent = { AccountDropdown(to.label, state.toAccountName, state.toAccounts, viewModel::selectToAccount) },

@@ -718,6 +718,71 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `WHEN edited operation changed elsewhere and the edit shown again EXPECT the form loaded anew`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 500_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        operations.update(id, OperationInput(today, OperationDetails.Expense(card, 500_000, food, null), null, emptySet()))
+        advanceUntilIdle()
+        val expected = food.value.toString()
+
+        // Do
+        viewModel.refreshIfChanged()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).selectedCategoryKey
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edited operation deleted elsewhere and the edit shown again EXPECT the screen closed`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 500_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        operations.delete(id)
+        advanceUntilIdle()
+        val expected = Unit
+
+        // Do
+        viewModel.refreshIfChanged()
+        advanceUntilIdle()
+        val actual = viewModel.closed.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edited operation unchanged and the edit shown again EXPECT the typed amount kept`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 500_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.clearAmount()
+        listOf(7, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val expected = (viewModel.state.value as EntryUiState.Ready).from.value
+
+        // Do
+        viewModel.refreshIfChanged()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN existing operation edited and amount changed EXPECT its category kept`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)

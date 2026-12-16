@@ -51,6 +51,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.Role
@@ -147,6 +152,8 @@ internal fun EntryScreen(navigator: Navigator, target: EntryTarget, onClose: (()
     LaunchedEffect(viewModel) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
         launch { viewModel.closed.collect { close() } }
+        // The right column outlives other screens: the operation may have changed or gone while it was out of sight.
+        if (onClose != null) viewModel.refreshIfChanged()
     }
 
     NavigationBackHandler(
@@ -426,11 +433,11 @@ private fun EntryForm(
             }
         }
         if (state.isFx) {
-            EntryFxContent(state, viewModel)
+            EntryFxContent(state, viewModel, keysFocus)
         } else {
             val foreign = state.foreign
             if (foreign != null) {
-                EntryCurrencyContent(state, foreign, viewModel, onPickCurrency = { currencySheet = true })
+                EntryCurrencyContent(state, foreign, viewModel, keysFocus, onPickCurrency = { currencySheet = true })
             } else {
                 AmountField(
                     value = state.from.value,
@@ -509,7 +516,17 @@ private fun EntryForm(
                 "notes",
                 state.comment,
                 viewModel::setComment,
-                modifier = Modifier.onFocusChanged { viewModel.onCommentFocus(it.hasFocus) },
+                modifier = Modifier
+                    .onFocusChanged { viewModel.onCommentFocus(it.hasFocus) }
+                    // Esc in the comment leaves the field, as a text field does elsewhere; the next one closes the screen.
+                    .onPreviewKeyEvent { event ->
+                        if (!keysFocus.enabled || event.key != Key.Escape) return@onPreviewKeyEvent false
+                        if (event.type == KeyEventType.KeyUp) {
+                            focusManager.clearFocus()
+                            keysFocus.requestFocus()
+                        }
+                        true
+                    },
                 placeholder = "Комментарий",
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(

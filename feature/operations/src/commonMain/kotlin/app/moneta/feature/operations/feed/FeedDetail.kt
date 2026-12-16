@@ -57,3 +57,13 @@ internal sealed interface FeedDetail {
         }.getOrNull()
     }
 }
+
+/** What the column shows once [id] is deleted from the list: the edit of that operation closes. */
+internal fun FeedDetail?.afterDelete(id: OperationId): FeedDetail? = takeUnless { it is FeedDetail.Operation && it.id == id }
+
+/**
+ * What the column shows while [expected] occurrences wait: the card of one posted or skipped (gone from them) closes;
+ * a filter of the list does not matter here.
+ */
+internal fun FeedDetail?.afterOccurrences(expected: Set<OccurrenceKey>): FeedDetail? =
+    takeUnless { it is FeedDetail.Planned && it.key !in expected }

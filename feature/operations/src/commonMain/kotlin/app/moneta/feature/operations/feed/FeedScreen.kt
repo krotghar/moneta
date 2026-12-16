@@ -117,6 +117,9 @@ private const val SEARCH_DELAY_MILLIS = 250L
 private const val FAB_SPACE_KEY = "fab-space"
 private val FAB_SPACE = 88.dp
 
+/** The end of the list on a wide window, which has no «+» over the feed: room for the chip «К сегодня» only. */
+private val WIDE_TAIL = 56.dp
+
 /** Above the «+» of the shell; the snackbar of a deleted operation lies under it. */
 private val SNACKBAR_BOTTOM = 88.dp
 
@@ -200,7 +203,7 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
                     onResetAll = viewModel::resetAll,
                     onLoadMore = viewModel::loadMore,
                     onDelete = { id ->
-                        if ((detail as? FeedDetail.Operation)?.id == id) show(null)
+                        if (detail.afterDelete(id) == null) show(null)
                         viewModel.delete(id)
                     },
                     onRecurringList = { navigator.navigateTo(RecurringRoute) },
@@ -212,7 +215,8 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
                     onRule = { navigator.navigateTo(ruleRoute(it)) },
                     onEdit = { navigator.navigateTo(postRoute(it, editPlanned = true)) },
                 )
-                FeedSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) Spacing.space4 else SNACKBAR_BOTTOM))
+                // Above the chip «К сегодня» on either width (on a narrow one also above the «+» of the shell).
+                FeedSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = SNACKBAR_BOTTOM))
             }
         },
         detail = { text ->
@@ -272,16 +276,16 @@ private fun FeedDetailPane(
         )
         is FeedDetail.Planned -> {
             val content = state as? FeedUiState.Content ?: return
-            val item = content.timeline.items.filterIsInstance<FeedItem.Recurring>().firstOrNull { it.row.key == detail.key }
-            // Posted or skipped elsewhere: the card goes, as the sheet does on a phone.
-            if (item == null) {
+            val sheet = content.occurrences[detail.key]
+            // Posted or skipped elsewhere: the card goes, as the sheet does on a phone. A filter does not hide it.
+            if (sheet == null || detail.afterOccurrences(content.occurrences.keys) == null) {
                 LaunchedEffect(detail) { onShow(null) }
                 return
             }
             // The card of the sheet in the middle of the column, its corners all rounded: it stands apart, not at an edge.
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 PlannedSheetContent(
-                    ui = item.sheet,
+                    ui = sheet,
                     onPost = { onShow(FeedDetail.Post(detail.key, editPlanned = false)) },
                     onSkip = {
                         onShow(null)
@@ -664,8 +668,9 @@ private fun FeedList(
     // anchor, the lowest one cut in half. The space under the last item is sized so that the anchor can stand first, and a
     // list that was stopped at its end goes back to the anchor once the space has grown. Nothing else moves the list.
     val density = LocalDensity.current
-    var tail by remember(state.filter) { mutableStateOf(FAB_SPACE) }
-    LaunchedEffect(listState, anchorIndex) {
+    val minTail = if (wide) WIDE_TAIL else FAB_SPACE
+    var tail by remember(state.filter, minTail) { mutableStateOf(minTail) }
+    LaunchedEffect(listState, anchorIndex, minTail) {
         if (anchorIndex <= 0) return@LaunchedEffect
         var backToAnchor = false
         snapshotFlow { listState.layoutInfo }.collect { info ->
@@ -677,7 +682,7 @@ private fun FeedList(
             val anchor = info.visibleItemsInfo.firstOrNull { it.index == anchorIndex } ?: return@collect
             val end = info.visibleItemsInfo.lastOrNull()?.takeIf { it.key == FAB_SPACE_KEY } ?: return@collect
             val missing = info.viewportEndOffset - info.viewportStartOffset - (end.offset - anchor.offset)
-            val needed = maxOf(FAB_SPACE, with(density) { missing.toDp() })
+            val needed = maxOf(minTail, with(density) { missing.toDp() })
             if (abs((needed - tail).value) < 1f) return@collect
             backToAnchor = needed > tail && !listState.canScrollForward && listState.firstVisibleItemIndex < anchorIndex
             tail = needed
