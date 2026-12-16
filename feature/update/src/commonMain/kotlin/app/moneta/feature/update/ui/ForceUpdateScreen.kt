@@ -183,7 +183,7 @@ private fun UpdatePage(info: UpdateInfo, currentName: String?, today: LocalDate)
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.Top) {
         MtIcon("verified_user", size = 16.dp, tint = colors.onSurfaceVariant)
         Text(
-            "Скачаем с вашего сервера и проверим файл перед установкой.",
+            "Скачаем новую версию и проверим файл перед установкой.",
             style = MonetaTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )

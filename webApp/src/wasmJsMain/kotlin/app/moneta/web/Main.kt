@@ -1,0 +1,86 @@
+package app.moneta.web
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.window.ComposeViewport
+import app.moneta.app.App
+import app.moneta.app.startAppKoin
+import app.moneta.core.database.SqlJsDriver
+import app.moneta.core.database.WebDatabasePlatform
+import app.moneta.core.designsystem.theme.rememberFontsLoaded
+import app.moneta.core.model.common.loadTimeZones
+import app.moneta.sync.client.web.NavigatorWebTabLock
+import app.moneta.sync.client.web.WebSignInFlow
+import app.moneta.sync.client.web.WebTabState
+import app.moneta.sync.client.web.browserDeviceName
+import kotlinx.browser.document
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import org.koin.mp.KoinPlatform
+
+/** The page: sql.js, the app graph, then the app once its fonts are here; until then the page's loading screen. */
+@OptIn(ExperimentalComposeUiApi::class)
+fun main() {
+    loadTimeZones()
+    MainScope().launch {
+        try {
+            val driver = SqlJsDriver.open()
+            startAppKoin(WebDatabasePlatform(driver))
+            val koin = KoinPlatform.getKoin()
+            val flow = if (seedDemo(koin)) {
+                null
+            } else {
+                WebSignInFlow(koin.get(), koin.get(), koin.get(), NavigatorWebTabLock(), pageOrigin(), browserDeviceName(userAgent()))
+                    .also { launch { it.run() } }
+            }
+            ComposeViewport(document.body!!) { WebApp(flow) }
+            keepKeysOnCanvas()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            showStartFailure()
+            throw e
+        }
+    }
+}
+
+/** [flow] `null` — the demo: the app on synthetic data, without the family. */
+@Composable
+private fun WebApp(flow: WebSignInFlow?) {
+    if (!rememberFontsLoaded()) return
+    val state = flow?.state?.collectAsState()?.value ?: WebTabState.Ready
+    if (state == WebTabState.Ready) App() else WebGate(state, onRetry = { flow?.retry() })
+    LaunchedEffect(Unit) { hideLoadingScreen() }
+}
+
+// The API is on the same site as the page: Caddy proxies /v1/* to the sync server.
+private fun pageOrigin(): String = js("window.location.origin")
+
+private fun userAgent(): String = js("window.navigator.userAgent")
+
+private fun hideLoadingScreen(): Unit = js("{ document.getElementById('loading')?.remove(); }")
+
+private fun showStartFailure(): Unit = js("{ monetaStartFailed(); }")
+
+/**
+ * A text field gives its focus away (Enter → `clearFocus()`, Esc): Compose drops its hidden `<input>`, the browser puts
+ * the focus on `<body>`, and keys stop reaching the canvas — the keypad and Esc are dead until a click. Here the
+ * canvas takes the focus back when nothing else on the page took it.
+ */
+private fun keepKeysOnCanvas(): Unit = js(
+    """{
+    document.addEventListener('focusout', (event) => {
+        const field = event.composedPath()[0];
+        const root = event.target.shadowRoot;
+        if (!root || !(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+        setTimeout(() => {
+            const active = document.activeElement;
+            if (active !== null && active !== document.body) return;
+            root.querySelector('canvas')?.focus({ preventScroll: true });
+        }, 0);
+    }, true);
+}""",
+)

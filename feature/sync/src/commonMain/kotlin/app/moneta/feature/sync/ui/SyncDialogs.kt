@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -58,7 +57,6 @@ import app.moneta.feature.sync.formatInviteCode
 import app.moneta.feature.sync.inviteExpiryText
 import app.moneta.feature.sync.inviteShareText
 import app.moneta.feature.sync.rememberTextSharer
-import app.moneta.feature.sync.serverFieldExpanded
 import app.moneta.feature.sync.serverHost
 import app.moneta.feature.sync.normalizeInviteCode
 import kotlinx.datetime.TimeZone
@@ -68,15 +66,14 @@ private const val INVITE_CODE_LENGTH = 8
 
 @Composable
 internal fun CreateFamilyDialog(state: SyncUiState, actions: SyncActions) {
-    var expanded by rememberSaveable { mutableStateOf(serverFieldExpanded(state.savedServerUrl, state.builtInServerUrl)) }
-    var server by rememberSaveable { mutableStateOf(if (expanded) state.savedServerUrl.orEmpty() else "") }
+    var server by rememberSaveable { mutableStateOf(state.savedServerUrl.orEmpty()) }
     // Not rememberSaveable: the secret must not end up in the saved state of the Activity.
     var secret by remember { mutableStateOf("") }
     var familyName by rememberSaveable { mutableStateOf("") }
     var memberName by rememberSaveable { mutableStateOf("") }
     var deviceName by rememberSaveable { mutableStateOf(defaultDeviceName()) }
     var showErrors by rememberSaveable { mutableStateOf(false) }
-    val address = if (expanded) server else state.builtInServerUrl.orEmpty()
+    val address = server
     val valid = listOf(address, secret, familyName, memberName, deviceName).all { it.isNotBlank() }
     FormDialog(
         title = "Создать семью",
@@ -94,7 +91,7 @@ internal fun CreateFamilyDialog(state: SyncUiState, actions: SyncActions) {
         onClose = actions.onCloseForm,
     ) {
         FieldGroup {
-            if (expanded) ServerField(server, { server = it }, showErrors)
+            ServerField(server, { server = it }, showErrors)
             TextInputField(
                 icon = "key",
                 value = secret,
@@ -108,33 +105,20 @@ internal fun CreateFamilyDialog(state: SyncUiState, actions: SyncActions) {
             NameField("person", "Ваше имя", memberName, { memberName = it }, showErrors)
             NameField("devices", "Имя устройства", deviceName, { deviceName = it }, showErrors)
         }
-        ServerFooter(
-            expanded = expanded,
-            builtIn = state.builtInServerUrl,
-            onExpand = {
-                expanded = true
-                server = ""
-            },
-            onCollapse = {
-                expanded = false
-                server = ""
-            },
-        )
+        ServerHint()
     }
 }
 
 @Composable
 internal fun JoinFamilyDialog(state: SyncUiState, actions: SyncActions) {
-    val linkedServer = state.joinPrefill?.server ?: state.savedServerUrl
-    var expanded by rememberSaveable { mutableStateOf(serverFieldExpanded(linkedServer, state.builtInServerUrl)) }
-    var server by rememberSaveable { mutableStateOf(if (expanded) linkedServer.orEmpty() else "") }
+    var server by rememberSaveable { mutableStateOf((state.joinPrefill?.server ?: state.savedServerUrl).orEmpty()) }
     var code by rememberSaveable { mutableStateOf(state.joinPrefill?.code?.let(::formatInviteCode).orEmpty()) }
     var memberName by rememberSaveable { mutableStateOf("") }
     var deviceName by rememberSaveable { mutableStateOf(defaultDeviceName()) }
     var showErrors by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     val codeValid = normalizeInviteCode(code).length == INVITE_CODE_LENGTH
-    val address = if (expanded) server else state.builtInServerUrl.orEmpty()
+    val address = server
     val valid = codeValid && listOf(address, memberName, deviceName).all { it.isNotBlank() }
     FormDialog(
         title = "Вступить по коду",
@@ -152,7 +136,7 @@ internal fun JoinFamilyDialog(state: SyncUiState, actions: SyncActions) {
         onClose = actions.onCloseForm,
     ) {
         FieldGroup {
-            if (expanded) ServerField(server, { server = it }, showErrors)
+            ServerField(server, { server = it }, showErrors)
             TextInputField(
                 icon = "pin",
                 value = code,
@@ -168,32 +152,22 @@ internal fun JoinFamilyDialog(state: SyncUiState, actions: SyncActions) {
             NameField("person", "Ваше имя", memberName, { memberName = it }, showErrors)
             NameField("devices", "Имя устройства", deviceName, { deviceName = it }, showErrors)
         }
-        ServerFooter(
-            expanded = expanded,
-            builtIn = state.builtInServerUrl,
-            onExpand = {
-                expanded = true
-                server = ""
-            },
-            onCollapse = {
-                expanded = false
-                server = ""
-            },
-        )
-        val linkServer = state.joinPrefill?.server
-        if (linkServer != null && expanded) {
+        val prefill = state.joinPrefill
+        if (prefill != null && prefill.server == null && server.isBlank()) {
             Text(
-                "Ссылка ведёт на сервер ${serverHost(linkServer)}",
+                "В ссылке нет адреса сервера — спросите его у того, кто пригласил",
                 style = MonetaTheme.typography.bodySmall,
-                color = MonetaTheme.colors.error,
+                color = MonetaTheme.colors.onSurfaceVariant,
             )
+        } else {
+            ServerHint()
         }
     }
     if (confirm) {
         ConfirmDialog(
             title = "Заменить данные?",
             text = "Данные на этом устройстве будут заменены данными семьи. Если они нужны — сначала сохраните " +
-                "резервную копию в «Ещё»." + if (expanded) " Сервер: ${serverHost(address)}." else "",
+                "резервную копию в «Ещё». Сервер: ${serverHost(address)}.",
             confirm = "Заменить и вступить",
             onConfirm = {
                 confirm = false
@@ -204,32 +178,14 @@ internal fun JoinFamilyDialog(state: SyncUiState, actions: SyncActions) {
     }
 }
 
-/** Under the fields: the built-in server with «Другой сервер», or a hint for a custom one with a way back. */
+/** Under the fields: where the server address comes from. */
 @Composable
-private fun ServerFooter(expanded: Boolean, builtIn: String?, onExpand: () -> Unit, onCollapse: () -> Unit) {
-    val colors = MonetaTheme.colors
-    val typography = MonetaTheme.typography
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        if (expanded) {
-            Text(
-                "Свой сервер — адрес даст тот, кто его настроил",
-                style = typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            if (builtIn != null) MtButton("Сервер по умолчанию", onCollapse, variant = ButtonVariant.Text)
-        } else if (builtIn != null) {
-            Text(
-                "Сервер: ${serverHost(builtIn)}",
-                style = typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            MtButton("Другой сервер", onExpand, variant = ButtonVariant.Text, icon = "dns")
-        }
-    }
+private fun ServerHint() {
+    Text(
+        "Свой сервер — адрес даст тот, кто его настроил",
+        style = MonetaTheme.typography.bodySmall,
+        color = MonetaTheme.colors.onSurfaceVariant,
+    )
 }
 
 @Composable

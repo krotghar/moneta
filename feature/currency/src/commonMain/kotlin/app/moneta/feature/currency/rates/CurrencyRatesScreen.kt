@@ -37,6 +37,7 @@ import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.rate.RateSource
+import app.moneta.core.rates.di.rateSourcesReachable
 import app.moneta.feature.currency.ui.CurrencyTopBar
 import app.moneta.feature.currency.ui.formatDate
 import app.moneta.feature.currency.ui.formatRate
@@ -53,7 +54,9 @@ internal fun CurrencyRatesScreen(
     viewModel: CurrencyRatesViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    CurrencyRatesContent(state, onBack, viewModel::refresh, onOpenCurrency, onOpenCalculator)
+    // The browser gets the rates only from the sync server: there is nothing to refresh by hand.
+    val onRefresh = if (rateSourcesReachable) viewModel::refresh else null
+    CurrencyRatesContent(state, onBack, onRefresh, onOpenCurrency, onOpenCalculator)
 }
 
 /** List of tracked currencies with their rate to AMD and the refresh card on top. */
@@ -61,7 +64,7 @@ internal fun CurrencyRatesScreen(
 internal fun CurrencyRatesContent(
     state: CurrencyRatesState,
     onBack: () -> Unit,
-    onRefresh: () -> Unit,
+    onRefresh: (() -> Unit)?,
     onOpenCurrency: (CurrencyCode) -> Unit,
     onOpenCalculator: () -> Unit,
     modifier: Modifier = Modifier,
@@ -98,7 +101,7 @@ internal fun CurrencyRatesContent(
 }
 
 @Composable
-private fun RefreshCard(status: RefreshStatus, today: LocalDate, onRefresh: () -> Unit) {
+private fun RefreshCard(status: RefreshStatus, today: LocalDate, onRefresh: (() -> Unit)?) {
     val colors = MonetaTheme.colors
     val statusText = refreshStatusText(status, today)
     val inProgress = status == RefreshStatus.InProgress
@@ -123,13 +126,15 @@ private fun RefreshCard(status: RefreshStatus, today: LocalDate, onRefresh: () -
             }
         }
         if (inProgress) LinearProgressIndicator(Modifier.fillMaxWidth(), color = colors.primary)
-        MtButton(
-            text = "Обновить",
-            onClick = onRefresh,
-            variant = ButtonVariant.Tonal,
-            icon = "sync",
-            enabled = !inProgress,
-        )
+        if (onRefresh != null) {
+            MtButton(
+                text = "Обновить",
+                onClick = onRefresh,
+                variant = ButtonVariant.Tonal,
+                icon = "sync",
+                enabled = !inProgress,
+            )
+        }
     }
 }
 

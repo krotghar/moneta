@@ -6,6 +6,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(projects.core.analytics)
+            implementation(libs.androidx.navigationevent.compose)
         }
         getByName("desktopTest").dependencies {
             implementation(libs.kotlinx.coroutines.test)

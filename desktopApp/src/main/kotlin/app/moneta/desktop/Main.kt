@@ -33,7 +33,8 @@ fun main(args: Array<String>) {
     startAppKoin(DesktopDatabasePlatform(database))
     // Not the default exit: the graph closes (database, HTTP client) after the window, then the process ends.
     application(exitProcessOnExit = false) {
-        val windowState = if (phone) rememberWindowState(size = DpSize(390.dp, 844.dp)) else rememberWindowState()
+        // Without `--phone` the window opens wide enough for the side rail and two columns (the default 800 is narrow).
+        val windowState = rememberWindowState(size = if (phone) DpSize(390.dp, 844.dp) else DpSize(1280.dp, 800.dp))
         val icon = remember { BitmapPainter(loadIcon()) }
         Window(onCloseRequest = ::exitApplication, title = "moneta.", icon = icon, state = windowState) {
             App(darkTheme = darkTheme)

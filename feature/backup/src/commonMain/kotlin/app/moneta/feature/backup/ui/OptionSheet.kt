@@ -12,21 +12,20 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import app.moneta.core.designsystem.component.DialogSystemBars
+import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.theme.MonetaTheme
-import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 
-/** Bottom sheet with a scrollable single choice: a radio row per option. */
+/** Sheet (a dialog on a wide window) with a scrollable single choice: a radio row per option. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T> OptionSheet(
@@ -39,13 +38,8 @@ internal fun <T> OptionSheet(
 ) {
     val colors = MonetaTheme.colors
     val typography = MonetaTheme.typography
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = MtShapes.sheet,
-        containerColor = colors.surfaceContainerLow,
-        scrimColor = colors.scrim,
-    ) {
-        DialogSystemBars()
+    // The bottom sheet opens half way, as before the wide layout: a long list (currencies) is dragged up.
+    MtAdaptiveSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
         Column(Modifier.navigationBarsPadding().padding(bottom = Spacing.space4)) {
             Column(
                 Modifier.padding(horizontal = Spacing.space4),

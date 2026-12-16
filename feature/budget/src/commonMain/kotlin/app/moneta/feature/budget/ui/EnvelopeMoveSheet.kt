@@ -42,6 +42,8 @@ import app.moneta.core.designsystem.component.BreakdownSheet
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.Keypad
 import app.moneta.core.designsystem.component.KeypadKey
+import app.moneta.core.designsystem.component.keypadHardwareKeys
+import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.currencySymbol
@@ -75,8 +77,11 @@ private val LANDSCAPE_KEYPAD_WIDTH = 320.dp
 internal fun EnvelopeMoveSheet(
     state: BudgetUiState.Ready,
     move: EnvelopeMove,
-    onMove: (EnvelopeMove) -> Unit,
+    /** Changes the move from its latest value: keys typed faster than a frame each see the previous one. */
+    onMove: ((EnvelopeMove) -> EnvelopeMove) -> Unit,
     onSave: (from: MoveEnd, to: MoveEnd, amount: Money) -> Unit,
+    /** The move as it is now: ✓ reads it, as the keys before ✓ may not have reached this composition. */
+    latest: () -> EnvelopeMove?,
 ) {
     val ends = EnvelopeMover.ends(state)
     val picking = move.picking
@@ -86,14 +91,14 @@ internal fun EnvelopeMoveSheet(
             title = if (picking == MoveSide.From) "Откуда" else "Куда",
             choices = EnvelopeMover.choices(ends, other),
             canGoBack = move.from != null || move.to != null,
-            onBack = { onMove(move.copy(picking = null)) },
+            onBack = { onMove { it.copy(picking = null) } },
             onPick = { end ->
-                onMove(if (picking == MoveSide.From) move.copy(from = end, picking = null) else move.copy(to = end, picking = null))
+                onMove { if (picking == MoveSide.From) it.copy(from = end, picking = null) else it.copy(to = end, picking = null) }
             },
         )
         return
     }
-    MoveForm(state, ends, move, onMove, onSave)
+    MoveForm(state, ends, move, onMove, onSave, latest)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -102,8 +107,9 @@ private fun MoveForm(
     state: BudgetUiState.Ready,
     ends: List<MoveEndUi>,
     move: EnvelopeMove,
-    onMove: (EnvelopeMove) -> Unit,
+    onMove: ((EnvelopeMove) -> EnvelopeMove) -> Unit,
     onSave: (MoveEnd, MoveEnd, Money) -> Unit,
+    latest: () -> EnvelopeMove?,
 ) {
     val currency = state.mainCurrency
     val digits = CurrencyMinorUnits.of(currency)
@@ -122,12 +128,12 @@ private fun MoveForm(
         Column(Modifier.padding(horizontal = Spacing.space4), verticalArrangement = Arrangement.spacedBy(Spacing.space3)) {
             Box {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-                    EndRow("Откуда", from, amount?.let { a -> from?.let { it.available - a } }) { onMove(move.copy(picking = MoveSide.From)) }
-                    EndRow("Куда", to, amount?.let { a -> to?.let { EnvelopeMover.receiverAfter(it, a) } }) { onMove(move.copy(picking = MoveSide.To)) }
+                    EndRow("Откуда", from, amount?.let { a -> from?.let { it.available - a } }) { onMove { it.copy(picking = MoveSide.From) } }
+                    EndRow("Куда", to, amount?.let { a -> to?.let { EnvelopeMover.receiverAfter(it, a) } }) { onMove { it.copy(picking = MoveSide.To) } }
                 }
                 SwapButton(
                     enabled = !(move.from == null && move.to == null),
-                    onClick = { onMove(move.copy(from = move.to, to = move.from)) },
+                    onClick = { onMove { it.copy(from = it.to, to = it.from) } },
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
@@ -146,7 +152,7 @@ private fun MoveForm(
                         MtFilterChip(
                             chip.label,
                             selected = false,
-                            onClick = { onMove(move.copy(text = AllocateEditor.seed(chip.value, digits), fresh = true)) },
+                            onClick = { onMove { it.copy(text = AllocateEditor.seed(chip.value, digits), fresh = true) } },
                             compact = true,
                             leadingIcon = if (chip.kind == MoveChipKind.CoverOverspending) "add" else "output",
                         )
@@ -168,18 +174,26 @@ private fun MoveForm(
             )
         }
     }
+    val onKey = { key: KeypadKey -> onMove { it.copy(text = AllocateEditor.press(it.text, key, it.fresh, digits), fresh = false) } }
+    val onDone: () -> Unit = done@{
+        // Gone: the move was saved and closed, a second ✓ of the same frame must not write it again.
+        val current = latest() ?: return@done
+        val source = EnvelopeMover.find(ends, current.from)
+        val target = EnvelopeMover.find(ends, current.to)
+        val sum = EnvelopeMover.amountOf(current.text, currency)
+        when {
+            source == null -> onMove { it.copy(picking = MoveSide.From) }
+            target == null -> onMove { it.copy(picking = MoveSide.To) }
+            sum == null -> onMove { it.copy(attempted = true) }
+            EnvelopeMover.canSave(source.end, target.end, sum) -> onSave(source.end, target.end, sum)
+        }
+    }
+    val onClear = { onMove { it.copy(text = "", fresh = false) } }
     val keypad = @Composable { modifier: Modifier ->
         Keypad(
-            onKey = { key: KeypadKey -> onMove(move.copy(text = AllocateEditor.press(move.text, key, move.fresh, digits), fresh = false)) },
-            onDone = {
-                when {
-                    from == null -> onMove(move.copy(picking = MoveSide.From))
-                    to == null -> onMove(move.copy(picking = MoveSide.To))
-                    amount == null -> onMove(move.copy(attempted = true))
-                    EnvelopeMover.canSave(from.end, to.end, amount) -> onSave(from.end, to.end, amount)
-                }
-            },
-            onClear = { onMove(move.copy(text = "", fresh = false)) },
+            onKey = onKey,
+            onDone = onDone,
+            onClear = onClear,
             doneContentDescription = "Перевести",
             modifier = modifier,
         )
@@ -187,7 +201,8 @@ private fun MoveForm(
 
     val window = LocalWindowInfo.current.containerSize
     val windowHeight = with(LocalDensity.current) { window.height.toDp() }
-    BreakdownSheet {
+    val keys = rememberKeypadFocus()
+    BreakdownSheet(Modifier.keypadHardwareKeys(keys, onKey, onDone, onClear)) {
         if (window.width > window.height && windowHeight < LANDSCAPE_MAX_HEIGHT) {
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { details() }

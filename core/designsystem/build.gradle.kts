@@ -13,6 +13,7 @@ kotlin {
         commonMain.dependencies {
             api(projects.core.model)
             implementation(libs.compose.components.resources)
+            implementation(libs.androidx.lifecycle.viewmodel.compose)
         }
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)

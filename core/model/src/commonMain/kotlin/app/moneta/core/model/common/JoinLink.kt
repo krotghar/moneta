@@ -8,8 +8,8 @@ private const val JOIN_PREFIX = "moneta://join"
 private const val INVITE_CODE_LENGTH = 8
 
 /**
- * An invitation link: `https://<site>/join?c=<code>` (App Links, opens the app with the built-in server) or the older
- * `moneta://join?server=<url>&code=<code>`; [server] is absent when the link relies on the built-in one.
+ * An invitation link: `https://<site>/join?c=<code>` (App Links; the server is `https://sync.<site>`) or
+ * `moneta://join?server=<url>&code=<code>`; [server] is `null` for a link without an address (older clients).
  */
 data class JoinLink(val server: String?, val code: String)
 
@@ -19,6 +19,14 @@ fun siteAddress(serverUrl: String): String? {
     if (!text.startsWith("https://", ignoreCase = true)) return null
     val host = text.substring("https://".length).substringBefore('/').substringBefore(':').lowercase()
     return if (host.startsWith("sync.") && host.length > "sync.".length) "https://" + host.removePrefix("sync.") else null
+}
+
+/** The sync server next to a public site: `https://<domain>` → `https://sync.<domain>`; otherwise `null`. */
+fun syncAddressOfSite(site: String): String? {
+    val text = site.trim()
+    if (!text.startsWith("https://", ignoreCase = true)) return null
+    val host = text.substring("https://".length).substringBefore('/').substringBefore(':').lowercase()
+    return if (host.isNotEmpty()) "https://sync.$host" else null
 }
 
 /** `https://<site>/join?c=<code>` — a link messengers recognise; the app opens it via App Links. */
@@ -41,8 +49,12 @@ fun parseJoinLink(raw: String): JoinLink? {
         if (index <= 0) null else part.substring(0, index) to percentDecode(part.substring(index + 1))
     }.toMap()
     val code = (params["code"] ?: params["c"])?.filter { it.isLetterOrDigit() }?.uppercase()?.takeIf { it.length == INVITE_CODE_LENGTH } ?: return null
-    // An https link always means the built-in server: App Links only route the app's own site to it.
-    val server = if (text.startsWith(JOIN_PREFIX, ignoreCase = true)) params["server"]?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() } else null
+    // An https link never carries its own server (the `server` parameter is ignored): its host gives `https://sync.<host>`.
+    val server = if (text.startsWith(JOIN_PREFIX, ignoreCase = true)) {
+        params["server"]?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+    } else {
+        syncAddressOfSite("https://" + text.substring("https://".length).substringBefore('/'))
+    }
     if (server != null && !server.startsWith("https://", ignoreCase = true) && !server.startsWith("http://", ignoreCase = true)) return null
     return JoinLink(server, code)
 }

@@ -47,6 +47,9 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.PayeesRoute
 import app.moneta.core.navigation.RecurringRoute
 import app.moneta.core.navigation.SyncRoute
+import app.moneta.feature.backup.di.backupFilesOnPlatform
+import app.moneta.feature.backup.di.signInApprovalOnPlatform
+import app.moneta.feature.backup.di.zenmoneyImportOnPlatform
 import app.moneta.feature.backup.settings.ColorSource
 import app.moneta.feature.backup.settings.MoreLines
 import app.moneta.feature.backup.settings.SettingsUiState
@@ -79,6 +82,7 @@ internal fun SettingsScreen(navigator: Navigator) {
     val reportAvailable by settingsViewModel.reportAvailable.collectAsState()
     val reportBusy by settingsViewModel.reportBusy.collectAsState()
     val signInIdentity by settingsViewModel.signInIdentity.collectAsState()
+    val webSignInMember by settingsViewModel.webSignInMember.collectAsState()
     val recurringLine by settingsViewModel.recurringLine.collectAsState()
     val payeesLine by settingsViewModel.payeesLine.collectAsState()
     val lastExport by settingsViewModel.lastExport.collectAsState()
@@ -102,6 +106,16 @@ internal fun SettingsScreen(navigator: Navigator) {
             onDismiss = { signInVisible = false },
         )
     }
+    var webSignInVisible by rememberSaveable { mutableStateOf(false) }
+    val webMember = webSignInMember
+    if (webSignInVisible && webMember != null) {
+        WebSignInDialog(
+            member = webMember,
+            inspect = settingsViewModel::inspectWebSignIn,
+            approve = settingsViewModel::approveWebSignIn,
+            onDismiss = { webSignInVisible = false },
+        )
+    }
     val timeZone = remember { TimeZone.currentSystemDefault() }
     val today = remember { Clock.System.now().toLocalDateTime(timeZone).date }
     SettingsContent(
@@ -111,12 +125,12 @@ internal fun SettingsScreen(navigator: Navigator) {
         onUpdateRowClick = settingsViewModel::onUpdateRowClick,
         onReportProblem = if (reportAvailable) settingsViewModel::onReportProblem else null,
         reportBusy = reportBusy,
-        onSignInToSite = if (reportAvailable && signInIdentity != null) ({ signInVisible = true }) else null,
+        onSignInToSite = if (signInApprovalOnPlatform && reportAvailable && signInIdentity != null) ({ signInVisible = true }) else null,
         snackbar = snackbar,
         timeZone = timeZone,
         today = today,
         onOpenCategories = { navigator.navigateTo(CategoriesRoute) },
-        onOpenImport = { navigator.navigateTo(ImportRoute) },
+        onOpenImport = if (zenmoneyImportOnPlatform) ({ navigator.navigateTo(ImportRoute) }) else null,
         onOpenCurrencies = { navigator.navigateTo(CurrenciesRoute) },
         onOpenSync = { navigator.navigateTo(SyncRoute) },
         onSelectMainCurrency = settingsViewModel::setMainCurrency,
@@ -131,9 +145,10 @@ internal fun SettingsScreen(navigator: Navigator) {
         onOpenRecurring = { navigator.navigateTo(RecurringRoute) },
         onOpenPayees = { navigator.navigateTo(PayeesRoute) },
         onOpenCalculator = { navigator.navigateTo(CurrencyCalculatorRoute) },
-        onOpenBackup = { navigator.navigateTo(BackupRoute) },
+        onOpenBackup = if (backupFilesOnPlatform) ({ navigator.navigateTo(BackupRoute) }) else null,
         reminderEnabled = reminderEnabled,
         onReminderChange = settingsViewModel::setReminderEnabled,
+        onSignInToWeb = if (signInApprovalOnPlatform && webSignInMember != null) ({ webSignInVisible = true }) else null,
     )
 }
 
@@ -151,7 +166,7 @@ internal fun SettingsContent(
     timeZone: TimeZone,
     today: LocalDate,
     onOpenCategories: () -> Unit,
-    onOpenImport: () -> Unit,
+    onOpenImport: (() -> Unit)?,
     onOpenCurrencies: () -> Unit,
     onOpenSync: () -> Unit,
     onSelectMainCurrency: (CurrencyCode) -> Unit,
@@ -162,9 +177,10 @@ internal fun SettingsContent(
     onOpenRecurring: () -> Unit,
     onOpenPayees: () -> Unit,
     onOpenCalculator: () -> Unit,
-    onOpenBackup: () -> Unit,
+    onOpenBackup: (() -> Unit)?,
     reminderEnabled: Boolean? = null,
     onReminderChange: (Boolean) -> Unit = {},
+    onSignInToWeb: (() -> Unit)? = null,
 ) {
     val colors = MonetaTheme.colors
     val loaded = settings as? SettingsUiState.Loaded
@@ -235,6 +251,14 @@ internal fun SettingsContent(
                 subtitleColor = syncLine?.tone?.color(),
                 onClick = onOpenSync,
             )
+            if (onSignInToWeb != null) {
+                SettingsRow(
+                    icon = "computer",
+                    title = "Войти в веб-версию",
+                    subtitle = "moneta на компьютере — по коду из браузера",
+                    onClick = onSignInToWeb,
+                )
+            }
             if (reminderEnabled != null) {
                 val blocked = rememberNotificationsBlocked()
                 SectionCaption("Уведомления")
@@ -266,18 +290,22 @@ internal fun SettingsContent(
                 )
             }
             SectionCaption("Данные")
-            SettingsRow(
-                icon = "backup",
-                title = "Резервная копия",
-                subtitle = lines.backup,
-                onClick = onOpenBackup,
-            )
-            SettingsRow(
-                icon = "move_to_inbox",
-                title = "Импорт из Дзен-мани",
-                subtitle = loaded?.let { importSubtitle(it.lastImportAt, timeZone, today) },
-                onClick = onOpenImport,
-            )
+            if (onOpenBackup != null) {
+                SettingsRow(
+                    icon = "backup",
+                    title = "Резервная копия",
+                    subtitle = lines.backup,
+                    onClick = onOpenBackup,
+                )
+            }
+            if (onOpenImport != null) {
+                SettingsRow(
+                    icon = "move_to_inbox",
+                    title = "Импорт из Дзен-мани",
+                    subtitle = loaded?.let { importSubtitle(it.lastImportAt, timeZone, today) },
+                    onClick = onOpenImport,
+                )
+            }
             SettingsRow(
                 icon = "currency_exchange",
                 title = "Основная валюта",

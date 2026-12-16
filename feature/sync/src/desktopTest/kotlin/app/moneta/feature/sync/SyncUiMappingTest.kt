@@ -9,6 +9,7 @@ import app.moneta.sync.client.engine.SyncProblem
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.protocol.api.ApiErrors
 import app.moneta.sync.protocol.api.DeviceDto
+import app.moneta.sync.protocol.api.DeviceKinds
 import app.moneta.sync.protocol.api.FamilyResponse
 import app.moneta.sync.protocol.api.MemberDto
 import app.moneta.sync.protocol.api.Role
@@ -50,7 +51,59 @@ private fun connected(role: Role?, deviceId: String = "d1", problem: SyncProblem
         rejected = rejected,
     )
 
+private val familyWithWebTab = family.copy(
+    devices = family.devices + listOf(
+        DeviceDto("d4", "m2", "Chrome · macOS", createdAt = 22, kind = DeviceKinds.WEB),
+        DeviceDto("d5", "m1", "Safari · macOS", createdAt = 23, kind = DeviceKinds.WEB),
+    ),
+)
+
 class SyncUiMappingTest {
+
+    @Test
+    fun `WHEN a member with a web tab looks at the family EXPECT only its own other devices revocable`() {
+        // Prepare
+        val status = connected(Role.MEMBER, deviceId = "d2")
+
+        // Do
+        val screen = screenState(status, familyWithWebTab) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.map { m -> m.name to m.devices.map { it.id to it.canRevoke } }
+        val expected = listOf(
+            "Никита" to listOf("d1" to false, "d5" to false, "d3" to false),
+            "Аня" to listOf("d2" to false, "d4" to true),
+        )
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a web tab is revoked EXPECT it is hidden and a revoked phone stays`() {
+        // Prepare
+        val status = connected(Role.OWNER)
+        val revokedTab = DeviceDto("d6", "m1", "Edge · Windows", createdAt = 24, revokedAt = 50, kind = DeviceKinds.WEB)
+
+        // Do
+        val screen = screenState(status, familyWithWebTab.copy(devices = familyWithWebTab.devices + revokedTab)) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.first { it.name == "Никита" }.devices.map { it.id }
+        val expected = listOf("d1", "d5", "d3")
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a web tab has not synced yet EXPECT the subtitle says it is the web version`() {
+        // Prepare
+        val device = DeviceUi("d4", "Chrome · macOS", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, isWeb = true)
+
+        // Do
+        val actual = deviceSubtitle(device, now, zone)
+
+        // Check
+        val expected = "веб-версия · ещё не подключалось"
+        assertEquals(expected, actual)
+    }
 
     @Test
     fun `WHEN owner looks at the family EXPECT owners first and only other active devices revocable`() {
@@ -80,6 +133,67 @@ class SyncUiMappingTest {
         // Check
         val actual = screen.members.flatMap { it.devices }.any { it.canRevoke }
         assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN an owner web tab looks at the family EXPECT nothing revocable`() {
+        // Prepare
+        val currentDeviceId = "d5"
+
+        // Do
+        val actual = members(familyWithWebTab, currentDeviceId, viewerIsOwner = true, tab = true)
+
+        // Check
+        val revocable = actual.flatMap { it.devices }.filter { it.canRevoke }.map { it.id }
+        assertEquals(emptyList(), revocable)
+    }
+
+    @Test
+    fun `WHEN a web tab leaves with unsent changes EXPECT the warning about losing them`() {
+        // Prepare
+        val pending = 3L
+
+        // Do
+        val actual = leaveDialogTexts(tab = true, pending = pending)
+
+        // Check
+        val expected = LeaveDialogTexts(
+            title = "Выйти из веб-версии?",
+            text = "Чтобы вернуться, понадобится новый код с телефона. Неотправленные изменения пропадут.",
+            confirm = "Выйти",
+        )
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a web tab leaves with everything sent EXPECT no warning about unsent changes`() {
+        // Prepare
+        val pending = 0L
+
+        // Do
+        val actual = leaveDialogTexts(tab = true, pending = pending)
+
+        // Check
+        val expected = "Чтобы вернуться, понадобится новый код с телефона."
+        assertEquals(expected, actual.text)
+    }
+
+    @Test
+    fun `WHEN an app leaves the family EXPECT the family leave dialog`() {
+        // Prepare
+        val pending = 3L
+
+        // Do
+        val actual = leaveDialogTexts(tab = false, pending = pending)
+
+        // Check
+        val expected = LeaveDialogTexts(
+            title = "Выйти из семьи?",
+            text = "Синхронизация остановится. Данные останутся на этом устройстве, но изменения больше не будут " +
+                "отправляться. Вернуться можно только по новому коду — с заменой данных.",
+            confirm = "Выйти",
+        )
+        assertEquals(expected, actual)
     }
 
     @Test
@@ -195,42 +309,6 @@ class SyncUiMappingTest {
 
         // Check
         assertEquals("ABCD-2345" to "ABCD2345", actual)
-    }
-
-    @Test
-    fun `WHEN built-in server is saved EXPECT server field collapsed`() {
-        // Prepare / Do
-        val actual = serverFieldExpanded("https://sync.example.invalid/", " https://sync.example.invalid ")
-
-        // Check
-        assertEquals(false, actual)
-    }
-
-    @Test
-    fun `WHEN no server saved but built-in exists EXPECT server field collapsed`() {
-        // Prepare / Do
-        val actual = serverFieldExpanded(null, "https://sync.example.invalid")
-
-        // Check
-        assertEquals(false, actual)
-    }
-
-    @Test
-    fun `WHEN saved server differs from built-in EXPECT server field expanded`() {
-        // Prepare / Do
-        val actual = serverFieldExpanded("https://other.example.invalid", "https://sync.example.invalid")
-
-        // Check
-        assertEquals(true, actual)
-    }
-
-    @Test
-    fun `WHEN there is no built-in server EXPECT server field expanded`() {
-        // Prepare / Do
-        val actual = serverFieldExpanded(null, null)
-
-        // Check
-        assertEquals(true, actual)
     }
 
     @Test
@@ -371,30 +449,63 @@ class SyncUiMappingTest {
     }
 
     @Test
-    fun `WHEN invite link built for built-in server EXPECT code only`() {
-        // Prepare / Do
-        val actual = inviteLink(null, "K7QM2XPA")
+    fun `WHEN the family is on our sync subdomain EXPECT an https link to the site`() {
+        // Prepare
+        val expected = "https://example.invalid/join?c=K7QM2XPA"
+
+        // Do
+        val actual = inviteLink("https://sync.example.invalid", "K7QM2XPA", "https://sync.example.invalid")
 
         // Check
-        assertEquals("moneta://join?code=K7QM2XPA", actual)
+        assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN invite link built for a built-in sync subdomain EXPECT an https link to the site`() {
-        // Prepare / Do
-        val actual = inviteLink(null, "K7QM2XPA", "https://sync.example.invalid")
+    fun `WHEN the family is on another server EXPECT a moneta link with the server`() {
+        // Prepare
+        val expected = "moneta://join?server=https://sync.other.invalid&code=K7QM2XPA"
+
+        // Do
+        val actual = inviteLink("https://sync.other.invalid", "K7QM2XPA", "https://sync.example.invalid")
 
         // Check
-        assertEquals("https://example.invalid/join?c=K7QM2XPA", actual)
+        assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN invite link built for custom server EXPECT server and code`() {
-        // Prepare / Do
-        val actual = inviteLink("https://own.example.invalid", "K7QM2XPA")
+    fun `WHEN our server is not set EXPECT a moneta link with the server`() {
+        // Prepare
+        val expected = "moneta://join?server=http://10.0.2.2:8080&code=K7QM2XPA"
+
+        // Do
+        val actual = inviteLink("http://10.0.2.2:8080", "K7QM2XPA", null)
 
         // Check
-        assertEquals("moneta://join?server=https://own.example.invalid&code=K7QM2XPA", actual)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family is on a plain http address EXPECT a moneta link with the server`() {
+        // Prepare
+        val expected = "moneta://join?server=http://sync.example.invalid&code=K7QM2XPA"
+
+        // Do
+        val actual = inviteLink("http://sync.example.invalid", "K7QM2XPA", "https://sync.example.invalid")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an invite is made for a family on our server EXPECT an https link in the invite`() {
+        // Prepare
+        val expected = InviteUi("K7QM2XPA", 1_000L, "https://example.invalid/join?c=K7QM2XPA")
+
+        // Do
+        val actual = inviteUi("K7QM2XPA", 1_000L, "https://sync.example.invalid", "https://sync.example.invalid")
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test

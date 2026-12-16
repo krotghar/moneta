@@ -5,6 +5,9 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.operations.feed.FeedRoute
 import app.moneta.feature.operations.feed.FeedStart
+import app.moneta.feature.operations.feed.FeedDetail
+import app.moneta.core.model.recurring.RecurringPlanner
+import org.koin.core.KoinApplication
 import app.moneta.core.model.common.SyncButtonState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -43,6 +46,29 @@ internal fun feedPreviews(): List<PreviewScreen> = listOf(
         FeedRoute(PreviewNavigator)
     },
 )
+
+private const val WIDE_WIDTH = 1200
+private const val WIDE_HEIGHT = 800
+
+/** The wide window of W3.1: the feed at the left, at the right nothing, an edit, a new operation, an occurrence, a debt. */
+internal fun wideFeedPreviews(): List<PreviewScreen> = listOf(
+    widePreview("feed-wide") { null },
+    widePreview("feed-wide-edit") { app ->
+        val operations = runBlocking { app.koin.get<OperationRepository>().observeOperations().first() }
+        FeedDetail.Operation(operations.first { it.details is OperationDetails.Expense }.id)
+    },
+    widePreview("feed-wide-new") { FeedDetail.New },
+    widePreview("feed-wide-planned") { app ->
+        val view = runBlocking { app.koin.get<RecurringPlanner>().observeFeed().first() }
+        FeedDetail.Planned(view.expected.first { (it.rule.details as? OperationDetails.Expense)?.amountMinor == RENT_MINOR }.key)
+    },
+    widePreview("feed-wide-search", query = "север") { null },
+)
+
+private fun widePreview(name: String, query: String? = null, detail: (KoinApplication) -> FeedDetail?) =
+    PreviewScreen(name, height = WIDE_HEIGHT, width = WIDE_WIDTH) { app ->
+        FeedRoute(PreviewNavigator, FeedStart(query = query, detail = detail(app)))
+    }
 
 private fun syncPreview(name: String, button: SyncButtonState, fails: Boolean = false) = PreviewScreen(name) { app ->
     app.koin.get<PreviewSyncControl>().apply {

@@ -1,5 +1,6 @@
 package app.moneta.core.analytics.report
 
+import app.moneta.core.analytics.merge
 import app.moneta.core.analytics.AnalyticsBook
 import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.analytics.FlowType

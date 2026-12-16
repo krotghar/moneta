@@ -6,36 +6,36 @@ import kotlin.test.assertEquals
 class ServerAddressTest {
 
     @Test
-    fun `WHEN saved and built-in addresses exist EXPECT saved`() {
+    fun `WHEN saved and fallback addresses exist EXPECT saved`() {
         // Prepare
         val expected = "https://saved.example.invalid"
 
         // Do
-        val actual = resolveServerAddress("https://saved.example.invalid", "https://built-in.example.invalid")
+        val actual = resolveServerAddress("https://saved.example.invalid", "https://fallback.example.invalid")
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN no saved address EXPECT built-in`() {
+    fun `WHEN no saved address EXPECT fallback`() {
         // Prepare
-        val expected = "https://built-in.example.invalid"
+        val expected = "https://fallback.example.invalid"
 
         // Do
-        val actual = resolveServerAddress(null, "https://built-in.example.invalid")
+        val actual = resolveServerAddress(null, "https://fallback.example.invalid")
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN saved address is blank EXPECT built-in`() {
+    fun `WHEN saved address is blank EXPECT fallback`() {
         // Prepare
-        val expected = "https://built-in.example.invalid"
+        val expected = "https://fallback.example.invalid"
 
         // Do
-        val actual = resolveServerAddress("   ", "https://built-in.example.invalid")
+        val actual = resolveServerAddress("   ", "https://fallback.example.invalid")
 
         // Check
         assertEquals(expected, actual)

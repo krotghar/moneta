@@ -2,7 +2,7 @@ package app.moneta.feature.sync
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.moneta.core.model.common.DefaultServerAddress
+import app.moneta.core.model.common.UpdateServerAddress
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.sync.client.engine.SyncEngine
@@ -41,7 +41,7 @@ internal suspend fun applyJoinLink(
 
 internal class SyncViewModel(
     private val engine: SyncEngine,
-    private val defaultAddress: DefaultServerAddress,
+    private val updateServer: UpdateServerAddress,
     private val joinLinks: JoinLinkInbox? = null,
 ) : ViewModel() {
 
@@ -66,8 +66,7 @@ internal class SyncViewModel(
 
     private suspend fun loadServers() {
         val saved = runCatching { engine.serverUrl() }.getOrNull()
-        val builtIn = defaultAddress.get()
-        local.update { it.copy(savedServerUrl = saved, builtInServerUrl = builtIn) }
+        local.update { it.copy(savedServerUrl = saved) }
     }
 
     /** Called when the screen opens: loads the server addresses and refreshes members of a connected family. */
@@ -105,10 +104,9 @@ internal class SyncViewModel(
     fun sync() = run(SyncAction.Sync) { engine.sync() }
 
     fun createInvite() = run(SyncAction.Invite) {
+        val server = engine.serverUrl()
         val invite = engine.createInvite()
-        // The built-in server is known to the app that opens the link: the address is added only for a custom one.
-        val server = engine.serverUrl()?.takeIf { serverFieldExpanded(it, defaultAddress.get()) }
-        local.update { it.copy(invite = InviteUi(invite.code, invite.expiresAt, inviteLink(server, invite.code, defaultAddress.get()))) }
+        local.update { it.copy(invite = inviteUi(invite.code, invite.expiresAt, server, updateServer.get())) }
     }
 
     fun revoke(deviceId: String) = run(SyncAction.Revoke) { engine.revokeDevice(deviceId) }

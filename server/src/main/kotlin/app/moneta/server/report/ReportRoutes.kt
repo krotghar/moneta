@@ -4,6 +4,7 @@ import app.moneta.server.ApiException
 import app.moneta.server.BODY_LIMIT_BYTES
 import app.moneta.server.ServerDeps
 import app.moneta.server.auth.AUTH_RATE_LIMIT
+import app.moneta.server.auth.CodeLogins
 import app.moneta.server.auth.DeviceAuth
 import app.moneta.server.auth.checkBootstrapSecret
 import app.moneta.server.db.query
@@ -193,12 +194,12 @@ fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess,
 
     rateLimit(AUTH_RATE_LIMIT) {
         post(ReportPaths.LOGIN) {
-            val start = access.logins.start() ?: tooBusy()
+            val start = access.logins.start(Unit) ?: tooBusy()
             call.respond(HttpStatusCode.Created, LoginStartResponse(start.id, start.code, start.expiresAt))
         }
 
         post(SyncPaths.REPORT_LOGIN_APPROVE) {
-            val principal = auth.authenticate(call)
+            val principal = auth.authenticateApp(call)
             val request = call.receive<ReportLoginApproveRequest>()
             if (!access.logins.approve(request.code, principal.deviceId)) {
                 throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
@@ -210,11 +211,11 @@ fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess,
     get(ReportPaths.LOGIN_STATUS) {
         val id = call.parameters["id"].orEmpty()
         val response = when (val poll = access.logins.poll(id)) {
-            ReportLogins.Poll.Pending -> LoginStatusResponse(LoginStatusResponse.PENDING)
-            ReportLogins.Poll.Unknown -> throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
-            is ReportLogins.Poll.Approved -> {
-                val reporter = access.deviceReporter(poll.deviceId) ?: throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
-                LoginStatusResponse(LoginStatusResponse.APPROVED, access.sessions.issue(poll.deviceId), reporter)
+            CodeLogins.Poll.Waiting -> LoginStatusResponse(LoginStatusResponse.PENDING)
+            CodeLogins.Poll.Unknown -> throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
+            is CodeLogins.Poll.Approved -> {
+                val reporter = access.deviceReporter(poll.approverDeviceId) ?: throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
+                LoginStatusResponse(LoginStatusResponse.APPROVED, access.sessions.issue(poll.approverDeviceId), reporter)
             }
         }
         call.respond(response)

@@ -12,6 +12,8 @@ import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.ReminderStore
 import app.moneta.core.model.common.SignInResult
+import app.moneta.core.model.common.WebSignIn
+import app.moneta.core.model.common.WebSignInCheck
 import app.moneta.core.model.common.SyncSummary
 import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.core.model.money.CurrencyCode
@@ -66,6 +68,7 @@ class SettingsViewModel(
     planner: RecurringPlanner? = null,
     payees: PayeeRepository? = null,
     private val backups: BackupOperations? = null,
+    private val webSignIn: WebSignIn = WebSignIn.None,
 ) : ViewModel() {
 
     private val lastExportState = MutableStateFlow<LastExport>(LastExport.Loading)
@@ -192,6 +195,14 @@ class SettingsViewModel(
         flow { emit(problemReports.identity()) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     suspend fun approveSignIn(code: String): SignInResult = problemReports.approveSignIn(code)
+
+    /** The member whose data a browser gets by «Войти в веб-версию»; `null` — the row is hidden (not in a family). */
+    val webSignInMember: StateFlow<String?> =
+        flow { emit(webSignIn.memberName()) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    suspend fun inspectWebSignIn(code: String): WebSignInCheck = webSignIn.inspect(code)
+
+    suspend fun approveWebSignIn(code: String): SignInResult = webSignIn.approve(code)
 
     /** Saves the main currency; ignored once it is set. */
     fun setMainCurrency(currency: CurrencyCode) {

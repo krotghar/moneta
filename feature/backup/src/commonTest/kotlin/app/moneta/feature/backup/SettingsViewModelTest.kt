@@ -18,6 +18,7 @@ import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.SignInResult
+import app.moneta.core.model.common.WebSignIn
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
@@ -522,6 +523,43 @@ class SettingsViewModelTest {
         // Check
         val expected = listOf(formUrl)
         assertEquals(expected, opened)
+    }
+
+    @Test
+    fun `WHEN the device is in a family EXPECT the web sign-in row shows its member`() = runTest {
+        // Prepare
+        val webSignIn = object : WebSignIn by WebSignIn.None {
+            override suspend fun memberName(): String = "Мама"
+        }
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+            webSignIn = webSignIn,
+        )
+        backgroundScope.launch { viewModel.webSignInMember.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.webSignInMember.value
+
+        // Check
+        val expected = "Мама"
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the device is not in a family EXPECT no web sign-in row`() = runTest {
+        // Prepare
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        backgroundScope.launch { viewModel.webSignInMember.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.webSignInMember.value
+
+        // Check
+        assertEquals(null, actual)
     }
 
     @Test

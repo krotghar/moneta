@@ -1,3 +1,29 @@
+# Веб-версия /app (Compose под wasm) из <аргумент>/app — общая для основного домена и сайта лендинга. Страница задаёт
+# <base href="/app/">: без слеша относительные пути ушли бы в корень сайта. В API она ходит относительными запросами
+# /v1/* — тот же origin, CORS не нужен.
+(webapp) {
+	redir /app /app/ 308
+
+	@app path /app/*
+	handle @app {
+		root * {args[0]}
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
+		header Referrer-Policy no-referrer
+		header X-Content-Type-Options nosniff
+		# Хеш в имени есть только у wasm-модулей приложения — им кэш навсегда; остальное — проверка по ETag (304),
+		# новая версия подхватывается перезагрузкой. Матчеры взаимоисключающие: иначе безусловный header перекрыл бы
+		# immutable.
+		@hashed path_regexp /[0-9a-f]{16,}\.wasm$
+		@unhashed not path_regexp /[0-9a-f]{16,}\.wasm$
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header @unhashed Cache-Control "no-cache"
+		# .br и .gz рядом с файлами кладёт scripts/publish-site.sh (brotli сам Caddy не сжимает).
+		file_server {
+			precompressed br gzip
+		}
+	}
+}
+
 {$MONETA_DOMAIN:localhost} {
 	encode gzip
 	request_body {
@@ -13,14 +39,26 @@
 		file_server
 	}
 
+	# Веб-версия в комплекте с сервером: server/deploy/fetch-web.sh кладёт её в MONETA_WEB_DIR.
+	import webapp /srv/web
+
 	handle {
 		reverse_proxy server:8080
 	}
 }
 
-# Лендинг: статика из /srv/www, а /updates/* — те же файлы обновления.
+# Лендинг: статика из /srv/www, /updates/* — те же файлы обновления, /app — веб-версия, /v1/* — API для неё.
 {$MONETA_SITE_DOMAIN:site.localhost} {
-	encode gzip
+	encode zstd gzip
+	request_body {
+		max_size 8MB
+	}
+
+	# Веб-версия ходит в API относительными запросами: тот же origin, CORS не нужен. Это тот же сервер с той же
+	# авторизацией, что на основном домене.
+	handle /v1/* {
+		reverse_proxy server:8080
+	}
 
 	handle_path /updates/* {
 		root * /srv/updates
@@ -29,6 +67,9 @@
 		header @apk Content-Type application/vnd.android.package-archive
 		file_server
 	}
+
+	# Веб-версия: www/app, выкладывает релиз (scripts/publish-site.sh).
+	import webapp /srv/www
 
 	# /join — страница приглашения (join.html); /.well-known/assetlinks.json — App Links для приложения.
 	handle {

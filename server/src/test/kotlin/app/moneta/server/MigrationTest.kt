@@ -28,6 +28,23 @@ class MigrationTest {
     }
 
     @Test
+    fun `WHEN migrating a clean database EXPECT a device without kind is an app`() {
+        // Prepare
+        val db = Db(TestDatabase.create())
+
+        // Do
+        val actual = db.tx { c ->
+            c.query("select column_default from information_schema.columns where table_name = 'device' and column_name = 'kind'") {
+                it.getString(1)
+            }.single()
+        }
+
+        // Check
+        val expected = "'app'::text"
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN migrating twice EXPECT the second run is a no-op`() {
         // Prepare
         val dataSource = TestDatabase.create()
@@ -37,7 +54,7 @@ class MigrationTest {
 
         // Check
         val actual = Db(dataSource).tx { c -> c.query("select count(*) from flyway_schema_history") { it.getLong(1) }.single() }
-        val expected = 3L
+        val expected = 4L
         assertEquals(expected, actual)
     }
 }

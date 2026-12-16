@@ -190,7 +190,7 @@ private fun AvailablePage(info: UpdateInfo, currentName: String?, today: kotlinx
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.Top) {
         MtIcon("verified_user", size = 16.dp, tint = colors.onSurfaceVariant)
         Text(
-            "Скачаем с вашего сервера и проверим файл перед установкой. Данные приложения сохранятся.",
+            "Скачаем новую версию и проверим файл перед установкой. Данные приложения сохранятся.",
             style = MonetaTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )

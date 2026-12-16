@@ -66,6 +66,8 @@ internal object ReconcileTexts {
         return if (last4 == null) operations else "карта ····$last4 · $operations"
     }
 
+    const val PICK_ROW = "Выберите строку — здесь будут её подробности, похожая операция и действия"
+
     const val SHEET_STATEMENT_ROW = "Строка выписки · нет в приложении"
     const val SHEET_APP_OPERATION = "Операция в приложении · нет в выписке"
     const val SHEET_DATE = "Дата операции"

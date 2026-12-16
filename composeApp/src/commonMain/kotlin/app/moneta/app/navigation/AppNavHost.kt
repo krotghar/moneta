@@ -6,6 +6,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import app.moneta.app.home.HomeScreen
+import app.moneta.app.platformDestinations
 import app.moneta.core.navigation.HomeRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
@@ -16,7 +17,6 @@ import app.moneta.feature.budget.navigation.budgetGraph
 import app.moneta.feature.categories.navigation.categoriesGraph
 import app.moneta.feature.currency.navigation.currencyGraph
 import app.moneta.feature.debts.navigation.debtsGraph
-import app.moneta.feature.imports.navigation.importGraph
 import app.moneta.feature.operations.navigation.operationsGraph
 import app.moneta.feature.reconcile.navigation.reconcileGraph
 import app.moneta.feature.sync.navigation.syncGraph
@@ -35,8 +35,8 @@ internal fun NavGraphBuilder.appDestinations(navigator: Navigator) {
     currencyGraph(navigator)
     budgetGraph(navigator)
     analyticsGraph(navigator)
-    importGraph(navigator)
     reconcileGraph(navigator)
     backupGraph(navigator)
     syncGraph(navigator)
+    platformDestinations(navigator)
 }

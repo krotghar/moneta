@@ -1,6 +1,6 @@
 package app.moneta.feature.update
 
-import app.moneta.core.model.common.SyncServerAddress
+import app.moneta.core.model.common.UpdateServerAddress
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -181,7 +181,7 @@ private class Rig(
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        controller = UpdateController(HttpClient(MockEngine(config)), SyncServerAddress { address }, store, platform, clock, controllerScope)
+        controller = UpdateController(HttpClient(MockEngine(config)), UpdateServerAddress { address }, store, platform, clock, controllerScope)
     }
 }
 

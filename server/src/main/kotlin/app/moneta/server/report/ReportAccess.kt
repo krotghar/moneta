@@ -1,5 +1,6 @@
 package app.moneta.server.report
 
+import app.moneta.server.auth.CodeLogins
 import app.moneta.server.auth.TokenGenerator
 import app.moneta.server.auth.secretMatches
 import app.moneta.server.db.Db
@@ -19,7 +20,7 @@ class ReportAccess(
 ) {
     val links = ReportLinks(clock, tokens)
     val sessions = ReportSessions(bootstrapSecret, clock)
-    val logins = ReportLogins(clock)
+    val logins = CodeLogins<Unit>(clock)
 
     /** «Участник (устройство)»; `null` — устройства нет или его отозвали. */
     suspend fun deviceReporter(deviceId: UUID): String? = db.inTx { c ->

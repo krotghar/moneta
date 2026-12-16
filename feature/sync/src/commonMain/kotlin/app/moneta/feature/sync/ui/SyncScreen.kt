@@ -55,6 +55,8 @@ import app.moneta.feature.sync.SyncScreenState
 import app.moneta.feature.sync.SyncUiState
 import app.moneta.feature.sync.SyncViewModel
 import app.moneta.feature.sync.deviceSubtitle
+import app.moneta.feature.sync.isWebTab
+import app.moneta.feature.sync.leaveDialogTexts
 import app.moneta.feature.sync.statusLine
 import kotlinx.coroutines.delay
 import kotlinx.datetime.TimeZone
@@ -168,8 +170,8 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
                 mainIcon = "sync",
                 onMain = actions.onSync,
                 items = buildList {
-                    if (connected.isOwner) add(FabMenuItem("Пригласить", "person_add") { actions.onInvite() })
-                    add(FabMenuItem("Выйти из семьи", "logout", danger = true) { confirmLeave = true })
+                    if (connected.isOwner && !isWebTab) add(FabMenuItem("Пригласить", "person_add") { actions.onInvite() })
+                    add(FabMenuItem(if (isWebTab) "Выйти" else "Выйти из семьи", "logout", danger = true) { confirmLeave = true })
                 },
                 expanded = menuExpanded,
                 onExpandedChange = { menuExpanded = it },
@@ -194,7 +196,11 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
     revokeTarget?.let { device ->
         ConfirmDialog(
             title = "Отозвать «${device.name}»?",
-            text = "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся.",
+            text = if (device.isWeb) {
+                "Вкладка выйдет из семьи: чтобы вернуться, в браузере придётся снова войти по коду с телефона."
+            } else {
+                "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся."
+            },
             confirm = "Отозвать",
             onConfirm = {
                 revokeTarget = null
@@ -204,11 +210,11 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
         )
     }
     if (confirmLeave) {
+        val texts = leaveDialogTexts(tab = isWebTab, pending = connected?.pending ?: 0)
         ConfirmDialog(
-            title = "Выйти из семьи?",
-            text = "Синхронизация остановится. Данные останутся на этом устройстве, но изменения больше не будут " +
-                "отправляться. Вернуться можно только по новому коду — с заменой данных.",
-            confirm = "Выйти",
+            title = texts.title,
+            text = texts.text,
+            confirm = texts.confirm,
             onConfirm = {
                 confirmLeave = false
                 actions.onLeave()
@@ -399,7 +405,7 @@ private fun DeviceRow(device: DeviceUi, now: Instant, timeZone: TimeZone, onRevo
         horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MtIcon("devices", size = 20.dp, tint = colors.onSurfaceVariant)
+        MtIcon(if (device.isWeb) "computer" else "devices", size = 20.dp, tint = colors.onSurfaceVariant)
         Column(Modifier.weight(1f).padding(vertical = Spacing.space1)) {
             Text(device.name, style = MonetaTheme.typography.bodyMedium, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(

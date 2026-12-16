@@ -718,6 +718,71 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `WHEN edited operation changed elsewhere and the edit shown again EXPECT the form loaded anew`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 500_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        operations.update(id, OperationInput(today, OperationDetails.Expense(card, 500_000, food, null), null, emptySet()))
+        advanceUntilIdle()
+        val expected = food.value.toString()
+
+        // Do
+        viewModel.refreshIfChanged()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).selectedCategoryKey
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edited operation deleted elsewhere and the edit shown again EXPECT the screen closed`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 500_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        operations.delete(id)
+        advanceUntilIdle()
+        val expected = Unit
+
+        // Do
+        viewModel.refreshIfChanged()
+        advanceUntilIdle()
+        val actual = viewModel.closed.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edited operation unchanged and the edit shown again EXPECT the typed amount kept`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 500_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.clearAmount()
+        listOf(7, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val expected = (viewModel.state.value as EntryUiState.Ready).from.value
+
+        // Do
+        viewModel.refreshIfChanged()
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN existing operation edited and amount changed EXPECT its category kept`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
@@ -2578,6 +2643,37 @@ class EntryViewModelTest {
 
         // Check
         assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN another goal picked and the transfer changed elsewhere EXPECT the stored goal kept on save`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput)
+        val trip = goals.create(deposit, tripGoal)
+        val repair = goals.create(deposit, repairGoal)
+        val id = operations.create(OperationInput(today, OperationDetails.Transfer(card, 500_000, deposit, 500_000, null), null, emptySet()))
+        goals.link(id, today, trip)
+        val viewModel = EntryViewModel(
+            EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectGoal(repair)
+        operations.update(id, OperationInput(today, OperationDetails.Transfer(card, 600_000, deposit, 600_000, null), null, emptySet()))
+        advanceUntilIdle()
+        val expected = trip
+
+        // Do
+        viewModel.refreshIfChanged()
+        advanceUntilIdle()
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = goals.goalOf(id)
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test
