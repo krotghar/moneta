@@ -11,8 +11,10 @@ import app.moneta.sync.client.store.SyncStore
 import app.moneta.sync.protocol.Hlc
 import app.moneta.sync.protocol.api.CreateFamilyRequest
 import app.moneta.sync.protocol.api.CreateInviteResponse
+import app.moneta.sync.protocol.api.DeviceDto
 import app.moneta.sync.protocol.api.FamilyResponse
 import app.moneta.sync.protocol.api.JoinRequest
+import app.moneta.sync.protocol.api.MemberDto
 import app.moneta.sync.protocol.api.PushRequest
 import app.moneta.sync.protocol.api.RatesResponse
 import app.moneta.sync.protocol.api.Role
@@ -21,6 +23,8 @@ import app.moneta.sync.protocol.api.SyncJson
 import app.moneta.sync.protocol.api.SyncLimits
 import app.moneta.sync.protocol.api.ReportLinkResponse
 import app.moneta.sync.protocol.api.ReportLoginApproveRequest
+import app.moneta.sync.protocol.api.WebLoginCodeRequest
+import app.moneta.sync.protocol.api.WebLoginInspectResponse
 import app.moneta.sync.protocol.merge.SyncRecord
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -180,8 +184,30 @@ class SyncEngine(
         false
     }
 
+    /** The browser asking to sign in to the web version by [code]; `null` — no such live request. */
+    suspend fun inspectWebLogin(code: String): WebLoginInspectResponse? = try {
+        authorized { url, token -> api.inspectWebLogin(url, token, WebLoginCodeRequest(code)) }
+    } catch (e: SyncApiException) {
+        if (e.status != 404) throw e
+        null
+    }
+
+    /** Lets the browser that shows [code] in as a device of this member; `false` — no such live request. */
+    suspend fun approveWebLogin(code: String): Boolean = try {
+        authorized { url, token -> api.approveWebLogin(url, token, WebLoginCodeRequest(code)) }
+        true
+    } catch (e: SyncApiException) {
+        if (e.status != 404) throw e
+        false
+    }
+
     /** «Member (device)» as the server signs reports of this device; `null` outside a family. */
-    suspend fun reporterName(): String? {
+    suspend fun reporterName(): String? = currentDevice()?.let { (member, device) -> "${member.name} (${device.name})" }
+
+    /** The member of this device; `null` outside a family. */
+    suspend fun memberName(): String? = currentDevice()?.first?.name
+
+    private suspend fun currentDevice(): Pair<MemberDto, DeviceDto>? {
         if (!isActive()) return null
         val family = _family.value ?: run {
             refreshFamily()
@@ -189,7 +215,7 @@ class SyncEngine(
         } ?: return null
         val device = family.devices.firstOrNull { it.id == family.currentDeviceId } ?: return null
         val member = family.members.firstOrNull { it.id == device.memberId } ?: return null
-        return "${member.name} (${device.name})"
+        return member to device
     }
 
     /** Owner revokes any device of the family. */

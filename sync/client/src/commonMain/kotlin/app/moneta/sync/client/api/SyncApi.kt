@@ -14,6 +14,8 @@ import app.moneta.sync.protocol.api.SyncHeaders
 import app.moneta.sync.protocol.api.SyncJson
 import app.moneta.sync.protocol.api.SyncLimits
 import app.moneta.sync.protocol.api.SyncPaths
+import app.moneta.sync.protocol.api.WebLoginCodeRequest
+import app.moneta.sync.protocol.api.WebLoginInspectResponse
 import app.moneta.sync.protocol.api.ReportLinkResponse
 import app.moneta.sync.protocol.api.ReportLoginApproveRequest
 import io.ktor.client.HttpClient
@@ -54,6 +56,8 @@ interface SyncApi {
     suspend fun rates(server: String, token: String, after: Long, limit: Int): RatesResponse
     suspend fun reportLink(server: String, token: String): ReportLinkResponse
     suspend fun approveReportLogin(server: String, token: String, request: ReportLoginApproveRequest)
+    suspend fun inspectWebLogin(server: String, token: String, request: WebLoginCodeRequest): WebLoginInspectResponse
+    suspend fun approveWebLogin(server: String, token: String, request: WebLoginCodeRequest)
 }
 
 class KtorSyncApi(private val http: HttpClient) : SyncApi {
@@ -119,6 +123,23 @@ class KtorSyncApi(private val http: HttpClient) : SyncApi {
             http.post(server + SyncPaths.REPORT_LOGIN_APPROVE) {
                 common(token)
                 json(SyncJson.encodeToString(ReportLoginApproveRequest.serializer(), request))
+            }
+        }
+    }
+
+    override suspend fun inspectWebLogin(server: String, token: String, request: WebLoginCodeRequest) =
+        call(WebLoginInspectResponse.serializer()) {
+            http.post(server + SyncPaths.WEB_LOGIN_INSPECT) {
+                common(token)
+                json(SyncJson.encodeToString(WebLoginCodeRequest.serializer(), request))
+            }
+        }
+
+    override suspend fun approveWebLogin(server: String, token: String, request: WebLoginCodeRequest) {
+        call<Unit>(null) {
+            http.post(server + SyncPaths.WEB_LOGIN_APPROVE) {
+                common(token)
+                json(SyncJson.encodeToString(WebLoginCodeRequest.serializer(), request))
             }
         }
     }

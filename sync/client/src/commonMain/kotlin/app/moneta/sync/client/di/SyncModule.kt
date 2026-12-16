@@ -8,6 +8,7 @@ import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.DefaultServerAddress
 import app.moneta.core.model.common.SyncServerAddress
 import app.moneta.core.model.common.UpdateGate
+import app.moneta.core.model.common.WebSignIn
 import app.moneta.core.model.common.resolveServerAddress
 import app.moneta.core.model.common.FamilyMembership
 import app.moneta.sync.client.engine.SyncStatus
@@ -17,6 +18,7 @@ import app.moneta.sync.client.FamilyAuthorDirectory
 import app.moneta.sync.client.ServerRatesAdapter
 import app.moneta.sync.client.SyncProblemReports
 import app.moneta.sync.client.SyncScheduler
+import app.moneta.sync.client.SyncWebSignIn
 import app.moneta.sync.client.api.KtorSyncApi
 import app.moneta.sync.client.api.SyncApi
 import app.moneta.sync.client.api.syncHttpClient
@@ -51,6 +53,7 @@ val syncModule: Module = module {
         SyncServerAddress { resolveServerAddress(engine.serverUrl(), builtIn.get()) }
     }
     single<ProblemReports> { SyncProblemReports(get(), get(), getOrNull() ?: AppVersion.None) }
+    single<WebSignIn> { SyncWebSignIn(get()) }
 }
 
 internal expect val syncPlatformModule: Module
