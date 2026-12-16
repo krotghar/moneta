@@ -11,27 +11,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import app.moneta.core.designsystem.component.DialogSystemBars
+import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.PlannedSheetContent
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.navigation.RecurringFormRoute
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +46,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.Amount
 import app.moneta.core.designsystem.component.AmountKind
@@ -73,11 +76,11 @@ import app.moneta.core.model.account.hasBankStatement
 import app.moneta.feature.accounts.editor.AccountFormContent
 import app.moneta.feature.accounts.goals.AccountGoalsViewModel
 import app.moneta.feature.accounts.goals.GoalsBlock
-import app.moneta.feature.accounts.goals.GoalsSheet
 import app.moneta.feature.accounts.goals.GoalsSheetHost
 import app.moneta.feature.accounts.logic.AccountErrors
 import app.moneta.feature.accounts.logic.approxToday
 import app.moneta.feature.accounts.logic.budgetFlagInfo
+import app.moneta.feature.accounts.ui.DETAIL_CONTENT_MAX_WIDTH
 import app.moneta.feature.accounts.ui.HeaderIconButton
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -87,7 +90,6 @@ import kotlin.uuid.Uuid
 
 private const val LOAD_AHEAD_ITEMS = 20
 
-@OptIn(ExperimentalMaterial3Api::class)
 /**
  * Card of an account (`AccountEditorRoute(id)`): balance with the budget badge, goal, one line of deposit interest or
  * of the next loan payment, operations history, editing.
@@ -97,18 +99,24 @@ private const val LOAD_AHEAD_ITEMS = 20
  * «Сверить с выпиской» for a card or a bank account, «Изменить счёт». The menu closes on «back» through a
  * `NavigationBackHandler`, the snackbar sits at 144 dp above the «⋮».
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountCardScreen(navigator: Navigator, accountId: String) {
+fun AccountCardScreen(navigator: Navigator, accountId: String, onClose: (() -> Unit)? = null) {
+    val back: (() -> Unit)? = if (onClose == null) navigator::navigateBack else null
     val id = runCatching { AccountId(Uuid.parse(accountId)) }.getOrNull()
     if (id == null) {
-        NotFoundContent(navigator::navigateBack)
+        NotFoundContent(back)
         return
     }
     val viewModel = koinViewModel<AccountCardViewModel>(key = accountId) { parametersOf(id) }
     val state by viewModel.state.collectAsState()
     val goalsViewModel = koinViewModel<AccountGoalsViewModel>(key = "goals-$accountId") { parametersOf(id) }
     val goals by goalsViewModel.state.collectAsState()
-    var goalsSheet by remember { mutableStateOf<GoalsSheet?>(null) }
+    val goalsInput = goalsViewModel.sheetInput
+    if (onClose == null) {
+        // A screen of its own closes the sheet with itself; in the detail column it stays with the column's view model.
+        DisposableEffect(goalsViewModel) { onDispose { goalsViewModel.openSheet(null) } }
+    }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(goalsViewModel) { goalsViewModel.messages.collect { snackbar.showSnackbar(it) } }
@@ -141,11 +149,11 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
     fun post(key: OccurrenceKey) = navigator.navigateTo(
         OperationEditorRoute(recurringId = key.recurringOperationId.value.toString(), occurrenceDate = key.date.toString()),
     )
-    LaunchedEffect(viewModel) { viewModel.closed.collect { navigator.navigateBack() } }
+    LaunchedEffect(viewModel) { viewModel.closed.collect { onClose?.invoke() ?: navigator.navigateBack() } }
     Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
         when (val current = state) {
             AccountCardUiState.Loading -> Unit
-            AccountCardUiState.NotFound -> NotFoundContent(navigator::navigateBack)
+            AccountCardUiState.NotFound -> NotFoundContent(back)
             is AccountCardUiState.Content -> if (current.editing) {
                 NavigationBackHandler(
                     state = rememberNavigationEventState(NavigationEventInfo.None),
@@ -158,13 +166,16 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                     today = current.today,
                     onSave = viewModel::save,
                     onBack = viewModel::cancelEdit,
+                    inPane = onClose != null,
+                    contentMaxWidth = if (onClose != null) DETAIL_CONTENT_MAX_WIDTH else Dp.Unspecified,
                     onArchiveToggle = if (current.account.archived) viewModel::unarchive else viewModel::archive,
                     onDelete = viewModel::delete,
                 )
             } else {
                 CardContent(
                     state = current,
-                    onBack = navigator::navigateBack,
+                    onBack = back,
+                    contentMaxWidth = if (onClose != null) DETAIL_CONTENT_MAX_WIDTH else Dp.Unspecified,
                     onBudgetBadge = { budgetSheetVisible = true },
                     onLoadMore = viewModel::loadMore,
                     onOpenOperation = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
@@ -175,24 +186,23 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
                     onCreateRule = { navigator.navigateTo(RecurringFormRoute(loanAccountId = accountId)) },
                     onOpenRules = { navigator.navigateTo(RecurringRoute) },
                     onOpenSchedule = { navigator.navigateTo(LoanScheduleRoute(accountId)) },
-                    goals = { goals?.let { GoalsBlock(it) { sheet -> goalsSheet = sheet } } },
+                    goals = { goals?.let { GoalsBlock(it, goalsViewModel::openSheet) } },
                 )
                 val goalsUi = goals
-                val sheet = goalsSheet
+                val sheet = goalsInput.sheet
                 if (goalsUi != null && sheet != null) {
-                    GoalsSheetHost(goalsUi, sheet, onOpen = { goalsSheet = it }, onDismiss = { goalsSheet = null }, actions = goalsViewModel)
+                    GoalsSheetHost(
+                        goalsUi,
+                        sheet,
+                        goalsInput,
+                        onOpen = goalsViewModel::openSheet,
+                        onDismiss = { goalsViewModel.openSheet(null) },
+                        actions = goalsViewModel,
+                    )
                 }
                 val opened = current.planned?.rows?.filterIsInstance<AccountPlannedRow.Recurring>()?.firstOrNull { it.key == openedKey }
                 if (opened != null) {
-                    ModalBottomSheet(
-                        onDismissRequest = { openedKey = null },
-                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                        containerColor = MonetaTheme.colors.surfaceContainerLow,
-                        scrimColor = MonetaTheme.colors.scrim,
-                        shape = MtShapes.sheet,
-                        dragHandle = null,
-                    ) {
-                        DialogSystemBars()
+                    MtAdaptiveSheet(onDismissRequest = { openedKey = null }, showDragHandle = false) {
                         PlannedSheetContent(
                             ui = opened.sheet,
                             onPost = { openedKey = null; post(opened.row.key) },
@@ -242,10 +252,10 @@ fun AccountCardScreen(navigator: Navigator, accountId: String) {
 }
 
 @Composable
-private fun NotFoundContent(onBack: () -> Unit) {
+private fun NotFoundContent(onBack: (() -> Unit)?) {
     Column(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
         Row(Modifier.fillMaxWidth().height(64.dp).padding(start = Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
-            HeaderIconButton("arrow_back", "Назад", onBack)
+            onBack?.let { HeaderIconButton("arrow_back", "Назад", it) }
         }
         Text(
             AccountErrors.NOT_FOUND,
@@ -259,7 +269,8 @@ private fun NotFoundContent(onBack: () -> Unit) {
 @Composable
 private fun CardContent(
     state: AccountCardUiState.Content,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
+    contentMaxWidth: Dp,
     onBudgetBadge: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenOperation: (app.moneta.core.model.operation.OperationId) -> Unit,
@@ -289,12 +300,12 @@ private fun CardContent(
             .filter { it >= 0 }
             .collect { onLoadMore() }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.widthIn(max = contentMaxWidth).fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().height(64.dp).padding(horizontal = Spacing.space1),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeaderIconButton("arrow_back", "Назад", onBack)
+            if (onBack != null) HeaderIconButton("arrow_back", "Назад", onBack) else Spacer(Modifier.width(Spacing.space3))
             Text(account.name, style = MonetaTheme.typography.titleLarge, color = colors.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
         }
         LazyColumn(Modifier.weight(1f), state = listState) {
@@ -434,14 +445,7 @@ private fun CardContent(
 @Composable
 private fun BudgetFlagSheet(inBudget: Boolean, t13Note: String?, onDismiss: () -> Unit) {
     val colors = MonetaTheme.colors
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surfaceContainerLow,
-        scrimColor = colors.scrim,
-        shape = MtShapes.sheet,
-    ) {
-        DialogSystemBars()
+    MtAdaptiveSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space6),
             verticalArrangement = Arrangement.spacedBy(Spacing.space3),

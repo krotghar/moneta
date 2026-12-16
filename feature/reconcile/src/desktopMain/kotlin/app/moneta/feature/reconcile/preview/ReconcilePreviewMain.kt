@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +24,9 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.component.LocalWindowLayout
+import app.moneta.core.designsystem.component.MtWindowLayout
+import app.moneta.core.designsystem.component.WindowLayout
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
@@ -49,7 +53,7 @@ import java.util.Properties
 /**
  * The reconciliation screens on a synthetic statement and synthetic data in an in-memory database, so the real `~/.moneta`
  * base is never touched: `./gradlew :feature:reconcile:run`.
- * - `--args="snapshot <dir>"` writes PNGs of the screens in both themes;
+ * - `--args="snapshot <dir>"` writes PNGs of the screens in both themes, phone-sized and wide (`-wide`);
  * - `--args="fixture <path>"` writes the synthetic statement as a `.xls` file for the file chooser of `:desktopApp:run`.
  */
 fun main(args: Array<String>) {
@@ -100,9 +104,11 @@ private fun window() {
         Window(onCloseRequest = ::exitApplication, title = "moneta. — сверка (синтетика)", state = state) {
             var dark by remember { mutableStateOf(false) }
             MonetaTheme(darkTheme = dark) {
-                Box(Modifier.fillMaxSize()) {
-                    ReconcileScreen(session.viewModel, printingNavigator)
-                    Switch(checked = dark, onCheckedChange = { dark = it }, modifier = Modifier.align(Alignment.TopEnd))
+                MtWindowLayout(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize()) {
+                        ReconcileScreen(session.viewModel, printingNavigator)
+                        Switch(checked = dark, onCheckedChange = { dark = it }, modifier = Modifier.align(Alignment.TopEnd))
+                    }
                 }
             }
         }
@@ -151,12 +157,17 @@ private val scenes = listOf(
 private fun snapshot(dir: File) {
     dir.mkdirs()
     val scale = 2f
-    listOf(false to "light", true to "dark").forEach { (dark, themeName) ->
+    val sizes = listOf(WindowLayout(390.dp, 844.dp) to "", WindowLayout(1280.dp, 800.dp) to "-wide")
+    for ((layout, sizeName) in sizes) listOf(false to "light", true to "dark").forEach { (dark, themeName) ->
         scenes.forEach { scene ->
             val session = previewSession()
             runBlocking { scene.prepare(session.viewModel) }
-            ImageComposeScene(width = (390 * scale).toInt(), height = (844 * scale).toInt(), density = Density(scale)) {
-                MonetaTheme(darkTheme = dark) { Frame(session.viewModel) }
+            val width = (layout.width.value * scale).toInt()
+            val height = (layout.height.value * scale).toInt()
+            ImageComposeScene(width = width, height = height, density = Density(scale)) {
+                CompositionLocalProvider(LocalWindowLayout provides layout) {
+                    MonetaTheme(darkTheme = dark) { Frame(session.viewModel) }
+                }
             }.use { image ->
                 var time = 0L
                 repeat(SETTLE_FRAMES) {
@@ -165,7 +176,7 @@ private fun snapshot(dir: File) {
                     Thread.sleep(FRAME_SLEEP_MILLIS)
                 }
                 val bytes = image.render(time).encodeToData(EncodedImageFormat.PNG)?.bytes ?: error("PNG encoding failed")
-                File(dir, "${scene.name}-$themeName.png").writeBytes(bytes)
+                File(dir, "${scene.name}$sizeName-$themeName.png").writeBytes(bytes)
             }
         }
     }
