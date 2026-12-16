@@ -41,6 +41,18 @@ class ReviewPagerTest {
     }
 
     @Test
+    fun `WHEN there is one slide and room for three EXPECT one in view`() {
+        // Prepare
+        val expected = 1
+
+        // Do
+        val actual = slidesInView(width = 2000, slideWidth = 360, spacing = 12, slides = 1)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the pager is at the first slide EXPECT the slides in view lit from it`() {
         // Prepare
         val expected = 0..1

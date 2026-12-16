@@ -369,14 +369,17 @@ private fun SlideArrow(icon: String, description: String, enabled: Boolean, onCl
  */
 private data class SlidesSideBySide(private val slides: Int) : PageSize {
     override fun Density.calculateMainAxisPageSize(availableSpace: Int, pageSpacing: Int): Int {
-        val count = slidesInView(availableSpace, SLIDE_MIN_WIDTH.roundToPx(), pageSpacing).coerceAtMost(slides.coerceAtLeast(1))
+        val count = slidesInView(availableSpace, SLIDE_MIN_WIDTH.roundToPx(), pageSpacing, slides)
         return (availableSpace - (count - 1) * pageSpacing) / count
     }
 }
 
-/** How many slides of [slideWidth] fit side by side into [width] with [spacing] between them: one to three. */
-internal fun slidesInView(width: Int, slideWidth: Int, spacing: Int): Int =
-    ((width + spacing) / (slideWidth + spacing).coerceAtLeast(1)).coerceIn(1, MAX_SLIDES_IN_VIEW)
+/**
+ * How many slides of [slideWidth] fit side by side into [width] with [spacing] between them: one to three, and no
+ * more than [slides] when given.
+ */
+internal fun slidesInView(width: Int, slideWidth: Int, spacing: Int, slides: Int = MAX_SLIDES_IN_VIEW): Int =
+    ((width + spacing) / (slideWidth + spacing).coerceAtLeast(1)).coerceIn(1, slides.coerceIn(1, MAX_SLIDES_IN_VIEW))
 
 /** The slides in view when the pager is at [current]: [perView] of [count] from it, the last ones at the end. */
 internal fun litSlides(current: Int, count: Int, perView: Int): IntRange {
