@@ -252,8 +252,9 @@ scripts/publish-android.sh --dry-run changes.txt  # только собрать 
 4. Залить страницу — `web/issue/README.md`.
 
 Обновление с поддержкой видео: сервер выкатывать до формы. После обновления `Caddyfile`, `compose.yaml` и `Dockerfile` —
-`docker compose up -d --build` (том `report_files` создастся сам); Caddyfile применяется перезапуском caddy
-(`docker compose restart caddy`).
+`docker compose up -d --build` (том `report_files` создастся сам); Caddyfile применяется пересозданием контейнера
+caddy (`docker compose up -d --force-recreate caddy`): файл смонтирован отдельно, и после подмены файла (rsync, многие
+редакторы) простой `restart` оставил бы контейнеру старый.
 
 ### Как забирать отчёты
 
@@ -337,13 +338,15 @@ CORS и куки не нужны, а адрес сервера в сборку �
 
 Релиз (`release.yml`) собирает `:webApp:wasmJsBrowserDistribution` до публикации APK и выкладывает
 `scripts/publish-site.sh moneta-vps:www/`: дерево = `web/landing/` целиком (кроме `README.md`) + дистрибутив в `app/`.
-Лендинг и `app/` едут одним деревом, поэтому `--delete` лендинга не стирает `app/`. Проходов два: сначала без
-`--delete` и без входов (`app/index.html`, `app/moneta.js`) — новые хешированные wasm ложатся рядом со старыми и
-открытая вкладка продолжает работать; потом с `--delete` — подменяются входы и удаляются старые файлы. Новых секретов
+Лендинг и `app/` едут одним деревом, поэтому `--delete` лендинга не стирает `app/`. Проходов два: сначала только
+новые хешированные wasm — ложатся рядом со старыми; потом всё дерево с `--delay-updates --delete-after`: изменённые
+файлы подменяются пачкой переименований в конце, старые wasm удаляются уже после подмены. Открытая или открывающаяся
+в этот момент вкладка получает согласованный набор файлов (кроме долей секунды между переименованиями). Новых секретов
 и прав для `moneta-ci` не нужно: `app/` — подкаталог `www`.
 
 Локально: `./gradlew :webApp:wasmJsBrowserDistribution`, затем `scripts/publish-site.sh --dry-run` (дерево в
 `build/publish/site/`) или `scripts/publish-site.sh <папка>`. Нужен `brotli`.
 
-Порядок выкатки: сервер с веб-входом → `Caddyfile` на VPS и `docker compose restart caddy` → релиз с вебом. До
+Порядок выкатки: сервер с веб-входом → `Caddyfile` на VPS и `docker compose up -d --force-recreate caddy` (не
+`restart`: Caddyfile смонтирован отдельным файлом, после подмены файла контейнер видел бы старый) → релиз с вебом. До
 релиза `/app/` отвечает 404 — для лендинга и телефонов это безвредно.
