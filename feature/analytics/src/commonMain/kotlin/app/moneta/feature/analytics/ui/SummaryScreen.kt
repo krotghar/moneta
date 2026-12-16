@@ -45,7 +45,7 @@ internal fun SummaryScreen(nav: ReportNav, initialReport: Route = DefaultPaneRep
         selected = opened,
         list = {
             SummaryPane(
-                opened = opened.takeIf { wide },
+                opened = opened.route.takeIf { wide },
                 open = { route -> if (wide) pane.show(route) else nav.open(route) },
                 nav = nav,
             )

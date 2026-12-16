@@ -45,8 +45,8 @@ import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.DeltaLabel
 import app.moneta.core.designsystem.component.DeltaValue
 import app.moneta.core.designsystem.component.MtSegmentedButton
-import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.ReportCard
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -127,7 +127,7 @@ private fun ReviewPager(data: ReportData<ReviewData>, firstPage: Int, modifier: 
             state = pagerState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp),
-            pageSize = if (wide) SlidesSideBySide else PageSize.Fill,
+            pageSize = if (wide) SlidesSideBySide(slides.size) else PageSize.Fill,
             pageSpacing = 12.dp,
             verticalAlignment = Alignment.Top,
         ) { page ->
@@ -313,10 +313,9 @@ private fun PagerDots(state: PagerState, count: Int, wide: Boolean) {
     val shown = if (wide) {
         val perView = with(state.layoutInfo) {
             // Nothing measured before the first layout.
-            if (pageSize <= 0) 1 else (viewportSize.width - beforeContentPadding - afterContentPadding + pageSpacing) / (pageSize + pageSpacing)
-        }.coerceIn(1, count.coerceAtLeast(1))
-        val first = state.currentPage.coerceAtMost(count - perView).coerceAtLeast(0)
-        first until first + perView
+            if (pageSize <= 0) 1 else slidesInView(viewportSize.width - beforeContentPadding - afterContentPadding, pageSize, pageSpacing)
+        }
+        litSlides(state.currentPage, count, perView)
     } else {
         state.currentPage..state.currentPage
     }
@@ -364,12 +363,28 @@ private fun SlideArrow(icon: String, description: String, enabled: Boolean, onCl
     }
 }
 
-/** Slides of a wide window: as many of at least [SLIDE_MIN_WIDTH] as fit, up to three, sharing the width evenly. */
-private object SlidesSideBySide : PageSize {
+/**
+ * Slides of a wide window: as many of at least [SLIDE_MIN_WIDTH] as fit, up to three and no more than there are,
+ * sharing the width evenly.
+ */
+private data class SlidesSideBySide(private val slides: Int) : PageSize {
     override fun Density.calculateMainAxisPageSize(availableSpace: Int, pageSpacing: Int): Int {
-        val count = ((availableSpace + pageSpacing) / (SLIDE_MIN_WIDTH.roundToPx() + pageSpacing)).coerceIn(1, 3)
+        val count = slidesInView(availableSpace, SLIDE_MIN_WIDTH.roundToPx(), pageSpacing).coerceAtMost(slides.coerceAtLeast(1))
         return (availableSpace - (count - 1) * pageSpacing) / count
     }
 }
+
+/** How many slides of [slideWidth] fit side by side into [width] with [spacing] between them: one to three. */
+internal fun slidesInView(width: Int, slideWidth: Int, spacing: Int): Int =
+    ((width + spacing) / (slideWidth + spacing).coerceAtLeast(1)).coerceIn(1, MAX_SLIDES_IN_VIEW)
+
+/** The slides in view when the pager is at [current]: [perView] of [count] from it, the last ones at the end. */
+internal fun litSlides(current: Int, count: Int, perView: Int): IntRange {
+    val shown = perView.coerceIn(1, count.coerceAtLeast(1))
+    val first = current.coerceAtMost(count - shown).coerceAtLeast(0)
+    return first until first + shown
+}
+
+private const val MAX_SLIDES_IN_VIEW = 3
 
 private val SLIDE_MIN_WIDTH = 360.dp

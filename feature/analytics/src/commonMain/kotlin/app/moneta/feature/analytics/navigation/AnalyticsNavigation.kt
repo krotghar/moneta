@@ -77,37 +77,33 @@ fun NavGraphBuilder.analyticsGraph(navigator: Navigator) {
 /** The screen of [route]; shared by the nav graph and the desktop preview. */
 @Composable
 internal fun AnalyticsScreen(route: Route, nav: ReportNav) {
-    when (route) {
-        AnalyticsRoute -> SummaryScreen(nav)
-        is AnalyticsReviewRoute -> ReviewScreen(route, nav)
-        is AnalyticsPaceRoute -> PaceScreen(route, nav)
-        AnalyticsTrendsRoute -> TrendsScreen(nav)
-        AnalyticsCategoriesRoute -> CategoriesScreen(nav)
-        is AnalyticsCategoryRoute -> CategoryScreen(route, nav)
-        is AnalyticsWhyRoute -> WhyScreen(route, nav)
-        is AnalyticsOpsRoute -> OpsScreen(route, nav)
-        AnalyticsCompareRoute -> CompareScreen(nav)
-        AnalyticsIncomeExpenseRoute -> IncomeExpenseScreen(nav)
-        AnalyticsCapitalRoute -> CapitalScreen(nav)
-        AnalyticsPlanFactRoute -> PlanFactScreen(nav)
-        AnalyticsReserveRoute -> ReserveScreen(nav)
-        AnalyticsAgeOfMoneyRoute -> AgeOfMoneyScreen(nav)
-        AnalyticsTopRoute -> TopScreen(nav)
-        AnalyticsPayeesRoute -> PayeesScreen(nav)
-        AnalyticsCalendarRoute -> CalendarScreen(nav)
-        AnalyticsRecurringRoute -> RecurringScreen(nav)
-        else -> error("Not an analytics route: $route")
-    }
+    val screen = screenOf(route) ?: error("Not an analytics route: $route")
+    screen(nav)
 }
 
 /** A report of the tab (not its root): on a wide window it opens in the report column of the summary. */
-internal fun Route.isAnalyticsReport(): Boolean = when (this) {
-    is AnalyticsReviewRoute, is AnalyticsPaceRoute, AnalyticsTrendsRoute, AnalyticsCategoriesRoute,
-    is AnalyticsCategoryRoute, is AnalyticsWhyRoute, is AnalyticsOpsRoute, AnalyticsCompareRoute,
-    AnalyticsIncomeExpenseRoute, AnalyticsCapitalRoute, AnalyticsPlanFactRoute, AnalyticsReserveRoute,
-    AnalyticsAgeOfMoneyRoute, AnalyticsTopRoute, AnalyticsPayeesRoute, AnalyticsCalendarRoute, AnalyticsRecurringRoute,
-    -> true
-    else -> false
+internal fun Route.isAnalyticsReport(): Boolean = this != AnalyticsRoute && screenOf(this) != null
+
+private fun screenOf(route: Route): (@Composable (ReportNav) -> Unit)? = when (route) {
+    AnalyticsRoute -> { nav -> SummaryScreen(nav) }
+    is AnalyticsReviewRoute -> { nav -> ReviewScreen(route, nav) }
+    is AnalyticsPaceRoute -> { nav -> PaceScreen(route, nav) }
+    AnalyticsTrendsRoute -> { nav -> TrendsScreen(nav) }
+    AnalyticsCategoriesRoute -> { nav -> CategoriesScreen(nav) }
+    is AnalyticsCategoryRoute -> { nav -> CategoryScreen(route, nav) }
+    is AnalyticsWhyRoute -> { nav -> WhyScreen(route, nav) }
+    is AnalyticsOpsRoute -> { nav -> OpsScreen(route, nav) }
+    AnalyticsCompareRoute -> { nav -> CompareScreen(nav) }
+    AnalyticsIncomeExpenseRoute -> { nav -> IncomeExpenseScreen(nav) }
+    AnalyticsCapitalRoute -> { nav -> CapitalScreen(nav) }
+    AnalyticsPlanFactRoute -> { nav -> PlanFactScreen(nav) }
+    AnalyticsReserveRoute -> { nav -> ReserveScreen(nav) }
+    AnalyticsAgeOfMoneyRoute -> { nav -> AgeOfMoneyScreen(nav) }
+    AnalyticsTopRoute -> { nav -> TopScreen(nav) }
+    AnalyticsPayeesRoute -> { nav -> PayeesScreen(nav) }
+    AnalyticsCalendarRoute -> { nav -> CalendarScreen(nav) }
+    AnalyticsRecurringRoute -> { nav -> RecurringScreen(nav) }
+    else -> null
 }
 
 /**
