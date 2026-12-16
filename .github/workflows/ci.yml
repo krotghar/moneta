@@ -36,6 +36,7 @@ jobs:
           :androidApp:lint
           :androidApp:assembleDebug
           :desktopApp:assemble
+          :webApp:wasmJsBrowserDistribution
 
       - name: Отчёты тестов и lint
         if: failure()
