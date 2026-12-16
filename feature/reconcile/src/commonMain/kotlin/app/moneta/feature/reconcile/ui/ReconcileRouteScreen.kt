@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import app.moneta.core.designsystem.component.MtListDetail
+import app.moneta.core.designsystem.component.MtListDetailPlaceholder
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.navigation.Navigator
@@ -61,10 +64,17 @@ internal fun ReconcileScreen(viewModel: ReconcileViewModel, navigator: Navigator
         onPicked = { viewModel.pickedFile(it.name, it.bytes) },
         onError = viewModel::pickFailed,
     )
+    val wide = isWideLayout()
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = state.page == ReconcilePage.Result,
         onBackCompleted = viewModel::back,
+    )
+    // On a wide screen the row is open in the right column: «back» and Esc close it before leaving the result.
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = wide && state.page == ReconcilePage.Result && state.sheet != null,
+        onBackCompleted = viewModel::closeSheet,
     )
     val actions = remember(viewModel, navigator) {
         SheetActions(
@@ -81,16 +91,29 @@ internal fun ReconcileScreen(viewModel: ReconcileViewModel, navigator: Navigator
         val result = state.result
         if (state.page == ReconcilePage.Result) {
             if (result != null) {
-                ReconcileResultContent(
-                    result = result,
-                    onBack = viewModel::back,
-                    onSelectTab = viewModel::selectTab,
-                    onOpenRow = viewModel::openRow,
-                    onOpenOperation = viewModel::openOperation,
-                    onShowAllMatched = viewModel::showAllMatched,
-                    onMarkMatched = viewModel::markMatched,
+                val selectedKey = state.sheet?.selectionKey()
+                MtListDetail(
+                    selected = selectedKey,
+                    list = {
+                        ReconcileResultContent(
+                            result = result,
+                            onBack = viewModel::back,
+                            onSelectTab = { tab ->
+                                viewModel.selectTab(tab)
+                                if (wide) viewModel.closeSheet()
+                            },
+                            onOpenRow = viewModel::openRow,
+                            onOpenOperation = viewModel::openOperation,
+                            onShowAllMatched = viewModel::showAllMatched,
+                            onMarkMatched = viewModel::markMatched,
+                            selection = if (wide) Selection(selectedKey) else null,
+                        )
+                    },
+                    detail = { state.sheet?.let { ReconcileRowPanel(it, actions) } },
+                    listWidth = RESULT_LIST_WIDTH,
+                    placeholder = { MtListDetailPlaceholder(ReconcileTexts.PICK_ROW, icon = "receipt_long") },
                 )
-                state.sheet?.let { ReconcileRowSheet(it, actions) }
+                if (!wide) state.sheet?.let { ReconcileRowSheet(it, actions) }
             }
         } else {
             ReconcileStartContent(
@@ -105,3 +128,6 @@ internal fun ReconcileScreen(viewModel: ReconcileViewModel, navigator: Navigator
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = bottom))
     }
 }
+
+// Wider than the default 360 dp: the rows carry a name, an amount and a hint plate.
+private val RESULT_LIST_WIDTH = 420.dp
