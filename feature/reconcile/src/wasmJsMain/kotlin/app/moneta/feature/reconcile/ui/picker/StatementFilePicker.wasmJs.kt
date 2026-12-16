@@ -17,7 +17,7 @@ internal actual fun rememberStatementFilePicker(onPicked: (PickedFile) -> Unit, 
     val scope = rememberCoroutineScope()
     return remember(scope) {
         object : StatementFilePicker {
-            override fun pick() = openFileChooser(STATEMENT_TYPES) { file ->
+            override fun pick() = openFileChooser { file ->
                 scope.launch {
                     val picked = runCatching { PickedFile(fileName(file), readBytes(file)) }.getOrNull()
                     if (picked == null) currentError() else currentPicked(picked)
@@ -27,8 +27,6 @@ internal actual fun rememberStatementFilePicker(onPicked: (PickedFile) -> Unit, 
     }
 }
 
-private const val STATEMENT_TYPES = ".xls,.xml"
-
 private suspend fun readBytes(file: JsAny): ByteArray {
     val buffer = arrayBuffer(file).await<JsAny>()
     val view = int8View(buffer)
@@ -36,11 +34,12 @@ private suspend fun readBytes(file: JsAny): ByteArray {
 }
 
 // The input is never attached to the page: click() on a detached input still opens the chooser in a user gesture.
-private fun openFileChooser(accept: String, onFile: (JsAny) -> Unit): Unit = js(
+// No `accept`: a mobile browser turns it into a MIME filter, and the bank's .xls often comes as octet-stream or text/xml;
+// whether the file is a statement is checked by the parser.
+private fun openFileChooser(onFile: (JsAny) -> Unit): Unit = js(
     """{
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = accept;
     input.onchange = () => { if (input.files.length > 0) onFile(input.files[0]); };
     input.click();
 }""",

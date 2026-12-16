@@ -15,7 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -92,6 +94,7 @@ internal fun ReconcileScreen(viewModel: ReconcileViewModel, navigator: Navigator
         if (state.page == ReconcilePage.Result) {
             if (result != null) {
                 val selectedKey = state.sheet?.selectionKey()
+                val moving = rememberSaveable(selectedKey) { mutableStateOf(false) }
                 MtListDetail(
                     selected = selectedKey,
                     list = {
@@ -100,7 +103,7 @@ internal fun ReconcileScreen(viewModel: ReconcileViewModel, navigator: Navigator
                             onBack = viewModel::back,
                             onSelectTab = { tab ->
                                 viewModel.selectTab(tab)
-                                if (wide) viewModel.closeSheet()
+                                if (wide && tab != result.tab) viewModel.closeSheet()
                             },
                             onOpenRow = viewModel::openRow,
                             onOpenOperation = viewModel::openOperation,
@@ -109,11 +112,11 @@ internal fun ReconcileScreen(viewModel: ReconcileViewModel, navigator: Navigator
                             selection = if (wide) Selection(selectedKey) else null,
                         )
                     },
-                    detail = { state.sheet?.let { ReconcileRowPanel(it, actions) } },
+                    detail = { state.sheet?.let { ReconcileRowPanel(it, actions, moving) } },
                     listWidth = RESULT_LIST_WIDTH,
                     placeholder = { MtListDetailPlaceholder(ReconcileTexts.PICK_ROW, icon = "receipt_long") },
                 )
-                if (!wide) state.sheet?.let { ReconcileRowSheet(it, actions) }
+                if (!wide) state.sheet?.let { ReconcileRowSheet(it, actions, moving) }
             }
         } else {
             ReconcileStartContent(
