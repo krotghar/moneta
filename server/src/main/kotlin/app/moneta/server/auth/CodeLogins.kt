@@ -1,18 +1,20 @@
-package app.moneta.server.report
+package app.moneta.server.auth
 
 import app.moneta.server.millis
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
 
 /**
- * Вход на сайт отчётов через приложение, как у телевизоров: сайт заводит запрос (id для опроса и короткий код), человек
+ * Вход кодом с телефона, как у телевизоров: сайт заводит запрос (id для опроса и короткий код) со своей [T], человек
  * вводит код в приложении на устройстве семьи, сайт опросом забирает вход. Подтверждения по ссылке нет нарочно: им
- * одним нажатием подтверждался бы вход, начатый кем угодно. В памяти.
+ * одним нажатием подтверждался бы вход, начатый кем угодно. У каждого сайта свой экземпляр: чужой код не подходит.
+ * В памяти.
  */
-class ReportLogins(
+class CodeLogins<T : Any>(
     private val clock: Clock,
     private val random: SecureRandom = SecureRandom(),
     private val ttlMillis: Long = TTL_MILLIS,
@@ -20,25 +22,26 @@ class ReportLogins(
 ) {
     class Start(val id: String, val code: String, val expiresAt: Long)
 
-    sealed interface Poll {
-        data object Pending : Poll
+    class Pending<T>(val payload: T, val expiresAt: Long)
 
-        data class Approved(val deviceId: UUID) : Poll
+    sealed interface Poll<out T> {
+        data object Waiting : Poll<Nothing>
 
-        data object Unknown : Poll
+        data class Approved<T>(val approverDeviceId: UUID, val payload: T) : Poll<T>
+
+        data object Unknown : Poll<Nothing>
     }
 
-    private class Request(val id: String, val code: String, val expiresAt: Long) {
-        @Volatile
-        var approvedBy: UUID? = null
+    private class Request<T>(val id: String, val code: String, val payload: T, val expiresAt: Long) {
+        val approvedBy = AtomicReference<UUID?>()
     }
 
-    private val byId = ConcurrentHashMap<String, Request>()
+    private val byId = ConcurrentHashMap<String, Request<T>>()
     private val idByCode = ConcurrentHashMap<String, String>()
 
     /** `null` — незавершённых запросов слишком много. */
     @Synchronized
-    fun start(): Start? {
+    fun start(payload: T): Start? {
         val now = clock.millis()
         byId.values.filter { it.expiresAt <= now }.forEach(::drop)
         if (byId.size >= maxPending) return null
@@ -47,37 +50,46 @@ class ReportLogins(
             code = String(CharArray(CODE_LENGTH) { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] })
         } while (idByCode.containsKey(code))
         val id = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(ID_BYTES).also(random::nextBytes))
-        val request = Request(id, code, now + ttlMillis)
+        val request = Request(id, code, payload, now + ttlMillis)
         byId[id] = request
         idByCode[code] = id
         return Start(id, code, request.expiresAt)
     }
 
-    /** Подтверждение по [code], набранному в приложении; `false` — такого живого запроса нет. */
+    /** Живой запрос по [code], набранному в приложении; `null` — такого нет. */
+    fun inspect(code: String): Pending<T>? = live(code)?.let { Pending(it.payload, it.expiresAt) }
+
+    /**
+     * Подтверждение устройством [deviceId]; `false` — такого живого запроса нет или его уже подтвердило другое
+     * устройство: подтвердивший не перезаписывается.
+     */
     fun approve(code: String, deviceId: UUID): Boolean {
-        val requestId = idByCode[normalizeCode(code)] ?: return false
-        val request = byId[requestId]?.takeIf { it.expiresAt > clock.millis() } ?: return false
-        request.approvedBy = deviceId
-        return true
+        val request = live(code) ?: return false
+        return request.approvedBy.compareAndSet(null, deviceId) || request.approvedBy.get() == deviceId
     }
 
     /** Подтверждённый запрос отдаётся один раз и исчезает. */
-    fun poll(id: String): Poll {
+    fun poll(id: String): Poll<T> {
         val request = byId[id] ?: return Poll.Unknown
         if (request.expiresAt <= clock.millis()) {
             drop(request)
             return Poll.Unknown
         }
-        val device = request.approvedBy ?: return Poll.Pending
+        val approver = request.approvedBy.get() ?: return Poll.Waiting
         return if (byId.remove(id, request)) {
             idByCode.remove(request.code, id)
-            Poll.Approved(device)
+            Poll.Approved(approver, request.payload)
         } else {
             Poll.Unknown
         }
     }
 
-    private fun drop(request: Request) {
+    private fun live(code: String): Request<T>? {
+        val requestId = idByCode[normalizeCode(code)] ?: return null
+        return byId[requestId]?.takeIf { it.expiresAt > clock.millis() }
+    }
+
+    private fun drop(request: Request<T>) {
         byId.remove(request.id, request)
         idByCode.remove(request.code, request.id)
     }

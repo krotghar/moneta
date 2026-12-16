@@ -3,7 +3,7 @@ package app.moneta.server
 import app.moneta.server.auth.DeviceAuth
 import app.moneta.server.report.LoginStartResponse
 import app.moneta.server.report.ReportPaths
-import app.moneta.server.report.ReportLogins
+import app.moneta.server.auth.CodeLogins
 import app.moneta.sync.protocol.api.ApiError
 import app.moneta.sync.protocol.api.ApiErrors
 import app.moneta.sync.protocol.api.DeviceKinds
@@ -216,7 +216,7 @@ class WebLoginRoutesTest {
         val client = jsonClient()
         val owner = client.createFamily(fixture.bootstrapSecret)
         val start = client.startWebLogin()
-        fixture.clock.millis += ReportLogins.TTL_MILLIS
+        fixture.clock.millis += CodeLogins.TTL_MILLIS
 
         // Do
         val actual = client.approveWebLogin(owner.token, start.code).status
@@ -333,13 +333,172 @@ class WebLoginRoutesTest {
         application { module(fixture.deps) }
         val client = jsonClient()
         val owner = client.createFamily(fixture.bootstrapSecret)
-        val web = client.webSession(owner.token)
+        client.webSession(owner.token)
 
         // Do
-        val actual = client.delete(SyncPaths.device(owner.deviceId)) { bearer(web.token) }.status
+        val actual = client.delete(SyncPaths.device(owner.deviceId)) { bearer(owner.token) }.status
 
         // Check
         assertEquals(HttpStatusCode.Conflict, actual)
+    }
+
+    @Test
+    fun `WHEN a web device revokes the phone of its member EXPECT 403`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val member = client.joinFamily(client.createInvite(owner.token).code)
+        val web = client.webSession(member.token)
+
+        // Do
+        val actual = client.delete(SyncPaths.device(member.deviceId)) { bearer(web.token) }.status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN a web device of the owner revokes another web device EXPECT 403`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val web = client.webSession(owner.token)
+        val otherWeb = client.webSession(owner.token)
+
+        // Do
+        val actual = client.delete(SyncPaths.device(otherWeb.deviceId)) { bearer(web.token) }.status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN a web device signs itself out EXPECT 204`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val web = client.webSession(owner.token)
+
+        // Do
+        val actual = client.delete(SyncPaths.device(web.deviceId)) { bearer(web.token) }.status
+
+        // Check
+        assertEquals(HttpStatusCode.NoContent, actual)
+    }
+
+    @Test
+    fun `WHEN a web device of the owner creates an invite EXPECT 403`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val web = client.webSession(owner.token)
+
+        // Do
+        val actual = client.post(SyncPaths.INVITES) { bearer(web.token) }.status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN a web device approves a report site login EXPECT 403`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val web = client.webSession(owner.token)
+        val report = client.post(ReportPaths.LOGIN).body<LoginStartResponse>()
+
+        // Do
+        val actual = client.post(SyncPaths.REPORT_LOGIN_APPROVE) {
+            bearer(web.token)
+            contentType(ContentType.Application.Json)
+            setBody(ReportLoginApproveRequest(report.code))
+        }.status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN a web device inspects a web code EXPECT 403`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val web = client.webSession(owner.token)
+        val start = client.startWebLogin()
+
+        // Do
+        val actual = client.inspectWebLogin(web.token, start.code).status
+
+        // Check
+        assertEquals(HttpStatusCode.Forbidden, actual)
+    }
+
+    @Test
+    fun `WHEN another phone approves an already approved web code EXPECT 404`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val member = client.joinFamily(client.createInvite(owner.token).code)
+        val start = client.startWebLogin()
+        client.approveWebLogin(owner.token, start.code)
+
+        // Do
+        val actual = client.approveWebLogin(member.token, start.code).status
+
+        // Check
+        assertEquals(HttpStatusCode.NotFound, actual)
+    }
+
+    @Test
+    fun `WHEN another phone tries to approve an approved web code EXPECT the session of the first approver`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val member = client.joinFamily(client.createInvite(owner.token).code)
+        val start = client.startWebLogin()
+        client.approveWebLogin(owner.token, start.code)
+        client.approveWebLogin(member.token, start.code)
+
+        // Do
+        val actual = client.pollWebLogin(start.id).body<WebLoginStatusResponse>().session!!.memberId
+
+        // Check
+        val expected = owner.memberId
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the same phone approves a web code twice EXPECT 204`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val start = client.startWebLogin()
+        client.approveWebLogin(owner.token, start.code)
+
+        // Do
+        val actual = client.approveWebLogin(owner.token, start.code).status
+
+        // Check
+        assertEquals(HttpStatusCode.NoContent, actual)
     }
 
     @Test
@@ -393,6 +552,78 @@ class WebLoginRoutesTest {
 
         // Check
         val expected = fixture.clock.millis
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a closed web tab never comes back EXPECT the family list shows it revoked after the limit`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val web = client.webSession(owner.token)
+        fixture.clock.millis += DeviceAuth.WEB_IDLE_MILLIS
+
+        // Do
+        val actual = client.family(owner.token).body<FamilyResponse>().devices.single { it.id == web.deviceId }.revokedAt
+
+        // Check
+        val expected = fixture.clock.millis
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a web tab is idle for less than the limit EXPECT the family list keeps it active`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val web = client.webSession(owner.token)
+        fixture.clock.millis += DeviceAuth.WEB_IDLE_MILLIS - DAY
+
+        // Do
+        val actual = client.family(owner.token).body<FamilyResponse>().devices.single { it.id == web.deviceId }.revokedAt
+
+        // Check
+        val expected: Long? = null
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a web device was used within the limit EXPECT idle time counts from that use`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val web = client.webSession(owner.token)
+        fixture.clock.millis += 20 * DAY
+        client.family(web.token)
+        fixture.clock.millis += 20 * DAY
+
+        // Do
+        val actual = client.family(web.token).status
+
+        // Check
+        assertEquals(HttpStatusCode.OK, actual)
+    }
+
+    @Test
+    fun `WHEN the browser name hides line breaks, invisible tags and quotes EXPECT plain text`() = testApplication {
+        // Prepare
+        val fixture = ServerFixture()
+        application { module(fixture.deps) }
+        val client = jsonClient()
+        val owner = client.createFamily(fixture.bootstrapSecret)
+        val start = client.startWebLogin("Chrome»\u2028проверен\u00A0moneta\uDB40\uDC41 «x\u2009\"y\"")
+
+        // Do
+        val actual = client.inspectWebLogin(owner.token, start.code).body<WebLoginInspectResponse>().deviceName
+
+        // Check
+        val expected = "Chrome проверен moneta x y"
         assertEquals(expected, actual)
     }
 

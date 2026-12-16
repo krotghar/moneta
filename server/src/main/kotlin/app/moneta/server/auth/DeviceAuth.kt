@@ -12,6 +12,7 @@ import app.moneta.sync.protocol.api.Role
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
+import java.sql.Connection
 import java.util.UUID
 import kotlin.time.Clock
 
@@ -19,7 +20,7 @@ data class DevicePrincipal(val deviceId: UUID, val memberId: UUID, val familyId:
 
 /**
  * Проверка `Authorization: Bearer <token>` по хешу токена. Веб-устройство, не делавшее запросов [webIdleMillis],
- * отзывается здесь же: вкладки обычно закрывают без «Выйти».
+ * отзывается здесь же и в [revokeIdleWeb]: вкладки обычно закрывают без «Выйти», и их токен больше не приходит.
  */
 class DeviceAuth(
     private val db: Db,
@@ -64,6 +65,21 @@ class DeviceAuth(
             row.principal
         }
         return principal ?: throw ApiException(HttpStatusCode.Unauthorized, ApiErrors.DEVICE_REVOKED)
+    }
+
+    /** Как [authenticate], но только приложение: вкладка не подтверждает входы и не зовёт в семью. */
+    suspend fun authenticateApp(call: ApplicationCall): DevicePrincipal = authenticate(call).also {
+        if (it.kind != DeviceKinds.APP) throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
+    }
+
+    /** Отзывает простаивающие веб-устройства семьи [familyId], даже те, что больше не придут сами. */
+    fun revokeIdleWeb(c: Connection, familyId: UUID) {
+        val now = clock.millis()
+        c.update(
+            """update device set revoked_at = ? where family_id = ? and kind = 'web' and revoked_at is null
+               and coalesce(last_seen_at, created_at) <= ?""",
+            ts(now), familyId, ts(now - webIdleMillis),
+        )
     }
 
     private class Row(val principal: DevicePrincipal, val revoked: Boolean, val lastSeen: Long?, val createdAt: Long) {

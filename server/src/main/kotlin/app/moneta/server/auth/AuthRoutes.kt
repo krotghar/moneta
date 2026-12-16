@@ -176,7 +176,7 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
     }
 
     post(SyncPaths.INVITES) {
-        val principal = auth.authenticate(call)
+        val principal = auth.authenticateApp(call)
         if (principal.role != Role.OWNER) throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
         val response = db.inTx { c -> createInvite(c, principal.familyId, false, principal.deviceId) }
         call.respond(HttpStatusCode.Created, response)
@@ -185,6 +185,7 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
     get(SyncPaths.FAMILY) {
         val principal = auth.authenticate(call)
         val response = db.inTx { c ->
+            auth.revokeIdleWeb(c, principal.familyId)
             val name = c.query("select name from family where id = ?", principal.familyId) { it.getString(1) }.single()
             val members = c.query(
                 "select id, name, role, created_at from member where family_id = ? order by created_at, id",
@@ -217,8 +218,13 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
             ) { RevokeTarget(Role.valueOf(it.getString(1)), it.getBoolean(2), it.getObject(3, UUID::class.java), it.getString(4)) }
                 .firstOrNull()
                 ?: throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
-            // Участник — только устройства своего участника (свою веб-вкладку в том числе); владелец — любые.
-            if (principal.role != Role.OWNER && target.memberId != principal.memberId) {
+            // Вкладка — только себя («Выйти»); участник — устройства своего участника; владелец — любые.
+            val allowed = when {
+                principal.kind == DeviceKinds.WEB -> targetId == principal.deviceId
+                principal.role == Role.OWNER -> true
+                else -> target.memberId == principal.memberId
+            }
+            if (!allowed) {
                 throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
             }
             if (!target.revoked) {

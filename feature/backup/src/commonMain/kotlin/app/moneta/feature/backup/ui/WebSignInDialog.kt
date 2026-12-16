@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.window.DialogProperties
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.TextInputField
@@ -121,6 +122,8 @@ internal fun WebSignInDialogContent(
 ) {
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        // Тап мимо не стирает набранный код: закрыть — только «Отмена» или «Назад».
+        properties = DialogProperties(dismissOnClickOutside = false),
         icon = {
             MtIcon(
                 when (step) {

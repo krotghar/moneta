@@ -1,6 +1,7 @@
 package app.moneta.server
 
 import app.moneta.server.auth.AUTH_RATE_LIMIT
+import app.moneta.server.auth.CodeLogins
 import app.moneta.server.auth.DeviceAuth
 import app.moneta.server.auth.authRoutes
 import app.moneta.server.rates.RatesJob
@@ -13,7 +14,6 @@ import app.moneta.server.report.ReportAccess
 import app.moneta.server.report.ReportPaths
 import app.moneta.server.report.ReportVideos
 import app.moneta.server.report.reportRoutes
-import app.moneta.server.web.WebLogins
 import app.moneta.server.web.webLoginRoutes
 import app.moneta.server.sync.SyncService
 import app.moneta.server.sync.syncRoutes
@@ -130,7 +130,7 @@ fun Application.module(deps: ServerDeps) {
         syncRoutes(auth, SyncService(deps.db, deps.clock))
         ratesRoutes(auth, ratesRepository)
         reportRoutes(deps, auth, reportAccess, reportVideos)
-        webLoginRoutes(deps, auth, WebLogins(deps.clock))
+        webLoginRoutes(deps, auth, CodeLogins(deps.clock))
     }
 
     val sources = deps.rates

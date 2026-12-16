@@ -78,6 +78,21 @@ class SyncUiMappingTest {
     }
 
     @Test
+    fun `WHEN a web tab is revoked EXPECT it is hidden and a revoked phone stays`() {
+        // Prepare
+        val status = connected(Role.OWNER)
+        val revokedTab = DeviceDto("d6", "m1", "Edge · Windows", createdAt = 24, revokedAt = 50, kind = DeviceKinds.WEB)
+
+        // Do
+        val screen = screenState(status, familyWithWebTab.copy(devices = familyWithWebTab.devices + revokedTab)) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.first { it.name == "Никита" }.devices.map { it.id }
+        val expected = listOf("d1", "d5", "d3")
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a web tab is revoked EXPECT the subtitle says it is the web version`() {
         // Prepare
         val device = DeviceUi("d4", "Chrome · macOS", isCurrent = false, revoked = true, lastSeenAt = null, canRevoke = false, isWeb = true)

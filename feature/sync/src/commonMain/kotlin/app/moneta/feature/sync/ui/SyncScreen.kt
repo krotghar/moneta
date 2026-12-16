@@ -194,7 +194,11 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
     revokeTarget?.let { device ->
         ConfirmDialog(
             title = "Отозвать «${device.name}»?",
-            text = "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся.",
+            text = if (device.isWeb) {
+                "Вкладка выйдет из семьи: чтобы вернуться, в браузере придётся снова войти по коду с телефона."
+            } else {
+                "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся."
+            },
             confirm = "Отозвать",
             onConfirm = {
                 revokeTarget = null
