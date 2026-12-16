@@ -124,15 +124,15 @@ internal fun normalizeInviteCode(input: String): String =
     input.filter { it.isLetterOrDigit() }.uppercase()
 
 /**
- * The link a member opens on the phone; [server] is `null` when the app has the address built in. With the built-in
- * server on `sync.<domain>` ([builtIn]) — an https link to the site, which messengers recognise and App Links open.
+ * The link a member opens on the phone. A family on our server ([ourServer], on `sync.<domain>`) gets an https link to
+ * the site, which messengers recognise and App Links open; any other family gets `moneta://join` with its [server].
  */
-internal fun inviteLink(server: String?, code: String, builtIn: String? = null): String {
-    val site = builtIn?.let(::siteAddress)
-    return when {
-        !server.isNullOrBlank() -> "moneta://join?server=$server&code=$code"
-        site != null -> httpsJoinLink(site, code)
-        else -> "moneta://join?code=$code"
+internal fun inviteLink(server: String, code: String, ourServer: String?): String {
+    val site = siteAddress(server)
+    return if (site != null && site == ourServer?.let(::siteAddress)) {
+        httpsJoinLink(site, code)
+    } else {
+        "moneta://join?server=$server&code=$code"
     }
 }
 
@@ -157,15 +157,6 @@ internal fun inviteExpiryText(expiresAt: Long, now: Instant, timeZone: TimeZone)
 internal fun inviteShareText(code: String, link: String, expiresAt: Long, now: Instant, timeZone: TimeZone): String =
     "Приглашение в семью moneta. Откройте ссылку на телефоне: $link  " +
         "Или введите код вручную: ${formatInviteCode(code)}. Действует до ${expiryMoment(expiresAt, now, timeZone)}."
-
-private fun normalizeServer(url: String?): String? = url?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
-
-/** The server field starts open when there is no built-in address or this device already uses another one. */
-internal fun serverFieldExpanded(saved: String?, builtIn: String?): Boolean {
-    val savedUrl = normalizeServer(saved)
-    val builtInUrl = normalizeServer(builtIn)
-    return builtInUrl == null || (savedUrl != null && savedUrl != builtInUrl)
-}
 
 /** `sync.example.org`: the address without the scheme and the trailing slash. */
 internal fun serverHost(url: String): String =

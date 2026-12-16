@@ -138,11 +138,14 @@ docker compose -f moneta/deploy/compose.yaml exec -T postgres pg_dump -U moneta 
    Нет файла — `assembleRelease` соберёт неподписанный `androidApp-release-unsigned.apk`.
 3. `server.properties` (необязателен):
    ```properties
-   syncServerUrl=https://<домен>
+   updateServerUrl=https://sync.<корень>
    ```
-   Адрес вшивается в сборку: подставляется в формы «Создать семью» и «Вступить» и используется для проверки обновлений
-   даже без семьи; сохранённый адрес семьи приоритетнее. Нет файла — адрес вводится руками. В release нужен
-   `https://`, в debug допустим и `http://`.
+   Адрес сервера обновлений вшивается в сборку: с него берётся `updates/android.json` (всегда, и в семье на своём
+   сервере), на него же уходит «Сообщить о проблеме» вне семьи. Сервером синка он **не** служит: адрес сервера
+   семьи вводится при создании семьи и приходит в приглашении. Старый ключ `syncServerUrl` читается как запасной,
+   если `updateServerUrl` нет (так собирает CI). Нет файла — самообновления в сборке нет. В release нужен `https://`,
+   в debug допустим и `http://`. Адрес должен быть вида `https://sync.<корень>`: из него собираются App Links и
+   https-приглашения (см. «Приглашение ссылкой https»).
 
 ### Раздача на VPS
 
@@ -193,7 +196,8 @@ scripts/publish-android.sh --dry-run changes.txt  # только собрать 
 
 Секреты лежат в environment `release` репозитория: `SIGNING_KEYSTORE_BASE64`, `SIGNING_KEYSTORE_PROPERTIES`
 (`storeFile` — имя файла без пути), `SERVER_PROPERTIES`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_HOST`.
-Адрес публикации берётся из `syncServerUrl`. Его хост и корень домена маскируются в логах. На VPS CI заходит
+Адрес публикации CI берётся из `syncServerUrl` в `SERVER_PROPERTIES` (ключ `updateServerUrl` CI не читает —
+в секрете оставьте `syncServerUrl`). Его хост и корень домена маскируются в логах. На VPS CI заходит
 пользователем `moneta-ci`: его ключ ограничен `rrsync -wo ~deploy/moneta`, а писать он может только в `updates`,
 `www` и `issue`.
 
@@ -278,8 +282,10 @@ scripts/fetch-reports.sh --delete 12   # удалить отчёт на серв
 «Поделиться» в приглашении шлёт `https://<корень>/join?c=<код>`: мессенджеры делают её ссылкой, а Android открывает
 приложение (App Links). Работает, только если:
 
-- адрес сервера синка — `https://sync.<корень>` (в `server.properties` при сборке; из него же собирается intent-filter
-  с `autoVerify`), а лендинг (`MONETA_SITE_DOMAIN`) — на самом `<корень>`;
+- адрес обновлений в сборке (`updateServerUrl`, иначе `syncServerUrl` в `server.properties`) — `https://sync.<корень>`:
+  из него собирается intent-filter с `autoVerify`; другой вид (например `updates.<корень>`) — App Links нет, и
+  «Поделиться» шлёт `moneta://join?server=…&code=…`. Лендинг (`MONETA_SITE_DOMAIN`) — на самом `<корень>`;
+- https-ссылку получает только семья на этом же `sync.<корень>`; семьи на своём сервере — `moneta://join` с `server`;
 - `web/landing/.well-known/assetlinks.json` содержит SHA-256 release-сертификата, которым подписан APK
   (`apksigner verify --print-certs moneta.apk`). Сменили ключ — обновите отпечаток.
 

@@ -11,7 +11,6 @@ internal enum class SyncForm { Create, Join }
 internal data class SyncUiState(
     val screen: SyncScreenState = SyncScreenState.NotConnected,
     val savedServerUrl: String? = null,
-    val builtInServerUrl: String? = null,
     val joinPrefill: JoinLink? = null,
     val form: SyncForm? = null,
     val busy: Boolean = false,
@@ -50,6 +49,10 @@ internal data class DeviceUi(
 )
 
 internal data class InviteUi(val code: String, val expiresAt: Long, val link: String)
+
+/** The invitation to show: the link carries the family server [server]; a device in a family always has one. */
+internal fun inviteUi(code: String, expiresAt: Long, server: String?, ourServer: String?): InviteUi =
+    InviteUi(code, expiresAt, inviteLink(checkNotNull(server) { "A family device has no saved server address" }, code, ourServer))
 
 internal fun screenState(status: SyncStatus, family: FamilyResponse?, tab: Boolean = isWebTab): SyncScreenState = when (status) {
     SyncStatus.NotConnected -> SyncScreenState.NotConnected

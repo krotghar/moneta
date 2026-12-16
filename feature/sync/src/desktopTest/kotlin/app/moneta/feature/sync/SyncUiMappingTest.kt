@@ -312,42 +312,6 @@ class SyncUiMappingTest {
     }
 
     @Test
-    fun `WHEN built-in server is saved EXPECT server field collapsed`() {
-        // Prepare / Do
-        val actual = serverFieldExpanded("https://sync.example.invalid/", " https://sync.example.invalid ")
-
-        // Check
-        assertEquals(false, actual)
-    }
-
-    @Test
-    fun `WHEN no server saved but built-in exists EXPECT server field collapsed`() {
-        // Prepare / Do
-        val actual = serverFieldExpanded(null, "https://sync.example.invalid")
-
-        // Check
-        assertEquals(false, actual)
-    }
-
-    @Test
-    fun `WHEN saved server differs from built-in EXPECT server field expanded`() {
-        // Prepare / Do
-        val actual = serverFieldExpanded("https://other.example.invalid", "https://sync.example.invalid")
-
-        // Check
-        assertEquals(true, actual)
-    }
-
-    @Test
-    fun `WHEN there is no built-in server EXPECT server field expanded`() {
-        // Prepare / Do
-        val actual = serverFieldExpanded(null, null)
-
-        // Check
-        assertEquals(true, actual)
-    }
-
-    @Test
     fun `WHEN server url shown EXPECT host without scheme and slash`() {
         // Prepare / Do
         val actual = serverHost("https://sync.example.invalid/")
@@ -485,30 +449,63 @@ class SyncUiMappingTest {
     }
 
     @Test
-    fun `WHEN invite link built for built-in server EXPECT code only`() {
-        // Prepare / Do
-        val actual = inviteLink(null, "K7QM2XPA")
+    fun `WHEN the family is on our sync subdomain EXPECT an https link to the site`() {
+        // Prepare
+        val expected = "https://example.invalid/join?c=K7QM2XPA"
+
+        // Do
+        val actual = inviteLink("https://sync.example.invalid", "K7QM2XPA", "https://sync.example.invalid")
 
         // Check
-        assertEquals("moneta://join?code=K7QM2XPA", actual)
+        assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN invite link built for a built-in sync subdomain EXPECT an https link to the site`() {
-        // Prepare / Do
-        val actual = inviteLink(null, "K7QM2XPA", "https://sync.example.invalid")
+    fun `WHEN the family is on another server EXPECT a moneta link with the server`() {
+        // Prepare
+        val expected = "moneta://join?server=https://sync.other.invalid&code=K7QM2XPA"
+
+        // Do
+        val actual = inviteLink("https://sync.other.invalid", "K7QM2XPA", "https://sync.example.invalid")
 
         // Check
-        assertEquals("https://example.invalid/join?c=K7QM2XPA", actual)
+        assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN invite link built for custom server EXPECT server and code`() {
-        // Prepare / Do
-        val actual = inviteLink("https://own.example.invalid", "K7QM2XPA")
+    fun `WHEN our server is not set EXPECT a moneta link with the server`() {
+        // Prepare
+        val expected = "moneta://join?server=http://10.0.2.2:8080&code=K7QM2XPA"
+
+        // Do
+        val actual = inviteLink("http://10.0.2.2:8080", "K7QM2XPA", null)
 
         // Check
-        assertEquals("moneta://join?server=https://own.example.invalid&code=K7QM2XPA", actual)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family is on a plain http address EXPECT a moneta link with the server`() {
+        // Prepare
+        val expected = "moneta://join?server=http://sync.example.invalid&code=K7QM2XPA"
+
+        // Do
+        val actual = inviteLink("http://sync.example.invalid", "K7QM2XPA", "https://sync.example.invalid")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an invite is made for a family on our server EXPECT an https link in the invite`() {
+        // Prepare
+        val expected = InviteUi("K7QM2XPA", 1_000L, "https://example.invalid/join?c=K7QM2XPA")
+
+        // Do
+        val actual = inviteUi("K7QM2XPA", 1_000L, "https://sync.example.invalid", "https://sync.example.invalid")
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test

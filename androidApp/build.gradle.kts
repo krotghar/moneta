@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-// Папка приватных настроек сборки (подпись, вшитый адрес сервера): local.properties -> moneta.signing.dir,
+// Папка приватных настроек сборки (подпись, адрес сервера обновлений): local.properties -> moneta.signing.dir,
 // иначе env MONETA_SIGNING_DIR, иначе ~/.moneta-private/signing. Содержимое файлов нигде не выводится.
 val userHome: String = System.getProperty("user.home")
 
@@ -37,16 +37,21 @@ fun Properties.requireField(file: String, field: String): String =
     getProperty(field)?.trim()?.takeIf { it.isNotEmpty() }
         ?: throw GradleException("В $file пустое или отсутствует поле $field")
 
-val builtInServerUrl: String? = serverProps?.getProperty("syncServerUrl")?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+// Адрес нашего сервера нужен только для самообновления (android.json) и App Links; сервером синка он не служит.
+// Ключ `syncServerUrl` — прежнее имя того же адреса (CI пишет его из секрета).
+fun Properties?.nonBlank(key: String): String? = this?.getProperty(key)?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
 
-if (builtInServerUrl != null) {
-    if (builtInServerUrl.any { it == '"' || it == '\\' || it.isWhitespace() }) {
-        throw GradleException("syncServerUrl в server.properties содержит недопустимые символы (кавычка, обратная косая черта или пробел)")
+val updateServerKey: String = if (serverProps.nonBlank("updateServerUrl") != null) "updateServerUrl" else "syncServerUrl"
+val updateServerUrl: String? = serverProps.nonBlank(updateServerKey)
+
+if (updateServerUrl != null) {
+    if (updateServerUrl.any { it == '"' || it == '\\' || it.isWhitespace() }) {
+        throw GradleException("$updateServerKey в server.properties содержит недопустимые символы (кавычка, обратная косая черта или пробел)")
     }
-    val isHttps = builtInServerUrl.startsWith("https://")
-    val isHttp = builtInServerUrl.startsWith("http://")
+    val isHttps = updateServerUrl.startsWith("https://")
+    val isHttp = updateServerUrl.startsWith("http://")
     if (!isHttps && !isHttp) {
-        throw GradleException("syncServerUrl в server.properties должен начинаться с https://")
+        throw GradleException("$updateServerKey в server.properties должен начинаться с https://")
     }
 }
 
@@ -60,7 +65,7 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 24
         versionName = "0.6.3"
-        buildConfigField("String", "DEFAULT_SERVER_URL", "null")
+        buildConfigField("String", "UPDATE_SERVER_URL", "null")
     }
 
     buildFeatures {
@@ -90,12 +95,12 @@ android {
         release {
             isMinifyEnabled = false
             if (keystoreProps != null) signingConfig = signingConfigs.getByName("release")
-            if (builtInServerUrl != null && builtInServerUrl.startsWith("https://")) {
-                buildConfigField("String", "DEFAULT_SERVER_URL", "\"$builtInServerUrl\"")
+            if (updateServerUrl != null && updateServerUrl.startsWith("https://")) {
+                buildConfigField("String", "UPDATE_SERVER_URL", "\"$updateServerUrl\"")
             }
         }
         debug {
-            if (builtInServerUrl != null) buildConfigField("String", "DEFAULT_SERVER_URL", "\"$builtInServerUrl\"")
+            if (updateServerUrl != null) buildConfigField("String", "UPDATE_SERVER_URL", "\"$updateServerUrl\"")
         }
     }
 }
@@ -112,19 +117,20 @@ dependencies {
 }
 
 // Release допускает только https://; debug — и http:// (эмулятор на хосте). Падаем при сборке release, а не при настройке.
-val releaseNeedsHttps: Boolean = builtInServerUrl != null && !builtInServerUrl.startsWith("https://")
+val releaseNeedsHttps: Boolean = updateServerUrl != null && !updateServerUrl.startsWith("https://")
 tasks.matching { it.name == "generateReleaseBuildConfig" }.configureEach {
     val failed = releaseNeedsHttps
+    val key = updateServerKey
     // Вход задачи: смена флага не даёт UP-TO-DATE/FROM-CACHE обхода проверки.
     inputs.property("releaseNeedsHttps", failed)
     doFirst {
-        if (failed) throw GradleException("syncServerUrl в server.properties должен начинаться с https://")
+        if (failed) throw GradleException("$key в server.properties должен начинаться с https://")
     }
 }
 
 // App Links: https://<корень домена>/join открывает приложение (мессенджеры не делают ссылками moneta://). Корень —
-// адрес синка без «sync.»; манифест с фильтром собирается в build/ только при https-адресе, в git адреса нет.
-val appLinksHost: String? = builtInServerUrl
+// адрес обновлений без «sync.»; манифест с фильтром собирается в build/ только при https-адресе, в git адреса нет.
+val appLinksHost: String? = updateServerUrl
     ?.takeIf { it.startsWith("https://") }
     ?.removePrefix("https://")
     ?.substringBefore('/')

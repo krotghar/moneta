@@ -120,9 +120,9 @@ class JoinLinkTest {
     }
 
     @Test
-    fun `WHEN an https join link is opened EXPECT the code with the built-in server`() {
+    fun `WHEN an https join link is opened EXPECT the code with the sync server of that site`() {
         // Prepare
-        val expected = JoinLink(null, "K7QM2XPA")
+        val expected = JoinLink("https://sync.example.invalid", "K7QM2XPA")
 
         // Do
         val actual = parseJoinLink("https://example.invalid/join?c=k7qm-2xpa")
@@ -134,10 +134,46 @@ class JoinLinkTest {
     @Test
     fun `WHEN an https join link carries a server EXPECT it ignored`() {
         // Prepare
-        val expected = JoinLink(null, "K7QM2XPA")
+        val expected = JoinLink("https://sync.example.invalid", "K7QM2XPA")
 
         // Do
         val actual = parseJoinLink("https://example.invalid/join?c=K7QM2XPA&server=https://evil.example.invalid")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an https join link has a port and capitals in the host EXPECT the sync server without the port in lower case`() {
+        // Prepare
+        val expected = JoinLink("https://sync.example.invalid", "K7QM2XPA")
+
+        // Do
+        val actual = parseJoinLink("https://Example.Invalid:8443/join?c=K7QM2XPA")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a moneta join link has no server EXPECT the code without a server`() {
+        // Prepare
+        val expected = JoinLink(null, "K7QM2XPA")
+
+        // Do
+        val actual = parseJoinLink("moneta://join?code=K7QM2XPA")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a site is on https EXPECT the sync subdomain`() {
+        // Prepare
+        val expected = "https://sync.example.invalid"
+
+        // Do
+        val actual = syncAddressOfSite("https://example.invalid/")
 
         // Check
         assertEquals(expected, actual)

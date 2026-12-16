@@ -5,8 +5,8 @@ import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.model.common.AppVersion
 import app.moneta.core.model.common.AuthorDirectory
 import app.moneta.core.model.common.ProblemReports
-import app.moneta.core.model.common.DefaultServerAddress
 import app.moneta.core.model.common.SyncServerAddress
+import app.moneta.core.model.common.UpdateServerAddress
 import app.moneta.core.model.common.UpdateGate
 import app.moneta.core.model.common.WebSignIn
 import app.moneta.core.model.common.resolveServerAddress
@@ -49,10 +49,14 @@ val syncModule: Module = module {
     }
     single<SyncServerAddress> {
         val engine = get<SyncEngine>()
-        val builtIn = getOrNull<DefaultServerAddress>() ?: DefaultServerAddress.None
-        SyncServerAddress { resolveServerAddress(engine.serverUrl(), builtIn.get()) }
+        SyncServerAddress { engine.serverUrl()?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() } }
     }
-    single<ProblemReports> { SyncProblemReports(get(), get(), getOrNull() ?: AppVersion.None) }
+    single<ProblemReports> {
+        val engine = get<SyncEngine>()
+        val updateServer = getOrNull<UpdateServerAddress>() ?: UpdateServerAddress.None
+        // Outside a family the report form is our server's, so the address of our server stands in.
+        SyncProblemReports(engine, { resolveServerAddress(engine.serverUrl(), updateServer.get()) }, getOrNull() ?: AppVersion.None)
+    }
     single<WebSignIn> { SyncWebSignIn(get()) }
 }
 
