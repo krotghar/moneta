@@ -65,6 +65,7 @@ enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 include(":composeApp")
 include(":androidApp")
 include(":desktopApp")
+include(":webApp")
 
 include(":core:model")
 include(":core:database")
