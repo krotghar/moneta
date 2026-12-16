@@ -90,6 +90,7 @@ section.alt .card { background: var(--bg); }
   border-radius: 12px; background: var(--primary-container); color: var(--on-primary-container);
 }
 
+.shots:focus-visible { outline-offset: -3px; }
 .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; justify-items: center; }
 .shots figure { margin: 0; text-align: center; }
 .shots .phone { width: 100%; max-width: 300px; }
@@ -220,7 +221,7 @@ footer a { color: inherit; }
   <div class="wrap">
     <h2>Как это выглядит</h2>
     <p class="sub">Снимки на вымышленных данных.</p>
-    <div class="shots" tabindex="0" role="region" aria-label="Снимки экранов">
+    <div class="shots" id="shots" role="region" aria-label="Снимки экранов">
       <figure>
         <picture>
           <source srcset="img/feed-dark.webp" media="(prefers-color-scheme: dark)">
@@ -255,7 +256,7 @@ footer a { color: inherit; }
         <div class="badge"><svg class="ic" aria-hidden="true"><use href="#i-mobile"/></svg></div>
         <h3>Один телефон, без сервера</h3>
         <p>Установите приложение и пользуйтесь. Все данные хранятся только на телефоне, регистрация не нужна.</p>
-        <p>Сеть нужна только для курсов валют, обновлений, импорта из Дзен-мани и отправки отзыва. Резервную копию можно сохранить в файл: «Ещё» → «Резервная копия».</p>
+        <p>Сеть нужна только для курсов валют, обновлений, импорта из Дзен-мани и «Сообщить о проблеме». Резервную копию можно сохранить в файл: «Ещё» → «Резервная копия».</p>
       </div>
       <div class="card">
         <div class="badge"><svg class="ic" aria-hidden="true"><use href="#i-dns"/></svg></div>
@@ -325,6 +326,10 @@ footer a { color: inherit; }
 </footer>
 
 <script>
+var narrow = matchMedia("(max-width: 860px)"), shots = document.getElementById("shots");
+function focusable() { if (narrow.matches) shots.tabIndex = 0; else shots.removeAttribute("tabindex"); }
+focusable();
+narrow.addEventListener("change", focusable);
 var link = document.getElementById("download");
 function show(parts) { document.getElementById("meta").textContent = parts.join(" · "); }
 fetch("updates/android.json", { cache: "no-cache" })
