@@ -316,7 +316,6 @@ internal fun ExpectedRecurringBlock(
             onSkip = null,
             onPost = null,
             secondaryAmount = line.amount.takeIf { line.original.currency != it.currency },
-            dense = true,
         )
     }
     val colors = MonetaTheme.colors
