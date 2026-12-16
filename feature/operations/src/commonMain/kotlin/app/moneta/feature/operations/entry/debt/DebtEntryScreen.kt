@@ -57,6 +57,9 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.feature.operations.entry.AccountChips
 import app.moneta.feature.operations.entry.EntryBottomRow
 import app.moneta.feature.operations.entry.EntryHeader
+import app.moneta.feature.operations.entry.EntryFrame
+import app.moneta.core.designsystem.component.keypadHardwareKeys
+import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.feature.operations.entry.EntryMessage
 import app.moneta.feature.operations.entry.EntryUiMapper
 import app.moneta.feature.operations.entry.FutureNote
@@ -85,16 +88,20 @@ internal fun DebtEntryHost(navigator: Navigator, payeeId: String?, kind: String?
     DebtEntryScreen(navigator, target)
 }
 
-/** The debt screen: «Дал / Взял / Вернули», a person, an amount, an account and, for a given debt, the envelope. */
+/**
+ * The debt screen: «Дал / Взял / Вернули», a person, an amount, an account and, for a given debt, the envelope.
+ * [onClose] — as in `EntryScreen`: the screen is the right column of the feed.
+ */
 @Composable
-internal fun DebtEntryScreen(navigator: Navigator, target: DebtEntryTarget) {
+internal fun DebtEntryScreen(navigator: Navigator, target: DebtEntryTarget, onClose: (() -> Unit)? = null) {
     val viewModel = koinViewModel<DebtEntryViewModel> { parametersOf(target) }
+    val close = onClose ?: navigator::navigateBack
     val state by viewModel.state.collectAsState()
     var page by rememberSaveable { mutableStateOf(DebtPage.Main) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-        launch { viewModel.closed.collect { navigator.navigateBack() } }
+        launch { viewModel.closed.collect { close() } }
     }
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
@@ -120,14 +127,14 @@ internal fun DebtEntryScreen(navigator: Navigator, target: DebtEntryTarget) {
         )
         return
     }
-    Column(Modifier.fillMaxSize().background(MonetaTheme.colors.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    EntryFrame {
         when (val current = state) {
-            DebtEntryUiState.Loading -> EntryHeader("Долг", onClose = navigator::navigateBack)
+            DebtEntryUiState.Loading -> EntryHeader("Долг", onClose = close)
             DebtEntryUiState.NotFound -> {
-                EntryHeader("Долг", onClose = navigator::navigateBack)
+                EntryHeader("Долг", onClose = close)
                 EntryMessage("Операция не найдена")
             }
-            is DebtEntryUiState.Ready -> DebtEntryContent(current, viewModel, snackbar, navigator, onAllCategories = { page = DebtPage.Categories })
+            is DebtEntryUiState.Ready -> DebtEntryContent(current, viewModel, snackbar, close, onAllCategories = { page = DebtPage.Categories })
         }
         if (state !is DebtEntryUiState.Ready) SnackbarHost(snackbar)
     }
@@ -138,14 +145,30 @@ private fun ColumnScope.DebtEntryContent(
     state: DebtEntryUiState.Ready,
     viewModel: DebtEntryViewModel,
     snackbar: SnackbarHostState,
-    navigator: Navigator,
+    close: () -> Unit,
     onAllCategories: () -> Unit,
 ) {
     var datePicker by remember { mutableStateOf(false) }
     var personDialog by remember { mutableStateOf(false) }
-    EntryHeader(if (state.post != null) POST_TEXT else "Долг", onClose = navigator::navigateBack, dateChip = state.dateChip, onDate = { datePicker = true })
+    // The keyboard of a wide window, as on the entry screen: a digit opens the keypad, Enter saves, Esc closes.
+    val keysFocus = rememberKeypadFocus()
+    val keypadVisible = state.keypadVisible
+    EntryHeader(if (state.post != null) POST_TEXT else "Долг", onClose = close, dateChip = state.dateChip, onDate = { datePicker = true })
     Column(
-        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
+        Modifier
+            .weight(1f)
+            .keypadHardwareKeys(
+                keysFocus,
+                onKey = { key ->
+                    if (!keypadVisible) viewModel.openKeypad()
+                    viewModel.onKey(key)
+                },
+                onDone = viewModel::save,
+                onClear = viewModel::clearAmount,
+                onDismiss = close,
+            )
+            .verticalScroll(rememberScrollState())
+            .padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
         verticalArrangement = Arrangement.spacedBy(Spacing.space3),
     ) {
         val post = state.post
@@ -174,7 +197,10 @@ private fun ColumnScope.DebtEntryContent(
             labelEnd = state.amount.labelEnd,
             kind = state.amount.kind,
             showCaret = state.keypadVisible,
-            modifier = Modifier.clickable { viewModel.openKeypad() },
+            modifier = Modifier.clickable {
+                keysFocus.requestFocus()
+                viewModel.openKeypad()
+            },
         )
         if (state.hint != null) {
             Text(state.hint, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)

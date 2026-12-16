@@ -7,6 +7,11 @@ import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.theme.Radius
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import app.moneta.core.designsystem.component.KeypadFocus
+import app.moneta.core.designsystem.component.isWideLayout
+import app.moneta.core.designsystem.component.keypadHardwareKeys
+import app.moneta.core.designsystem.component.rememberKeypadFocus
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -104,6 +109,9 @@ private val kindOptions = listOf("Расход", "Доход", "Перевод")
 private val LANDSCAPE_MAX_HEIGHT = 480.dp
 private val LANDSCAPE_KEYPAD_WIDTH = 340.dp
 
+/** The entry form on a wide window — in the right column of the feed or on its own: wider fields only stretch apart. */
+internal val DETAIL_MAX_WIDTH = 640.dp
+
 @Composable
 internal fun EntryRoute(
     navigator: Navigator,
@@ -120,20 +128,24 @@ internal fun EntryRoute(
     EntryScreen(navigator, target)
 }
 
-/** The entry screen: a new operation, an edit, or «Провести» of a recurring rule, by [target]. */
+/**
+ * The entry screen: a new operation, an edit, or «Провести» of a recurring rule, by [target]. [onClose] — the screen is
+ * the right column of the feed on a wide window (W3.1): closing, saving and deleting call it instead of going back.
+ */
 @Composable
-internal fun EntryScreen(navigator: Navigator, target: EntryTarget) {
+internal fun EntryScreen(navigator: Navigator, target: EntryTarget, onClose: (() -> Unit)? = null) {
     val viewModel = koinViewModel<EntryViewModel> { parametersOf(target) }
     val state by viewModel.state.collectAsState()
+    val close = onClose ?: navigator::navigateBack
     (state as? EntryUiState.Debt)?.let { debt ->
-        DebtEntryScreen(navigator, debt.target)
+        DebtEntryScreen(navigator, debt.target, onClose)
         return
     }
     var page by rememberSaveable { mutableStateOf(EntryPage.Main) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-        launch { viewModel.closed.collect { navigator.navigateBack() } }
+        launch { viewModel.closed.collect { close() } }
     }
 
     NavigationBackHandler(
@@ -182,7 +194,7 @@ internal fun EntryScreen(navigator: Navigator, target: EntryTarget) {
             onChange = viewModel::setTags,
             onBack = { page = EntryPage.Main },
         )
-        else -> EntryMain(state, viewModel, snackbar, navigator, target, onOpenPage = { page = it })
+        else -> EntryMain(state, viewModel, snackbar, target, close, onOpenPage = { page = it })
     }
 }
 
@@ -191,14 +203,13 @@ private fun EntryMain(
     state: EntryUiState,
     viewModel: EntryViewModel,
     snackbar: SnackbarHostState,
-    navigator: Navigator,
     target: EntryTarget,
+    close: () -> Unit,
     onOpenPage: (EntryPage) -> Unit,
 ) {
-    val colors = MonetaTheme.colors
     val isEdit = target is EntryTarget.Edit
     val isPost = target is EntryTarget.Post
-    Column(Modifier.fillMaxSize().background(colors.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    EntryFrame {
         when (state) {
             EntryUiState.Loading -> EntryHeader(
                 when {
@@ -206,7 +217,7 @@ private fun EntryMain(
                     isEdit -> "Изменить операцию"
                     else -> "Новая операция"
                 },
-                onClose = navigator::navigateBack,
+                onClose = close,
             )
             EntryUiState.NotFound -> {
                 val prefilled = target is EntryTarget.Prefilled
@@ -216,7 +227,7 @@ private fun EntryMain(
                         prefilled -> "Новая операция"
                         else -> "Изменить операцию"
                     },
-                    onClose = navigator::navigateBack,
+                    onClose = close,
                 )
                 EntryMessage(
                     when {
@@ -227,9 +238,24 @@ private fun EntryMain(
                 )
             }
             is EntryUiState.Debt -> Unit
-            is EntryUiState.Ready -> ReadyContent(state, viewModel, snackbar, navigator, onOpenPage)
+            is EntryUiState.Ready -> ReadyContent(state, viewModel, snackbar, close, onOpenPage)
         }
         if (state !is EntryUiState.Ready) SnackbarHost(snackbar)
+    }
+}
+
+/**
+ * The frame of the entry screens: the surface under the system bars and, on a wide window, the form at most
+ * [DETAIL_MAX_WIDTH] wide in the middle. The same layout on either width: crossing it keeps the form and its focus.
+ */
+@Composable
+internal fun EntryFrame(content: @Composable ColumnScope.() -> Unit) {
+    val width = if (isWideLayout()) Modifier.widthIn(max = DETAIL_MAX_WIDTH) else Modifier
+    Box(
+        Modifier.fillMaxSize().background(MonetaTheme.colors.surface).windowInsetsPadding(WindowInsets.safeDrawing),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(width.fillMaxWidth().fillMaxHeight(), content = content)
     }
 }
 
@@ -279,14 +305,14 @@ private fun ColumnScope.ReadyContent(
     state: EntryUiState.Ready,
     viewModel: EntryViewModel,
     snackbar: SnackbarHostState,
-    navigator: Navigator,
+    close: () -> Unit,
     onOpenPage: (EntryPage) -> Unit,
 ) {
     var datePicker by remember { mutableStateOf(false) }
     val header = @Composable {
         EntryHeader(
             title = state.title,
-            onClose = navigator::navigateBack,
+            onClose = close,
             dateChip = state.dateChip,
             onDate = { datePicker = true },
         )
@@ -298,10 +324,25 @@ private fun ColumnScope.ReadyContent(
     val landscape = window.width > window.height && windowHeight < LANDSCAPE_MAX_HEIGHT
     // One layout for every state: the form stays at the same place of the composition, so a switch of the keypad
     // (the comment takes the focus) does not recreate it and its focus, scroll and sheets survive.
-    Row(Modifier.fillMaxWidth().weight(1f)) {
+    // A wide window takes the amount from the keyboard too (decision 2a of W3.1); a digit opens the keypad, as a tap
+    // on the amount does.
+    val keysFocus = rememberKeypadFocus()
+    val keypadVisible = state.keypadVisible
+    Row(
+        Modifier.fillMaxWidth().weight(1f).keypadHardwareKeys(
+            keysFocus,
+            onKey = { key ->
+                if (!keypadVisible) viewModel.openKeypad()
+                viewModel.onKey(key)
+            },
+            onDone = viewModel::save,
+            onClear = viewModel::clearAmount,
+            onDismiss = close,
+        ),
+    ) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             header()
-            EntryForm(state, viewModel, onOpenPage, Modifier.weight(1f), showDelete = state.keypadVisible && state.isEdit)
+            EntryForm(state, viewModel, keysFocus, onOpenPage, Modifier.weight(1f), showDelete = state.keypadVisible && state.isEdit)
             SnackbarHost(snackbar)
             if (!state.keypadVisible) {
                 EntryBottomRow(
@@ -348,6 +389,7 @@ private fun ColumnScope.ReadyContent(
 private fun EntryForm(
     state: EntryUiState.Ready,
     viewModel: EntryViewModel,
+    keysFocus: KeypadFocus,
     onOpenPage: (EntryPage) -> Unit,
     modifier: Modifier,
     showDelete: Boolean,
@@ -388,6 +430,7 @@ private fun EntryForm(
                     showCaret = state.keypadVisible,
                     modifier = Modifier.clickable {
                         focusManager.clearFocus()
+                        keysFocus.requestFocus()
                         viewModel.openKeypad()
                     },
                     currencyContent = state.currencyChip?.let { chip ->
@@ -453,7 +496,12 @@ private fun EntryForm(
                 modifier = Modifier.onFocusChanged { viewModel.onCommentFocus(it.hasFocus) },
                 placeholder = "Комментарий",
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        focusManager.clearFocus()
+                        keysFocus.requestFocus()
+                    },
+                ),
             )
         }
         if (state.author != null) {

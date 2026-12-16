@@ -17,7 +17,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,7 +35,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.AmountField
-import app.moneta.core.designsystem.component.DialogSystemBars
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -133,13 +133,8 @@ private fun SourceLineRow(line: SourceLine, onReset: () -> Unit) {
 internal fun CurrencySheet(rows: List<CurrencySheetRow>, onPick: (CurrencyCode) -> Unit, onDismiss: () -> Unit) {
     val colors = MonetaTheme.colors
     val typography = MonetaTheme.typography
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = MtShapes.sheet,
-        containerColor = colors.surfaceContainerLow,
-        scrimColor = colors.scrim,
-    ) {
-        DialogSystemBars()
+    // Without `skipPartiallyExpanded`, as before: on a phone the sheet opens half way.
+    MtAdaptiveSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
         Column(Modifier.navigationBarsPadding().padding(bottom = Spacing.space4)) {
             Text(
                 "Валюта операции",
