@@ -6,6 +6,7 @@ import app.moneta.core.analytics.FlowType
 import app.moneta.core.analytics.PeriodClip
 import app.moneta.core.analytics.baseThrough
 import app.moneta.core.analytics.clip
+import app.moneta.core.analytics.merge
 import app.moneta.core.analytics.signedExpense
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
