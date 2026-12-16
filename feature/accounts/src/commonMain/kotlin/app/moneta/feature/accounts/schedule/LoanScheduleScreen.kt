@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
@@ -38,6 +40,7 @@ import kotlin.uuid.Uuid
 private val DATE_WIDTH = 120.dp
 private val START_PADDING = 56.dp
 private val END_PADDING = 24.dp
+private val WIDE_TABLE_MAX_WIDTH = 960.dp
 
 /** The full schedule of a loan (`LoanScheduleRoute`): landscape only, a table with interest and principal. */
 @Composable
@@ -95,32 +98,35 @@ private fun Message(text: String) {
 private fun ScheduleTable(schedule: LoanScheduleUi) {
     val colors = MonetaTheme.colors
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = schedule.firstVisible)
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = START_PADDING, end = END_PADDING).height(32.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Дата", style = MonetaTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.width(DATE_WIDTH))
-            listOf("Платёж", "Проценты", "Тело", "Остаток").forEach {
-                Text(it, style = MonetaTheme.typography.labelMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
-        LazyColumn(Modifier.weight(1f), state = listState) {
-            itemsIndexed(schedule.rows) { _, row ->
-                val color = when (row.state) {
-                    LoanRowState.Paid -> colors.onSurfaceVariant
-                    LoanRowState.Next -> MonetaTheme.extendedColors.planned
-                    LoanRowState.Future -> colors.onSurface
+    // On a wide window the table keeps a readable width at the middle instead of spreading over the whole of it.
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(if (isWideLayout()) Modifier.widthIn(max = WIDE_TABLE_MAX_WIDTH).fillMaxSize() else Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(start = START_PADDING, end = END_PADDING).height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Дата", style = MonetaTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.width(DATE_WIDTH))
+                listOf("Платёж", "Проценты", "Тело", "Остаток").forEach {
+                    Text(it, style = MonetaTheme.typography.labelMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
                 }
-                val weight = if (row.state == LoanRowState.Next) FontWeight.SemiBold else FontWeight.Normal
-                Row(
-                    Modifier.fillMaxWidth().height(40.dp).padding(start = START_PADDING, end = END_PADDING),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(Modifier.width(DATE_WIDTH), horizontalArrangement = Arrangement.spacedBy(Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
-                        if (row.state == LoanRowState.Paid) MtIcon("check", size = 14.dp, tint = MonetaTheme.extendedColors.amountIncome)
-                        Text(row.date, style = MonetaTheme.typography.bodySmall.copy(fontWeight = weight), color = color, maxLines = 1)
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
+            LazyColumn(Modifier.weight(1f), state = listState) {
+                itemsIndexed(schedule.rows) { _, row ->
+                    val color = when (row.state) {
+                        LoanRowState.Paid -> colors.onSurfaceVariant
+                        LoanRowState.Next -> MonetaTheme.extendedColors.planned
+                        LoanRowState.Future -> colors.onSurface
                     }
-                    listOf(row.payment, row.interest, row.principal, row.remaining).forEach {
-                        Cell(it, color, weight, Modifier.weight(1f))
+                    val weight = if (row.state == LoanRowState.Next) FontWeight.SemiBold else FontWeight.Normal
+                    Row(
+                        Modifier.fillMaxWidth().height(40.dp).padding(start = START_PADDING, end = END_PADDING),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(Modifier.width(DATE_WIDTH), horizontalArrangement = Arrangement.spacedBy(Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
+                            if (row.state == LoanRowState.Paid) MtIcon("check", size = 14.dp, tint = MonetaTheme.extendedColors.amountIncome)
+                            Text(row.date, style = MonetaTheme.typography.bodySmall.copy(fontWeight = weight), color = color, maxLines = 1)
+                        }
+                        listOf(row.payment, row.interest, row.principal, row.remaining).forEach {
+                            Cell(it, color, weight, Modifier.weight(1f))
+                        }
                     }
                 }
             }

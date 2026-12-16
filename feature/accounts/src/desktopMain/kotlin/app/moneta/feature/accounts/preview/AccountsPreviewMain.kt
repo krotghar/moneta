@@ -31,6 +31,8 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.component.LocalWindowLayout
+import app.moneta.core.designsystem.component.WindowLayout
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.account.Account
@@ -50,6 +52,7 @@ import app.moneta.feature.accounts.card.DepositBlock
 import app.moneta.feature.accounts.di.accountsModule
 import app.moneta.feature.accounts.editor.AccountFormContent
 import app.moneta.feature.accounts.editor.AccountFormScreen
+import app.moneta.feature.accounts.list.AccountsDetail
 import app.moneta.feature.accounts.list.AccountsScreen
 import app.moneta.feature.accounts.logic.AccountForm
 import app.moneta.feature.accounts.schedule.LoanScheduleContent
@@ -79,9 +82,20 @@ internal class PreviewScreen(
     val name: String,
     val width: Int = 390,
     val height: Int = 844,
+    /** The window counts as wide (`LocalWindowLayout` is its size): two columns, sheets as dialogs. */
+    val wide: Boolean = false,
     val prepare: suspend (Koin, PreviewIds) -> Unit = { _, _ -> },
     val content: @Composable (Koin, PreviewIds) -> Unit,
 )
+
+@Composable
+private fun PreviewScreen.Show(koin: Koin, ids: PreviewIds) {
+    if (wide) {
+        CompositionLocalProvider(LocalWindowLayout provides WindowLayout(width.dp, height.dp)) { content(koin, ids) }
+    } else {
+        content(koin, ids)
+    }
+}
 
 /** Navigation of the preview goes nowhere: the screens are looked at one by one. */
 internal object PreviewNavigator : Navigator {
@@ -136,6 +150,25 @@ private fun allPreviews(): List<PreviewScreen> = listOf(
         }
     },
     PreviewScreen("form-new") { _, _ -> AccountFormScreen(PreviewNavigator) },
+    PreviewScreen("wide-accounts", WIDE_WIDTH, WIDE_HEIGHT, wide = true) { _, _ -> AccountsScreen(PreviewNavigator, initialDetail = null) },
+    PreviewScreen("wide-deposit", WIDE_WIDTH, WIDE_HEIGHT, wide = true) { _, ids ->
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.deposit.value.toString()))
+    },
+    PreviewScreen("wide-1920-deposit", 1920, 1080, wide = true) { _, ids ->
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.deposit.value.toString()))
+    },
+    PreviewScreen("wide-loan", WIDE_WIDTH, WIDE_HEIGHT, wide = true) { _, ids ->
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.loan.value.toString()))
+    },
+    PreviewScreen("wide-new", WIDE_WIDTH, WIDE_HEIGHT, wide = true) { _, _ ->
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.New)
+    },
+    PreviewScreen("wide-schedule", WIDE_WIDTH, WIDE_HEIGHT, wide = true) { koin, ids ->
+        WithAccount(koin, ids.loan) { LoanScheduleContent(LoanScheduleMapper.map(it, PREVIEW_TODAY)) {} }
+    },
+    PreviewScreen("wide-narrowest-deposit", 900, 700, wide = true) { _, ids ->
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.deposit.value.toString()))
+    },
 )
 
 /**
@@ -159,7 +192,7 @@ fun main(args: Array<String>) {
             var dark by remember { mutableStateOf(false) }
             PreviewFrame(app, dark) {
                 Box(Modifier.fillMaxSize()) {
-                    screen.content(app.koin, ids)
+                    screen.Show(app.koin, ids)
                     Switch(checked = dark, onCheckedChange = { dark = it }, modifier = Modifier.align(Alignment.TopEnd))
                 }
             }
@@ -222,7 +255,7 @@ private fun snapshot(dir: File, themes: Set<String>, only: Set<String>) {
             val app = previewKoin(PREVIEW_TODAY)
             val ids = runBlocking { seedPreviewData(app.koin, PREVIEW_TODAY).also { screen.prepare(app.koin, it) } }
             ImageComposeScene(width = (screen.width * scale).toInt(), height = (screen.height * scale).toInt(), density = Density(scale)) {
-                PreviewFrame(app, dark) { screen.content(app.koin, ids) }
+                PreviewFrame(app, dark) { screen.Show(app.koin, ids) }
             }.use { scene ->
                 var time = 0L
                 repeat(SETTLE_FRAMES) {
@@ -239,6 +272,8 @@ private fun snapshot(dir: File, themes: Set<String>, only: Set<String>) {
     println("Snapshots: ${dir.absolutePath}")
 }
 
+private const val WIDE_WIDTH = 1280
+private const val WIDE_HEIGHT = 800
 private const val PREVIEW_CLOCK_START_MILLIS = 1_795_000_000_000L
 private const val SETTLE_FRAMES = 40
 private const val FRAME_NANOS = 50_000_000L

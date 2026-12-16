@@ -2,6 +2,7 @@ package app.moneta.feature.accounts.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.countsInSavingsByDefault
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.repository.AccountRepository
@@ -35,7 +36,7 @@ class AccountEditorViewModel(
     today: TodaySource,
 ) : ViewModel() {
     private val messageChannel = Channel<String>(Channel.BUFFERED)
-    private val closedChannel = Channel<Unit>(Channel.BUFFERED)
+    private val closedChannel = Channel<AccountId>(Channel.BUFFERED)
 
     /** True while a save runs and after it succeeded: a repeated tap must not create a second account. */
     private var saving = false
@@ -48,8 +49,8 @@ class AccountEditorViewModel(
 
     val messages: Flow<String> = messageChannel.receiveAsFlow()
 
-    /** The account was created: the screen should close. */
-    val closed: Flow<Unit> = closedChannel.receiveAsFlow()
+    /** The account was created, its id: the screen should close. */
+    val closed: Flow<AccountId> = closedChannel.receiveAsFlow()
 
     fun save(form: AccountForm) {
         if (saving) return
@@ -65,7 +66,7 @@ class AccountEditorViewModel(
                         val savings = form.savingsOn()
                         if (savings != form.type.countsInSavingsByDefault()) accounts.updateCountInSavings(id, savings)
                         if (result.goal != null || result.loanPlan != null) accounts.updatePlanning(id, result.goal, result.loanPlan)
-                        closedChannel.send(Unit)
+                        closedChannel.send(id)
                     } catch (error: DomainException) {
                         saving = false
                         messageChannel.send(AccountErrors.forSave(error))
