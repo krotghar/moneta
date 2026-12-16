@@ -98,7 +98,7 @@ private fun DebtsPane(
                 DebtsUiState.Loading -> Unit
                 is DebtsUiState.Content ->
                     if (state.hasDebts) {
-                        DebtsList(state, selected.takeIf { wide }, wide, onOpen = { onOpen(it.value.toString()) })
+                        DebtsList(state, selected, wide, onOpen = { onOpen(it.value.toString()) })
                     } else {
                         EmptyDebts(onAdd = onAdd)
                     }

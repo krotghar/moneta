@@ -203,7 +203,8 @@ fun <T : Any> MtListDetail(
 ) {
     val wide = isWideLayout()
     val stores = LocalViewModelStoreOwner.current?.let { viewModel { DetailStores() } }
-    LaunchedEffect(stores, selected) { if (selected == null) stores?.clear() }
+    // Clears the stores of items no longer shown after their detail has left the composition, not during it.
+    LaunchedEffect(stores, selected) { stores?.retainOnly(selected) }
     // One place of the list in both layouts: crossing the width keeps its scroll and saved state.
     Row(modifier.fillMaxSize()) {
         Box((if (wide) Modifier.width(listWidth) else Modifier.weight(1f)).fillMaxHeight()) { list() }
@@ -222,32 +223,26 @@ fun <T : Any> MtListDetail(
 }
 
 /**
- * View models of the detail column: one store for the shown item, cleared when another item (or none) is selected and
- * when the list screen goes. Kept in the list screen's store, so a rotation does not lose them.
+ * View models of the detail column: one store per shown item, the others cleared by [retainOnly] once another item
+ * (or none) is selected, and all when the list screen goes. Kept in the list screen's store, so a rotation does not
+ * lose them.
  */
 private class DetailStores : ViewModel() {
-    private var key: Any? = null
-    private var owner: ViewModelStoreOwner? = null
+    private val owners = mutableMapOf<Any, ViewModelStoreOwner>()
 
-    fun ownerFor(item: Any): ViewModelStoreOwner {
-        owner?.takeIf { key == item }?.let { return it }
-        clear()
+    fun ownerFor(item: Any): ViewModelStoreOwner = owners.getOrPut(item) {
         val store = ViewModelStore()
-        return object : ViewModelStoreOwner {
+        object : ViewModelStoreOwner {
             override val viewModelStore = store
-        }.also {
-            key = item
-            owner = it
         }
     }
 
-    fun clear() {
-        owner?.viewModelStore?.clear()
-        owner = null
-        key = null
+    fun retainOnly(item: Any?) {
+        val gone = owners.keys.filter { it != item }
+        gone.forEach { owners.remove(it)?.viewModelStore?.clear() }
     }
 
-    override fun onCleared() = clear()
+    override fun onCleared() = retainOnly(null)
 }
 
 /** The detail column of [MtListDetail] with nothing selected: an icon and a hint in the middle. */

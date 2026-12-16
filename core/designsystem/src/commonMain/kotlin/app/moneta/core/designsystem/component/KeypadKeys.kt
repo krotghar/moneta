@@ -3,11 +3,13 @@ package app.moneta.core.designsystem.component
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -18,68 +20,112 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 
 /**
- * Focus of a screen with [Keypad] or [CalcKeypad] for the physical keyboard: on a wide window it is requested once the
- * screen opens, so typing goes to the keypad at once. On a narrow one (a phone) nothing is requested.
- * Request it again after a text field of the screen gives its focus away.
+ * Physical keyboard of a screen with [Keypad] or [CalcKeypad]. Enabled only on a wide window: there the focus is
+ * requested once the screen opens, so typing goes to the keypad at once. On a narrow one (a phone) the modifiers add
+ * nothing — no focus stop, no key handler.
  */
+@Stable
+class KeypadFocus internal constructor(val enabled: Boolean) {
+    internal val requester = FocusRequester()
+    internal val gate = ActionKeyGate()
+
+    /** Takes the focus back, e.g. after a text field of the screen gives it away. Does nothing when not [enabled]. */
+    fun requestFocus() {
+        if (enabled) requester.requestFocus()
+    }
+}
+
 @Composable
-fun rememberKeypadFocus(): FocusRequester {
-    val focus = remember { FocusRequester() }
+fun rememberKeypadFocus(): KeypadFocus {
     val wide = isWideLayout()
-    LaunchedEffect(focus, wide) { if (wide) focus.requestFocus() }
+    val focus = remember(wide) { KeypadFocus(wide) }
+    LaunchedEffect(focus) { focus.requestFocus() }
     return focus
 }
 
 /**
  * Physical keyboard for [Keypad]: digits, `,` or `.`, `+`, `-`, Backspace; Enter — [onDone], Delete — [onClear],
- * Esc — [onDismiss]. Goes on the screen's root with the [focus] of [rememberKeypadFocus]; a focused text field inside
- * takes its own keys first. Keys with Ctrl, Alt or Cmd are left to the system.
+ * Esc — [onDismiss], each once on release. Goes on the screen's root with the [focus] of [rememberKeypadFocus];
+ * a focused text field inside takes its own keys first. Keys with Ctrl, Alt or Cmd are left to the system.
  */
 fun Modifier.keypadHardwareKeys(
-    focus: FocusRequester,
+    focus: KeypadFocus,
     onKey: (KeypadKey) -> Unit,
     onDone: (() -> Unit)? = null,
     onClear: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
-): Modifier = onKeyEvent { event ->
-    event.type == KeyEventType.KeyDown && !(event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) &&
-        handleKeypadKey(event.key, event.utf16CodePoint, onKey, onDone, onClear, onDismiss)
-}.focusRequester(focus).focusable()
+): Modifier = if (!focus.enabled) {
+    this
+} else {
+    onKeyEvent { handleKeypadKey(it.press, focus.gate, onKey, onDone, onClear, onDismiss) }
+        .focusRequester(focus.requester)
+        .focusable()
+}
 
 /**
  * Physical keyboard for [CalcKeypad]: digits, `,` or `.`, `+ - * /` (and `× ÷`), Backspace, Delete — `C`, Enter or `=` —
- * `=`; Esc — [onDismiss]. Placed as [keypadHardwareKeys].
+ * `=`; Esc — [onDismiss] on release. Placed as [keypadHardwareKeys].
  */
 fun Modifier.calcKeypadHardwareKeys(
-    focus: FocusRequester,
+    focus: KeypadFocus,
     onKey: (CalcKey) -> Unit,
     onDismiss: (() -> Unit)? = null,
-): Modifier = onKeyEvent { event ->
-    event.type == KeyEventType.KeyDown && !(event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) &&
-        handleCalcKey(event.key, event.utf16CodePoint, onKey, onDismiss)
-}.focusRequester(focus).focusable()
+): Modifier = if (!focus.enabled) {
+    this
+} else {
+    onKeyEvent { handleCalcKey(it.press, focus.gate, onKey, onDismiss) }
+        .focusRequester(focus.requester)
+        .focusable()
+}
+
+internal data class KeyPress(val key: Key, val codePoint: Int, val down: Boolean, val withModifier: Boolean = false)
+
+private val KeyEvent.press: KeyPress
+    get() = KeyPress(key, utf16CodePoint, type == KeyEventType.KeyDown, isCtrlPressed || isAltPressed || isMetaPressed)
+
+/**
+ * Runs an action key (Enter, Esc, Delete) once on its release, after its own press: a held key repeats only presses,
+ * and a release whose press went elsewhere (e.g. Enter that opened this screen) is ignored.
+ */
+internal class ActionKeyGate {
+    private var pressed: Key? = null
+
+    fun handle(press: KeyPress, action: (() -> Unit)?): Boolean {
+        if (action == null) return false
+        if (press.down) {
+            pressed = press.key
+            return true
+        }
+        if (pressed != press.key) return false
+        pressed = null
+        action()
+        return true
+    }
+}
 
 /** `true` when the key was taken. */
 internal fun handleKeypadKey(
-    key: Key,
-    codePoint: Int,
+    press: KeyPress,
+    gate: ActionKeyGate,
     onKey: (KeypadKey) -> Unit,
     onDone: (() -> Unit)?,
     onClear: (() -> Unit)?,
     onDismiss: (() -> Unit)?,
 ): Boolean {
-    when (key) {
-        Key.Enter, Key.NumPadEnter -> return call(onDone)
-        Key.Escape -> return call(onDismiss)
-        Key.Delete -> return call(onClear)
+    if (press.withModifier) return false
+    when (press.key) {
+        Key.Enter, Key.NumPadEnter -> return gate.handle(press, onDone)
+        Key.Escape -> return gate.handle(press, onDismiss)
+        Key.Delete -> return gate.handle(press, onClear)
     }
-    val input = when (val char = codePoint.toChar()) {
+    if (!press.down) return false
+    val input = when (val char = press.codePoint.toChar()) {
         '\b' -> KeypadKey.Backspace
         in '0'..'9' -> KeypadKey.Digit(char - '0')
         ',', '.' -> KeypadKey.Comma
         '+' -> KeypadKey.Plus
         '-', '−' -> KeypadKey.Minus
-        else -> when (key) {
+        else -> when (press.key) {
             Key.Backspace -> KeypadKey.Backspace
             Key.NumPadAdd -> KeypadKey.Plus
             Key.NumPadSubtract -> KeypadKey.Minus
@@ -92,11 +138,16 @@ internal fun handleKeypadKey(
 }
 
 /** `true` when the key was taken. */
-internal fun handleCalcKey(key: Key, codePoint: Int, onKey: (CalcKey) -> Unit, onDismiss: (() -> Unit)?): Boolean {
-    when (key) {
-        Key.Escape -> return call(onDismiss)
-    }
-    val input = when (val char = codePoint.toChar()) {
+internal fun handleCalcKey(
+    press: KeyPress,
+    gate: ActionKeyGate,
+    onKey: (CalcKey) -> Unit,
+    onDismiss: (() -> Unit)?,
+): Boolean {
+    if (press.withModifier) return false
+    if (press.key == Key.Escape) return gate.handle(press, onDismiss)
+    if (!press.down) return false
+    val input = when (val char = press.codePoint.toChar()) {
         '\b' -> CalcKey.Backspace
         '\n', '\r', '=' -> CalcKey.Equals
         in '0'..'9' -> CalcKey.Digit(char - '0')
@@ -105,7 +156,7 @@ internal fun handleCalcKey(key: Key, codePoint: Int, onKey: (CalcKey) -> Unit, o
         '-', '−' -> CalcKey.Minus
         '*', '×' -> CalcKey.Times
         '/', '÷' -> CalcKey.Divide
-        else -> when (key) {
+        else -> when (press.key) {
             Key.Delete -> CalcKey.Clear
             Key.Backspace -> CalcKey.Backspace
             Key.Enter, Key.NumPadEnter, Key.NumPadEquals -> CalcKey.Equals
@@ -119,9 +170,4 @@ internal fun handleCalcKey(key: Key, codePoint: Int, onKey: (CalcKey) -> Unit, o
     }
     onKey(input)
     return true
-}
-
-private fun call(action: (() -> Unit)?): Boolean {
-    action?.invoke()
-    return action != null
 }

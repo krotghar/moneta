@@ -278,7 +278,7 @@ private fun NavItemColumn(item: NavItem, selected: Boolean, onClick: () -> Unit,
 }
 
 /**
- * FAB of the [MtNavigationRail] header: an icon and a short label under it («Новая операция» in two lines), 64 wide —
+ * FAB of the [MtNavigationRail] header: an icon and a short label under it («Новая операция» in two lines), 72 wide —
  * an extended FAB does not fit the rail.
  */
 @Composable
@@ -286,7 +286,7 @@ fun MtRailFab(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
     val colors = MonetaTheme.colors
     Column(
         modifier
-            .width(64.dp)
+            .width(72.dp)
             .shadow(Elevation.level3, MtShapes.lg)
             .clip(MtShapes.lg)
             .background(colors.primary)
