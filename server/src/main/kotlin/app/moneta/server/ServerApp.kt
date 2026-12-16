@@ -13,6 +13,8 @@ import app.moneta.server.report.ReportAccess
 import app.moneta.server.report.ReportPaths
 import app.moneta.server.report.ReportVideos
 import app.moneta.server.report.reportRoutes
+import app.moneta.server.web.WebLogins
+import app.moneta.server.web.webLoginRoutes
 import app.moneta.server.sync.SyncService
 import app.moneta.server.sync.syncRoutes
 import app.moneta.sync.protocol.api.ApiError
@@ -128,6 +130,7 @@ fun Application.module(deps: ServerDeps) {
         syncRoutes(auth, SyncService(deps.db, deps.clock))
         ratesRoutes(auth, ratesRepository)
         reportRoutes(deps, auth, reportAccess, reportVideos)
+        webLoginRoutes(deps, auth, WebLogins(deps.clock))
     }
 
     val sources = deps.rates

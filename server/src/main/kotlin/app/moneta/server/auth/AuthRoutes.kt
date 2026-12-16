@@ -11,6 +11,7 @@ import app.moneta.sync.protocol.api.ApiErrors
 import app.moneta.sync.protocol.api.CreateFamilyRequest
 import app.moneta.sync.protocol.api.CreateInviteResponse
 import app.moneta.sync.protocol.api.DeviceDto
+import app.moneta.sync.protocol.api.DeviceKinds
 import app.moneta.sync.protocol.api.FamilyResponse
 import app.moneta.sync.protocol.api.JoinRequest
 import app.moneta.sync.protocol.api.MemberDto
@@ -48,6 +49,26 @@ fun checkBootstrapSecret(call: ApplicationCall, configured: String) {
 fun secretMatches(given: String, configured: String): Boolean =
     MessageDigest.isEqual(TokenHasher.hash(given), TokenHasher.hash(configured))
 
+/** Создаёт устройство участника и возвращает сессию с открытым токеном (в БД — только хеш). */
+fun insertDevice(
+    c: Connection,
+    deps: ServerDeps,
+    familyId: UUID,
+    memberId: UUID,
+    role: Role,
+    deviceName: String,
+    kind: String,
+): SessionResponse {
+    val deviceId = UUID.randomUUID()
+    val token = deps.tokens.deviceToken()
+    val now = deps.clock.millis()
+    c.update(
+        "insert into device (id, family_id, member_id, name, token_hash, created_at, kind) values (?, ?, ?, ?, ?, ?, ?)",
+        deviceId, familyId, memberId, deviceName, TokenHasher.hash(token), ts(now), kind,
+    )
+    return SessionResponse(familyId.toString(), memberId.toString(), deviceId.toString(), role, token, now)
+}
+
 fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
     val db = deps.db
     val clock = deps.clock
@@ -59,17 +80,8 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
         return name
     }
 
-    /** Создаёт устройство участника и возвращает сессию с открытым токеном (в БД — только хеш). */
-    fun createDevice(c: Connection, familyId: UUID, memberId: UUID, role: Role, deviceName: String): SessionResponse {
-        val deviceId = UUID.randomUUID()
-        val token = tokens.deviceToken()
-        val now = clock.millis()
-        c.update(
-            "insert into device (id, family_id, member_id, name, token_hash, created_at) values (?, ?, ?, ?, ?, ?)",
-            deviceId, familyId, memberId, deviceName, TokenHasher.hash(token), ts(now),
-        )
-        return SessionResponse(familyId.toString(), memberId.toString(), deviceId.toString(), role, token, now)
-    }
+    fun createDevice(c: Connection, familyId: UUID, memberId: UUID, role: Role, deviceName: String): SessionResponse =
+        insertDevice(c, deps, familyId, memberId, role, deviceName, DeviceKinds.APP)
 
     fun createInvite(c: Connection, familyId: UUID, forOwner: Boolean, createdBy: UUID?): CreateInviteResponse {
         val code = tokens.inviteCode()
@@ -179,12 +191,12 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
                 principal.familyId,
             ) { MemberDto(it.getString(1), it.getString(2), Role.valueOf(it.getString(3)), it.getTimestamp(4).time) }
             val devices = c.query(
-                "select id, member_id, name, created_at, last_seen_at, revoked_at from device where family_id = ? order by created_at, id",
+                "select id, member_id, name, created_at, last_seen_at, revoked_at, kind from device where family_id = ? order by created_at, id",
                 principal.familyId,
             ) {
                 DeviceDto(
                     it.getString(1), it.getString(2), it.getString(3), it.getTimestamp(4).time,
-                    it.getTimestamp(5)?.time, it.getTimestamp(6)?.time,
+                    it.getTimestamp(5)?.time, it.getTimestamp(6)?.time, it.getString(7),
                 )
             }
             FamilyResponse(principal.familyId.toString(), name, members, devices, principal.deviceId.toString())
@@ -199,20 +211,22 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
             // Блокировка семьи: два параллельных отзыва не оставят семью без активного устройства владельца.
             c.query("select 1 from family where id = ? for update", principal.familyId) { 1 }
             val target = c.query(
-                """select m.role, d.revoked_at is not null from device d join member m on m.id = d.member_id
+                """select m.role, d.revoked_at is not null, d.member_id, d.kind from device d join member m on m.id = d.member_id
                    where d.id = ? and d.family_id = ? for update of d""",
                 targetId, principal.familyId,
-            ) { Role.valueOf(it.getString(1)) to it.getBoolean(2) }.firstOrNull()
+            ) { RevokeTarget(Role.valueOf(it.getString(1)), it.getBoolean(2), it.getObject(3, UUID::class.java), it.getString(4)) }
+                .firstOrNull()
                 ?: throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
-            if (principal.role != Role.OWNER && targetId != principal.deviceId) {
+            // Участник — только устройства своего участника (свою веб-вкладку в том числе); владелец — любые.
+            if (principal.role != Role.OWNER && target.memberId != principal.memberId) {
                 throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
             }
-            val (targetRole, alreadyRevoked) = target
-            if (!alreadyRevoked) {
-                if (targetRole == Role.OWNER) {
+            if (!target.revoked) {
+                // Веб-вкладка исчезает с закрытием: последним устройством владельца считается только приложение.
+                if (target.role == Role.OWNER && target.kind == DeviceKinds.APP) {
                     val others = c.query(
                         """select count(*) from device d join member m on m.id = d.member_id
-                           where d.family_id = ? and m.role = 'OWNER' and d.revoked_at is null and d.id <> ?""",
+                           where d.family_id = ? and m.role = 'OWNER' and d.revoked_at is null and d.kind = 'app' and d.id <> ?""",
                         principal.familyId, targetId,
                     ) { it.getLong(1) }.single()
                     if (others == 0L) throw ApiException(HttpStatusCode.Conflict, ApiErrors.LAST_OWNER_DEVICE)
@@ -223,5 +237,7 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
         call.respond(HttpStatusCode.NoContent)
     }
 }
+
+private class RevokeTarget(val role: Role, val revoked: Boolean, val memberId: UUID, val kind: String)
 
 private class Invite(val id: UUID, val familyId: UUID, val forOwner: Boolean, val expiresAt: Long, val used: Boolean)

@@ -58,7 +58,16 @@ data class DeviceDto(
     val createdAt: Long,
     val lastSeenAt: Long? = null,
     val revokedAt: Long? = null,
+    /** [DeviceKinds]; старый сервер поле не шлёт — значит приложение. */
+    val kind: String = DeviceKinds.APP,
 )
+
+object DeviceKinds {
+    const val APP = "app"
+
+    /** Вкладка веб-версии: вход кодом с телефона, отзывается сервером после простоя. */
+    const val WEB = "web"
+}
 
 @Serializable
 data class FamilyResponse(
@@ -161,6 +170,31 @@ data class ReportLinkResponse(val token: String, val expiresAt: Long)
 @Serializable
 data class ReportLoginApproveRequest(val code: String)
 
+/** Начало входа в веб-версию: имя, под которым браузер появится среди устройств семьи. */
+@Serializable
+data class WebLoginStartRequest(val deviceName: String)
+
+/** [id] — для опроса (держит только браузер), [code] — показывается человеку и вводится на телефоне. */
+@Serializable
+data class WebLoginStartResponse(val id: String, val code: String, val expiresAt: Long)
+
+/** [session] — только в ответе со статусом [APPROVED], и только один раз. */
+@Serializable
+data class WebLoginStatusResponse(val status: String, val session: SessionResponse? = null) {
+    companion object {
+        const val PENDING = "pending"
+        const val APPROVED = "approved"
+    }
+}
+
+/** Код веб-входа, набранный на телефоне: для показа «что подтверждаете» и для подтверждения. */
+@Serializable
+data class WebLoginCodeRequest(val code: String)
+
+/** Что увидит человек перед подтверждением: имя браузера из [WebLoginStartRequest]. */
+@Serializable
+data class WebLoginInspectResponse(val deviceName: String, val expiresAt: Long)
+
 object ApiErrors {
     const val UNAUTHORIZED = "unauthorized"
     const val DEVICE_REVOKED = "device_revoked"
@@ -193,10 +227,23 @@ object SyncPaths {
     /** `POST` под токеном устройства, тело [ReportLoginApproveRequest]; 204 — вход подтверждён, 404 — запроса нет. */
     const val REPORT_LOGIN_APPROVE = "/v1/reports/login/approve"
 
+    /** `POST` без токена, тело [WebLoginStartRequest] — [WebLoginStartResponse]. */
+    const val WEB_LOGIN = "/v1/web/login"
+
+    /** `GET` без токена — [WebLoginStatusResponse]; 404 — запроса нет или он истёк. */
+    const val WEB_LOGIN_STATUS = "/v1/web/login/{id}"
+
+    /** `POST` под токеном устройства, тело [WebLoginCodeRequest] — [WebLoginInspectResponse]; 404 — запроса нет. */
+    const val WEB_LOGIN_INSPECT = "/v1/web/login/inspect"
+
+    /** `POST` под токеном устройства, тело [WebLoginCodeRequest]; 204 — вход подтверждён, 404 — запроса нет. */
+    const val WEB_LOGIN_APPROVE = "/v1/web/login/approve"
+
     /** `POST`, заголовок [SyncHeaders.BOOTSTRAP_SECRET]; восстановление владельца. */
     const val OWNER_INVITES = "/v1/families/{familyId}/owner-invites"
 
     fun device(id: String): String = "/v1/devices/$id"
+    fun webLoginStatus(id: String): String = "/v1/web/login/$id"
     fun ownerInvites(familyId: String): String = "/v1/families/$familyId/owner-invites"
 }
 
