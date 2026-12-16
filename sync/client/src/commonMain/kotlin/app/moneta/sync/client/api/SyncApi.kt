@@ -16,6 +16,9 @@ import app.moneta.sync.protocol.api.SyncLimits
 import app.moneta.sync.protocol.api.SyncPaths
 import app.moneta.sync.protocol.api.WebLoginCodeRequest
 import app.moneta.sync.protocol.api.WebLoginInspectResponse
+import app.moneta.sync.protocol.api.WebLoginStartRequest
+import app.moneta.sync.protocol.api.WebLoginStartResponse
+import app.moneta.sync.protocol.api.WebLoginStatusResponse
 import app.moneta.sync.protocol.api.ReportLinkResponse
 import app.moneta.sync.protocol.api.ReportLoginApproveRequest
 import io.ktor.client.HttpClient
@@ -58,6 +61,8 @@ interface SyncApi {
     suspend fun approveReportLogin(server: String, token: String, request: ReportLoginApproveRequest)
     suspend fun inspectWebLogin(server: String, token: String, request: WebLoginCodeRequest): WebLoginInspectResponse
     suspend fun approveWebLogin(server: String, token: String, request: WebLoginCodeRequest)
+    suspend fun startWebLogin(server: String, request: WebLoginStartRequest): WebLoginStartResponse
+    suspend fun webLoginStatus(server: String, id: String): WebLoginStatusResponse
 }
 
 class KtorSyncApi(private val http: HttpClient) : SyncApi {
@@ -94,7 +99,7 @@ class KtorSyncApi(private val http: HttpClient) : SyncApi {
         http.post(server + SyncPaths.PUSH) {
             common(token)
             json(SyncJson.encodeToString(PushRequest.serializer(), request))
-            compress("gzip")
+            if (compressPushOnPlatform) compress("gzip")
         }
     }
 
@@ -142,6 +147,18 @@ class KtorSyncApi(private val http: HttpClient) : SyncApi {
                 json(SyncJson.encodeToString(WebLoginCodeRequest.serializer(), request))
             }
         }
+    }
+
+    override suspend fun startWebLogin(server: String, request: WebLoginStartRequest) =
+        call(WebLoginStartResponse.serializer()) {
+            http.post(server + SyncPaths.WEB_LOGIN) {
+                common(null)
+                json(SyncJson.encodeToString(WebLoginStartRequest.serializer(), request))
+            }
+        }
+
+    override suspend fun webLoginStatus(server: String, id: String) = call(WebLoginStatusResponse.serializer()) {
+        http.get(server + SyncPaths.webLoginStatus(id)) { common(null) }
     }
 
     private fun HttpRequestBuilder.common(token: String?) {

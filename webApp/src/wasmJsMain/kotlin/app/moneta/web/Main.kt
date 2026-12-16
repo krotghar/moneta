@@ -2,6 +2,7 @@ package app.moneta.web
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import app.moneta.app.App
@@ -10,6 +11,9 @@ import app.moneta.core.database.SqlJsDriver
 import app.moneta.core.database.WebDatabasePlatform
 import app.moneta.core.designsystem.theme.rememberFontsLoaded
 import app.moneta.core.model.common.loadTimeZones
+import app.moneta.sync.client.web.WebSignInFlow
+import app.moneta.sync.client.web.WebTabState
+import app.moneta.sync.client.web.browserDeviceName
 import kotlinx.browser.document
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
@@ -24,8 +28,14 @@ fun main() {
         try {
             val driver = SqlJsDriver.open()
             startAppKoin(WebDatabasePlatform(driver))
-            seedDemo(KoinPlatform.getKoin())
-            ComposeViewport(document.body!!) { WebApp() }
+            val koin = KoinPlatform.getKoin()
+            val flow = if (seedDemo(koin)) {
+                null
+            } else {
+                WebSignInFlow(koin.get(), koin.get(), koin.get(), pageOrigin(), browserDeviceName(userAgent()))
+                    .also { launch { it.run() } }
+            }
+            ComposeViewport(document.body!!) { WebApp(flow) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -35,12 +45,19 @@ fun main() {
     }
 }
 
+/** [flow] `null` — the demo: the app on synthetic data, without the family. */
 @Composable
-private fun WebApp() {
+private fun WebApp(flow: WebSignInFlow?) {
     if (!rememberFontsLoaded()) return
-    App()
+    val state = flow?.state?.collectAsState()?.value ?: WebTabState.Ready
+    if (state == WebTabState.Ready) App() else WebGate(state, onRetry = { flow?.retry() })
     LaunchedEffect(Unit) { hideLoadingScreen() }
 }
+
+// The API is on the same site as the page: Caddy proxies /v1/* to the sync server.
+private fun pageOrigin(): String = js("window.location.origin")
+
+private fun userAgent(): String = js("window.navigator.userAgent")
 
 private fun hideLoadingScreen(): Unit = js("{ document.getElementById('loading')?.remove(); }")
 

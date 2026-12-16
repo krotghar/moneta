@@ -55,6 +55,8 @@ import app.moneta.feature.sync.SyncScreenState
 import app.moneta.feature.sync.SyncUiState
 import app.moneta.feature.sync.SyncViewModel
 import app.moneta.feature.sync.deviceSubtitle
+import app.moneta.feature.sync.isWebTab
+import app.moneta.feature.sync.leaveDialogTexts
 import app.moneta.feature.sync.statusLine
 import kotlinx.coroutines.delay
 import kotlinx.datetime.TimeZone
@@ -168,8 +170,8 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
                 mainIcon = "sync",
                 onMain = actions.onSync,
                 items = buildList {
-                    if (connected.isOwner) add(FabMenuItem("Пригласить", "person_add") { actions.onInvite() })
-                    add(FabMenuItem("Выйти из семьи", "logout", danger = true) { confirmLeave = true })
+                    if (connected.isOwner && !isWebTab) add(FabMenuItem("Пригласить", "person_add") { actions.onInvite() })
+                    add(FabMenuItem(if (isWebTab) "Выйти" else "Выйти из семьи", "logout", danger = true) { confirmLeave = true })
                 },
                 expanded = menuExpanded,
                 onExpandedChange = { menuExpanded = it },
@@ -208,11 +210,11 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
         )
     }
     if (confirmLeave) {
+        val texts = leaveDialogTexts(tab = isWebTab, pending = connected?.pending ?: 0)
         ConfirmDialog(
-            title = "Выйти из семьи?",
-            text = "Синхронизация остановится. Данные останутся на этом устройстве, но изменения больше не будут " +
-                "отправляться. Вернуться можно только по новому коду — с заменой данных.",
-            confirm = "Выйти",
+            title = texts.title,
+            text = texts.text,
+            confirm = texts.confirm,
             onConfirm = {
                 confirmLeave = false
                 actions.onLeave()

@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
@@ -16,6 +17,11 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.navigation.ImportRoute
 import app.moneta.core.navigation.Navigator
+import app.moneta.sync.client.SyncScheduler
+import app.moneta.sync.client.engine.SyncEngine
+import app.moneta.sync.client.web.runWebSyncTriggers
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import org.koin.core.module.Module
 
 internal actual val platformAppModules: List<Module> = emptyList()
@@ -25,9 +31,16 @@ internal actual fun NavGraphBuilder.platformDestinations(navigator: Navigator) {
     composable<ImportRoute> { ImportNotInBrowserScreen(onBack = navigator::navigateBack) }
 }
 
-// The browser does not run the sync scheduler yet.
+// The sync of a signed-in tab: the same scheduler as on the phone, plus the tab's visibility and «leave the page?».
 @Composable
-internal actual fun PlatformWork() = Unit
+internal actual fun PlatformWork() {
+    val scheduler = koinInject<SyncScheduler>()
+    val engine = koinInject<SyncEngine>()
+    LaunchedEffect(scheduler) {
+        launch { scheduler.run() }
+        runWebSyncTriggers(scheduler, engine)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
