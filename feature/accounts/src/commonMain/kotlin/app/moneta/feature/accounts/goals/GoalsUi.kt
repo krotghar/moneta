@@ -13,12 +13,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,8 +29,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.ButtonVariant
-import app.moneta.core.designsystem.component.DialogSystemBars
 import app.moneta.core.designsystem.component.LinkField
+import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.RuDatePickerDialog
 import app.moneta.core.designsystem.component.TextInputField
@@ -42,6 +40,7 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
+import app.moneta.core.model.account.goal.SavingsGoal
 import app.moneta.core.model.account.goal.SavingsGoalId
 import app.moneta.core.model.account.goal.SavingsGoalInput
 import app.moneta.core.model.money.CurrencyCode
@@ -125,25 +124,22 @@ private fun GoalRow(row: GoalRowUi, modifier: Modifier = Modifier, onClick: () -
     }
 }
 
-/** The open goal sheet over the card; [onDismiss] closes it, [onOpen] switches to another one. */
+/**
+ * The open goal sheet over the card; [onDismiss] closes it, [onOpen] switches to another one. What is typed in it lives
+ * in [input] (the card's view model): crossing the window width moves the content to another window.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GoalsSheetHost(
     ui: AccountGoalsUi,
     sheet: GoalsSheet,
+    input: GoalsSheetInput,
     onOpen: (GoalsSheet) -> Unit,
     onDismiss: () -> Unit,
     actions: GoalsActions,
 ) {
-    val colors = MonetaTheme.colors
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surfaceContainerLow,
-        scrimColor = colors.scrim,
-        shape = MtShapes.sheet,
-    ) {
-        DialogSystemBars()
+    val existing = ui.goalOf((sheet as? GoalsSheet.Form)?.id)
+    MtAdaptiveSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space6),
@@ -151,9 +147,9 @@ internal fun GoalsSheetHost(
         ) {
             when (sheet) {
                 is GoalsSheet.Goal -> GoalContent(ui, sheet.id, onOpen, onDismiss, actions)
-                is GoalsSheet.Form -> FormContent(ui, sheet.id, onDismiss, actions)
-                is GoalsSheet.Split -> SplitContent(ui, sheet.source, onDismiss, actions)
-                GoalsSheet.TakeBack -> TakeBackContent(ui, onDismiss, actions)
+                is GoalsSheet.Form -> FormContent(ui, existing, input.form, input.formError, onDismiss, actions)
+                is GoalsSheet.Split -> SplitContent(ui, sheet.source, input.splitTexts, onDismiss, actions)
+                GoalsSheet.TakeBack -> TakeBackContent(ui, input.takeBackTexts, onDismiss, actions)
             }
         }
     }
@@ -206,12 +202,18 @@ private fun GoalContent(ui: AccountGoalsUi, id: SavingsGoalId, onOpen: (GoalsShe
 }
 
 @Composable
-private fun FormContent(ui: AccountGoalsUi, id: SavingsGoalId?, onDismiss: () -> Unit, actions: GoalsActions) {
+private fun FormContent(
+    ui: AccountGoalsUi,
+    existing: SavingsGoal?,
+    formState: MutableState<GoalForm>,
+    errorState: MutableState<String?>,
+    onDismiss: () -> Unit,
+    actions: GoalsActions,
+) {
     val colors = MonetaTheme.colors
     val currency = ui.account.currency
-    val existing = id?.let { goalId -> ui.goals.goals.firstOrNull { it.goal.id == goalId }?.goal }
-    var form by remember(id) { mutableStateOf(existing?.let { GoalForm.of(it, currency) } ?: GoalForm()) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var form by formState
+    var error by errorState
     var datePicker by remember { mutableStateOf(false) }
     Text(if (existing == null) "Новая цель" else "Изменить цель", style = MonetaTheme.typography.titleLarge, color = colors.onSurface)
     TextInputField("flag", form.name, { form = form.copy(name = it); error = null }, placeholder = "Название, например «Отпуск»")
@@ -251,11 +253,16 @@ private fun FormContent(ui: AccountGoalsUi, id: SavingsGoalId?, onDismiss: () ->
 }
 
 @Composable
-private fun SplitContent(ui: AccountGoalsUi, source: SavingsGoalId?, onDismiss: () -> Unit, actions: GoalsActions) {
+private fun SplitContent(
+    ui: AccountGoalsUi,
+    source: SavingsGoalId?,
+    texts: MutableMap<SavingsGoalId?, String>,
+    onDismiss: () -> Unit,
+    actions: GoalsActions,
+) {
     val colors = MonetaTheme.colors
     val currency = ui.account.currency
     val goals = ui.goals
-    val texts = remember(source) { mutableStateMapOf<SavingsGoalId?, String>() }
     val typed: Map<SavingsGoalId?, Long> = texts.mapNotNull { (key, text) -> GoalForm.parseMinor(text, currency)?.let { key to it } }.toMap()
     val left = GoalSplit.leftMinor(goals, source, typed)
     val error = GoalSplit.error(goals, source, typed, currency)
@@ -313,11 +320,10 @@ private fun SplitContent(ui: AccountGoalsUi, source: SavingsGoalId?, onDismiss: 
 }
 
 @Composable
-private fun TakeBackContent(ui: AccountGoalsUi, onDismiss: () -> Unit, actions: GoalsActions) {
+private fun TakeBackContent(ui: AccountGoalsUi, texts: MutableMap<SavingsGoalId, String>, onDismiss: () -> Unit, actions: GoalsActions) {
     val colors = MonetaTheme.colors
     val currency = ui.account.currency
     val goals = ui.goals
-    val texts = remember { mutableStateMapOf<SavingsGoalId, String>() }
     val typed: Map<SavingsGoalId, Long> = texts.mapNotNull { (key, text) -> GoalForm.parseMinor(text, currency)?.let { key to it } }.toMap()
     val over = GoalSplit.overMinor(goals, typed)
     val error = GoalSplit.takeBackError(goals, typed, currency)

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -18,7 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,13 +37,14 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.ChipRow
-import app.moneta.core.designsystem.component.DialogSystemBars
+import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.FabMenuItem
 import app.moneta.core.designsystem.component.LinkField
 import app.moneta.core.designsystem.component.MtButton
@@ -57,7 +59,6 @@ import app.moneta.core.designsystem.mapping.FORM_BANKS
 import app.moneta.core.designsystem.mapping.bankName
 import app.moneta.core.designsystem.mapping.bankSourceLabel
 import app.moneta.core.designsystem.theme.MonetaTheme
-import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.rate.Bank
@@ -87,6 +88,8 @@ internal fun AccountFormContent(
     onSave: (AccountForm) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    inPane: Boolean = false,
+    contentMaxWidth: Dp = Dp.Unspecified,
     onArchiveToggle: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
     today: LocalDate,
@@ -105,12 +108,12 @@ internal fun AccountFormContent(
     )
 
     Box(modifier.fillMaxSize().background(colors.surface)) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.widthIn(max = contentMaxWidth).fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().height(64.dp).padding(start = Spacing.space1, end = Spacing.space4),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HeaderIconButton("arrow_back", "Назад", onBack)
+                if (inPane) HeaderIconButton("close", "Отменить", onBack) else HeaderIconButton("arrow_back", "Назад", onBack)
                 Text(title, style = MonetaTheme.typography.titleLarge, color = colors.onSurface, modifier = Modifier.weight(1f))
             }
             Column(
@@ -272,13 +275,7 @@ private const val RATE_AM_URL = "https://rate.am"
 private fun BankSheet(selected: Bank?, onPick: (Bank?) -> Unit, onDismiss: () -> Unit) {
     val colors = MonetaTheme.colors
     val typography = MonetaTheme.typography
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = MtShapes.sheet,
-        containerColor = colors.surfaceContainerLow,
-        scrimColor = colors.scrim,
-    ) {
-        DialogSystemBars()
+    MtAdaptiveSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
         Column(Modifier.navigationBarsPadding().padding(bottom = Spacing.space4)) {
             Column(Modifier.padding(horizontal = Spacing.space4), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Банк для курса", style = typography.titleMedium, color = colors.onSurface)
