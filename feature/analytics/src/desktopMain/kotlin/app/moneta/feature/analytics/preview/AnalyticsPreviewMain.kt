@@ -32,6 +32,7 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.common.TodaySource
+import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsCalendarRoute
 import app.moneta.core.navigation.AnalyticsCapitalRoute
 import app.moneta.core.navigation.AnalyticsCategoriesRoute
@@ -42,7 +43,6 @@ import app.moneta.core.navigation.AnalyticsOpsRoute
 import app.moneta.core.navigation.AnalyticsPaceRoute
 import app.moneta.core.navigation.AnalyticsPlanFactRoute
 import app.moneta.core.navigation.AnalyticsRecurringRoute
-import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsReserveRoute
 import app.moneta.core.navigation.AnalyticsRoute
 import app.moneta.core.navigation.AnalyticsTopRoute

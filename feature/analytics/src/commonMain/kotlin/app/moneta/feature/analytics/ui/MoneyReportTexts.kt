@@ -42,6 +42,19 @@ internal fun reserveChangeText(changeMonth: Double?, changeYear: Double?): Strin
         changeYear?.let { "${signedOneDecimal(it)} за год" },
     ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
 
+/** «34 дня». */
+internal fun ageDaysText(days: Int): String = "$days ${ruPlural(days, "день", "дня", "дней")}"
+
+/** «+5 дн. за месяц», «−3 дн. за месяц», «без изменений за месяц». */
+internal fun ageChangeText(change: Int): String = when {
+    change > 0 -> "+$change дн. за месяц"
+    change < 0 -> "$MINUS${-change} дн. за месяц"
+    else -> "без изменений за месяц"
+}
+
+/** The value of the «Возраст денег» line: «34 дн.»; `null` while there is no age yet. */
+internal fun ageLineValue(days: Int?): String? = days?.let { "$it дн." }
+
 /** «1 сумма не учтена — нет курса», «3 суммы не учтены…», «5 сумм не учтено…». */
 internal fun missingRateText(count: Int): String {
     val words = ruPlural(count, "сумма не учтена", "суммы не учтены", "сумм не учтено")

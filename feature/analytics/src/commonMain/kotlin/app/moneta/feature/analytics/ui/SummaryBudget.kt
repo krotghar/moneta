@@ -222,7 +222,7 @@ internal fun moreReports(summary: AnalyticsSummary): List<MoreReport> = buildLis
     add(MoreReport("calendar_month", "Календарь", perDayLineValue(summary.pace), AnalyticsCalendarRoute))
     add(MoreReport("account_balance", "Капитал", summary.capital.total.text(), AnalyticsCapitalRoute))
     add(MoreReport("savings", "Запас", reserveTexts(summary.reserve.current).first, AnalyticsReserveRoute))
-    add(MoreReport("hourglass", "Возраст денег", summary.ageOfMoney.current.days?.let { "$it дн." }, AnalyticsAgeOfMoneyRoute))
+    add(MoreReport("hourglass", "Возраст денег", ageLineValue(summary.ageOfMoney.current.days), AnalyticsAgeOfMoneyRoute))
 }
 
 @Composable

@@ -486,4 +486,49 @@ class MoneyReportTextsTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN age in days EXPECT the noun agrees with the number`() {
+        // Prepare
+        val expected = listOf("1 день", "2 дня", "5 дней", "21 день")
+
+        // Do
+        val actual = listOf(1, 2, 5, 21).map(::ageDaysText)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN age changed EXPECT signed days a month`() {
+        // Prepare
+        val expected = listOf("+5 дн. за месяц", "−3 дн. за месяц", "без изменений за месяц")
+
+        // Do
+        val actual = listOf(5, -3, 0).map(::ageChangeText)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN no age yet EXPECT no value in the line`() {
+        // Do
+        val actual = ageLineValue(null)
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN age known EXPECT short days in the line`() {
+        // Prepare
+        val expected = "34 дн."
+
+        // Do
+        val actual = ageLineValue(34)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

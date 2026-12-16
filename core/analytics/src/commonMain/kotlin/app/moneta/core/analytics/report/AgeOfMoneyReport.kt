@@ -1,6 +1,7 @@
 package app.moneta.core.analytics.report
 
 import app.moneta.core.analytics.AnalyticsBook
+import app.moneta.core.analytics.AnalyticsWarning
 import app.moneta.core.analytics.FlowType
 import app.moneta.core.analytics.plusMonths
 import kotlinx.datetime.DateTimeUnit
@@ -27,6 +28,8 @@ data class AgeOfMoneyReport(
     val points: List<AgeOfMoneyPoint>,
     /** Spends by today. */
     val spends: Int,
+    /** Start balances of budget accounts left out: no rate on their start date. */
+    val warnings: List<AnalyticsWarning>,
 )
 
 const val AGE_OF_MONEY_SPENDS = 10
@@ -34,7 +37,7 @@ const val AGE_OF_MONEY_SPENDS = 10
 private class Piece(val day: Long, var left: Long)
 
 /** Ages of the spends in date order: [days] of a spend is its money-weighted age. */
-private class SpendAges(val dates: List<LocalDate>, val days: List<Double>) {
+private class SpendAges(val dates: List<LocalDate>, val days: List<Double>, val warnings: List<AnalyticsWarning>) {
     fun at(date: LocalDate): Int? {
         val end = dates.indexOfLast { it <= date } + 1
         if (end < AGE_OF_MONEY_SPENDS) return null
@@ -45,8 +48,13 @@ private class SpendAges(val dates: List<LocalDate>, val days: List<Double>) {
 }
 
 private fun AnalyticsBook.spendAges(): SpendAges {
+    val warnings = ArrayList<AnalyticsWarning>()
     val starts = input.accounts.filter { it.inBudget && it.startBalance.amountMinor != 0L }
-        .mapNotNull { account -> converter.convert(account.startBalance, account.startDate)?.let { account.startDate to it.amountMinor } }
+        .mapNotNull { account ->
+            val main = converter.convert(account.startBalance, account.startDate)
+            if (main == null) warnings += AnalyticsWarning.MissingBalanceRate(account.id, account.startDate, account.currency)
+            main?.let { account.startDate to it.amountMinor }
+        }
         .sortedBy { it.first }
     val queue = ArrayDeque<Piece>()
     // Money spent before it came in: the next inflows pay it off first, so the queue never holds more than the balance.
@@ -55,12 +63,12 @@ private fun AnalyticsBook.spendAges(): SpendAges {
     fun inflow(date: LocalDate, amount: Long) {
         val paid = minOf(deficit, amount)
         deficit -= paid
-        if (amount > paid) queue.addLast(Piece(date.toEpochDays().toLong(), amount - paid))
+        if (amount > paid) queue.addLast(Piece(date.toEpochDays(), amount - paid))
     }
 
     /** Takes [amount] from the oldest money; returns Σ(part × days), the part not covered counts 0 days. */
     fun take(date: LocalDate, amount: Long): Double {
-        val day = date.toEpochDays().toLong()
+        val day = date.toEpochDays()
         var rest = amount
         var weighted = 0.0
         while (rest > 0 && queue.isNotEmpty()) {
@@ -96,10 +104,11 @@ private fun AnalyticsBook.spendAges(): SpendAges {
             }
         }
     }
-    return SpendAges(dates, days)
+    return SpendAges(dates, days, warnings)
 }
 
 fun AnalyticsBook.ageOfMoney(months: Int = 12): AgeOfMoneyReport {
+    require(months > 0) { "months must be positive: $months" }
     val ages = spendAges()
     val lastMonth = today.yearMonth
     val points = monthRange(lastMonth.plusMonths(-(months - 1)), lastMonth).map { month ->
@@ -113,5 +122,6 @@ fun AnalyticsBook.ageOfMoney(months: Int = 12): AgeOfMoneyReport {
         changeMonth = if (before != null && current.days != null) current.days - before else null,
         points = points,
         spends = ages.dates.size,
+        warnings = ages.warnings,
     )
 }

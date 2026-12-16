@@ -19,7 +19,6 @@ import app.moneta.core.designsystem.chart.AxisLabel
 import app.moneta.core.designsystem.chart.LineChart
 import app.moneta.core.designsystem.chart.LineSeries
 import app.moneta.core.designsystem.chart.ScrubTooltip
-import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
@@ -44,20 +43,11 @@ internal fun AgeOfMoneyScreen(nav: ReportNav) {
         }
         val report = data.report
         item(key = "head") { AgeHead(report) }
-        if (data.book.warnings.isNotEmpty()) item { MissingRatePlate(data.book.warnings.size) }
+        val missing = data.book.warnings.size + report.warnings.size
+        if (missing > 0) item { MissingRatePlate(missing) }
         if (report.points.count { it.days != null } >= 2) item(key = "chart") { AgeChart(report.points) }
         item(key = "how") { HowItCounts() }
     }
-}
-
-/** «34 дня». */
-internal fun ageDaysText(days: Int): String = "$days ${ruPlural(days, "день", "дня", "дней")}"
-
-/** «+5 дн. за месяц», «без изменений за месяц». */
-internal fun ageChangeText(change: Int): String = when {
-    change > 0 -> "+$change дн. за месяц"
-    change < 0 -> "−${-change} дн. за месяц"
-    else -> "без изменений за месяц"
 }
 
 @Composable
@@ -93,7 +83,7 @@ private fun AgeChart(all: List<AgeOfMoneyPoint>) {
     if (points.size < 2) return
     val values = points.map { it.days?.toLong() }
     val known = values.filterNotNull()
-    val range = roundChartRange(minOf(0L, known.min()), known.max(), listOf(5L, 10L, 20L, 50L, 100L))
+    val range = roundChartRange(0L, known.max(), listOf(5L, 10L, 20L, 50L, 100L))
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ChartTitle("Как менялся", "на конец месяца")
         val first = points.first().month
@@ -122,8 +112,9 @@ private fun HowItCounts() {
         Text(
             "Каждая трата с бюджетных счетов берёт самые старые деньги из пришедших: доходов, возвратов, переводов со " +
                 "счетов вне бюджета и начальных остатков. Возраст — сколько дней эти деньги пролежали; показываем " +
-                "среднее по последним $AGE_OF_MONEY_SPENDS тратам. Переводы между бюджетными счетами не считаются, " +
-                "валюта — по курсу дня операции.",
+                "среднее по последним $AGE_OF_MONEY_SPENDS тратам. Перевод на счёт вне бюджета (накопления, платёж " +
+                "по кредиту) — тоже трата. Переводы между бюджетными счетами не считаются, валюта — по курсу дня " +
+                "операции.",
             style = MonetaTheme.typography.bodySmall,
             color = MonetaTheme.colors.onSurfaceVariant,
         )
