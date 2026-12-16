@@ -51,8 +51,7 @@ internal data class AmountExpression(
 
     fun apply(key: KeypadKey, minorDigits: Int): AmountExpression = when (key) {
         is KeypadKey.Digit -> appendDigit(key.value, minorDigits)
-        KeypadKey.TripleZero -> if (last == "" || last == "0") this else appendDigit(0, minorDigits)
-            .appendDigit(0, minorDigits).appendDigit(0, minorDigits)
+        KeypadKey.DoubleZero -> if (last == "" || last == "0") this else appendDigit(0, minorDigits).appendDigit(0, minorDigits)
         KeypadKey.Comma -> appendComma(minorDigits)
         KeypadKey.Plus -> appendOperator(AmountOperator.Plus)
         KeypadKey.Minus -> appendOperator(AmountOperator.Minus)

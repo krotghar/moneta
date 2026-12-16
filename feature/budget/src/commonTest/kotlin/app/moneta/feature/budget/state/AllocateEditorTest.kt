@@ -470,6 +470,18 @@ class AllocateEditorTest {
     }
 
     @Test
+    fun `WHEN double zero pressed on fresh focus with a saved amount EXPECT two zeros appended to it`() {
+        // Prepare
+        val expected = "500000"
+
+        // Do
+        val actual = AllocateEditor.press("5000", KeypadKey.DoubleZero, fresh = true, minorDigits = 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN backspace pressed on fresh focus EXPECT one character erased`() {
         // Prepare
         val expected = "500"

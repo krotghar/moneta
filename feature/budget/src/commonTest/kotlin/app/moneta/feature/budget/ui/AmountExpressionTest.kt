@@ -12,10 +12,10 @@ private val zeroKey = KeypadKey.Digit(0)
 class AmountExpressionTest {
 
     @Test
-    fun `WHEN digits and triple zero typed EXPECT amount in minor units`() {
+    fun `WHEN digits and double zero typed EXPECT amount in minor units`() {
         // Prepare
-        val keys = listOf(six, three, KeypadKey.TripleZero)
-        val expected = 6_300_000L
+        val keys = listOf(six, three, KeypadKey.DoubleZero)
+        val expected = 630_000L
 
         // Do
         val actual = keys.fold(AmountExpression()) { expression, key -> expression.press(key) }.valueMinor()
@@ -27,8 +27,8 @@ class AmountExpressionTest {
     @Test
     fun `WHEN sum and difference typed EXPECT they are added up`() {
         // Prepare
-        val keys = listOf(six, KeypadKey.TripleZero, KeypadKey.Plus, five, zeroKey, zeroKey, KeypadKey.Minus, three, zeroKey, zeroKey)
-        val expected = 620_000L
+        val keys = listOf(six, KeypadKey.DoubleZero, KeypadKey.Plus, five, zeroKey, zeroKey, KeypadKey.Minus, three, zeroKey, zeroKey)
+        val expected = 80_000L
 
         // Do
         val actual = keys.fold(AmountExpression()) { expression, key -> expression.press(key) }.valueMinor()
@@ -109,6 +109,57 @@ class AmountExpressionTest {
 
         // Do
         val actual = keys.fold(AmountExpression()) { expression, key -> expression.press(key) }.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN double zero typed after comma EXPECT two fraction zeros`() {
+        // Prepare
+        val keys = listOf(five, KeypadKey.Comma, KeypadKey.DoubleZero)
+        val expected = "5,00"
+
+        // Do
+        val actual = keys.fold(AmountExpression()) { expression, key -> expression.press(key) }.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN double zero does not fit the fraction EXPECT it ignored`() {
+        // Prepare
+        val keys = listOf(five, KeypadKey.Comma, three, KeypadKey.DoubleZero)
+        val expected = "5,3"
+
+        // Do
+        val actual = keys.fold(AmountExpression()) { expression, key -> expression.press(key) }.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN double zero typed on empty text EXPECT it ignored`() {
+        // Prepare
+        val expected = ""
+
+        // Do
+        val actual = AmountExpression().press(KeypadKey.DoubleZero).text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN double zero typed on zero EXPECT it ignored`() {
+        // Prepare
+        val start = AmountExpression("0")
+        val expected = "0"
+
+        // Do
+        val actual = start.press(KeypadKey.DoubleZero).text
 
         // Check
         assertEquals(expected, actual)

@@ -7,10 +7,10 @@ import kotlin.test.assertEquals
 
 private val keyChars = mapOf(
     '+' to CalcKey.Plus, '−' to CalcKey.Minus, '×' to CalcKey.Times, '÷' to CalcKey.Divide,
-    ',' to CalcKey.Comma, 'T' to CalcKey.TripleZero, '<' to CalcKey.Backspace, 'C' to CalcKey.Clear, '=' to CalcKey.Equals,
+    ',' to CalcKey.Comma, 'D' to CalcKey.DoubleZero, '<' to CalcKey.Backspace, 'C' to CalcKey.Clear, '=' to CalcKey.Equals,
 )
 
-/** Presses the keys written as a string: digits, `+ − × ÷ ,`, `T` = 000, `<` = backspace, `C`, `=`. */
+/** Presses the keys written as a string: digits, `+ − × ÷ ,`, `D` = 00, `<` = backspace, `C`, `=`. */
 private fun type(keys: String): CalcExpression =
     keys.fold(CalcExpression()) { expression, char ->
         expression.press(keyChars[char] ?: CalcKey.Digit(char.digitToInt()))
@@ -132,36 +132,48 @@ class CalcExpressionTest {
     }
 
     @Test
-    fun `WHEN triple zero pressed on empty operand EXPECT nothing typed`() {
+    fun `WHEN double zero pressed on empty operand EXPECT nothing typed`() {
         // Prepare
         val expected = CalcExpression()
 
         // Do
-        val actual = type("T")
+        val actual = type("D")
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN triple zero pressed on zero EXPECT zero stays`() {
+    fun `WHEN double zero pressed on zero EXPECT zero stays`() {
         // Prepare
         val expected = CalcExpression(listOf("0"))
 
         // Do
-        val actual = type("0T")
+        val actual = type("0D")
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN triple zero pressed after five EXPECT five thousand`() {
+    fun `WHEN double zero pressed after five EXPECT five hundred`() {
         // Prepare
-        val expected = CalcExpression(listOf("5000"))
+        val expected = CalcExpression(listOf("500"))
 
         // Do
-        val actual = type("5T")
+        val actual = type("5D")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN double zero pressed after one fraction digit EXPECT only one zero fits`() {
+        // Prepare
+        val expected = CalcExpression(listOf("5,10"))
+
+        // Do
+        val actual = type("5,1D")
 
         // Check
         assertEquals(expected, actual)
