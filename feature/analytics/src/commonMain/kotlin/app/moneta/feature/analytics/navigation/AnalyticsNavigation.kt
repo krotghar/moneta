@@ -7,6 +7,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import app.moneta.core.analytics.AnalyticsBook
 import app.moneta.core.analytics.AnalyticsPeriod
+import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsRoute
 import app.moneta.core.navigation.AnalyticsCalendarRoute
 import app.moneta.core.navigation.AnalyticsCapitalRoute
@@ -28,6 +29,7 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
 import app.moneta.feature.analytics.state.AnalyticsSession
 import app.moneta.feature.analytics.state.ReportViewModel
+import app.moneta.feature.analytics.ui.AgeOfMoneyScreen
 import app.moneta.feature.analytics.ui.CalendarScreen
 import app.moneta.feature.analytics.ui.CapitalScreen
 import app.moneta.feature.analytics.ui.CategoriesScreen
@@ -65,6 +67,7 @@ fun NavGraphBuilder.analyticsGraph(navigator: Navigator) {
     composable<AnalyticsCapitalRoute> { AnalyticsScreen(AnalyticsCapitalRoute, nav) }
     composable<AnalyticsPlanFactRoute> { AnalyticsScreen(AnalyticsPlanFactRoute, nav) }
     composable<AnalyticsReserveRoute> { AnalyticsScreen(AnalyticsReserveRoute, nav) }
+    composable<AnalyticsAgeOfMoneyRoute> { AnalyticsScreen(AnalyticsAgeOfMoneyRoute, nav) }
     composable<AnalyticsTopRoute> { AnalyticsScreen(AnalyticsTopRoute, nav) }
     composable<AnalyticsPayeesRoute> { AnalyticsScreen(AnalyticsPayeesRoute, nav) }
     composable<AnalyticsCalendarRoute> { AnalyticsScreen(AnalyticsCalendarRoute, nav) }
@@ -88,6 +91,7 @@ internal fun AnalyticsScreen(route: Route, nav: ReportNav) {
         AnalyticsCapitalRoute -> CapitalScreen(nav)
         AnalyticsPlanFactRoute -> PlanFactScreen(nav)
         AnalyticsReserveRoute -> ReserveScreen(nav)
+        AnalyticsAgeOfMoneyRoute -> AgeOfMoneyScreen(nav)
         AnalyticsTopRoute -> TopScreen(nav)
         AnalyticsPayeesRoute -> PayeesScreen(nav)
         AnalyticsCalendarRoute -> CalendarScreen(nav)

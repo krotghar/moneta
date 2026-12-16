@@ -167,6 +167,10 @@ data object AnalyticsPlanFactRoute : Route
 @Serializable
 data object AnalyticsReserveRoute : Route
 
+/** Возраст денег. */
+@Serializable
+data object AnalyticsAgeOfMoneyRoute : Route
+
 /** Крупнейшие операции. */
 @Serializable
 data object AnalyticsTopRoute : Route

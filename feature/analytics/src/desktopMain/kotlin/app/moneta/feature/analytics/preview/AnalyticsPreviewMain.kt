@@ -33,6 +33,7 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.common.TodaySource
+import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsCalendarRoute
 import app.moneta.core.navigation.AnalyticsCapitalRoute
 import app.moneta.core.navigation.AnalyticsCategoriesRoute
@@ -183,6 +184,7 @@ private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
             Shot("capital", AnalyticsCapitalRoute),
             Shot("budget", AnalyticsPlanFactRoute),
             Shot("reserve", AnalyticsReserveRoute),
+            Shot("age", AnalyticsAgeOfMoneyRoute),
             Shot("top", AnalyticsTopRoute),
             Shot("payees", AnalyticsPayeesRoute, 1500),
             Shot("calendar", AnalyticsCalendarRoute),
@@ -202,6 +204,7 @@ private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
             Shot("trends-short", AnalyticsTrendsRoute),
             Shot("compare-short", AnalyticsCompareRoute),
             Shot("reserve-short", AnalyticsReserveRoute),
+            Shot("age-short", AnalyticsAgeOfMoneyRoute),
             Shot("subs-short", AnalyticsRecurringRoute),
             Shot("review-first", AnalyticsReviewRoute(), period = AnalyticsPeriod.Month(YearMonth(2026, 9))),
             Shot("review-year-short", AnalyticsReviewRoute(), period = AnalyticsPeriod.Year(2026)),
