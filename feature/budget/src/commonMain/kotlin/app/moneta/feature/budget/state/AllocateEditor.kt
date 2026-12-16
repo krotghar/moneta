@@ -55,11 +55,11 @@ internal object AllocateEditor {
     }
 
     /**
-     * One key press. While the focus is [fresh] and the field shows a saved amount, a digit, «000» or the comma replace
+     * One key press. While the focus is [fresh] and the field shows a saved amount, a digit, «00» or the comma replace
      * it (like select-all); backspace and the operators work on the amount as usual.
      */
     fun press(text: String, key: KeypadKey, fresh: Boolean, minorDigits: Int): String {
-        val replaces = fresh && text.isNotEmpty() && (key is KeypadKey.Digit || key == KeypadKey.TripleZero || key == KeypadKey.Comma)
+        val replaces = fresh && text.isNotEmpty() && (key is KeypadKey.Digit || key == KeypadKey.DoubleZero || key == KeypadKey.Comma)
         return AmountExpression(if (replaces) "" else text, minorDigits).press(key).text
     }
 

@@ -28,7 +28,7 @@ internal data class CalcExpression(
 
     fun press(key: CalcKey): CalcExpression = when (key) {
         is CalcKey.Digit -> appendDigits(key.value.toString())
-        CalcKey.TripleZero -> if (isBlankOrZero(operands.last())) this else appendDigits("000")
+        CalcKey.DoubleZero -> if (isBlankOrZero(operands.last())) this else appendDigits("00")
         CalcKey.Comma -> comma()
         CalcKey.Plus -> operator(CalcOperator.Plus)
         CalcKey.Minus -> operator(CalcOperator.Minus)
