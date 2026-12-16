@@ -14,11 +14,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.MtButton
+import app.moneta.core.designsystem.format.groupThousands
+import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
@@ -42,6 +45,7 @@ internal fun WebGate(state: WebTabState, onRetry: () -> Unit) {
                     is WebTabState.SignIn -> SignIn(state, onRetry)
                     is WebTabState.Loading -> Loading(state, onRetry)
                     WebTabState.Outdated -> Outdated()
+                    WebTabState.Failed -> Failed()
                 }
             }
         }
@@ -89,12 +93,20 @@ private fun SignIn(state: WebTabState.SignIn, onRetry: () -> Unit) {
 private fun Loading(state: WebTabState.Loading, onRetry: () -> Unit) {
     val colors = MonetaTheme.colors
     Title("Загружаем данные семьи…")
-    if (state.failed) {
-        Body("Не удалось загрузить: нет связи с сервером", color = colors.error)
+    val problem = state.problem
+    if (problem != null) {
+        Body(
+            when (problem) {
+                WebSignInProblem.Offline -> "Не удалось загрузить: нет связи с сервером"
+                WebSignInProblem.ServerError -> "Не удалось загрузить: сервер не отвечает"
+                else -> "Не удалось загрузить данные"
+            },
+            color = colors.error,
+        )
         MtButton("Повторить", onRetry)
     } else {
         LinearProgressIndicator(Modifier.widthIn(min = 240.dp), color = colors.primary)
-        if (state.received > 0) Body("получено ${state.received} записей")
+        if (state.received > 0) Body(receivedText(state.received))
     }
 }
 
@@ -107,12 +119,23 @@ private fun Outdated() {
 }
 
 @Composable
+private fun Failed() {
+    Title("Не удалось открыть moneta")
+    Body("Обновите страницу; если не поможет — нужен свежий браузер: Chrome, Firefox или Safari 18.2 и новее.")
+    MtButton("Обновить", ::reloadPage)
+}
+
+internal fun receivedText(n: Int): String =
+    "${ruPlural(n, "получена", "получено", "получено")} ${groupThousands(n.toString())} " +
+        ruPlural(n, "запись", "записи", "записей")
+
+@Composable
 private fun Title(text: String) {
     Text(text, style = MonetaTheme.typography.headlineSmall, color = MonetaTheme.colors.onSurface, textAlign = TextAlign.Center)
 }
 
 @Composable
-private fun Body(text: String, color: androidx.compose.ui.graphics.Color = MonetaTheme.colors.onSurfaceVariant) {
+private fun Body(text: String, color: Color = MonetaTheme.colors.onSurfaceVariant) {
     Text(text, style = MonetaTheme.typography.bodyLarge, color = color, textAlign = TextAlign.Center)
 }
 

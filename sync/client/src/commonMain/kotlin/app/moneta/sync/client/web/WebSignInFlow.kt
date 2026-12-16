@@ -4,9 +4,11 @@ import app.moneta.sync.client.api.SyncApi
 import app.moneta.sync.client.api.SyncApiException
 import app.moneta.sync.client.api.SyncNetworkException
 import app.moneta.sync.client.engine.SyncEngine
+import app.moneta.sync.client.engine.SyncProblem
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.protocol.api.WebLoginStartRequest
 import app.moneta.sync.protocol.api.WebLoginStatusResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,16 +23,20 @@ sealed interface WebTabState {
     /** The code to enter on the phone ([code] `null` while it is being requested or after [problem]). */
     data class SignIn(val code: String?, val problem: WebSignInProblem? = null, val revoked: Boolean = false) : WebTabState
 
-    /** The first load: [received] records so far; [failed] — stopped, waits for [WebSignInFlow.retry]. */
-    data class Loading(val received: Int, val failed: Boolean = false) : WebTabState
+    /** The first load: [received] records so far; [problem] — stopped, waits for [WebSignInFlow.retry]. */
+    data class Loading(val received: Int, val problem: WebSignInProblem? = null) : WebTabState
 
     data object Ready : WebTabState
 
     /** The server speaks a newer protocol (426): only a page reload helps. */
     data object Outdated : WebTabState
+
+    /** Something broke outside the network (storage, database): only a page reload helps. */
+    data object Failed : WebTabState
 }
 
-enum class WebSignInProblem { Expired, Offline, ServerError }
+/** [Local] — only after the first load: the records came but could not be written. */
+enum class WebSignInProblem { Expired, Offline, ServerError, Local }
 
 /**
  * The life of a web tab: sign-in by a code approved on the phone, the first load of the family into the in-memory
@@ -57,6 +63,17 @@ class WebSignInFlow(
 
     /** Suspends while the page is open; returns only when the page has to be reloaded. */
     suspend fun run() {
+        try {
+            loop()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            _state.value = WebTabState.Failed
+            throw e
+        }
+    }
+
+    private suspend fun loop() {
         var revoked = false
         while (true) {
             val stored = store.load() ?: signIn(revoked) ?: return outdated()
@@ -134,10 +151,10 @@ class WebSignInFlow(
                 _state.value = WebTabState.Loading(it)
             }
             if (result.ok) return Load.Ok
-            when (engine.status.value) {
+            when (val status = engine.status.value) {
                 SyncStatus.Outdated -> return Load.Outdated
                 SyncStatus.Revoked, SyncStatus.NotConnected -> return Load.Revoked
-                is SyncStatus.Connected -> waitForRetry(WebTabState.Loading(received, failed = true))
+                is SyncStatus.Connected -> waitForRetry(WebTabState.Loading(received, status.problem.forLoading()))
             }
         }
     }
@@ -146,6 +163,12 @@ class WebSignInFlow(
         actions.tryReceive()
         _state.value = state
         actions.receive()
+    }
+
+    private fun SyncProblem?.forLoading(): WebSignInProblem = when (this) {
+        is SyncProblem.Network -> WebSignInProblem.Offline
+        is SyncProblem.Server -> WebSignInProblem.ServerError
+        else -> WebSignInProblem.Local
     }
 
     private enum class Load { Ok, Revoked, Outdated }

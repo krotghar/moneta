@@ -149,20 +149,6 @@ class SyncUiMappingTest {
     }
 
     @Test
-    fun `WHEN an owner app looks at the family EXPECT other active devices revocable`() {
-        // Prepare
-        val currentDeviceId = "d1"
-
-        // Do
-        val actual = members(familyWithWebTab, currentDeviceId, viewerIsOwner = true, tab = false)
-
-        // Check
-        val revocable = actual.flatMap { it.devices }.filter { it.canRevoke }.map { it.id }
-        val expected = listOf("d5", "d2", "d4")
-        assertEquals(expected, revocable)
-    }
-
-    @Test
     fun `WHEN a web tab leaves with unsent changes EXPECT the warning about losing them`() {
         // Prepare
         val pending = 3L

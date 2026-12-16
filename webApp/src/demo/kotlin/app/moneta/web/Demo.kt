@@ -53,8 +53,7 @@ private fun previousMonthly(day: Int, today: LocalDate): LocalDate {
     return if (thisMonth < today) thisMonth else thisMonth.minus(1, DateTimeUnit.MONTH)
 }
 
-/** The dev build: `?demo` fills the empty in-memory database with synthetic data. */
-/** `?demo`: synthetic data instead of the family, no sign-in. */
+/** The dev build: `?demo` fills the empty in-memory database with synthetic data instead of the family, no sign-in. */
 internal suspend fun seedDemo(koin: Koin): Boolean {
     if (!demoAsked()) return false
     seedDemoData(koin, Clock.System.todayIn(TimeZone.currentSystemDefault()))

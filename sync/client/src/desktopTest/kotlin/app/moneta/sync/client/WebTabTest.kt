@@ -9,6 +9,7 @@ import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.sync.client.api.SyncApi
 import app.moneta.sync.client.api.SyncApiException
+import app.moneta.sync.client.api.SyncNetworkException
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.client.web.InMemoryWebSessionStore
 import app.moneta.sync.client.web.WebSessionTokenStore
@@ -16,6 +17,7 @@ import app.moneta.sync.client.web.WebSignInFlow
 import app.moneta.sync.client.web.WebSignInProblem
 import app.moneta.sync.client.web.WebTabState
 import app.moneta.sync.protocol.api.ApiErrors
+import app.moneta.sync.protocol.api.PullResponse
 import app.moneta.sync.protocol.api.WebLoginStatusResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,12 +29,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDate
+import java.io.IOException
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 private val AMD = CurrencyCode("AMD")
 private val day = LocalDate(2026, 12, 1)
@@ -161,21 +162,84 @@ class WebTabTest {
     }
 
     @Test
-    fun `WHEN the first load runs EXPECT the received count reported`() = runBlocking<Unit> {
+    fun `WHEN the first load pulls several pages EXPECT the running total after each page`() = runBlocking<Unit> {
         // Prepare
         phoneFamily()
-        val tab = newTab()
-        val flow = running(tab.flow())
-        approveOnPhone(flow)
+        approveOnPhone(running(newTab().flow()))
         val session = store.load()!!
-        val reloaded = newTab()
+        val pages = mutableListOf<Int>()
+        val reloaded = newTab { api ->
+            object : SyncApi by api {
+                override suspend fun pull(server: String, token: String, after: Long, limit: Int) =
+                    api.pull(server, token, after, 2).also { pages += it.records.size }
+            }
+        }
         val counts = mutableListOf<Int>()
 
         // Do
         reloaded.engine.signIn(session.server, session.session) { counts += it }
 
         // Check
-        assertTrue(counts.isNotEmpty() && counts.last() >= 2, "counts $counts")
+        assertEquals(pages.runningReduce(Int::plus) to true, counts to (pages.size > 1))
+    }
+
+    @Test
+    fun `WHEN the first load fails EXPECT the problem and the family after retry`() = runBlocking<Unit> {
+        // Prepare
+        phoneFamily()
+        var offline = true
+        val tab = newTab { api ->
+            object : SyncApi by api {
+                override suspend fun pull(server: String, token: String, after: Long, limit: Int): PullResponse {
+                    if (offline) throw SyncNetworkException(IOException("offline"))
+                    return api.pull(server, token, after, limit)
+                }
+            }
+        }
+        val flow = running(tab.flow())
+        val code = (flow.awaitState { it is WebTabState.SignIn && it.code != null } as WebTabState.SignIn).code!!
+        SyncWebSignIn(phone.engine).approve(code)
+        val failed = flow.awaitState { it is WebTabState.Loading && it.problem != null }
+
+        // Do
+        offline = false
+        flow.retry()
+        flow.awaitState { it == WebTabState.Ready }
+
+        // Check
+        assertEquals(WebTabState.Loading(0, WebSignInProblem.Offline) to listOf<String?>("lunch"), failed to tab.comments())
+    }
+
+    @Test
+    fun `WHEN the page reloads with a revoked session EXPECT the sign-in with the revoked note`() = runBlocking<Unit> {
+        // Prepare
+        phoneFamily()
+        approveOnPhone(running(newTab().flow()))
+        jobs.forEach { it.cancel() }
+        phone.engine.revokeDevice(store.load()!!.session.deviceId)
+        val reloaded = newTab()
+
+        // Do
+        val state = running(reloaded.flow()).awaitState { it is WebTabState.SignIn && it.revoked }
+
+        // Check
+        assertEquals(listOf<Any?>(true, null, emptyList<String?>()), listOf((state as WebTabState.SignIn).revoked, store.load(), reloaded.comments()))
+    }
+
+    @Test
+    fun `WHEN the tab signs in again after leaving EXPECT the family data`() = runBlocking<Unit> {
+        // Prepare
+        phoneFamily()
+        val tab = newTab()
+        val flow = running(tab.flow())
+        approveOnPhone(flow)
+        tab.engine.leave()
+
+        // Do
+        approveOnPhone(flow)
+
+        // Check
+        assertEquals(listOf<String?>("lunch"), tab.comments())
     }
 
     @Test
@@ -192,11 +256,9 @@ class WebTabTest {
         val state = flow.awaitState { it is WebTabState.SignIn }
 
         // Check
-        assertEquals(WebTabState.SignIn(code = null, revoked = false), state)
-        assertNull(store.load())
-        assertEquals(emptyList(), tab.comments())
-        val status = runCatching { tab.api.family(server.url, token) }.exceptionOrNull()
-        assertEquals(401, (status as SyncApiException).status)
+        val tokenStatus = (runCatching { tab.api.family(server.url, token) }.exceptionOrNull() as? SyncApiException)?.status
+        val expected = listOf<Any?>(WebTabState.SignIn(code = null, revoked = false), null, emptyList<String?>(), 401)
+        assertEquals(expected, listOf(state, store.load(), tab.comments(), tokenStatus))
     }
 
     @Test
@@ -214,9 +276,7 @@ class WebTabTest {
         val state = flow.awaitState { it is WebTabState.SignIn && it.revoked }
 
         // Check
-        assertIs<WebTabState.SignIn>(state)
-        assertNull(store.load())
-        assertEquals(emptyList(), tab.comments())
+        assertEquals(listOf<Any?>(true, null, emptyList<String?>()), listOf((state as WebTabState.SignIn).revoked, store.load(), tab.comments()))
     }
 
     @Test
@@ -250,6 +310,24 @@ class WebTabTest {
         val tab = newTab { api ->
             object : SyncApi by api {
                 override suspend fun startWebLogin(server: String, request: app.moneta.sync.protocol.api.WebLoginStartRequest) =
+                    throw SyncApiException(426, ApiErrors.UNSUPPORTED_VERSION)
+            }
+        }
+        val flow = tab.flow()
+
+        // Do
+        withTimeout(20_000) { flow.run() }
+
+        // Check
+        assertEquals(WebTabState.Outdated, flow.state.value)
+    }
+
+    @Test
+    fun `WHEN the server turns newer while the code waits EXPECT reload the page`() = runBlocking<Unit> {
+        // Prepare
+        val tab = newTab { api ->
+            object : SyncApi by api {
+                override suspend fun webLoginStatus(server: String, id: String) =
                     throw SyncApiException(426, ApiErrors.UNSUPPORTED_VERSION)
             }
         }

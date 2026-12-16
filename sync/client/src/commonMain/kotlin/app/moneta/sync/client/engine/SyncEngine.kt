@@ -256,14 +256,16 @@ class SyncEngine(
     }
 
     /** Leaves the family: the server forgets this device, local data stays and is not synced anymore. */
-    suspend fun leave() {
-        val own = db { local.deviceId } ?: return
-        authorized { url, token -> api.revokeDevice(url, token, own) }
-        disconnect()
+    suspend fun leave() = lock.withLock {
+        val own = db { local.deviceId } ?: return@withLock
+        authorized(locked = true) { url, token -> api.revokeDevice(url, token, own) }
+        forget()
     }
 
     /** Forgets the family locally (after leaving or after a revocation the user acknowledged). */
-    suspend fun disconnect() = lock.withLock {
+    suspend fun disconnect() = lock.withLock { forget() }
+
+    private suspend fun forget() {
         tokens.clear()
         db {
             store.clearAll()
@@ -466,13 +468,15 @@ class SyncEngine(
         _family.value = family
     }
 
-    private suspend fun <T> authorized(block: suspend (String, String) -> T): T {
+    private suspend fun <T> authorized(locked: Boolean = false, block: suspend (String, String) -> T): T {
         val url = db { local.serverUrl } ?: error("No sync server")
         val token = tokens.read() ?: error("Not in a family")
         return try {
             block(url, token)
         } catch (e: SyncApiException) {
-            if (e.status == 401 || e.status == 426) lock.withLock { handle(e) }
+            if (e.status == 401 || e.status == 426) {
+                if (locked) handle(e) else lock.withLock { handle(e) }
+            }
             throw e
         }
     }
