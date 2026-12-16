@@ -3,6 +3,7 @@ package app.moneta.feature.backup.di
 import app.moneta.core.model.common.AppUpdates
 import app.moneta.core.model.common.FamilyMembership
 import app.moneta.core.model.common.ProblemReports
+import app.moneta.core.model.common.WebSignIn
 import app.moneta.core.model.common.SyncSummary
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.feature.backup.BackupOperations
@@ -37,6 +38,7 @@ val backupModule: Module = module {
             planner = get(),
             payees = get(),
             backups = get(),
+            webSignIn = getOrNull() ?: WebSignIn.None,
         )
     }
 }

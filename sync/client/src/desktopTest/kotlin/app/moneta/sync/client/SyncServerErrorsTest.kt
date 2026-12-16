@@ -19,6 +19,7 @@ import app.moneta.sync.protocol.api.PullResponse
 import app.moneta.sync.protocol.api.PushRequest
 import app.moneta.sync.protocol.api.PushResponse
 import app.moneta.sync.protocol.api.ReportLoginApproveRequest
+import app.moneta.sync.protocol.api.WebLoginCodeRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
@@ -209,6 +210,10 @@ private class FaultySyncApi : SyncApi {
     override suspend fun reportLink(server: String, token: String) = delegate.reportLink(server, token)
     override suspend fun approveReportLogin(server: String, token: String, request: ReportLoginApproveRequest) =
         delegate.approveReportLogin(server, token, request)
+    override suspend fun inspectWebLogin(server: String, token: String, request: WebLoginCodeRequest) =
+        delegate.inspectWebLogin(server, token, request)
+    override suspend fun approveWebLogin(server: String, token: String, request: WebLoginCodeRequest) =
+        delegate.approveWebLogin(server, token, request)
 }
 
 private class StubUpdateGate : UpdateGate {

@@ -399,7 +399,7 @@ private fun DeviceRow(device: DeviceUi, now: Instant, timeZone: TimeZone, onRevo
         horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MtIcon("devices", size = 20.dp, tint = colors.onSurfaceVariant)
+        MtIcon(if (device.isWeb) "computer" else "devices", size = 20.dp, tint = colors.onSurfaceVariant)
         Column(Modifier.weight(1f).padding(vertical = Spacing.space1)) {
             Text(device.name, style = MonetaTheme.typography.bodyMedium, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
