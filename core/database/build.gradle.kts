@@ -17,6 +17,9 @@ kotlin {
         getByName("desktopMain").dependencies {
             implementation(libs.sqldelight.sqlite.driver)
         }
+        getByName("wasmJsMain").dependencies {
+            implementation(npm("sql.js", "1.13.0"))
+        }
         getByName("desktopTest").dependencies {
             implementation(libs.kotlinx.coroutines.test)
         }
