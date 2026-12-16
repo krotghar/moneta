@@ -175,6 +175,10 @@ data object AnalyticsAgeOfMoneyRoute : Route
 @Serializable
 data object AnalyticsTopRoute : Route
 
+/** Получатели. */
+@Serializable
+data object AnalyticsPayeesRoute : Route
+
 /** Календарь расходов. */
 @Serializable
 data object AnalyticsCalendarRoute : Route
