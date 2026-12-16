@@ -67,10 +67,10 @@ private fun LargeValue(text: String) {
 }
 
 @Composable
-internal fun PaceCard(report: PaceReport, onClick: () -> Unit) {
+internal fun PaceCard(report: PaceReport, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
     val extended = MonetaTheme.extendedColors
-    ReportCard("Темп месяца", onClick, contentSpacing = 4.dp) {
+    ReportCard("Темп месяца", onClick, modifier, contentSpacing = 4.dp) {
         LargeValue(report.spent.text())
         SecondaryText(paceSummaryNote(report))
         val length = report.month.lastDay.day
@@ -102,9 +102,9 @@ internal fun PaceCard(report: PaceReport, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun TrendsCard(report: TrendsReport.Ready, refs: AnalyticsRefs, onClick: () -> Unit) {
+internal fun TrendsCard(report: TrendsReport.Ready, refs: AnalyticsRefs, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
-    ReportCard("Тренды", onClick) {
+    ReportCard("Тренды", onClick, modifier) {
         SecondaryText(trendsSummaryLine(report.window, report.rising.size, report.falling.size), Modifier.padding(bottom = 2.dp))
         (report.rising + report.falling).take(SUMMARY_TRENDS).forEach { trend ->
             val avatar = refs.avatar(trend.categoryId)
@@ -147,8 +147,8 @@ internal fun TrendsCard(report: TrendsReport.Ready, refs: AnalyticsRefs, onClick
 }
 
 @Composable
-internal fun CategoriesCard(report: CategoriesReport, refs: AnalyticsRefs, onClick: () -> Unit) {
-    ReportCard("Расходы по категориям", onClick) {
+internal fun CategoriesCard(report: CategoriesReport, refs: AnalyticsRefs, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    ReportCard("Расходы по категориям", onClick, modifier) {
         val rows = report.rows.filter { it.amount.amountMinor > 0 }
         if (rows.isEmpty()) {
             SecondaryText("Расходов за период нет")
@@ -173,9 +173,15 @@ internal fun CategoriesCard(report: CategoriesReport, refs: AnalyticsRefs, onCli
 }
 
 @Composable
-internal fun CompareCard(report: CompareReport, period: AnalyticsPeriod, refs: AnalyticsRefs, onClick: () -> Unit) {
+internal fun CompareCard(
+    report: CompareReport,
+    period: AnalyticsPeriod,
+    refs: AnalyticsRefs,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val colors = MonetaTheme.colors
-    ReportCard("Сравнение с обычным", onClick) {
+    ReportCard("Сравнение с обычным", onClick, modifier) {
         val delta = report.delta
         if (!report.baseAvailable || delta == null) {
             SecondaryText("Мало истории для сравнения — нужен хотя бы один полный прошлый месяц")

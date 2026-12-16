@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +34,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.moneta.core.analytics.AnalyticsFlow
@@ -41,6 +45,7 @@ import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.DeltaLabel
 import app.moneta.core.designsystem.component.DeltaValue
 import app.moneta.core.designsystem.component.MtSegmentedButton
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.ReportCard
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.icon.MtIcon
@@ -77,6 +82,7 @@ internal fun ReviewScreen(route: AnalyticsReviewRoute, nav: ReportNav) {
         onBack = nav.back,
         onPeriodChange = viewModel::setPeriod,
         contentPadding = PaddingValues(0.dp),
+        maxContentWidth = Dp.Unspecified,
         belowPeriod = { data ->
             Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
                 MtSegmentedButton(
@@ -115,17 +121,19 @@ private fun ReviewPager(data: ReportData<ReviewData>, firstPage: Int, modifier: 
             pagerState.scrollToPage(0)
         }
     }
+    val wide = isWideLayout()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp),
+            pageSize = if (wide) SlidesSideBySide else PageSize.Fill,
             pageSpacing = 12.dp,
             verticalAlignment = Alignment.Top,
         ) { page ->
             SlidePage(slides[page], data, nav)
         }
-        PagerDots(pagerState, slides.size)
+        PagerDots(pagerState, slides.size, wide)
     }
 }
 
@@ -298,14 +306,21 @@ private fun RecordLine(row: RecordRow, onOpenDay: (LocalDate) -> Unit) {
 }
 
 @Composable
-private fun PagerDots(state: PagerState, count: Int) {
+private fun PagerDots(state: PagerState, count: Int, wide: Boolean) {
     val colors = MonetaTheme.colors
     val scope = rememberCoroutineScope()
+    // On a wide window several slides are in view at once: their dots are all lit.
+    val shown = if (wide) state.layoutInfo.visiblePagesInfo.map { it.index }.toSet() else setOf(state.currentPage)
     Row(
         Modifier.fillMaxWidth().padding(bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (wide) {
+            SlideArrow("chevron_left", "Предыдущий слайд", state.canScrollBackward) {
+                scope.launch { state.animateScrollToPage(state.currentPage - 1) }
+            }
+        }
         repeat(count) { index ->
             Box(
                 Modifier
@@ -319,9 +334,33 @@ private fun PagerDots(state: PagerState, count: Int) {
                     Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(if (index == state.currentPage) colors.primary else colors.outlineVariant),
+                        .background(if (index in shown) colors.primary else colors.outlineVariant),
                 )
+            }
+        }
+        if (wide) {
+            SlideArrow("chevron_right", "Следующий слайд", state.canScrollForward) {
+                scope.launch { state.animateScrollToPage(state.currentPage + 1) }
             }
         }
     }
 }
+
+/** «←»/«→» under the slides of a wide window: a mouse does not swipe. */
+@Composable
+private fun SlideArrow(icon: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MonetaTheme.colors
+    IconButton(onClick = onClick, enabled = enabled) {
+        MtIcon(icon, tint = if (enabled) colors.onSurface else colors.outlineVariant, contentDescription = description)
+    }
+}
+
+/** Slides of a wide window: as many of at least [SLIDE_MIN_WIDTH] as fit, up to three, sharing the width evenly. */
+private object SlidesSideBySide : PageSize {
+    override fun Density.calculateMainAxisPageSize(availableSpace: Int, pageSpacing: Int): Int {
+        val count = ((availableSpace + pageSpacing) / (SLIDE_MIN_WIDTH.roundToPx() + pageSpacing)).coerceIn(1, 3)
+        return (availableSpace - (count - 1) * pageSpacing) / count
+    }
+}
+
+private val SLIDE_MIN_WIDTH = 360.dp

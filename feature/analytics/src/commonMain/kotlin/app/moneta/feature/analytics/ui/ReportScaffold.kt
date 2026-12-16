@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.designsystem.component.PeriodBar
 import app.moneta.core.designsystem.component.PeriodSheet
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
@@ -51,7 +53,8 @@ import kotlinx.coroutines.delay
 /**
  * Common frame of the analytics screens: header (title-large with «назад», or headline-small for the tab root when
  * [onBack] is null), the tab [PeriodBar] with the «Период» sheet when [onPeriodChange] is given, and the
- * [content] list once the report is ready.
+ * [content] list once the report is ready. In the report column of a wide window the period bar is left to the
+ * summary next to it; on a wide window the report is at most [maxContentWidth] wide, in the middle.
  */
 @Composable
 internal fun <T> ReportScaffold(
@@ -64,32 +67,41 @@ internal fun <T> ReportScaffold(
     listState: LazyListState = rememberLazyListState(),
     contentPadding: PaddingValues = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
     verticalSpacing: Dp = 0.dp,
+    maxContentWidth: Dp = ReportMaxWidth,
     belowPeriod: (@Composable (ReportData<T>) -> Unit)? = null,
     content: LazyListScope.(ReportData<T>) -> Unit,
 ) {
-    Column(modifier.fillMaxSize()) {
-        ReportHeader(title, onBack, titleLeading)
-        when (state) {
-            ReportState.Loading -> ReportSkeleton(withPeriodBar = onPeriodChange != null, contentPadding)
-            ReportState.NotConfigured -> CenteredNote(
-                icon = "currency_exchange",
-                title = "Нет основной валюты",
-                text = "Аналитика считает всё в основной валюте, как бюджет. Выберите её на вкладке «Бюджет».",
-            )
-            is ReportState.Ready -> {
-                val data = state.data
-                if (onPeriodChange != null) TabPeriodBar(data, onPeriodChange)
-                belowPeriod?.invoke(data)
-                LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f),
-                    state = listState,
-                    contentPadding = contentPadding,
-                    verticalArrangement = Arrangement.spacedBy(verticalSpacing),
-                ) { content(data) }
+    val inPane = LocalInReportPane.current
+    val periodChange = onPeriodChange.takeUnless { inPane }
+    val width = if (isWideLayout()) Modifier.widthIn(max = maxContentWidth) else Modifier
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(width.fillMaxSize()) {
+            ReportHeader(title, onBack, titleLeading, rootStyle = onBack == null && !inPane)
+            when (state) {
+                ReportState.Loading -> ReportSkeleton(withPeriodBar = periodChange != null, contentPadding)
+                ReportState.NotConfigured -> CenteredNote(
+                    icon = "currency_exchange",
+                    title = "Нет основной валюты",
+                    text = "Аналитика считает всё в основной валюте, как бюджет. Выберите её на вкладке «Бюджет».",
+                )
+                is ReportState.Ready -> {
+                    val data = state.data
+                    if (periodChange != null) TabPeriodBar(data, periodChange)
+                    belowPeriod?.invoke(data)
+                    LazyColumn(
+                        Modifier.fillMaxWidth().weight(1f),
+                        state = listState,
+                        contentPadding = contentPadding,
+                        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+                    ) { content(data) }
+                }
             }
         }
     }
 }
+
+/** The widest a report gets on a wide window: rows of «name … amount» stay readable. */
+internal val ReportMaxWidth = 720.dp
 
 /**
  * Grey cards in place of the report while the book is being built, after [SKELETON_DELAY_MILLIS]: a report that is
@@ -121,7 +133,7 @@ private val PeriodBarSlot = 44.dp
 private val SkeletonCardHeights = listOf(240.dp, 160.dp, 200.dp)
 
 @Composable
-private fun ReportHeader(title: String, onBack: (() -> Unit)?, titleLeading: (@Composable () -> Unit)?) {
+private fun ReportHeader(title: String, onBack: (() -> Unit)?, titleLeading: (@Composable () -> Unit)?, rootStyle: Boolean) {
     val colors = MonetaTheme.colors
     val typography = MonetaTheme.typography
     Row(
@@ -137,7 +149,7 @@ private fun ReportHeader(title: String, onBack: (() -> Unit)?, titleLeading: (@C
         titleLeading?.invoke()
         Text(
             title,
-            style = if (onBack == null) typography.headlineSmall else typography.titleLarge,
+            style = if (rootStyle) typography.headlineSmall else typography.titleLarge,
             color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

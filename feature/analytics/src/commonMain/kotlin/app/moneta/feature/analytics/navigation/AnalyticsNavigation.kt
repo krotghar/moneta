@@ -49,8 +49,8 @@ import app.moneta.feature.analytics.ui.TrendsScreen
 import app.moneta.feature.analytics.ui.WhyScreen
 import org.koin.compose.koinInject
 
-/** What a report screen may do outside itself. */
-internal class ReportNav(val back: () -> Unit, val open: (Route) -> Unit)
+/** What a report screen may do outside itself; [back] is null where the screen has nowhere to go back to. */
+internal class ReportNav(val back: (() -> Unit)?, val open: (Route) -> Unit)
 
 fun NavGraphBuilder.analyticsGraph(navigator: Navigator) {
     val nav = ReportNav(back = navigator::navigateBack, open = navigator::navigateTo)
@@ -98,6 +98,16 @@ internal fun AnalyticsScreen(route: Route, nav: ReportNav) {
         AnalyticsRecurringRoute -> RecurringScreen(nav)
         else -> error("Not an analytics route: $route")
     }
+}
+
+/** A report of the tab (not its root): on a wide window it opens in the report column of the summary. */
+internal fun Route.isAnalyticsReport(): Boolean = when (this) {
+    is AnalyticsReviewRoute, is AnalyticsPaceRoute, AnalyticsTrendsRoute, AnalyticsCategoriesRoute,
+    is AnalyticsCategoryRoute, is AnalyticsWhyRoute, is AnalyticsOpsRoute, AnalyticsCompareRoute,
+    AnalyticsIncomeExpenseRoute, AnalyticsCapitalRoute, AnalyticsPlanFactRoute, AnalyticsReserveRoute,
+    AnalyticsAgeOfMoneyRoute, AnalyticsTopRoute, AnalyticsPayeesRoute, AnalyticsCalendarRoute, AnalyticsRecurringRoute,
+    -> true
+    else -> false
 }
 
 /**
