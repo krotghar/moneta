@@ -24,6 +24,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -151,6 +152,7 @@ sealed interface PeriodPick {
  * года», «12 месяцев»; under «Свой» (and for Квартал / Год) the note «Темп месяца и тренды считаются по месяцам — для
  * …они берут его последний месяц.». Buttons «Отмена» / «Показать» → [onApply]. Opens on the kind of [initial].
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PeriodSheet(
     initial: PeriodPick,

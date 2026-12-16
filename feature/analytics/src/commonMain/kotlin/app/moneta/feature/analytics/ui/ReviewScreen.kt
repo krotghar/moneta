@@ -309,8 +309,16 @@ private fun RecordLine(row: RecordRow, onOpenDay: (LocalDate) -> Unit) {
 private fun PagerDots(state: PagerState, count: Int, wide: Boolean) {
     val colors = MonetaTheme.colors
     val scope = rememberCoroutineScope()
-    // On a wide window several slides are in view at once: their dots are all lit.
-    val shown = if (wide) state.layoutInfo.visiblePagesInfo.map { it.index }.toSet() else setOf(state.currentPage)
+    // On a wide window several slides are in view at once: their dots are all lit (not the one peeking at the edge).
+    val shown = if (wide) {
+        val perView = with(state.layoutInfo) {
+            (viewportSize.width - beforeContentPadding - afterContentPadding + pageSpacing) / (pageSize + pageSpacing)
+        }.coerceIn(1, count.coerceAtLeast(1))
+        val first = state.currentPage.coerceAtMost(count - perView).coerceAtLeast(0)
+        first until first + perView
+    } else {
+        state.currentPage..state.currentPage
+    }
     Row(
         Modifier.fillMaxWidth().padding(bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
