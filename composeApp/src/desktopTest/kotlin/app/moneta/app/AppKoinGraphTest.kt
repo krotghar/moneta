@@ -33,7 +33,6 @@ import app.moneta.feature.backup.settings.ColorSourcePreference
 import app.moneta.feature.update.UpdateController
 import app.moneta.imports.zenmoney.ZenmoneyImporter
 import app.moneta.imports.zenmoney.ZenmoneyTokenStore
-import app.moneta.imports.zenmoney.di.zenmoneyModule
 import app.moneta.imports.zenmoney.rates.HistoricalRatesLoader
 import app.moneta.sync.client.di.syncModule
 import app.moneta.sync.client.engine.SyncEngine
@@ -62,7 +61,7 @@ class AppKoinGraphTest {
             )
         }
         val application = koinApplication {
-            modules(listOf(appModule, databaseModule(platform), ratesModule, zenmoneyModule) + featureModules)
+            modules(listOf(appModule, databaseModule(platform), ratesModule) + featureModules + platformAppModules)
         }
         val koin = application.koin
         val expected = 19

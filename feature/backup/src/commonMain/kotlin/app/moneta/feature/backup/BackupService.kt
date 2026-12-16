@@ -202,3 +202,11 @@ class BackupService(
         const val STAGING_PREFIX = "restore-staging-"
     }
 }
+
+/** `SqlDriver` is `AutoCloseable` only on the JVM, so `use` from the stdlib does not reach it in the browser. */
+private inline fun <R> SqlDriver.use(block: (SqlDriver) -> R): R =
+    try {
+        block(this)
+    } finally {
+        close()
+    }

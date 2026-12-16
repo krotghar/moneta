@@ -36,6 +36,10 @@ jobs:
           :androidApp:lint
           :androidApp:assembleDebug
           :desktopApp:assemble
+          :webApp:wasmJsBrowserDistribution
+
+      - name: Демо-данные веба компилируются
+        run: ./gradlew -Pmoneta.webDemo=true :webApp:compileKotlinWasmJs
 
       - name: Отчёты тестов и lint
         if: failure()
