@@ -25,6 +25,7 @@ import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
+import app.moneta.sync.client.web.WebSignInNote
 import app.moneta.sync.client.web.WebSignInProblem
 import app.moneta.sync.client.web.WebTabState
 import app.moneta.sync.client.web.formatWebCode
@@ -56,7 +57,11 @@ internal fun WebGate(state: WebTabState, onRetry: () -> Unit) {
 private fun SignIn(state: WebTabState.SignIn, onRetry: () -> Unit) {
     val colors = MonetaTheme.colors
     Title("Вход в moneta")
-    if (state.revoked) Body("Вход отозван с телефона", color = colors.error)
+    when (state.note) {
+        WebSignInNote.Revoked -> Body("Вход отозван с телефона", color = colors.error)
+        WebSignInNote.Duplicate -> Body("moneta уже открыта в другой вкладке. Чтобы работать и здесь, войдите заново")
+        null -> Unit
+    }
     val code = state.code
     when {
         code != null -> {
