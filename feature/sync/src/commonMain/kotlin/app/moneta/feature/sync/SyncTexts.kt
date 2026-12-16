@@ -22,6 +22,24 @@ import kotlin.time.Instant
 /** What the user was doing when an error came: the same server answer means different things. */
 internal enum class SyncAction { Create, Join, Sync, Invite, Revoke, Leave, Refresh }
 
+internal data class LeaveDialogTexts(val title: String, val text: String, val confirm: String)
+
+internal fun leaveDialogTexts(tab: Boolean, pending: Long): LeaveDialogTexts = if (tab) {
+    LeaveDialogTexts(
+        title = "Выйти из веб-версии?",
+        text = "Чтобы вернуться, понадобится новый код с телефона." +
+            if (pending > 0) " Неотправленные изменения пропадут." else "",
+        confirm = "Выйти",
+    )
+} else {
+    LeaveDialogTexts(
+        title = "Выйти из семьи?",
+        text = "Синхронизация остановится. Данные останутся на этом устройстве, но изменения больше не будут " +
+            "отправляться. Вернуться можно только по новому коду — с заменой данных.",
+        confirm = "Выйти",
+    )
+}
+
 internal const val NO_CONNECTION = "Нет связи с сервером. Проверьте адрес и интернет"
 
 internal fun syncErrorText(error: Throwable, action: SyncAction): String = when (error) {

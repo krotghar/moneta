@@ -51,7 +51,7 @@ internal data class DeviceUi(
 
 internal data class InviteUi(val code: String, val expiresAt: Long, val link: String)
 
-internal fun screenState(status: SyncStatus, family: FamilyResponse?): SyncScreenState = when (status) {
+internal fun screenState(status: SyncStatus, family: FamilyResponse?, tab: Boolean = isWebTab): SyncScreenState = when (status) {
     SyncStatus.NotConnected -> SyncScreenState.NotConnected
     SyncStatus.Revoked -> SyncScreenState.Revoked
     SyncStatus.Outdated -> SyncScreenState.Outdated
@@ -68,7 +68,7 @@ internal fun screenState(status: SyncStatus, family: FamilyResponse?): SyncScree
             lastSyncAt = status.lastSyncAt,
             pending = status.pending,
             problem = problems.joinToString("\n").ifEmpty { null },
-            members = family?.let { members(it, currentDeviceId = status.deviceId, viewerIsOwner = isOwner) }.orEmpty(),
+            members = family?.let { members(it, currentDeviceId = status.deviceId, viewerIsOwner = isOwner, tab = tab) }.orEmpty(),
         )
     }
 }
@@ -76,9 +76,14 @@ internal fun screenState(status: SyncStatus, family: FamilyResponse?): SyncScree
 /**
  * Owners first, then by joining time; inside a member — active devices before the revoked ones. Revoked web tabs are
  * hidden: every new tab is a new device, so they would pile up. The owner revokes any other device, a member — other
- * devices of its own member (its web tabs).
+ * devices of its own member (its web tabs). A web [tab] revokes nothing: it may only leave.
  */
-internal fun members(family: FamilyResponse, currentDeviceId: String, viewerIsOwner: Boolean): List<MemberUi> {
+internal fun members(
+    family: FamilyResponse,
+    currentDeviceId: String,
+    viewerIsOwner: Boolean,
+    tab: Boolean,
+): List<MemberUi> {
     val viewerMemberId = family.devices.firstOrNull { it.id == currentDeviceId }?.memberId
     return family.members
         .sortedWith(compareBy({ it.role != Role.OWNER }, { it.createdAt }))
@@ -99,7 +104,7 @@ internal fun members(family: FamilyResponse, currentDeviceId: String, viewerIsOw
                             isCurrent = isCurrent,
                             revoked = revoked,
                             lastSeenAt = device.lastSeenAt,
-                            canRevoke = (viewerIsOwner || device.memberId == viewerMemberId) && !isCurrent && !revoked,
+                            canRevoke = !tab && (viewerIsOwner || device.memberId == viewerMemberId) && !isCurrent && !revoked,
                             isWeb = device.kind == DeviceKinds.WEB,
                         )
                     },

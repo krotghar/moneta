@@ -13,3 +13,6 @@ internal expect val backupFilesOnPlatform: Boolean
 
 /** The app on this platform has the Zen-money import: «Ещё» has its row. */
 internal expect val zenmoneyImportOnPlatform: Boolean
+
+/** The device may approve sign-ins (web version, report site): the server forbids it to a web tab. */
+internal expect val signInApprovalOnPlatform: Boolean

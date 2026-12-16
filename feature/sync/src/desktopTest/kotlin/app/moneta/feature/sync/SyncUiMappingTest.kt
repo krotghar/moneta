@@ -136,6 +136,81 @@ class SyncUiMappingTest {
     }
 
     @Test
+    fun `WHEN an owner web tab looks at the family EXPECT nothing revocable`() {
+        // Prepare
+        val currentDeviceId = "d5"
+
+        // Do
+        val actual = members(familyWithWebTab, currentDeviceId, viewerIsOwner = true, tab = true)
+
+        // Check
+        val revocable = actual.flatMap { it.devices }.filter { it.canRevoke }.map { it.id }
+        assertEquals(emptyList(), revocable)
+    }
+
+    @Test
+    fun `WHEN an owner app looks at the family EXPECT other active devices revocable`() {
+        // Prepare
+        val currentDeviceId = "d1"
+
+        // Do
+        val actual = members(familyWithWebTab, currentDeviceId, viewerIsOwner = true, tab = false)
+
+        // Check
+        val revocable = actual.flatMap { it.devices }.filter { it.canRevoke }.map { it.id }
+        val expected = listOf("d5", "d2", "d4")
+        assertEquals(expected, revocable)
+    }
+
+    @Test
+    fun `WHEN a web tab leaves with unsent changes EXPECT the warning about losing them`() {
+        // Prepare
+        val pending = 3L
+
+        // Do
+        val actual = leaveDialogTexts(tab = true, pending = pending)
+
+        // Check
+        val expected = LeaveDialogTexts(
+            title = "Выйти из веб-версии?",
+            text = "Чтобы вернуться, понадобится новый код с телефона. Неотправленные изменения пропадут.",
+            confirm = "Выйти",
+        )
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a web tab leaves with everything sent EXPECT no warning about unsent changes`() {
+        // Prepare
+        val pending = 0L
+
+        // Do
+        val actual = leaveDialogTexts(tab = true, pending = pending)
+
+        // Check
+        val expected = "Чтобы вернуться, понадобится новый код с телефона."
+        assertEquals(expected, actual.text)
+    }
+
+    @Test
+    fun `WHEN an app leaves the family EXPECT the family leave dialog`() {
+        // Prepare
+        val pending = 3L
+
+        // Do
+        val actual = leaveDialogTexts(tab = false, pending = pending)
+
+        // Check
+        val expected = LeaveDialogTexts(
+            title = "Выйти из семьи?",
+            text = "Синхронизация остановится. Данные останутся на этом устройстве, но изменения больше не будут " +
+                "отправляться. Вернуться можно только по новому коду — с заменой данных.",
+            confirm = "Выйти",
+        )
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN sync has a problem and rejected records EXPECT both texts`() {
         // Prepare
         val status = connected(Role.OWNER, problem = SyncProblem.Network("timeout"), rejected = 3)

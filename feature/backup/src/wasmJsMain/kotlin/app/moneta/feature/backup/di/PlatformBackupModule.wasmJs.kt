@@ -14,3 +14,5 @@ internal actual val remindersOnPlatform: Boolean = false
 internal actual val backupFilesOnPlatform: Boolean = false
 
 internal actual val zenmoneyImportOnPlatform: Boolean = false
+
+internal actual val signInApprovalOnPlatform: Boolean = false

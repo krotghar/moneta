@@ -48,6 +48,7 @@ import app.moneta.core.navigation.PayeesRoute
 import app.moneta.core.navigation.RecurringRoute
 import app.moneta.core.navigation.SyncRoute
 import app.moneta.feature.backup.di.backupFilesOnPlatform
+import app.moneta.feature.backup.di.signInApprovalOnPlatform
 import app.moneta.feature.backup.di.zenmoneyImportOnPlatform
 import app.moneta.feature.backup.settings.ColorSource
 import app.moneta.feature.backup.settings.MoreLines
@@ -124,7 +125,7 @@ internal fun SettingsScreen(navigator: Navigator) {
         onUpdateRowClick = settingsViewModel::onUpdateRowClick,
         onReportProblem = if (reportAvailable) settingsViewModel::onReportProblem else null,
         reportBusy = reportBusy,
-        onSignInToSite = if (reportAvailable && signInIdentity != null) ({ signInVisible = true }) else null,
+        onSignInToSite = if (signInApprovalOnPlatform && reportAvailable && signInIdentity != null) ({ signInVisible = true }) else null,
         snackbar = snackbar,
         timeZone = timeZone,
         today = today,
@@ -147,7 +148,7 @@ internal fun SettingsScreen(navigator: Navigator) {
         onOpenBackup = if (backupFilesOnPlatform) ({ navigator.navigateTo(BackupRoute) }) else null,
         reminderEnabled = reminderEnabled,
         onReminderChange = settingsViewModel::setReminderEnabled,
-        onSignInToWeb = if (webSignInMember != null) ({ webSignInVisible = true }) else null,
+        onSignInToWeb = if (signInApprovalOnPlatform && webSignInMember != null) ({ webSignInVisible = true }) else null,
     )
 }
 
