@@ -11,7 +11,7 @@ private val three = KeypadKey.Digit(3)
 private val five = KeypadKey.Digit(5)
 private val nine = KeypadKey.Digit(9)
 private val comma = KeypadKey.Comma
-private val tripleZero = KeypadKey.TripleZero
+private val doubleZero = KeypadKey.DoubleZero
 private val plus = KeypadKey.Plus
 private val minus = KeypadKey.Minus
 private val backspace = KeypadKey.Backspace
@@ -24,8 +24,8 @@ class AmountExpressionTest {
     @Test
     fun `WHEN digits typed EXPECT thousands grouped in display`() {
         // Prepare
-        val keys = listOf(one, two, tripleZero)
-        val expected = "12${THOUSANDS}000"
+        val keys = listOf(one, two, doubleZero)
+        val expected = "1${THOUSANDS}200"
 
         // Do
         val actual = keys.fold(AmountExpression()) { expression, key -> expression.apply(key, 2) }.display
@@ -150,37 +150,63 @@ class AmountExpressionTest {
     }
 
     @Test
-    fun `WHEN triple zero typed on empty operand EXPECT it ignored`() {
+    fun `WHEN double zero typed on empty operand EXPECT it ignored`() {
         // Prepare
         val expected = AmountExpression()
 
         // Do
-        val actual = AmountExpression().apply(tripleZero, 2)
+        val actual = AmountExpression().apply(doubleZero, 2)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN triple zero typed on zero EXPECT it ignored`() {
+    fun `WHEN double zero typed on zero EXPECT it ignored`() {
         // Prepare
         val start = AmountExpression().apply(zero, 2)
         val expected = start
 
         // Do
-        val actual = start.apply(tripleZero, 2)
+        val actual = start.apply(doubleZero, 2)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN triple zero typed after digit EXPECT three zeros appended`() {
+    fun `WHEN double zero typed after digit EXPECT two zeros appended`() {
         // Prepare
-        val expected = AmountResult.Value(500_000)
+        val expected = AmountResult.Value(50_000)
 
         // Do
-        val actual = AmountExpression().apply(five, 2).apply(tripleZero, 2).evaluate(2)
+        val actual = AmountExpression().apply(five, 2).apply(doubleZero, 2).evaluate(2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN double zero typed after comma EXPECT two fraction zeros`() {
+        // Prepare
+        val keys = listOf(five, comma, doubleZero)
+        val expected = "5,00"
+
+        // Do
+        val actual = keys.fold(AmountExpression()) { expression, key -> expression.apply(key, 2) }.display
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN double zero typed after one fraction digit EXPECT only one zero fits`() {
+        // Prepare
+        val keys = listOf(five, comma, one, doubleZero)
+        val expected = "5,10"
+
+        // Do
+        val actual = keys.fold(AmountExpression()) { expression, key -> expression.apply(key, 2) }.display
 
         // Check
         assertEquals(expected, actual)

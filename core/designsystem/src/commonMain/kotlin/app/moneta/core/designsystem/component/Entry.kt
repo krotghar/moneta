@@ -228,15 +228,14 @@ sealed interface KeypadKey {
 
     data object Comma : KeypadKey
 
-    /** `000`: amounts in drams are round and large. */
-    data object TripleZero : KeypadKey
+    data object DoubleZero : KeypadKey
     data object Plus : KeypadKey
     data object Minus : KeypadKey
     data object Backspace : KeypadKey
 }
 
 /**
- * Own keypad of quick entry, 4×4: digits, `,`, `000`, `+` and `−` for expressions, backspace and ✓.
+ * Own keypad of quick entry, 4×4: digits, `,`, `00`, `+` and `−` for expressions, backspace and ✓.
  * [onDone] saves right away; a long press on backspace calls [onClear].
  */
 @Composable
@@ -267,7 +266,7 @@ fun Keypad(
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
             TextKey(",", KeyStyle.Digit) { onKey(KeypadKey.Comma) }
             DigitKey(0, onKey)
-            TextKey("000", KeyStyle.Digit) { onKey(KeypadKey.TripleZero) }
+            TextKey("00", KeyStyle.Digit, DOUBLE_ZERO_DESCRIPTION) { onKey(KeypadKey.DoubleZero) }
             Key(KeyStyle.Done, onClick = onDone, description = doneContentDescription) { MtIcon(doneIcon, size = 32.dp, tint = it) }
         }
     }
@@ -282,7 +281,7 @@ sealed interface CalcKey {
     }
 
     data object Comma : CalcKey
-    data object TripleZero : CalcKey
+    data object DoubleZero : CalcKey
     data object Plus : CalcKey
     data object Minus : CalcKey
     data object Times : CalcKey
@@ -292,7 +291,7 @@ sealed interface CalcKey {
     data object Equals : CalcKey
 }
 
-/** Keypad of the «Калькулятор валют» screen, 4×5: digits, `,`, `000`, `+ − × ÷`, `C`, backspace and `=` over two columns; `fillHeight` makes the five rows share the height given. */
+/** Keypad of the «Калькулятор валют» screen, 4×5: digits, `,`, `00`, `+ − × ÷`, `C`, backspace and `=` over two columns; `fillHeight` makes the five rows share the height given. */
 @Composable
 fun CalcKeypad(
     onKey: (CalcKey) -> Unit,
@@ -334,7 +333,7 @@ private fun CalcKeypadRows(
         Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
             TextKey(",", KeyStyle.Digit) { onKey(CalcKey.Comma) }
             CalcDigit(0, onKey)
-            TextKey("000", KeyStyle.Digit) { onKey(CalcKey.TripleZero) }
+            TextKey("00", KeyStyle.Digit, DOUBLE_ZERO_DESCRIPTION) { onKey(CalcKey.DoubleZero) }
             TextKey("×", KeyStyle.Op, "Умножить") { onKey(CalcKey.Times) }
         }
         Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
@@ -351,6 +350,8 @@ private fun CalcKeypadRows(
 private val LocalKeysFillHeight = staticCompositionLocalOf { false }
 
 private enum class KeyStyle { Digit, Op, Done }
+
+private const val DOUBLE_ZERO_DESCRIPTION = "Два нуля"
 
 @Composable
 private fun RowScope.DigitKey(value: Int, onKey: (KeypadKey) -> Unit) =
