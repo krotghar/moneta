@@ -26,6 +26,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.analytics.AnalyticsState
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
@@ -44,6 +45,7 @@ import app.moneta.core.navigation.AnalyticsPaceRoute
 import app.moneta.core.navigation.AnalyticsPlanFactRoute
 import app.moneta.core.navigation.AnalyticsRecurringRoute
 import app.moneta.core.navigation.AnalyticsReserveRoute
+import app.moneta.core.navigation.AnalyticsReviewRoute
 import app.moneta.core.navigation.AnalyticsRoute
 import app.moneta.core.navigation.AnalyticsTopRoute
 import app.moneta.core.navigation.AnalyticsTrendsRoute
@@ -59,6 +61,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.yearMonth
 import org.jetbrains.skia.EncodedImageFormat
 import org.koin.compose.KoinIsolatedContext
 import org.koin.core.Koin
@@ -156,9 +160,10 @@ private fun previewKoin(url: String = JdbcSqliteDriver.IN_MEMORY): KoinApplicati
 }
 
 /** What the snapshot renders: name → route and window height (the summary is one long feed). */
-private class Shot(val name: String, val route: Route, val height: Int = 844)
+private class Shot(val name: String, val route: Route, val height: Int = 844, val period: AnalyticsPeriod? = null)
 
 private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
+    val october = AnalyticsPeriod.Month(YearMonth(2026, 10))
     val cafe = ids.cafe.value.toString()
     return when (history) {
         PreviewHistory.Full -> listOf(
@@ -182,6 +187,15 @@ private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
             Shot("top", AnalyticsTopRoute),
             Shot("calendar", AnalyticsCalendarRoute),
             Shot("subs", AnalyticsRecurringRoute),
+            Shot("review", AnalyticsReviewRoute()),
+            Shot("review-oct-0", AnalyticsReviewRoute(page = 0), period = october),
+            Shot("review-oct-1", AnalyticsReviewRoute(page = 1), period = october),
+            Shot("review-oct-2", AnalyticsReviewRoute(page = 2), period = october),
+            Shot("review-oct-3", AnalyticsReviewRoute(page = 3), period = october),
+            Shot("review-oct-4", AnalyticsReviewRoute(page = 4), period = october),
+            Shot("review-year", AnalyticsReviewRoute(page = 0), period = AnalyticsPeriod.Year(2026)),
+            Shot("review-year-4", AnalyticsReviewRoute(page = 4), period = AnalyticsPeriod.Year(2026)),
+            Shot("review-year-2025", AnalyticsReviewRoute(), period = AnalyticsPeriod.Year(2025)),
         )
         PreviewHistory.Short -> listOf(
             Shot("summary-short", AnalyticsRoute, 2200),
@@ -190,8 +204,10 @@ private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
             Shot("reserve-short", AnalyticsReserveRoute),
             Shot("age-short", AnalyticsAgeOfMoneyRoute),
             Shot("subs-short", AnalyticsRecurringRoute),
+            Shot("review-first", AnalyticsReviewRoute(), period = AnalyticsPeriod.Month(YearMonth(2026, 9))),
+            Shot("review-year-short", AnalyticsReviewRoute(), period = AnalyticsPeriod.Year(2026)),
         )
-        PreviewHistory.Empty -> listOf(Shot("summary-empty", AnalyticsRoute))
+        PreviewHistory.Empty -> listOf(Shot("summary-empty", AnalyticsRoute), Shot("review-empty", AnalyticsReviewRoute()))
     }
 }
 
@@ -205,6 +221,7 @@ private fun snapshot(dir: File, only: Set<String>) {
         warmUp(app.koin)
         listOf(false to "light", true to "dark").forEach { (dark, themeName) ->
             shotsOf(history, ids).filter { only.isEmpty() || it.name in only }.forEach { shot ->
+                app.koin.get<AnalyticsSession>().setPeriod(shot.period ?: AnalyticsPeriod.Month(PREVIEW_TODAY.yearMonth))
                 ImageComposeScene(width = (390 * scale).toInt(), height = (shot.height * scale).toInt(), density = Density(scale)) {
                     PreviewFrame(app, dark) { AnalyticsScreen(shot.route, nav) }
                 }.use { scene ->

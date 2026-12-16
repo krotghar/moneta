@@ -67,7 +67,7 @@ fun AnalyticsBook.compare(
 }
 
 /** The price rise of a subscription of this top category that happened inside the period. */
-private fun AnalyticsBook.priceIncrease(
+internal fun AnalyticsBook.priceIncrease(
     patterns: List<RecurringPattern>,
     top: CategoryId,
     period: AnalyticsPeriod,
