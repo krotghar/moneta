@@ -168,10 +168,14 @@ class WebTabTest {
         approveOnPhone(running(newTab().flow()))
         val session = store.load()!!
         val pages = mutableListOf<Int>()
+        var firstLoadDone = false
         val reloaded = newTab { api ->
             object : SyncApi by api {
                 override suspend fun pull(server: String, token: String, after: Long, limit: Int) =
-                    api.pull(server, token, after, 2).also { pages += it.records.size }
+                    api.pull(server, token, after, 2).also {
+                        if (!firstLoadDone) pages += it.records.size
+                        if (!it.hasMore) firstLoadDone = true
+                    }
             }
         }
         val counts = mutableListOf<Int>()
