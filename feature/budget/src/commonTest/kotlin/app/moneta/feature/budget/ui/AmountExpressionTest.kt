@@ -155,10 +155,11 @@ class AmountExpressionTest {
     @Test
     fun `WHEN double zero typed on zero EXPECT it ignored`() {
         // Prepare
+        val start = AmountExpression("0")
         val expected = "0"
 
         // Do
-        val actual = AmountExpression().press(zeroKey).press(KeypadKey.DoubleZero).text
+        val actual = start.press(KeypadKey.DoubleZero).text
 
         // Check
         assertEquals(expected, actual)
