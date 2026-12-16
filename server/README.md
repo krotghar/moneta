@@ -181,14 +181,15 @@ scripts/publish-android.sh --dry-run changes.txt  # только собрать 
 на push в main. Если тег `v<versionName>` уже есть (версию не подняли — например, правка CI прямо в main), релиз
 пропускается с предупреждением. Вручную: Actions → Release → Run workflow (флаг `dry_run` по умолчанию включён: сборка
 и проверка подписи без публикации; без `dry_run` создаёт тег `v<versionName>` на выбранном коммите). Проверка CI —
-`.github/workflows/ci.yml` на push в main и `sprint*` и на PR.
+`.github/workflows/ci.yml` на push в main, `sprint*` и `web-v1` и на PR.
 
 Список изменений — файл `release-notes/<versionName>.txt` (по строке на пункт, пустые строки пропускаются, как в
 `changes.txt`), без него релиз падает. Тег `v<versionName>` и GitHub Release создаёт сам релиз.
 
 Релиз собирает и подписывает APK, публикует его
-`scripts/publish-android.sh` и выкатывает `web/landing/` → `~/moneta/www` и `web/issue/` (+ шрифты лендинга) →
-`~/moneta/issue`. В конце прикрепляет APK к GitHub Release. Сервер синка CI не деплоит.
+`scripts/publish-android.sh` и выкатывает `web/landing/` с веб-версией в `app/` → `~/moneta/www`
+(`scripts/publish-site.sh`, см. «Веб-версия `/app`») и `web/issue/` (+ шрифты лендинга) → `~/moneta/issue`.
+В конце прикрепляет APK к GitHub Release. Сервер синка CI не деплоит.
 
 Секреты лежат в environment `release` репозитория: `SIGNING_KEYSTORE_BASE64`, `SIGNING_KEYSTORE_PROPERTIES`
 (`storeFile` — имя файла без пути), `SERVER_PROPERTIES`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_HOST`.
@@ -252,7 +253,8 @@ scripts/publish-android.sh --dry-run changes.txt  # только собрать 
 
 Обновление с поддержкой видео: сервер выкатывать до формы. После обновления `Caddyfile`, `compose.yaml` и `Dockerfile` —
 `docker compose up -d --build` (том `report_files` создастся сам); Caddyfile применяется перезапуском caddy
-(`docker compose restart caddy`).
+(`docker compose restart caddy`), не `caddy reload`: файл смонтирован отдельно, и работающий контейнер после подмены
+файла (rsync, многие редакторы) видит старый.
 
 ### Как забирать отчёты
 
@@ -316,57 +318,36 @@ CORS и куки не нужны, а адрес сервера в сборку �
 
 ### Caddy сайта лендинга
 
-`Caddyfile` в репозитории пока не меняется — описание того, что добавить в блок `{$MONETA_SITE_DOMAIN}` вместе с
-выкаткой веба:
+Всё нужное — в блоке `{$MONETA_SITE_DOMAIN}` файла `deploy/Caddyfile`:
 
-```caddy
-{$MONETA_SITE_DOMAIN:site.localhost} {
-	encode zstd gzip
-	request_body {
-		max_size 8MB
-	}
-
-	# API для веб-версии — тот же сервер, что на основном домене.
-	handle /v1/* {
-		reverse_proxy server:8080
-	}
-
-	handle_path /updates/* {
-		# … как сейчас …
-	}
-
-	# Страница задаёт <base href="/app/">: без слеша относительные пути ушли бы в корень сайта.
-	redir /app /app/ 308
-
-	@app path /app /app/*
-	handle @app {
-		root * /srv/www
-		# Сборка кладёт рядом предсжатые .br и .gz: Caddy отдаёт их по Accept-Encoding (brotli сам Caddy не сжимает).
-		file_server {
-			precompressed br gzip
-		}
-		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
-		header Referrer-Policy no-referrer
-		header X-Content-Type-Options nosniff
-		# Матчеры взаимоисключающие: безусловный header выполнился бы последним и перекрыл immutable.
-		@hashed path_regexp /[0-9a-f]{16,}\.wasm$
-		@unhashed not path_regexp /[0-9a-f]{16,}\.wasm$
-		header @hashed Cache-Control "public, max-age=31536000, immutable"
-		header @unhashed Cache-Control "no-cache"
-	}
-
-	handle {
-		# … лендинг как сейчас …
-	}
-}
-```
-
-- Хеш в имени у сборки `:webApp:wasmJsBrowserDistribution` есть только у wasm-модулей (`<20 hex>.wasm`), им —
-  `immutable`. `index.html`, `moneta.js`, `sql-wasm.*`, `composeResources/` — `no-cache` (проверка по ETag, повторно —
-  304): новая версия подхватывается перезагрузкой страницы. Карты исходников в дистрибутив не попадают.
-- `.wasm` Caddy отдаёт с `application/wasm` сам.
+- `/v1/*` → `server:8080` (тот же сервер с той же авторизацией, что на основном домене), `request_body` 8 МБ;
+- `redir /app /app/ 308`: страница задаёт `<base href="/app/">`, без слеша относительные пути ушли бы в корень сайта;
+- `/app/*` — файлы из `/srv/www/app` с `precompressed br gzip` (`.br` и `.gz` кладёт `scripts/publish-site.sh`,
+  brotli сам Caddy не сжимает), CSP, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`;
+- кэш: хеш в имени у сборки `:webApp:wasmJsBrowserDistribution` есть только у wasm-модулей приложения
+  (`<20 hex>.wasm`), им — `public, max-age=31536000, immutable`. `index.html`, `moneta.js`, `loading.js`, `sql-wasm.*`,
+  `composeResources/` — `no-cache` (проверка по ETag, повторно — 304): новая версия подхватывается перезагрузкой.
+  Карт исходников в дистрибутиве нет (скрипт выкладки это проверяет);
+- `.wasm` Caddy отдаёт с `application/wasm` сам, в том числе предсжатые.
 - CSP: `'wasm-unsafe-eval'` нужен для wasm; `base-uri 'self'` — для `<base href>`; встроенных скриптов на странице
   нет (`loading.js` — файлом). Если рантайму Compose понадобится больше — ослаблять точечно.
 - Токен вкладка держит в `sessionStorage` (переживает перезагрузку, новая вкладка — снова код), «Выйти» — `DELETE
   /v1/devices/<свой id>`. Ни данных семьи, ни токена на сервере статики нет: это обычные файлы.
-- Применить: обновить `Caddyfile` на VPS и `docker compose restart caddy`. Сервер с веб-входом выкатывается раньше.
+
+### Выкладка
+
+Релиз (`release.yml`) собирает `:webApp:wasmJsBrowserDistribution` до публикации APK и выкладывает
+`scripts/publish-site.sh moneta-vps:www/`: дерево = `web/landing/` целиком (кроме `README.md`) + дистрибутив в `app/`.
+Лендинг и `app/` едут одним деревом, поэтому `--delete` лендинга не стирает `app/`. Проходов два: сначала только
+новые хешированные wasm — ложатся рядом со старыми; потом всё дерево с `--delay-updates --delete-after`: изменённые
+файлы подменяются пачкой переименований в конце, старые wasm удаляются уже после подмены. Остаётся окно в несколько
+секунд: вкладка, начавшая грузить старый `moneta.js` до подмены и запросившая старый wasm после удаления, получит 404 и
+сообщение «обновите страницу» (у заходивших раньше старый wasm обычно в кэше браузера). Новых секретов
+и прав для `moneta-ci` не нужно: `app/` — подкаталог `www`.
+
+Локально: `./gradlew :webApp:wasmJsBrowserDistribution`, затем `scripts/publish-site.sh --dry-run` (дерево в
+`build/publish/site/`) или `scripts/publish-site.sh <папка>`. Нужен `brotli`.
+
+Порядок выкатки: сервер с веб-входом → `Caddyfile` на VPS и `docker compose restart caddy` (не `caddy reload`:
+Caddyfile смонтирован отдельным файлом, работающий контейнер после подмены файла видит старый) → релиз с вебом. До
+релиза `/app/` отвечает 404 — для лендинга и телефонов это безвредно.
