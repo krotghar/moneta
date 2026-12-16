@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,17 +63,23 @@ import kotlin.uuid.Uuid
 
 internal const val CARD_HELP = "Выданный долг — расход из конверта, по умолчанию «Без категории». Возврат и взятый долг приходят в «Свободные»."
 
+/**
+ * The person's debts. As a screen of its own [onClose] is `null`: the header has «Назад» and closing goes back. In the
+ * detail pane of a wide window [onClose] clears the selection, and there is no «Назад».
+ */
 @Composable
-fun DebtPersonScreen(navigator: Navigator, payeeId: String) {
+fun DebtPersonScreen(navigator: Navigator, payeeId: String, onClose: (() -> Unit)? = null) {
     val id = remember(payeeId) { PayeeId(Uuid.parse(payeeId)) }
-    val viewModel = koinViewModel<DebtPersonViewModel> { parametersOf(id) }
+    // Keyed by the person: in the detail pane the view models of all persons live in the store of the list screen.
+    val viewModel = koinViewModel<DebtPersonViewModel>(key = "debt-person-$payeeId") { parametersOf(id) }
+    val back: (() -> Unit)? = if (onClose == null) navigator::navigateBack else null
     val state by viewModel.state.collectAsState()
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
     var renameDialog by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-        launch { viewModel.closed.collect { navigator.navigateBack() } }
+        launch { viewModel.closed.collect { onClose?.invoke() ?: navigator.navigateBack() } }
     }
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
@@ -83,14 +90,14 @@ fun DebtPersonScreen(navigator: Navigator, payeeId: String) {
         when (val current = state) {
             DebtPersonUiState.Loading -> Unit
             DebtPersonUiState.NotFound -> Row(Modifier.fillMaxWidth().height(64.dp).padding(start = Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
-                HeaderIconButton("arrow_back", "Назад", navigator::navigateBack)
+                back?.let { HeaderIconButton("arrow_back", "Назад", it) }
                 Text("Человек не найден", style = MonetaTheme.typography.titleLarge, color = MonetaTheme.colors.onSurface)
             }
             is DebtPersonUiState.Content -> {
                 val person = current.person
                 PersonContent(
                     person,
-                    onBack = navigator::navigateBack,
+                    onBack = back,
                     onEntry = { kind -> navigator.navigateTo(DebtEntryRoute(person.payeeId.value.toString(), kind)) },
                     onOpenOperation = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
                 )
@@ -117,7 +124,7 @@ fun DebtPersonScreen(navigator: Navigator, payeeId: String) {
 @Composable
 private fun PersonContent(
     person: DebtPersonUi,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onEntry: (String) -> Unit,
     onOpenOperation: (OperationId) -> Unit,
 ) {
@@ -128,7 +135,7 @@ private fun PersonContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
         ) {
-            HeaderIconButton("arrow_back", "Назад", onBack)
+            if (onBack != null) HeaderIconButton("arrow_back", "Назад", onBack) else Spacer(Modifier.width(Spacing.space3))
             PersonAvatar(person.initial, person.color, size = 32.dp)
             Text(person.name, style = MonetaTheme.typography.titleLarge, color = colors.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
         }

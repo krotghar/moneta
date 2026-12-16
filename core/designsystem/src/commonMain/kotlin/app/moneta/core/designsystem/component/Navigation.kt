@@ -7,6 +7,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.icon.MtIcon
@@ -116,7 +122,7 @@ data class NavItem(
     val plannedCount: Int = 0,
 )
 
-/** Bottom navigation of the four sections; the active one gets a 64×32 indicator and a filled icon. */
+/** Bottom navigation of the sections (narrow window); the active one gets a 64×32 indicator and a filled icon. */
 @Composable
 fun MtNavigationBar(
     items: List<NavItem>,
@@ -140,13 +146,52 @@ fun MtNavigationBar(
     }
 }
 
+/**
+ * Side navigation of a wide window ([isWideLayout]): the same [items] and badges as [MtNavigationBar], one under
+ * another, 80 wide. [header] stands above the items — the place of the screen-wide FAB.
+ */
+@Composable
+fun MtNavigationRail(
+    items: List<NavItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    header: (@Composable ColumnScope.() -> Unit)? = null,
+    windowInsets: WindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
+) {
+    Column(
+        modifier
+            .fillMaxHeight()
+            .background(MonetaTheme.colors.surfaceContainer)
+            .windowInsetsPadding(windowInsets)
+            .width(80.dp)
+            .padding(top = Spacing.space6, bottom = Spacing.space4),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (header != null) {
+            header()
+            Spacer(Modifier.height(Spacing.space8))
+        }
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.space3)) {
+            items.forEachIndexed { index, item ->
+                NavItemColumn(item, index == selectedIndex, onClick = { onSelect(index) }, Modifier.width(80.dp), indicatorWidth = 56.dp)
+            }
+        }
+    }
+}
+
 @Composable
 private fun RowScope.NavBarItem(item: NavItem, selected: Boolean, onClick: () -> Unit) {
+    NavItemColumn(item, selected, onClick, Modifier.weight(1f), indicatorWidth = 64.dp)
+}
+
+/** Icon in its selection indicator with the badge, label under it: one item of the bar or the rail. */
+@Composable
+private fun NavItemColumn(item: NavItem, selected: Boolean, onClick: () -> Unit, modifier: Modifier, indicatorWidth: Dp) {
     val colors = MonetaTheme.colors
     val interaction = remember { MutableInteractionSource() }
     Column(
-        Modifier
-            .weight(1f)
+        modifier
             .selectable(
                 selected = selected,
                 interactionSource = interaction,
@@ -160,7 +205,7 @@ private fun RowScope.NavBarItem(item: NavItem, selected: Boolean, onClick: () ->
     ) {
         Box(
             Modifier
-                .size(width = 64.dp, height = 32.dp)
+                .size(width = indicatorWidth, height = 32.dp)
                 .clip(MtShapes.full)
                 .background(if (selected) colors.secondaryContainer else Color.Transparent)
                 .indication(interaction, ripple()),

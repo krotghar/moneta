@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,11 +69,12 @@ internal fun PersonAvatar(initial: String, color: CategoryColor, size: Dp = 40.d
 
 /** A person of the list: avatar, name, the line under it and the saldo on the right. */
 @Composable
-internal fun DebtPersonRow(row: DebtRowUi, onClick: () -> Unit) {
+internal fun DebtPersonRow(row: DebtRowUi, onClick: () -> Unit, selected: Boolean = false) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
+            .background(if (selected) MonetaTheme.colors.secondaryContainer else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = Spacing.space4, vertical = Spacing.space2),
         horizontalArrangement = Arrangement.spacedBy(Spacing.space3),

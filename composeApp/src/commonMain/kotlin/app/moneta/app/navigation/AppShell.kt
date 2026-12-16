@@ -2,6 +2,8 @@ package app.moneta.app.navigation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -43,6 +45,9 @@ import app.moneta.core.budget.BudgetHealth
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.designsystem.component.MtFab
 import app.moneta.core.designsystem.component.MtNavigationBar
+import app.moneta.core.designsystem.component.MtNavigationRail
+import app.moneta.core.designsystem.component.MtWindowLayout
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.NavBadge
 import app.moneta.core.designsystem.component.NavItem
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -114,8 +119,9 @@ private val fabRoutes = listOf(OperationsRoute::class)
 private val ownFabRoutes = listOf(DebtsRoute::class, DebtPersonRoute::class)
 
 /**
- * Bottom navigation of the five sections, each with its own back stack, the «new operation» FAB on the
- * «Операции» root and the «Операция удалена» snackbar with «Вернуть» above the content.
+ * Navigation of the five sections, each with its own back stack: the bottom bar and the «new operation» FAB on the
+ * «Операции» root on a narrow window, the side rail with that FAB on top on a wide one; the «Операция удалена» snackbar
+ * with «Вернуть» above the content.
  */
 @Composable
 internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntryInbox? = null) {
@@ -218,48 +224,63 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
         isBackEnabled = stacks.backLeavesTab(screens),
         onBackCompleted = stacks::onBackAtTabRoot,
     )
-    Scaffold(
-        bottomBar = {
-            if (screens.showsNavigationBar()) {
-                MtNavigationBar(
-                    items = tabs.map {
-                        when {
-                            it.route == SettingsRoute -> it.item.copy(badge = if (hasUpdate) NavBadge.Error else NavBadge.None)
-                            it.route is BudgetRoute -> it.item.withHealth(health)
-                            it.route == OperationsRoute -> it.item.withAwaiting(awaiting)
-                            else -> it.item
-                        }
-                    },
+    val navItems = tabs.map {
+        when {
+            it.route == SettingsRoute -> it.item.copy(badge = if (hasUpdate) NavBadge.Error else NavBadge.None)
+            it.route is BudgetRoute -> it.item.withHealth(health)
+            it.route == OperationsRoute -> it.item.withAwaiting(awaiting)
+            else -> it.item
+        }
+    }
+    val showsNavigation = screens.showsNavigationBar()
+    MtWindowLayout {
+        val wide = isWideLayout()
+        Row(Modifier.fillMaxSize()) {
+            if (wide && showsNavigation) {
+                MtNavigationRail(
+                    items = navItems,
                     selectedIndex = stacks.selected,
                     onSelect = stacks::onTabTap,
+                    // On a wide window the new operation is at hand from every section, in the stack of the open one.
+                    header = { MtFab(onClick = { navigator.navigateTo(OperationEditorRoute()) }, contentDescription = "Новая операция") },
                 )
             }
-        },
-        containerColor = MonetaTheme.colors.surface,
-        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-    ) { padding ->
-        Box(Modifier.padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.safeDrawing)) {
-            tabStates.SaveableStateProvider(stacks.selected) {
-                AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route)
-            }
-            // The FAB stands above the snackbar, as on the canvas (the M3 Scaffold slots put the snackbar above the FAB).
-            Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                if (showFab) {
-                    MtFab(
-                        onClick = { navigator.navigateTo(OperationEditorRoute()) },
-                        contentDescription = "Новая операция",
-                        modifier = Modifier.padding(end = 16.dp, bottom = 16.dp),
-                    )
-                }
-                SnackbarHost(shellSnackbar) {
-                    Snackbar(
-                        it,
-                        Modifier.padding(start = 12.dp, end = 12.dp, bottom = if (liftSnackbar) 88.dp else 16.dp),
-                        shape = MtShapes.xs,
-                        containerColor = MonetaTheme.colors.inverseSurface,
-                        contentColor = MonetaTheme.colors.inverseOnSurface,
-                        actionColor = MonetaTheme.colors.inversePrimary,
-                    )
+            Scaffold(
+                modifier = Modifier.weight(1f).then(
+                    if (wide && showsNavigation) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)) else Modifier,
+                ),
+                bottomBar = {
+                    if (!wide && showsNavigation) {
+                        MtNavigationBar(items = navItems, selectedIndex = stacks.selected, onSelect = stacks::onTabTap)
+                    }
+                },
+                containerColor = MonetaTheme.colors.surface,
+                contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+            ) { padding ->
+                Box(Modifier.padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.safeDrawing)) {
+                    tabStates.SaveableStateProvider(stacks.selected) {
+                        AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route)
+                    }
+                    // The FAB stands above the snackbar, as on the canvas (the M3 Scaffold slots put the snackbar above the FAB).
+                    Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                        if (showFab && !wide) {
+                            MtFab(
+                                onClick = { navigator.navigateTo(OperationEditorRoute()) },
+                                contentDescription = "Новая операция",
+                                modifier = Modifier.padding(end = 16.dp, bottom = 16.dp),
+                            )
+                        }
+                        SnackbarHost(shellSnackbar) {
+                            Snackbar(
+                                it,
+                                Modifier.padding(start = 12.dp, end = 12.dp, bottom = if (liftSnackbar) 88.dp else 16.dp),
+                                shape = MtShapes.xs,
+                                containerColor = MonetaTheme.colors.inverseSurface,
+                                contentColor = MonetaTheme.colors.inverseOnSurface,
+                                actionColor = MonetaTheme.colors.inversePrimary,
+                            )
+                        }
+                    }
                 }
             }
         }

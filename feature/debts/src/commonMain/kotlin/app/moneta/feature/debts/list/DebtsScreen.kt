@@ -28,6 +28,9 @@ import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFab
+import app.moneta.core.designsystem.component.MtListDetail
+import app.moneta.core.designsystem.component.MtListDetailPlaceholder
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcon
@@ -45,6 +48,7 @@ import app.moneta.feature.debts.HeaderIconButton
 import app.moneta.feature.debts.InfoPlate
 import app.moneta.feature.debts.logic.DebtGroupUi
 import app.moneta.feature.debts.logic.DebtRowUi
+import app.moneta.feature.debts.person.DebtPersonScreen
 import org.koin.compose.viewmodel.koinViewModel
 
 internal const val NEW_DEBT_DESCRIPTION = "Новая долговая операция"
@@ -54,25 +58,53 @@ internal const val HELP_TEXT = "Сальдо — сумма долговых о�
 fun DebtsScreen(navigator: Navigator) {
     val viewModel = koinViewModel<DebtsViewModel>()
     val state by viewModel.state.collectAsState()
-    Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
+    val wide = isWideLayout()
+    // The person shown at the right of a wide window; on a narrow one a person opens as a screen of its own.
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    MtListDetail(
+        selected = selected,
+        list = {
+            DebtsPane(
+                state = state,
+                selected = selected.takeIf { wide },
+                onBack = navigator::navigateBack,
+                onOpen = { id -> if (wide) selected = id else navigator.navigateTo(DebtPersonRoute(id)) },
+                onAdd = { navigator.navigateTo(DebtEntryRoute()) },
+            )
+        },
+        detail = { payeeId -> DebtPersonScreen(navigator, payeeId, onClose = { selected = null }) },
+        placeholder = { MtListDetailPlaceholder("Выберите человека, чтобы увидеть долговые операции с ним", icon = "handshake") },
+        modifier = Modifier.background(MonetaTheme.colors.surface),
+    )
+}
+
+@Composable
+private fun DebtsPane(
+    state: DebtsUiState,
+    selected: String?,
+    onBack: () -> Unit,
+    onOpen: (String) -> Unit,
+    onAdd: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
-                HeaderIconButton("arrow_back", "Назад", navigator::navigateBack)
+                HeaderIconButton("arrow_back", "Назад", onBack)
                 Text("Долги", style = MonetaTheme.typography.titleLarge, color = MonetaTheme.colors.onSurface, modifier = Modifier.weight(1f))
             }
-            when (val current = state) {
+            when (state) {
                 DebtsUiState.Loading -> Unit
                 is DebtsUiState.Content ->
-                    if (current.hasDebts) {
-                        DebtsList(current, onOpen = { navigator.navigateTo(DebtPersonRoute(it.value.toString())) })
+                    if (state.hasDebts) {
+                        DebtsList(state, selected, onOpen = { onOpen(it.value.toString()) })
                     } else {
-                        EmptyDebts(onAdd = { navigator.navigateTo(DebtEntryRoute()) })
+                        EmptyDebts(onAdd = onAdd)
                     }
             }
         }
         if ((state as? DebtsUiState.Content)?.hasDebts == true) {
             MtFab(
-                onClick = { navigator.navigateTo(DebtEntryRoute()) },
+                onClick = onAdd,
                 contentDescription = NEW_DEBT_DESCRIPTION,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.space4),
             )
@@ -99,7 +131,7 @@ private fun EmptyDebts(onAdd: () -> Unit) {
 }
 
 @Composable
-private fun DebtsList(state: DebtsUiState.Content, onOpen: (PayeeId) -> Unit) {
+private fun DebtsList(state: DebtsUiState.Content, selected: String?, onOpen: (PayeeId) -> Unit) {
     val content = state.content
     var settledExpanded by rememberSaveable { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize()) {
@@ -112,8 +144,8 @@ private fun DebtsList(state: DebtsUiState.Content, onOpen: (PayeeId) -> Unit) {
                 Tile("Я должен", content.iOwe.total, Modifier.weight(1f))
             }
         }
-        group(content.owedToMe, "Мне должны", onOpen)
-        group(content.iOwe, "Я должен", onOpen)
+        group(content.owedToMe, "Мне должны", selected, onOpen)
+        group(content.iOwe, "Я должен", selected, onOpen)
         if (content.missingRates.isNotEmpty()) {
             item {
                 val codes = content.missingRates.joinToString(", ") { it.value }
@@ -135,22 +167,22 @@ private fun DebtsList(state: DebtsUiState.Content, onOpen: (PayeeId) -> Unit) {
                     icon = "done_all",
                 )
             }
-            if (settledExpanded) rows(content.settled, onOpen)
+            if (settledExpanded) rows(content.settled, selected, onOpen)
         }
         item { InfoPlate(HELP_TEXT, Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space4)) }
         item { Spacer(Modifier.height(88.dp)) }
     }
 }
 
-private fun LazyListScope.group(group: DebtGroupUi, title: String, onOpen: (PayeeId) -> Unit) {
+private fun LazyListScope.group(group: DebtGroupUi, title: String, selected: String?, onOpen: (PayeeId) -> Unit) {
     if (group.rows.isEmpty()) return
     item { ListHeader(title = title, trailing = formatAmount(group.total, AmountSign.None)) }
-    rows(group.rows, onOpen)
+    rows(group.rows, selected, onOpen)
 }
 
-private fun LazyListScope.rows(rows: List<DebtRowUi>, onOpen: (PayeeId) -> Unit) {
+private fun LazyListScope.rows(rows: List<DebtRowUi>, selected: String?, onOpen: (PayeeId) -> Unit) {
     items(rows, key = { it.payeeId.value.toString() + (it.amount?.currency?.value ?: "") }) { row ->
-        DebtPersonRow(row, onClick = { onOpen(row.payeeId) })
+        DebtPersonRow(row, onClick = { onOpen(row.payeeId) }, selected = row.payeeId.value.toString() == selected)
     }
 }
 
