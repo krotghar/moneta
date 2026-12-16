@@ -40,6 +40,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -245,6 +246,20 @@ private fun EntryMain(
 }
 
 /**
+ * The row of the feed that opened the screen in the right column takes the focus when its click ends, after the screen
+ * has asked for it (seen on the web): the keys would go to the row. Asked once more a few frames later.
+ */
+@Composable
+internal fun RefocusAfterOpen(focus: KeypadFocus) {
+    LaunchedEffect(focus) {
+        repeat(REFOCUS_FRAMES) { withFrameNanos { } }
+        focus.requestFocus()
+    }
+}
+
+private const val REFOCUS_FRAMES = 2
+
+/**
  * The frame of the entry screens: the surface under the system bars and, on a wide window, the form at most
  * [DETAIL_MAX_WIDTH] wide in the middle. The same layout on either width: crossing it keeps the form and its focus.
  */
@@ -327,6 +342,7 @@ private fun ColumnScope.ReadyContent(
     // A wide window takes the amount from the keyboard too (decision 2a of W3.1); a digit opens the keypad, as a tap
     // on the amount does.
     val keysFocus = rememberKeypadFocus()
+    RefocusAfterOpen(keysFocus)
     val keypadVisible = state.keypadVisible
     Row(
         Modifier.fillMaxWidth().weight(1f).keypadHardwareKeys(

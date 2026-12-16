@@ -58,6 +58,7 @@ import app.moneta.feature.operations.entry.AccountChips
 import app.moneta.feature.operations.entry.EntryBottomRow
 import app.moneta.feature.operations.entry.EntryHeader
 import app.moneta.feature.operations.entry.EntryFrame
+import app.moneta.feature.operations.entry.RefocusAfterOpen
 import app.moneta.core.designsystem.component.keypadHardwareKeys
 import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.feature.operations.entry.EntryMessage
@@ -152,6 +153,7 @@ private fun ColumnScope.DebtEntryContent(
     var personDialog by remember { mutableStateOf(false) }
     // The keyboard of a wide window, as on the entry screen: a digit opens the keypad, Enter saves, Esc closes.
     val keysFocus = rememberKeypadFocus()
+    RefocusAfterOpen(keysFocus)
     val keypadVisible = state.keypadVisible
     EntryHeader(if (state.post != null) POST_TEXT else "Долг", onClose = close, dateChip = state.dateChip, onDate = { datePicker = true })
     Column(
