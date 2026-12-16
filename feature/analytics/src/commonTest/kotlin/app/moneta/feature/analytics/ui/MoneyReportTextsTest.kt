@@ -500,12 +500,36 @@ class MoneyReportTextsTest {
     }
 
     @Test
-    fun `WHEN age changed EXPECT signed days a month`() {
+    fun `WHEN age grew EXPECT plus days a month`() {
         // Prepare
-        val expected = listOf("+5 дн. за месяц", "−3 дн. за месяц", "без изменений за месяц")
+        val expected = "+5 дн. за месяц"
 
         // Do
-        val actual = listOf(5, -3, 0).map(::ageChangeText)
+        val actual = ageChangeText(5)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN age fell EXPECT minus days a month`() {
+        // Prepare
+        val expected = "−3 дн. за месяц"
+
+        // Do
+        val actual = ageChangeText(-3)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN age unchanged EXPECT no change a month`() {
+        // Prepare
+        val expected = "без изменений за месяц"
+
+        // Do
+        val actual = ageChangeText(0)
 
         // Check
         assertEquals(expected, actual)

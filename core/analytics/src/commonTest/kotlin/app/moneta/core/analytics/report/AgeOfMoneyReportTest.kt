@@ -220,7 +220,7 @@ class AgeOfMoneyReportTest {
 
         // Do
         val input = baseInput.copy(
-            accounts = listOf(cardAccount.copy(startBalance = Money(-40_000, AMD), startDate = november11)),
+            accounts = listOf(cardAccount.copy(startBalance = Money(-40_000, AMD), startDate = today)),
             operations = listOf(salaryNovember1, salaryNovember12) + tenSpendsNovember18,
         )
         val actual = AnalyticsBook.build(input).ageOfMoney().current.days
