@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +30,7 @@ import app.moneta.core.analytics.report.RecurringReport
 import app.moneta.core.analytics.report.recurring
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.CategoryAvatar
-import app.moneta.core.designsystem.component.DialogSystemBars
+import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
@@ -241,13 +241,7 @@ private fun PatternSheet(
     val colors = MonetaTheme.colors
     val typography = MonetaTheme.typography
     val refs = data.refs
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = MtShapes.sheet,
-        containerColor = colors.surfaceContainerLow,
-        scrimColor = colors.scrim,
-    ) {
-        DialogSystemBars()
+    MtAdaptiveSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
         Column(
             Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

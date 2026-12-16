@@ -4,6 +4,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +32,7 @@ import app.moneta.core.designsystem.chart.ChartGuide
 import app.moneta.core.designsystem.chart.LineChart
 import app.moneta.core.designsystem.chart.LineSeries
 import app.moneta.core.designsystem.chart.ScrubTooltip
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
@@ -41,9 +43,10 @@ import app.moneta.feature.analytics.state.RuMonths
 import kotlin.math.roundToLong
 import kotlinx.coroutines.launch
 
-/** Months of data behind the bars; six are visible, the rest scroll in from the left. */
+/** Months of data behind the bars; six are visible (as many as fit on a wide window), the rest scroll in from the left. */
 private const val WINDOW_MONTHS = 24
 private const val VISIBLE_MONTHS = 6
+private val MONTH_WIDTH = 53.dp
 
 @Composable
 internal fun IncomeExpenseScreen(nav: ReportNav) {
@@ -96,29 +99,31 @@ private fun MonthsBlock(data: ReportData<IncomeExpenseReport>, scrollState: Scro
     val months = data.report.months
     var selected by rememberSaveable(data.period.toString()) { mutableStateOf(months.lastIndex) }
     val extended = MonetaTheme.extendedColors
-    val chartWidthMonths = months.size > VISIBLE_MONTHS
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OverviewLegend(
-            listOf(LegendMark.Swatch(extended.chartIncome) to "доходы", LegendMark.Swatch(extended.chartExpense) to "расходы"),
-            trailing = if (chartWidthMonths) "раньше" else null,
-            trailingIcon = "swipe_right",
-        )
-        BarChart(
-            groups = months.map { BarGroup(RuMonths.short(it.month), listOf(it.values.income.whole(), it.values.expense.whole()), it.isPartial) },
-            colors = listOf(extended.chartIncome, extended.chartExpense),
-            contentDescription = "Доходы и расходы по месяцам, ${RuMonths.range(months.first().month, months.last().month)}",
-            selectedIndex = selected,
-            onSelect = { selected = it },
-            height = 186.dp,
-            groupWidth = if (chartWidthMonths) 53.dp else null,
-            scrollState = scrollState,
-            groupDescription = { index ->
-                val values = months[index].values
-                "${monthTitle(months[index])}: доходы ${values.income.text(AmountSign.Explicit)}, " +
-                    "расходы ${values.expense.text(AmountSign.Minus)}"
-            },
-        )
-        months.getOrNull(selected)?.let { MonthCard(it) }
+    WithVisibleMonths { visible ->
+        val chartWidthMonths = months.size > visible
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OverviewLegend(
+                listOf(LegendMark.Swatch(extended.chartIncome) to "доходы", LegendMark.Swatch(extended.chartExpense) to "расходы"),
+                trailing = if (chartWidthMonths) "раньше" else null,
+                trailingIcon = "swipe_right",
+            )
+            BarChart(
+                groups = months.map { BarGroup(RuMonths.short(it.month), listOf(it.values.income.whole(), it.values.expense.whole()), it.isPartial) },
+                colors = listOf(extended.chartIncome, extended.chartExpense),
+                contentDescription = "Доходы и расходы по месяцам, ${RuMonths.range(months.first().month, months.last().month)}",
+                selectedIndex = selected,
+                onSelect = { selected = it },
+                height = 186.dp,
+                groupWidth = if (chartWidthMonths) MONTH_WIDTH else null,
+                scrollState = scrollState,
+                groupDescription = { index ->
+                    val values = months[index].values
+                    "${monthTitle(months[index])}: доходы ${values.income.text(AmountSign.Explicit)}, " +
+                        "расходы ${values.expense.text(AmountSign.Minus)}"
+                },
+            )
+            months.getOrNull(selected)?.let { MonthCard(it) }
+        }
     }
 }
 
@@ -150,33 +155,35 @@ private fun SavingsRateBlock(report: IncomeExpenseReport, scrollState: ScrollSta
     val low = known.min()
     val high = known.max()
     val range = roundChartRange(low, high, listOf(5L, 10L, 20L, 50L, 100L))
-    Column(Modifier.padding(top = Spacing.space1), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ChartTitle("Норма сбережений", "(доход − расход) / доход")
-        LineChart(
-            series = listOf(LineSeries(rates, colors.primary)),
-            contentDescription = buildString {
-                append("Норма сбережений по месяцам: от $low до $high\u00A0%")
-                if (average != null) append(", в среднем $average\u00A0%")
-            },
-            xLabels = months.mapIndexed { index, month -> AxisLabel(index, RuMonths.short(month.month)) },
-            height = 132.dp,
-            guides = listOfNotNull(average?.let { ChartGuide(it, colors.onSurfaceVariant, "в среднем ${percentNumberText(it)}", dashed = true) }),
-            todayIndex = rates.lastIndex.takeIf { rates.last() != null },
-            pointSpacing = if (months.size > VISIBLE_MONTHS) 53.dp else null,
-            yMin = range.first,
-            yMax = range.last,
-            yLabel = ::percentNumberText,
-            tooltip = { index -> RateTooltip(months[index]) },
-            scrollState = scrollState,
-            pointDescription = { index ->
-                val values = months[index].values
-                listOfNotNull(
-                    monthTitle(months[index]),
-                    values.savingsRate?.let { "норма ${savingsRateText(it)}" },
-                    "сбережения ${values.savings.text(AmountSign.Explicit)}",
-                ).joinToString(", ")
-            },
-        )
+    WithVisibleMonths { visible ->
+        Column(Modifier.padding(top = Spacing.space1), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChartTitle("Норма сбережений", "(доход − расход) / доход")
+            LineChart(
+                series = listOf(LineSeries(rates, colors.primary)),
+                contentDescription = buildString {
+                    append("Норма сбережений по месяцам: от $low до $high\u00A0%")
+                    if (average != null) append(", в среднем $average\u00A0%")
+                },
+                xLabels = months.mapIndexed { index, month -> AxisLabel(index, RuMonths.short(month.month)) },
+                height = 132.dp,
+                guides = listOfNotNull(average?.let { ChartGuide(it, colors.onSurfaceVariant, "в среднем ${percentNumberText(it)}", dashed = true) }),
+                todayIndex = rates.lastIndex.takeIf { rates.last() != null },
+                pointSpacing = if (months.size > visible) MONTH_WIDTH else null,
+                yMin = range.first,
+                yMax = range.last,
+                yLabel = ::percentNumberText,
+                tooltip = { index -> RateTooltip(months[index]) },
+                scrollState = scrollState,
+                pointDescription = { index ->
+                    val values = months[index].values
+                    listOfNotNull(
+                        monthTitle(months[index]),
+                        values.savingsRate?.let { "норма ${savingsRateText(it)}" },
+                        "сбережения ${values.savings.text(AmountSign.Explicit)}",
+                    ).joinToString(", ")
+                },
+            )
+        }
     }
 }
 
@@ -190,6 +197,15 @@ private fun RateTooltip(month: IncomeExpenseMonth) {
             "сбережения ${values.savings.text(AmountSign.Explicit)}",
         ),
     )
+}
+
+/** The months [content] shows without scrolling: six on a phone, as many as fit at [MONTH_WIDTH] on a wide window. */
+@Composable
+private fun WithVisibleMonths(content: @Composable (visible: Int) -> Unit) {
+    val wide = isWideLayout()
+    BoxWithConstraints {
+        content(if (wide) maxOf(VISIBLE_MONTHS, (maxWidth / MONTH_WIDTH).toInt()) else VISIBLE_MONTHS)
+    }
 }
 
 /** «Ноябрь 2026», or «Ноябрь, по 18-е» for the month still going. */
