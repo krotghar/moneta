@@ -19,6 +19,7 @@ import app.moneta.core.navigation.AnalyticsPaceRoute
 import app.moneta.core.navigation.AnalyticsPlanFactRoute
 import app.moneta.core.navigation.AnalyticsRecurringRoute
 import app.moneta.core.navigation.AnalyticsReserveRoute
+import app.moneta.core.navigation.AnalyticsReviewRoute
 import app.moneta.core.navigation.AnalyticsTopRoute
 import app.moneta.core.navigation.AnalyticsTrendsRoute
 import app.moneta.core.navigation.AnalyticsWhyRoute
@@ -37,6 +38,7 @@ import app.moneta.feature.analytics.ui.PaceScreen
 import app.moneta.feature.analytics.ui.PlanFactScreen
 import app.moneta.feature.analytics.ui.RecurringScreen
 import app.moneta.feature.analytics.ui.ReserveScreen
+import app.moneta.feature.analytics.ui.ReviewScreen
 import app.moneta.feature.analytics.ui.SummaryScreen
 import app.moneta.feature.analytics.ui.TopScreen
 import app.moneta.feature.analytics.ui.TrendsScreen
@@ -49,6 +51,7 @@ internal class ReportNav(val back: () -> Unit, val open: (Route) -> Unit)
 fun NavGraphBuilder.analyticsGraph(navigator: Navigator) {
     val nav = ReportNav(back = navigator::navigateBack, open = navigator::navigateTo)
     composable<AnalyticsRoute> { AnalyticsScreen(AnalyticsRoute, nav) }
+    composable<AnalyticsReviewRoute> { AnalyticsScreen(it.toRoute<AnalyticsReviewRoute>(), nav) }
     composable<AnalyticsPaceRoute> { AnalyticsScreen(it.toRoute<AnalyticsPaceRoute>(), nav) }
     composable<AnalyticsTrendsRoute> { AnalyticsScreen(AnalyticsTrendsRoute, nav) }
     composable<AnalyticsCategoriesRoute> { AnalyticsScreen(AnalyticsCategoriesRoute, nav) }
@@ -70,6 +73,7 @@ fun NavGraphBuilder.analyticsGraph(navigator: Navigator) {
 internal fun AnalyticsScreen(route: Route, nav: ReportNav) {
     when (route) {
         AnalyticsRoute -> SummaryScreen(nav)
+        is AnalyticsReviewRoute -> ReviewScreen(route, nav)
         is AnalyticsPaceRoute -> PaceScreen(route, nav)
         AnalyticsTrendsRoute -> TrendsScreen(nav)
         AnalyticsCategoriesRoute -> CategoriesScreen(nav)

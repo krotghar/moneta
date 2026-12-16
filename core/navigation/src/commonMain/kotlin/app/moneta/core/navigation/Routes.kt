@@ -110,6 +110,10 @@ data class EnvelopeDetailsRoute(val categoryId: String, val month: String) : Rou
 @Serializable
 data object AnalyticsRoute : Route
 
+/** Итоги месяца / года; [page] — открытый слайд (превью и возврат). */
+@Serializable
+data class AnalyticsReviewRoute(val page: Int = 0) : Route
+
 // Reports of the «Аналитика» tab (3.4), opened only inside its stack: ids are UUID strings, months "YYYY-MM",
 // dates ISO, enums by name.
 
