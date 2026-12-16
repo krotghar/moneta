@@ -37,17 +37,21 @@ import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
+import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsCalendarRoute
 import app.moneta.core.navigation.AnalyticsCapitalRoute
 import app.moneta.core.navigation.AnalyticsIncomeExpenseRoute
+import app.moneta.core.navigation.AnalyticsPayeesRoute
 import app.moneta.core.navigation.AnalyticsPlanFactRoute
 import app.moneta.core.navigation.AnalyticsRecurringRoute
 import app.moneta.core.navigation.AnalyticsReserveRoute
+import app.moneta.core.navigation.AnalyticsReviewRoute
 import app.moneta.core.navigation.AnalyticsTopRoute
 import app.moneta.core.navigation.AnalyticsTrendsRoute
 import app.moneta.core.navigation.Route
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.RuMonths
+import app.moneta.feature.analytics.state.label
 import kotlin.math.abs
 
 private const val SHOWN_OVERSPENT = 2
@@ -213,14 +217,17 @@ internal fun perDayLineValue(report: PaceReport): String? {
 }
 
 internal fun moreReports(summary: AnalyticsSummary): List<MoreReport> = buildList {
+    add(MoreReport("auto_awesome", "Итоги", reviewPeriod(summary.clip.period, summary.clip.through).label(), AnalyticsReviewRoute()))
     if (!trendsAsCard(summary.trends)) add(MoreReport("trending_up", "Тренды", trendsLineValue(summary.trends), AnalyticsTrendsRoute))
     add(MoreReport("bar_chart", "Доходы и расходы", incomeLineValue(summary.incomeExpense), AnalyticsIncomeExpenseRoute))
     add(MoreReport("fact_check", "План и факт", planFactLineValue(summary.planFact), AnalyticsPlanFactRoute))
     add(MoreReport("event_repeat", "Подписки", summary.recurring.count.takeIf { it > 0 }?.toString(), AnalyticsRecurringRoute))
     add(MoreReport("format_list_numbered", "Крупнейшие", summary.top.rows.firstOrNull()?.flow?.amount?.text(), AnalyticsTopRoute))
+    add(MoreReport("storefront", "Получатели", null, AnalyticsPayeesRoute))
     add(MoreReport("calendar_month", "Календарь", perDayLineValue(summary.pace), AnalyticsCalendarRoute))
     add(MoreReport("account_balance", "Капитал", summary.capital.total.text(), AnalyticsCapitalRoute))
     add(MoreReport("savings", "Запас", reserveTexts(summary.reserve.current).first, AnalyticsReserveRoute))
+    add(MoreReport("hourglass", "Возраст денег", ageLineValue(summary.ageOfMoney.current.days), AnalyticsAgeOfMoneyRoute))
 }
 
 @Composable
