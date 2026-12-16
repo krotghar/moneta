@@ -18,6 +18,9 @@ kotlin {
             implementation(libs.ktor.client.okhttp)
             implementation(libs.androidx.work.runtime)
         }
+        wasmJsMain.dependencies {
+            implementation(libs.ktor.client.js)
+        }
         getByName("desktopMain").dependencies {
             implementation(libs.ktor.client.okhttp)
         }

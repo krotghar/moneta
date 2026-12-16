@@ -169,6 +169,37 @@ class SyncEngine(
         sync()
     }
 
+    /**
+     * Web tab: becomes the device of an approved web sign-in and pulls the whole family into the (empty, in-memory)
+     * database. [onPulled] gets the number of records received so far. Also used after a page reload with the stored session.
+     */
+    suspend fun signIn(server: String, session: SessionResponse, onPulled: (Int) -> Unit = {}): SyncResult {
+        lock.withLock {
+            tokens.save(session.token)
+            db {
+                wipe()
+                adopt(normalize(server), session)
+                local.appliedFieldsRevision = FieldRevisions.CURRENT
+            }
+            problem = null
+            outdated = false
+            publish()
+        }
+        return syncOnce(onPulled)
+    }
+
+    /** Web tab signs out (left or revoked): forgets the token, the family and all its data. */
+    suspend fun signOut() = lock.withLock {
+        tokens.clear()
+        db {
+            wipe()
+            local.clearFamily()
+        }
+        _family.value = null
+        problem = null
+        publish()
+    }
+
     suspend fun createInvite(): CreateInviteResponse = authorized { url, token -> api.createInvite(url, token) }
 
     /** One-time link to the bug-report form signed by this device; `null` outside a family. */
@@ -250,6 +281,13 @@ class SyncEngine(
         publish()
     }
 
+    /**
+     * Local edits not on the server yet, read right now: the status counts them only after the next capture. Synchronous for
+     * the browser's «leave the page?», where the in-memory database is read on the page's only thread.
+     */
+    fun hasUnsentChanges(): Boolean =
+        local.familyId != null && q.countOutboxPending().executeAsOne() + q.countUnsyncedChanges().executeAsOne() > 0
+
     /** Captures local edits into the outbox; cheap, called after local changes. */
     suspend fun capture() = lock.withLock {
         if (!db { local.familyId != null && local.state == null }) return@withLock
@@ -265,7 +303,7 @@ class SyncEngine(
     suspend fun sync(): Boolean = syncOnce().ok
 
     /** [sync] with the number of records received from the family. */
-    suspend fun syncOnce(): SyncResult = lock.withLock {
+    suspend fun syncOnce(onPulled: (Int) -> Unit = {}): SyncResult = lock.withLock {
         val url = db { local.serverUrl }
         val token = tokens.read()
         if (url == null || token == null || !db { local.familyId != null && local.state == null } || updateGate.blocksSync()) {
@@ -281,7 +319,7 @@ class SyncEngine(
                 replica(s).capture()
                 saveHlc(s)
             }
-            var received = pullAndApply(url, token)
+            var received = pullAndApply(url, token, onPulled)
             push(url, token)
             received += pullAndApply(url, token)
             runCatching { refreshFamilyLocked(url, token) }
@@ -352,7 +390,7 @@ class SyncEngine(
 
     private fun replica(stamps: Stamps) = Replica(q, driver, store, stamps, local.appliedFieldsRevision, newId)
 
-    private suspend fun pullAndApply(url: String, token: String): Int {
+    private suspend fun pullAndApply(url: String, token: String, onPulled: (Int) -> Unit = {}): Int {
         var after = db {
             // Protocol §6.9: records of types this version skipped earlier are only seen again from the start.
             if (local.pullScope != PULL_SCOPE) {
@@ -361,8 +399,11 @@ class SyncEngine(
             }
             local.cursor
         }
+        var pulled = 0
         do {
             val page = api.pull(url, token, after, SyncLimits.PULL_DEFAULT_LIMIT)
+            pulled += page.records.size
+            onPulled(pulled)
             db {
                 store.addInbox(page.records)
                 local.cursor = page.after
