@@ -9,5 +9,8 @@ function monetaStartFailed() {
         'нужен свежий браузер: Chrome, Firefox или Safari 18.2 и новее.';
     loading.appendChild(message);
 }
-window.addEventListener('error', monetaStartFailed);
+// Capture: a failed <script> or other resource does not bubble its error up to window.
+window.addEventListener('error', monetaStartFailed, true);
 window.addEventListener('unhandledrejection', monetaStartFailed);
+// The app removes #loading once it shows; a minute later something has hung (a font, a request).
+setTimeout(monetaStartFailed, 60000);
