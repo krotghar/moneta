@@ -1,10 +1,11 @@
 package app.moneta.core.rates.internal
 
 import app.moneta.core.model.rate.BankRate
-import app.moneta.core.model.rate.RateSource
 import app.moneta.core.model.repository.BankRateRepository
 import app.moneta.core.rates.ServerOfficialRate
 import app.moneta.core.rates.ServerRatesWriter
+
+private const val BATCH_SIZE = 500
 
 internal class DefaultServerRatesWriter(
     private val store: RateStore,
@@ -12,9 +13,7 @@ internal class DefaultServerRatesWriter(
 ) : ServerRatesWriter {
 
     override suspend fun writeOfficial(rates: List<ServerOfficialRate>) {
-        for (rate in rates.sortedBy { it.market }) {
-            store.writeServer(rate.date, rate.currency, rate.perUnit, if (rate.market) RateSource.MARKET else RateSource.CBA)
-        }
+        rates.sortedBy { it.market }.chunked(BATCH_SIZE).forEach { store.writeServer(it) }
     }
 
     /**

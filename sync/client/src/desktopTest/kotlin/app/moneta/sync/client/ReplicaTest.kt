@@ -17,6 +17,9 @@ import app.moneta.core.model.rate.ExchangeRateInput
 import app.moneta.core.model.rate.RateSource
 import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.SettingsRepository
+import app.moneta.core.rates.ServerOfficialRate
+import app.moneta.core.rates.ServerRatesWriter
+import app.moneta.core.rates.di.ratesModule
 import app.moneta.sync.client.engine.FieldRevisions
 import app.moneta.sync.client.engine.Replica
 import app.moneta.sync.client.engine.Stamps
@@ -28,6 +31,7 @@ import app.moneta.sync.protocol.merge.SyncRecord
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -136,6 +140,179 @@ class ReplicaTest {
         )
         client.database.changeLogQueries.insert(EntityType.RECURRING_OPERATION.name, brokenId, "INSERT", T0)
         tx { replica.capture() }
+        var notifications = 0
+        val listener = Query.Listener { notifications++ }
+        val query = q.countUnsyncedChanges()
+        query.addListener(listener)
+
+        // Do
+        tx { replica.capture() }
+        query.removeListener(listener)
+
+        // Check
+        assertEquals(0, notifications)
+    }
+
+    private val rates get() = client.get<ExchangeRateRepository>()
+
+    private suspend fun rate(source: RateSource, value: String, date: LocalDate = day, currency: String = "USD") =
+        rates.upsert(ExchangeRateInput(date, CurrencyCode(currency), AMD, FixedDecimal.parse(value), source))
+
+    private fun logged() = client.database.changeLogQueries.selectAll().executeAsList()
+
+    private fun captureAndPush() = tx {
+        replica.capture()
+        replica.pushBatch()
+    }
+
+    /** What a rate record says to the server: key, rate, source and whether it is deleted. */
+    private fun SyncRecord.rateContent() = listOf(
+        id, fields.getValue("rate").v.toString(), fields.getValue("source").v.toString(), (fields.getValue("deletedAt").v !is JsonNull).toString(),
+    )
+
+    private fun key(date: LocalDate = day, currency: String = "USD") = "$date|$currency|AMD"
+
+    private fun scaled(value: String) = FixedDecimal.parse(value).scaled.toString()
+
+    @Test
+    fun `WHEN manual rates are set and one deleted EXPECT both pushed with their content`() = runBlocking {
+        // Prepare
+        rate(RateSource.MANUAL, "400")
+        val deleted = rate(RateSource.MANUAL, "430", currency = "EUR")
+        rates.delete(deleted)
+
+        // Do
+        val actual = captureAndPush().map { it.rateContent() }
+
+        // Check
+        val expected = listOf(
+            listOf(key(currency = "EUR"), scaled("430"), "\"MANUAL\"", "true"),
+            listOf(key(), scaled("400"), "\"MANUAL\"", "false"),
+        )
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only official and market rates are logged EXPECT nothing pushed and the log emptied`() = runBlocking {
+        // Prepare
+        rate(RateSource.CBA, "390")
+        rate(RateSource.MARKET, "420", currency = "EUR")
+        rates.delete(rate(RateSource.MARKET, "5", currency = "RUB"))
+
+        // Do
+        val actual = captureAndPush() to logged()
+
+        // Check
+        assertEquals(emptyList<SyncRecord>() to emptyList(), actual)
+    }
+
+    @Test
+    fun `WHEN rates and other records share the log EXPECT all the others and manual rates pushed in order and the log emptied`() = runBlocking {
+        // Prepare
+        rate(RateSource.CBA, "390")
+        val account = client.accounts.create(AccountInput("Card", AccountType.CARD, AMD, true, false, 0, day, null))
+        rate(RateSource.MARKET, "420", currency = "EUR")
+        val operation = client.operations.create(OperationInput(day, OperationDetails.Expense(account, 1_000, null, null), "lunch", emptySet()))
+        rate(RateSource.MANUAL, "5", currency = "RUB")
+        rate(RateSource.CBA, "391", date = LocalDate(2026, 12, 2))
+        client.get<SettingsRepository>().setMainCurrency(AMD)
+
+        // Do
+        val pushed = captureAndPush()
+        val actual = Triple(
+            pushed.map { it.type to it.id },
+            pushed.single { it.type == EntityType.OPERATION }.fields.getValue("comment").v.toString(),
+            logged(),
+        )
+
+        // Check
+        val expected = Triple(
+            listOf(
+                EntityType.ACCOUNT to account.value.toString(),
+                EntityType.EXCHANGE_RATE to key(currency = "RUB"),
+                EntityType.OPERATION to operation.value.toString(),
+                EntityType.SETTING to "main_currency",
+            ),
+            "\"lunch\"",
+            emptyList<Any>(),
+        )
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a manual rate is set over a downloaded one EXPECT the manual rate pushed`() = runBlocking {
+        // Prepare
+        rate(RateSource.CBA, "390")
+        rate(RateSource.MANUAL, "400")
+
+        // Do
+        val actual = captureAndPush().map { it.rateContent() }
+
+        // Check
+        assertEquals(listOf(listOf(key(), scaled("400"), "\"MANUAL\"", "false")), actual)
+    }
+
+    @Test
+    fun `WHEN a downloaded rate arrives over a manual one EXPECT the manual rate pushed`() = runBlocking {
+        // Prepare
+        client.koin.loadModules(listOf(ratesModule))
+        rate(RateSource.MANUAL, "400")
+        client.get<ServerRatesWriter>().writeOfficial(listOf(ServerOfficialRate(day, CurrencyCode("USD"), FixedDecimal.parse("390"), market = false)))
+
+        // Do
+        val actual = captureAndPush().map { it.rateContent() }
+
+        // Check
+        assertEquals(listOf(listOf(key(), scaled("400"), "\"MANUAL\"", "false")), actual)
+    }
+
+    @Test
+    fun `WHEN a downloaded rate is made manual after a capture EXPECT it pushed by the next one`() = runBlocking {
+        // Prepare
+        rate(RateSource.CBA, "390")
+        captureAndPush()
+        rate(RateSource.MANUAL, "400")
+
+        // Do
+        val actual = captureAndPush().map { it.rateContent() }
+
+        // Check
+        assertEquals(listOf(listOf(key(), scaled("400"), "\"MANUAL\"", "false")), actual)
+    }
+
+    @Test
+    fun `WHEN a downloaded rate takes the date of a deleted manual one EXPECT the deletion still pushed and the log emptied`() = runBlocking {
+        // Prepare
+        rates.delete(rate(RateSource.MANUAL, "400"))
+        rate(RateSource.CBA, "390")
+
+        // Do
+        val actual = captureAndPush().map { it.rateContent() } to logged()
+
+        // Check
+        val expected = listOf(listOf(key(), scaled("400"), "\"MANUAL\"", "true")) to emptyList<Any>()
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN downloaded rates are marked in bulk EXPECT manual rates and rows without a rate left unsynced`() = runBlocking {
+        // Prepare
+        rate(RateSource.CBA, "390")
+        val manual = rate(RateSource.MANUAL, "430", currency = "EUR")
+        val orphan = "00000000-0000-0000-0000-00000000bad1"
+        client.database.changeLogQueries.insert(EntityType.EXCHANGE_RATE.name, orphan, "CREATE", T0)
+
+        // Do
+        q.markDownloadedRatesSynced()
+        val actual = client.database.changeLogQueries.selectUnsynced().executeAsList().map { it.entity_id }
+
+        // Check
+        assertEquals(listOf(manual.value.toString(), orphan), actual)
+    }
+
+    @Test
+    fun `WHEN the log is empty EXPECT capture to send no change_log notification`() {
+        // Prepare
         var notifications = 0
         val listener = Query.Listener { notifications++ }
         val query = q.countUnsyncedChanges()

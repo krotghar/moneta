@@ -9,13 +9,13 @@ import app.moneta.core.rates.source.bank.checkedAgainst
 import app.moneta.server.db.Db
 import app.moneta.server.millis
 import app.moneta.sync.protocol.api.OfficialRateSource
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.minus
 import org.slf4j.LoggerFactory
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 class RatesSources(
     val official: OfficialRatesSource,
@@ -29,8 +29,28 @@ class RatesJob(
     private val repository: RatesRepository,
     private val db: Db,
     private val clock: Clock,
+    historyPause: Duration = 5.seconds,
 ) {
     private val log = LoggerFactory.getLogger(RatesJob::class.java)
+    private val history = RatesHistory(sources.official, repository, db, clock, historyPause)
+
+    /** Один заход: сначала свежие курсы, потом история. Сбой одного не отменяет другое. */
+    suspend fun cycle() {
+        try {
+            refresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("Rates refresh failed: {}", e.message)
+        }
+        try {
+            history.load()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("Rates history stopped: {}, will continue later", e.message)
+        }
+    }
 
     suspend fun refresh() {
         val now = clock.millis()
@@ -55,10 +75,11 @@ class RatesJob(
             return null
         }
         val history = try {
-            // История нужна, пока самая ранняя дата ЦБА не уйдёт глубже ~месяца: сбой загрузки повторится в следующий заход.
-            val earliest = withContext(Dispatchers.IO) { db.tx { repository.earliestCbaDate(it) } }
-            val enough = today.minus(DatePeriod(days = HISTORY_ENOUGH_DAYS)).toString()
-            if (earliest == null || earliest > enough) {
+            // История нужна, пока у каждой котируемой валюты самая ранняя дата ЦБА не уйдёт глубже ~месяца: сбой загрузки
+            // повторится в следующий заход.
+            val earliest = db.inTx { repository.earliestCbaDates(it) }
+            val enough = today.minus(DatePeriod(days = HISTORY_ENOUGH_DAYS))
+            if (snapshot.rates.any { rate -> earliest[rate.currency.value].let { it == null || it > enough } }) {
                 sources.official.range(snapshot.rates.map { it.currency }.toSet(), today.minus(DatePeriod(days = HISTORY_DAYS)), today)
             } else {
                 emptyList()
