@@ -2,6 +2,8 @@ package app.moneta.connector.categories
 
 import app.moneta.connector.budget.EXACT_NAME
 import app.moneta.connector.budget.orFailExact
+import app.moneta.connector.operations.RECORD_DELETED_BEFORE
+import app.moneta.connector.operations.RECORD_SAVED_BEFORE
 import app.moneta.connector.tool.ConnectorTool
 import app.moneta.connector.tool.ToolContext
 import app.moneta.connector.tool.ToolError
@@ -38,7 +40,7 @@ private fun JsonObjectBuilder.putCategory(category: Category, all: List<Category
     if (category.archived) put("archived", true)
 }
 
-private fun JsonObjectBuilder.putNote(text: String) = putJsonArray("notes") { add(text) }
+private fun JsonObjectBuilder.putNotes(vararg texts: String) = putJsonArray("notes") { texts.forEach { add(it) } }
 
 /** Родитель новой подкатегории: те же правила, что у формы категории в приложении. */
 private suspend fun ToolContext.parentCategory(text: String, kind: CategoryKind?): Category {
@@ -91,21 +93,22 @@ private val createCategory = writeTool(
         found != null -> buildJsonObject {
             put("created", false)
             putCategory(found, all)
-            putNote("Такая категория уже есть")
+            putNotes("Такая категория уже есть")
         }
         created.value == null && !created.repeated -> buildJsonObject {
             put("created", false)
-            putNote("Есть похожие категории. Если нужна именно новая — allow_similar: true и новый request_id")
+            putNotes("Есть похожие категории. Если нужна именно новая — allow_similar: true и новый request_id")
             boundedList("similar", similar.map { category -> buildJsonObject { putCategory(category, all) } })
         }
         categoryRecord(created.id)?.deleted == true -> buildJsonObject {
             put("id", created.id.toString())
             put("deleted", true)
-            putNote("Эта категория уже была создана и потом удалена")
+            putNotes(RECORD_DELETED_BEFORE)
         }
         else -> buildJsonObject {
             put("created", true)
             putCategory(all.first { it.id == CategoryId(created.id) }, all)
+            if (created.repeated) putNotes(RECORD_SAVED_BEFORE)
         }
     }
 }

@@ -3,6 +3,7 @@ package app.moneta.connector.goals
 import app.moneta.connector.budget.EXACT_NAME
 import app.moneta.connector.budget.guardAmounts
 import app.moneta.connector.budget.orFailExact
+import app.moneta.connector.operations.RECORD_SAVED_BEFORE
 import app.moneta.connector.tool.Candidate
 import app.moneta.connector.tool.ConnectorTool
 import app.moneta.connector.tool.Noun
@@ -24,8 +25,10 @@ import app.moneta.core.model.account.goal.SavingsGoal
 import app.moneta.core.model.money.Money
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlin.uuid.Uuid
 
@@ -111,6 +114,7 @@ private suspend fun ToolContext.movedResponse(
         put("amount", amountOf(account, amountMinor))
         put("account", cleanText(account.name))
         if (before == null) {
+            putJsonArray("notes") { add(RECORD_SAVED_BEFORE) }
             put("account_unassigned", amountOf(account, after.unassignedMinor))
         } else {
             putJsonObject("account_unassigned") {
@@ -141,7 +145,7 @@ private suspend fun ToolContext.movedResponse(
     }
 }
 
-/** Ответ повторного вызова — по записи движения [id]; [paired] — у перевода была и цель-получатель. */
+/** Ответ повторного вызова — по записи движения [id]; [paired] — у перевода могла быть и цель-получатель. */
 private suspend fun ToolContext.repeatedResponse(id: Uuid, paired: Boolean, sign: Int): JsonObject {
     val moves = goals.observeMoves().first()
     val all = goals.observeGoals().first().associateBy { it.id }
@@ -219,7 +223,7 @@ private val moveBetweenGoals = writeTool(
         }
         val moved = created.value
         if (moved == null) {
-            repeatedResponse(created.id, paired = !unassigned, sign = -1)
+            repeatedResponse(created.id, paired = true, sign = -1)
         } else {
             movedResponse(moved.account, moved.goals, moved.amountMinor, moved.before)
         }

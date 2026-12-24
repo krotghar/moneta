@@ -1,5 +1,8 @@
 package app.moneta.connector.recurring
 
+import app.moneta.connector.operations.RECORD_DELETED_BEFORE
+import app.moneta.connector.operations.RECORD_SAVED_BEFORE
+import app.moneta.connector.operations.checkFree
 import app.moneta.connector.tool.Args
 import app.moneta.connector.tool.ConnectorTool
 import app.moneta.connector.tool.InputBuilder
@@ -90,12 +93,21 @@ private val createRecurring = writeTool(
         schedule(create = true)
     },
 ) { args ->
-    val draft = RuleDetails(this, args, args.requireChoice("kind"), null).draft()
-    val rule = schedule(args, null)
-    val (payeeId, newPayee) = resolve(draft.payee)
-    val input = RecurringOperationInput(draft.build(payeeId), comment(args, null), rule)
+    var newPayee = false
+    lateinit var input: RecurringOperationInput
+    // Разбор — внутри exists: на повторе параметры не нужны, а получателя из них заводить нельзя.
     val created = createOnce(
-        exists = { id -> query { recurringOperationQueries.selectByIdIncludingDeleted(id.toString()).executeAsOneOrNull() != null } },
+        exists = { id ->
+            val saved = query { recurringOperationQueries.selectByIdIncludingDeleted(id.toString()).executeAsOneOrNull() != null }
+            if (!saved) {
+                val draft = RuleDetails(this, args, args.requireChoice("kind"), null).draft()
+                val rule = schedule(args, null)
+                val (payeeId, isNew) = resolve(draft.payee)
+                newPayee = isNew
+                input = RecurringOperationInput(draft.build(payeeId), comment(args, null), rule)
+            }
+            saved
+        },
     ) { rules.create(input) }
     val saved = rules.observeRecurringOperation(RecurringOperationId(created.id)).first()
     buildJsonObject {
@@ -106,6 +118,7 @@ private val createRecurring = writeTool(
             put("recurring", ruleView().json(saved))
             if (newPayee) put("new_payee", true)
         }
+        if (created.repeated) putJsonArray("notes") { add(if (saved == null) RECORD_DELETED_BEFORE else RECORD_SAVED_BEFORE) }
     }
 }
 
@@ -136,10 +149,13 @@ private val updateRecurring = writeTool(
     }
     val draft = RuleDetails(this, args, old.details.kind.name.lowercase(), old.details).draft()
     val rule = if (old.isOneTime) old.rule.copy(startDate = args.date("start_date") ?: old.rule.startDate) else schedule(args, old.rule)
+    if (old.isOneTime && rule.startDate != old.rule.startDate) checkFree(old.id, rule.startDate)
     val (payeeId, newPayee) = resolve(draft.payee)
     val handled = rules.observeHandled().first().filter { it.recurringOperationId == old.id }.map { it.date }.toSet()
     val input = RecurringOperationInput(
-        draft.build(payeeId), comment(args, old.comment), rule, trackFrom(old, rule, handled, today()),
+        draft.build(payeeId), comment(args, old.comment), rule,
+        // У одной даты сдвиг ожидания на завтра снял бы её с «Провести».
+        if (old.isOneTime && rule != old.rule) null else trackFrom(old, rule, handled, today()),
     )
     if (input != old.toInput()) rules.update(old.id, input)
     val saved = checkNotNull(rules.observeRecurringOperation(old.id).first())

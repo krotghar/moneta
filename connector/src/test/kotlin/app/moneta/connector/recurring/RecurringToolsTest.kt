@@ -1,7 +1,9 @@
 package app.moneta.connector.recurring
 
+import app.moneta.connector.DELETED_BEFORE_NOTE
 import app.moneta.connector.Harness
 import app.moneta.connector.Reply
+import app.moneta.connector.SAVED_BEFORE_NOTE
 import app.moneta.connector.accountInput
 import app.moneta.connector.principal
 import app.moneta.connector.reply
@@ -44,6 +46,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.properties.Delegates
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
 
 private val TODAY = LocalDate(2030, 3, 17)
 private val USD = CurrencyCode("USD")
@@ -191,11 +194,11 @@ class RecurringToolsTest {
             val rules = koin.get<RecurringOperationRepository>()
             rules.delete(rules.observeRecurringOperations().first().single().id)
         }
-        val expected = listOf("true", "true", 0)
+        val expected = listOf("true", "true", listOf(DELETED_BEFORE_NOTE), 0)
 
         // Do
         val repeat = call(create, *rentArgs(), on = Harness(harness.clock, harness.backend))
-        val actual = listOf(repeat.json.text("deleted"), repeat.json.text("repeated"), onPhone().size)
+        val actual = listOf(repeat.json.text("deleted"), repeat.json.text("repeated"), repeat.json.dates("notes"), onPhone().size)
 
         // Check
         assertEquals(expected, actual)
@@ -665,5 +668,70 @@ class RecurringToolsTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    /** Разовое правило ждёт 20-го, а его прежняя дата, 18-е, проведена живой операцией. */
+    private suspend fun movedAfterPosting(): String {
+        val id = seedRule(OneTimePlan.rule(LocalDate(2030, 3, 18)), posted = listOf(LocalDate(2030, 3, 18)))
+        harness.seed(alice) { koin ->
+            val rules = koin.get<RecurringOperationRepository>()
+            val rule = rules.observeRecurringOperations().first().single()
+            rules.update(rule.id, rule.toInput().copy(rule = OneTimePlan.rule(LocalDate(2030, 3, 20))))
+        }
+        return id
+    }
+
+    @Test
+    fun `WHEN a planned operation moves to a day already posted or cancelled EXPECT a refusal and it still waits`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val id = movedAfterPosting()
+        harness.seed(alice) { it.get<RecurringOperationRepository>().skip(RecurringOperationId(Uuid.parse(id)), LocalDate(2030, 3, 21)) }
+        val expected = listOf(true to "На 2030-03-18 этот платёж уже проведён", true to "На 2030-03-21 этот платёж уже отменён", LocalDate(2030, 3, 20), 1)
+
+        // Do
+        val replies = listOf("2030-03-18", "2030-03-21").mapIndexed { index, date ->
+            call(update, "id" to id, "start_date" to date, "payee" to "Новый", "request_id" to "request-000$index")
+        }
+        val payees = harness.backend.records(alice.familyId, EntityType.PAYEE).size
+        val actual = replies.map { it.isError to it.text.substringBefore(" операцией").substringBefore(":") } + listOf(nextOnPhone(), payees)
+
+        // Check
+        assertEquals<List<Any?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a planned operation with a posted day moves to today EXPECT it to wait today`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val id = movedAfterPosting()
+        val expected = false to TODAY
+
+        // Do
+        val reply = call(update, "id" to id, "start_date" to TODAY.toString())
+        val actual = reply.isError to nextOnPhone()
+
+        // Check
+        assertEquals<Pair<Boolean, LocalDate?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another rule comes with a used request after a restart EXPECT the old one and a word that nothing is created`() = runBlocking {
+        // Prepare
+        seedRecords()
+        call(create, *rentArgs())
+        val restarted = Harness(harness.clock, harness.backend)
+        val expected = listOf(null, "1000.00 AMD", listOf(SAVED_BEFORE_NOTE), 1, 1)
+
+        // Do
+        val reply = call(create, *rentArgs("amount" to "2000", "payee" to "Новый"), on = restarted)
+        restarted.replicas.close()
+        val payees = harness.backend.records(alice.familyId, EntityType.PAYEE).size
+        val actual = listOf(
+            reply.text.takeIf { reply.isError }, reply.json["recurring"]?.jsonObject?.text("amount"), reply.json.dates("notes"), onPhone().size, payees,
+        )
+
+        // Check
+        assertEquals<List<Any?>>(expected, actual)
     }
 }

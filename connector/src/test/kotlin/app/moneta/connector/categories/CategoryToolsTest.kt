@@ -1,7 +1,9 @@
 package app.moneta.connector.categories
 
+import app.moneta.connector.DELETED_BEFORE_NOTE
 import app.moneta.connector.Harness
 import app.moneta.connector.Reply
+import app.moneta.connector.SAVED_BEFORE_NOTE
 import app.moneta.connector.principal
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
@@ -219,13 +221,31 @@ class CategoryToolsTest {
             categories.delete(categories.observeCategories().first().single { it.name == "Подарки" }.id)
         }
         val restarted = Harness(harness.clock, backend)
-        val expected = "true"
+        val expected = "true" to listOf(DELETED_BEFORE_NOTE)
 
         // Do
-        val actual = call("create_category", "name" to "Подарки", requestId = "request-0001", on = restarted).json.text("deleted")
+        val reply = call("create_category", "name" to "Подарки", requestId = "request-0001", on = restarted)
         restarted.replicas.close()
+        val actual = reply.json.text("deleted") to reply.json["notes"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another category comes with a used request after a restart EXPECT the old one and a word that nothing is created`() = runBlocking {
+        // Prepare
+        call("create_category", "name" to "Подарки", requestId = "request-0001")
+        val restarted = Harness(harness.clock, backend)
+        val expected = listOf("Подарки", listOf(SAVED_BEFORE_NOTE), 0)
+
+        // Do
+        val reply = call("create_category", "name" to "Садоводство", requestId = "request-0001", on = restarted)
+        restarted.replicas.close()
+        val notes = reply.json["notes"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+        val actual = listOf(reply.json.text("name"), notes, names().count { it == "Садоводство" })
+
+        // Check
+        assertEquals<List<Any?>>(expected, actual)
     }
 }
