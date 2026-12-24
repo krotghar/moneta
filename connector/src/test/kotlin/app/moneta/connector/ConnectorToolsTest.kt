@@ -32,4 +32,32 @@ class ConnectorToolsTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the assistant asks only about destructive tools EXPECT every writing tool marked and nothing else changed`() {
+        // Prepare
+        val gemini = principal().copy(confirmWrites = true)
+        val expected = connectorTools.map { tool ->
+            val annotations = tool.definition.annotations!!
+            tool.definition.copy(annotations = if (tool.writes) annotations.copy(destructiveHint = true) else annotations)
+        }
+
+        // Do
+        val actual = connectorTools.map { it.definitionFor(gemini) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the assistant asks about every write itself EXPECT the tools as they are`() {
+        // Prepare
+        val expected = connectorTools.map { it.definition }
+
+        // Do
+        val actual = connectorTools.map { it.definitionFor(principal()) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

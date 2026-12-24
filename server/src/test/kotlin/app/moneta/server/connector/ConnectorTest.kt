@@ -14,6 +14,7 @@ import app.moneta.sync.protocol.api.SyncPaths
 import app.moneta.server.CONNECTOR_URL
 import app.moneta.server.bearer
 import app.moneta.server.connectClaude
+import app.moneta.server.connectGemini
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -362,6 +363,38 @@ class ConnectorTest {
         client.close()
 
         // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Claude and Gemini list the tools EXPECT every writing one to ask for confirmation only in Gemini`() = runBlocking {
+        // Prepare
+        val real = ConnectorServer(connectorUrl = CONNECTOR_URL, verifier = null).also { resources += it }
+        val phone = phone(real)
+        phone.createFamily()
+        val owner = phone.tokens.read()!!
+        val tokens = listOf(
+            real.http.connectClaude(owner).tokens.access,
+            real.http.connectGemini(owner, "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1-sync_example_com"),
+            real.http.connectGemini(owner, "http://localhost:40123/oauth/callback"),
+        )
+
+        // Do
+        val lists = tokens.map { token ->
+            val client = real.http.mcpStreamableHttp(real.mcpUrl) {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                header(HttpHeaders.Host, URI(CONNECTOR_URL).host)
+            }
+            client.listTools().tools.also { client.close() }
+        }
+        val actual = lists.map { tools ->
+            val writing = tools.filter { it.annotations?.readOnlyHint == false }
+            Triple(tools.map { it.name to it.description } == lists.first().map { it.name to it.description }, writing.size, writing.all { it.annotations?.destructiveHint == true })
+        }
+
+        // Check
+        val writing = 13
+        val expected = listOf(Triple(true, writing, false), Triple(true, writing, true), Triple(true, writing, true))
         assertEquals(expected, actual)
     }
 

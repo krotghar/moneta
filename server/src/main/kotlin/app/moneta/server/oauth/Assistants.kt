@@ -1,9 +1,12 @@
 package app.moneta.server.oauth
 
-/** Помощники, которым можно подключиться; остальным — отказ. [recipient] — чьи серверы получают прочитанное. */
-internal enum class Assistant(val title: String, val recipient: String) {
-    CLAUDE("Claude", "Anthropic"),
-    GEMINI("Gemini", "Google"),
+/**
+ * Помощники, которым можно подключиться; остальным — отказ. [recipient] — чьи серверы получают прочитанное,
+ * [confirmWrites] — [app.moneta.connector.ConnectorPrincipal.confirmWrites].
+ */
+internal enum class Assistant(val title: String, val recipient: String, val confirmWrites: Boolean) {
+    CLAUDE("Claude", "Anthropic", confirmWrites = false),
+    GEMINI("Gemini", "Google", confirmWrites = true),
 }
 
 /**
