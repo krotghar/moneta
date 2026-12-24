@@ -391,4 +391,27 @@ class UnconfirmedTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the time runs out behind the first loading of another EXPECT nothing changed and the repeat to write once`() = runBlocking {
+        // Prepare
+        val limited = Harness(harness.clock, backend, timeout = 2.seconds)
+        val bob = principal()
+        backend.hangPull[bob.deviceId] = CompletableDeferred()
+        val loading = launch { limited.replicas.use(bob) { it.refresh() } }
+        backend.pullStarted.await()
+        val expected = listOf<Any>(Reply(NOTHING_BUSY, true), 0, false, 1)
+
+        // Do
+        val waited = limited.call(alice, expenseTool(), *ARGS)
+        val afterTimeout = harness.operationCount(alice)
+        loading.cancelAndJoin()
+        heal()
+        val repeated = limited.call(alice, expenseTool(), *ARGS)
+        val actual = listOf<Any>(waited, afterTimeout, repeated.isError, harness.operationCount(alice))
+        limited.replicas.close()
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

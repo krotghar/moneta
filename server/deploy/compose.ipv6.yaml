@@ -1,0 +1,5 @@
+# Нужен, только если у домена есть AAAA-запись: без IPv6 в сети Docker все клиенты IPv6 видны серверу одним адресом и делят
+# общие лимиты входа. Docker 27+. Подключается строкой COMPOSE_FILE в .env, см. server/README.md.
+networks:
+  default:
+    enable_ipv6: true

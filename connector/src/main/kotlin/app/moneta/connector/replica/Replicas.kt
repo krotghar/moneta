@@ -16,19 +16,23 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private val log = LoggerFactory.getLogger("app.moneta.connector")
 
 /**
  * Реплики участников: не больше [max] в памяти, простоявшие [idle] выгружаются. Вызовы одного principal идут по
- * очереди, разные не ждут друг друга, пока занятых реплик меньше [max].
+ * очереди, разные не ждут друг друга, пока занятых реплик меньше [max]. Первая загрузка данных — по одной на всех: в
+ * это время нужно в разы больше памяти, чем потом, и четыре сразу не помещаются в кучу малого VPS. Загрузка дольше
+ * [loadTimeout] прерывается, чтобы зависшая не держала очередь весь срок чужих вызовов.
  */
 internal class Replicas(
     private val backend: ConnectorBackend,
     private val clock: Clock,
     private val max: Int = 4,
     private val idle: Duration = 10.minutes,
+    private val loadTimeout: Duration = 60.seconds,
 ) {
     /** Не удаляется из карты: слот мал, и их не больше числа подключений. Поля меняются под [pool]. */
     private class Slot {
@@ -41,6 +45,7 @@ internal class Replicas(
     private val slots = HashMap<ConnectorPrincipal, Slot>()
     private val pool = Mutex()
     private val permits = Semaphore(max)
+    private val loading = Semaphore(1)
     private var closed = false
 
     suspend fun <T> use(principal: ConnectorPrincipal, block: suspend (Replica) -> T): T {
@@ -77,7 +82,7 @@ internal class Replicas(
 
     // NonCancellable: отменённый вызов не должен потерять уже созданную базу.
     private suspend fun create(principal: ConnectorPrincipal, slot: Slot): Replica = withContext(NonCancellable + Dispatchers.IO) {
-        val replica = Replica(principal, backend, clock)
+        val replica = Replica(principal, backend, clock, loading, loadTimeout)
         pool.withLock { slot.replica = replica }
         replica
     }

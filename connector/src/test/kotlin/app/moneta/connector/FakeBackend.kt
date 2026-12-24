@@ -55,10 +55,18 @@ class FakeBackend(private val clock: Clock) : ConnectorBackend {
     /** Сигнал, что зависающий `pull` начался. */
     val pullStarted = CompletableDeferred<Unit>()
 
+    /** То же, но для каждого зависания: [pullStarted] срабатывает один раз. */
+    @Volatile var onHang: () -> Unit = {}
+
     private val running = ConcurrentHashMap<UUID, AtomicInteger>()
 
     /** Наибольшее число одновременных `pull` одного устройства. */
     val maxParallelPulls = AtomicInteger()
+
+    private val runningPulls = AtomicInteger()
+
+    /** То же по всем устройствам вместе. */
+    val maxParallelPullsOfAll = AtomicInteger()
 
     /** Задержка каждого `pull`, чтобы параллельные вызовы успевали пересечься. */
     @Volatile var pullDelayMillis = 0L
@@ -76,9 +84,11 @@ class FakeBackend(private val clock: Clock) : ConnectorBackend {
         check(principal)
         val counter = running.getOrPut(principal.deviceId) { AtomicInteger() }
         maxParallelPulls.accumulateAndGet(counter.incrementAndGet(), ::maxOf)
+        maxParallelPullsOfAll.accumulateAndGet(runningPulls.incrementAndGet(), ::maxOf)
         try {
             hangPull[principal.deviceId]?.let {
                 pullStarted.complete(Unit)
+                onHang()
                 it.await()
             }
             if (pullDelayMillis > 0) delay(pullDelayMillis)
@@ -92,6 +102,7 @@ class FakeBackend(private val clock: Clock) : ConnectorBackend {
             }
         } finally {
             counter.decrementAndGet()
+            runningPulls.decrementAndGet()
         }
     }
 
