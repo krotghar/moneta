@@ -185,19 +185,19 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
     get(SyncPaths.FAMILY) {
         val principal = auth.authenticate(call)
         val response = db.inTx { c ->
-            auth.revokeIdleWeb(c, principal.familyId)
+            auth.revokeIdle(c, principal.familyId)
             val name = c.query("select name from family where id = ?", principal.familyId) { it.getString(1) }.single()
             val members = c.query(
                 "select id, name, role, created_at from member where family_id = ? order by created_at, id",
                 principal.familyId,
             ) { MemberDto(it.getString(1), it.getString(2), Role.valueOf(it.getString(3)), it.getTimestamp(4).time) }
             val devices = c.query(
-                "select id, member_id, name, created_at, last_seen_at, revoked_at, kind from device where family_id = ? order by created_at, id",
+                "select id, member_id, name, created_at, last_seen_at, revoked_at, kind, approved_by from device where family_id = ? order by created_at, id",
                 principal.familyId,
             ) {
                 DeviceDto(
                     it.getString(1), it.getString(2), it.getString(3), it.getTimestamp(4).time,
-                    it.getTimestamp(5)?.time, it.getTimestamp(6)?.time, it.getString(7),
+                    it.getTimestamp(5)?.time, it.getTimestamp(6)?.time, it.getString(7), it.getString(8),
                 )
             }
             FamilyResponse(principal.familyId.toString(), name, members, devices, principal.deviceId.toString())
@@ -218,9 +218,9 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
             ) { RevokeTarget(Role.valueOf(it.getString(1)), it.getBoolean(2), it.getObject(3, UUID::class.java), it.getString(4)) }
                 .firstOrNull()
                 ?: throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
-            // Вкладка — только себя («Выйти»); участник — устройства своего участника; владелец — любые.
+            // Не приложение (вкладка) — только себя («Выйти»); участник — устройства своего участника; владелец — любые.
             val allowed = when {
-                principal.kind == DeviceKinds.WEB -> targetId == principal.deviceId
+                principal.kind != DeviceKinds.APP -> targetId == principal.deviceId
                 principal.role == Role.OWNER -> true
                 else -> target.memberId == principal.memberId
             }
@@ -237,7 +237,14 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
                     ) { it.getLong(1) }.single()
                     if (others == 0L) throw ApiException(HttpStatusCode.Conflict, ApiErrors.LAST_OWNER_DEVICE)
                 }
-                c.update("update device set revoked_at = ? where id = ?", ts(clock.millis()), targetId)
+                val now = ts(clock.millis())
+                c.update("update device set revoked_at = ? where id = ?", now, targetId)
+                // Claude, подключённый с этого устройства, теряет доступ вместе с ним: иначе доступ остался бы у вора телефона.
+                c.update(
+                    """update device set revoked_at = ? where revoked_at is null and id in
+                       (select id from device where approved_by = ? and revoked_at is null order by id for update)""",
+                    now, targetId,
+                )
             }
         }
         call.respond(HttpStatusCode.NoContent)
