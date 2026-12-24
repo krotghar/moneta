@@ -3,6 +3,7 @@ package app.moneta.connector.goals
 import app.moneta.connector.AMD
 import app.moneta.connector.Harness
 import app.moneta.connector.Reply
+import app.moneta.connector.SAVED_BEFORE_NOTE
 import app.moneta.connector.START_DATE
 import app.moneta.connector.principal
 import app.moneta.core.model.account.AccountInput
@@ -321,5 +322,40 @@ class GoalToolsTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    private fun Reply.notes(): List<String> = json["notes"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+
+    @Test
+    fun `WHEN another funding comes with a used request after a restart EXPECT the old one and a word that nothing is created`() = runBlocking {
+        // Prepare
+        fund("Отпуск", "100", requestId = "request-0001")
+        val restarted = Harness(harness.clock, backend)
+        val expected = listOf("100.00 AMD", listOf("Отпуск"), listOf(SAVED_BEFORE_NOTE), 1)
+
+        // Do
+        val reply = fund("Ремонт", "200", requestId = "request-0001", on = restarted)
+        restarted.replicas.close()
+        val actual = listOf(reply.json.text("amount"), reply.goals().map { it.text("name") }, reply.notes(), moves())
+
+        // Check
+        assertEquals<List<Any?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another move comes with a used request after a restart EXPECT the old one and a word that nothing is created`() = runBlocking {
+        // Prepare
+        fund("Отпуск", "500")
+        move("Отпуск", "Ремонт", "100", requestId = "request-0001")
+        val restarted = Harness(harness.clock, backend)
+        val expected = listOf("100.00 AMD", listOf("Отпуск", "Ремонт"), listOf(SAVED_BEFORE_NOTE), 3)
+
+        // Do
+        val reply = move("Отпуск", "unassigned", "50", requestId = "request-0001", on = restarted)
+        restarted.replicas.close()
+        val actual = listOf(reply.json.text("amount"), reply.goals().map { it.text("name") }, reply.notes(), moves())
+
+        // Check
+        assertEquals<List<Any?>>(expected, actual)
     }
 }

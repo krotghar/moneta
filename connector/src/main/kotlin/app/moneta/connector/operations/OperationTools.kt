@@ -347,7 +347,7 @@ private suspend fun WriteContext.editPlanned(args: Args, planned: Stored.Planned
         listOf("original_amount", "original_currency").any { args.text(it) != null }
     if (waits && notHeld) throw ToolError("У запланированной операции нет меток, цели и исходной суммы")
     val draft = editedDraft(args, current.input())
-    if (waits && draft.date != planned.date) checkFree(planned, draft.date)
+    if (waits && draft.date != planned.date) checkFree(planned.rule.id, draft.date)
     val goal = if (waits) null else newGoal(args, draft)
     val refsPlan = planRefs(args, draft.kind, CurrentRefs(current.details.payeeId(), emptySet()), withTags = !waits)
     if (waits && draft.inputWith(refsPlan) == current.input()) return unchangedResponse(planned, was)
@@ -376,9 +376,9 @@ private suspend fun WriteContext.editPlanned(args: Args, planned: Stored.Planned
 }
 
 /** На уже обработанной дате правило сразу перестало бы ждать: запланированная операция молча пропала бы. */
-private suspend fun ToolContext.checkFree(planned: Stored.Planned, date: LocalDate) {
-    if (OccurrenceKey(planned.rule.id, date) !in recurring.observeHandled().first()) return
-    val posted = postedOccurrences(planned.rule.id).firstOrNull { it.date == date }
+internal suspend fun ToolContext.checkFree(ruleId: RecurringOperationId, date: LocalDate) {
+    if (OccurrenceKey(ruleId, date) !in recurring.observeHandled().first()) return
+    val posted = postedOccurrences(ruleId).firstOrNull { it.date == date }
     throw ToolError(
         if (posted != null) {
             "На $date этот платёж уже проведён операцией ${posted.operationId.value}: выбери другую дату или поправь ту операцию"
