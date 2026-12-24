@@ -51,6 +51,8 @@ private fun connected(role: Role?, deviceId: String = "d1", problem: SyncProblem
         rejected = rejected,
     )
 
+private val claudeOfComputer = DeviceDto("a1", "m1", "Claude", createdAt = 30, kind = DeviceKinds.AI, approvedBy = "d1")
+
 private val familyWithWebTab = family.copy(
     devices = family.devices + listOf(
         DeviceDto("d4", "m2", "Chrome · macOS", createdAt = 22, kind = DeviceKinds.WEB),
@@ -102,6 +104,201 @@ class SyncUiMappingTest {
 
         // Check
         val expected = "веб-версия · ещё не подключалось"
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a Claude connection is revoked EXPECT it is hidden and the active one is marked`() {
+        // Prepare
+        val status = connected(Role.OWNER)
+        val devices = family.devices + listOf(
+            DeviceDto("d7", "m1", "Claude", createdAt = 25, kind = DeviceKinds.AI),
+            DeviceDto("d8", "m1", "Claude", createdAt = 26, revokedAt = 50, kind = DeviceKinds.AI),
+        )
+
+        // Do
+        val screen = screenState(status, family.copy(devices = devices)) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.first { it.name == "Никита" }.devices.map { it.id to it.isAi }
+        val expected = listOf("d1" to false, "d7" to true, "d3" to false)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a device has an unknown kind EXPECT it is shown as an ordinary one among the others`() {
+        // Prepare
+        val status = connected(Role.OWNER)
+        val unknown = DeviceDto("d9", "m2", "Часы", createdAt = 27, kind = "watch")
+        val expected = DeviceUi("d9", "Часы", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true)
+
+        // Do
+        val screen = screenState(status, family.copy(devices = family.devices + unknown)) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.first { it.name == "Аня" }.devices.last()
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a Claude connection is shown EXPECT the subtitle says it is an assistant`() {
+        // Prepare
+        val device = DeviceUi("d7", "Claude", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, isAi = true)
+
+        // Do
+        val actual = deviceSubtitle(device, now, zone)
+
+        // Check
+        val expected = "ассистент · ещё не подключалось"
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a Claude connection is revoked by hand EXPECT the warning about losing access`() {
+        // Prepare
+        val device = DeviceUi("d7", "Claude", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, isAi = true)
+
+        // Do
+        val actual = revokeText(device)
+
+        // Check
+        val expected = "Claude сразу потеряет доступ к данным семьи. Чтобы вернуть его, подключите заново."
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a device approved one Claude connection EXPECT it is counted`() {
+        // Prepare
+        val devices = family.devices + claudeOfComputer
+
+        // Do
+        val screen = screenState(connected(Role.OWNER), family.copy(devices = devices)) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.claudeConnections
+        assertEquals(1, actual)
+    }
+
+    @Test
+    fun `WHEN a device approved two Claude connections EXPECT both counted`() {
+        // Prepare
+        val devices = family.devices + claudeOfComputer + claudeOfComputer.copy(id = "a2")
+
+        // Do
+        val screen = screenState(connected(Role.OWNER), family.copy(devices = devices)) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.claudeConnections
+        assertEquals(2, actual)
+    }
+
+    @Test
+    fun `WHEN the Claude connection is revoked EXPECT it is not counted`() {
+        // Prepare
+        val devices = family.devices + claudeOfComputer.copy(revokedAt = 50)
+
+        // Do
+        val screen = screenState(connected(Role.OWNER), family.copy(devices = devices)) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.claudeConnections
+        assertEquals(0, actual)
+    }
+
+    @Test
+    fun `WHEN the Claude connection was approved on another phone EXPECT it is not counted`() {
+        // Prepare
+        val devices = family.devices + claudeOfComputer.copy(approvedBy = "d2")
+
+        // Do
+        val screen = screenState(connected(Role.OWNER), family.copy(devices = devices)) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.claudeConnections
+        assertEquals(0, actual)
+    }
+
+    @Test
+    fun `WHEN a web tab was approved by the device EXPECT it is not counted`() {
+        // Prepare
+        val devices = family.devices + claudeOfComputer.copy(kind = DeviceKinds.WEB)
+
+        // Do
+        val screen = screenState(connected(Role.OWNER), family.copy(devices = devices)) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.claudeConnections
+        assertEquals(0, actual)
+    }
+
+    @Test
+    fun `WHEN a phone without Claude is revoked EXPECT the usual warning`() {
+        // Prepare
+        val device = DeviceUi("d1", "Pixel", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, claudeConnections = 0)
+
+        // Do
+        val actual = revokeText(device)
+
+        // Check
+        val expected = "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся."
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a phone with a Claude connection is revoked EXPECT Claude is mentioned`() {
+        // Prepare
+        val device = DeviceUi("d1", "Pixel", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, claudeConnections = 1)
+
+        // Do
+        val actual = revokeText(device)
+
+        // Check
+        val expected = "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся. " +
+            "Вместе с ним отключится Claude, который подключили с этого устройства."
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a phone with several Claude connections is revoked EXPECT their number`() {
+        // Prepare
+        val device = DeviceUi("d1", "Pixel", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, claudeConnections = 3)
+
+        // Do
+        val actual = revokeText(device)
+
+        // Check
+        val expected = "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся. " +
+            "Вместе с ним отключатся подключения Claude с этого устройства: 3."
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN leaving with a Claude connection EXPECT Claude is mentioned`() {
+        // Prepare
+        val connections = 1
+
+        // Do
+        val actual = leaveDialogTexts(tab = false, pending = 0, claudeConnections = connections).text
+
+        // Check
+        val expected = "Синхронизация остановится. Данные останутся на этом устройстве, но изменения больше не будут " +
+            "отправляться. Вернуться можно только по новому коду — с заменой данных. " +
+            "Claude, который подключили с этого устройства, тоже отключится."
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN leaving with several Claude connections EXPECT their number`() {
+        // Prepare
+        val connections = 2
+
+        // Do
+        val actual = leaveDialogTexts(tab = false, pending = 0, claudeConnections = connections).text
+
+        // Check
+        val expected = "Синхронизация остановится. Данные останутся на этом устройстве, но изменения больше не будут " +
+            "отправляться. Вернуться можно только по новому коду — с заменой данных. " +
+            "Подключения Claude с этого устройства тоже отключатся: 2."
         assertEquals(expected, actual)
     }
 

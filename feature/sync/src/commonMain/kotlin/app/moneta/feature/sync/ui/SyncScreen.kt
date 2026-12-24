@@ -57,6 +57,7 @@ import app.moneta.feature.sync.SyncViewModel
 import app.moneta.feature.sync.deviceSubtitle
 import app.moneta.feature.sync.isWebTab
 import app.moneta.feature.sync.leaveDialogTexts
+import app.moneta.feature.sync.revokeText
 import app.moneta.feature.sync.statusLine
 import kotlinx.coroutines.delay
 import kotlinx.datetime.TimeZone
@@ -196,11 +197,7 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
     revokeTarget?.let { device ->
         ConfirmDialog(
             title = "Отозвать «${device.name}»?",
-            text = if (device.isWeb) {
-                "Вкладка выйдет из семьи: чтобы вернуться, в браузере придётся снова войти по коду с телефона."
-            } else {
-                "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся."
-            },
+            text = revokeText(device),
             confirm = "Отозвать",
             onConfirm = {
                 revokeTarget = null
@@ -210,7 +207,12 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
         )
     }
     if (confirmLeave) {
-        val texts = leaveDialogTexts(tab = isWebTab, pending = connected?.pending ?: 0)
+        val own = connected?.members?.flatMap { it.devices }?.firstOrNull { it.isCurrent }
+        val texts = leaveDialogTexts(
+            tab = isWebTab,
+            pending = connected?.pending ?: 0,
+            claudeConnections = own?.claudeConnections ?: 0,
+        )
         ConfirmDialog(
             title = texts.title,
             text = texts.text,
@@ -405,7 +407,12 @@ private fun DeviceRow(device: DeviceUi, now: Instant, timeZone: TimeZone, onRevo
         horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MtIcon(if (device.isWeb) "computer" else "devices", size = 20.dp, tint = colors.onSurfaceVariant)
+        val icon = when {
+            device.isWeb -> "computer"
+            device.isAi -> "smart_toy"
+            else -> "devices"
+        }
+        MtIcon(icon, size = 20.dp, tint = colors.onSurfaceVariant)
         Column(Modifier.weight(1f).padding(vertical = Spacing.space1)) {
             Text(device.name, style = MonetaTheme.typography.bodyMedium, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(

@@ -83,6 +83,7 @@ internal fun SettingsScreen(navigator: Navigator) {
     val reportBusy by settingsViewModel.reportBusy.collectAsState()
     val signInIdentity by settingsViewModel.signInIdentity.collectAsState()
     val webSignInMember by settingsViewModel.webSignInMember.collectAsState()
+    val connectorSignInMember by settingsViewModel.connectorSignInMember.collectAsState()
     val recurringLine by settingsViewModel.recurringLine.collectAsState()
     val payeesLine by settingsViewModel.payeesLine.collectAsState()
     val lastExport by settingsViewModel.lastExport.collectAsState()
@@ -114,6 +115,16 @@ internal fun SettingsScreen(navigator: Navigator) {
             inspect = settingsViewModel::inspectWebSignIn,
             approve = settingsViewModel::approveWebSignIn,
             onDismiss = { webSignInVisible = false },
+        )
+    }
+    var connectorSignInVisible by rememberSaveable { mutableStateOf(false) }
+    val connectorMember = connectorSignInMember
+    if (connectorSignInVisible && connectorMember != null) {
+        ConnectorSignInDialog(
+            member = connectorMember,
+            inspect = settingsViewModel::inspectConnectorSignIn,
+            approve = settingsViewModel::approveConnectorSignIn,
+            onDismiss = { connectorSignInVisible = false },
         )
     }
     val timeZone = remember { TimeZone.currentSystemDefault() }
@@ -149,6 +160,7 @@ internal fun SettingsScreen(navigator: Navigator) {
         reminderEnabled = reminderEnabled,
         onReminderChange = settingsViewModel::setReminderEnabled,
         onSignInToWeb = if (signInApprovalOnPlatform && webSignInMember != null) ({ webSignInVisible = true }) else null,
+        onConnectClaude = if (signInApprovalOnPlatform && connectorSignInMember != null) ({ connectorSignInVisible = true }) else null,
     )
 }
 
@@ -181,6 +193,7 @@ internal fun SettingsContent(
     reminderEnabled: Boolean? = null,
     onReminderChange: (Boolean) -> Unit = {},
     onSignInToWeb: (() -> Unit)? = null,
+    onConnectClaude: (() -> Unit)? = null,
 ) {
     val colors = MonetaTheme.colors
     val loaded = settings as? SettingsUiState.Loaded
@@ -257,6 +270,14 @@ internal fun SettingsContent(
                     title = "Войти в веб-версию",
                     subtitle = "moneta на компьютере — по коду из браузера",
                     onClick = onSignInToWeb,
+                )
+            }
+            if (onConnectClaude != null) {
+                SettingsRow(
+                    icon = "smart_toy",
+                    title = "Подключить Claude",
+                    subtitle = "бюджет в чате — по коду со страницы",
+                    onClick = onConnectClaude,
                 )
             }
             if (reminderEnabled != null) {
