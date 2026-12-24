@@ -1,8 +1,10 @@
 package app.moneta.server
 
+import app.moneta.connector.connector
 import app.moneta.server.auth.AUTH_RATE_LIMIT
 import app.moneta.server.auth.CodeLogins
 import app.moneta.server.auth.DeviceAuth
+import app.moneta.server.connector.ServerConnectorBackend
 import app.moneta.server.auth.authRoutes
 import app.moneta.server.rates.RatesJob
 import app.moneta.server.rates.RatesRepository
@@ -161,19 +163,24 @@ fun Application.module(deps: ServerDeps) {
     val auth = DeviceAuth(deps.db, deps.clock)
     val reportVideos = ReportVideos(Path.of(deps.config.reportFilesDir), deps.config.reportVideoMaxBytes)
     val ratesRepository = RatesRepository(deps.db)
+    val syncService = SyncService(deps.db, deps.clock)
     routing {
         get(SyncPaths.HEALTH) { call.respondText("""{"status":"ok"}""", ContentType.Application.Json) }
         authRoutes(deps, auth)
-        syncRoutes(auth, SyncService(deps.db, deps.clock))
+        syncRoutes(auth, syncService)
         ratesRoutes(auth, ratesRepository)
         reportRoutes(deps, auth, reportAccess, reportVideos)
         webLoginRoutes(deps, auth, CodeLogins(deps.clock))
         if (deps.config.connectorEnabled) {
             val addresses = OAuthAddresses(deps.config.connectorUrl)
-            // Маршрут `/mcp` берёт проверку токенов отсюда.
             this@module.attributes.put(ConnectorTokenVerifierKey, OAuthTokenVerifier(deps.db, deps.clock, addresses))
             oauthRoutes(auth, addresses, OAuthStore(deps.db, deps.clock, deps.tokens, addresses), CodeLogins(deps.clock))
         }
+    }
+
+    if (deps.config.connectorEnabled) {
+        val verifier = deps.connectorVerifier ?: attributes[ConnectorTokenVerifierKey]
+        connector(deps.config.connectorUrl, verifier, ServerConnectorBackend(deps.db, syncService, ratesRepository), deps.clock)
     }
 
     val sources = deps.rates

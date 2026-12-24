@@ -4,6 +4,9 @@
             <pattern>%d{HH:mm:ss.SSS} %-5level %logger{20} - %msg%n</pattern>
         </encoder>
     </appender>
+    <!-- MCP SDK пишет аргументы вызовов и тексты исключений на TRACE/ERROR и около 15 строк на запрос на INFO. -->
+    <logger name="io.modelcontextprotocol" level="WARN"/>
+    <logger name="FeatureRegistry[Tool]" level="WARN"/>
     <root level="INFO">
         <appender-ref ref="STDOUT"/>
     </root>

@@ -37,7 +37,10 @@ import org.koin.dsl.onClose
 private val ratesHttpClient = named("ratesHttpClient")
 
 /** Needs `databaseModule` (repositories and `Clock`). */
-val ratesModule: Module = module {
+val ratesModule: Module = newRatesModule()
+
+/** A new [Module] on each call: Koin keeps a singleton inside its module, so graphs living side by side need their own. */
+fun newRatesModule(): Module = module {
     single(ratesHttpClient) {
         HttpClient {
             install(HttpTimeout) {

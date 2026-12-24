@@ -47,6 +47,10 @@ dependencies {
     implementation(libs.logback.classic)
 
     testImplementation(libs.kotlin.test.junit5)
+    testImplementation(projects.sync.client)
+    testImplementation(projects.core.database)
+    testImplementation(libs.mcp.kotlin.client)
+    testImplementation(libs.sqldelight.sqlite.driver)
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.content.negotiation)
     testImplementation(libs.ktor.client.cio)
@@ -61,6 +65,23 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     exclude("**/SmokeTest*")
+    exclude("**/ReplicaBenchmark*")
+}
+
+// Замер реплики коннектора: холодный старт и память под ограничениями малого VPS; не входит в check.
+// ./gradlew :server:connectorBenchmark
+tasks.register<Test>("connectorBenchmark") {
+    description = "Measures the cold start and memory of a connector replica."
+    group = "verification"
+    val testSourceSet = sourceSets.test.get()
+    testClassesDirs = testSourceSet.output.classesDirs
+    classpath = testSourceSet.runtimeClasspath
+    useJUnitPlatform()
+    include("**/ReplicaBenchmark*")
+    outputs.upToDateWhen { false }
+    jvmArgs("-XX:ActiveProcessorCount=1", "-XX:+UseSerialGC")
+    maxHeapSize = "512m"
+    testLogging { showStandardStreams = true }
 }
 
 // Сценарий двух устройств против живого сервера (docker compose); не входит в check.

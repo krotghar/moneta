@@ -16,7 +16,7 @@ import kotlinx.datetime.LocalDate
 import kotlin.time.Instant
 
 /** S7: `/v1/rates` into the local rate tables; rows of banks or types this app version does not know are skipped. */
-internal class ServerRatesAdapter(private val engine: SyncEngine, private val writer: ServerRatesWriter) : ServerRates {
+class ServerRatesAdapter(private val engine: SyncEngine, private val writer: ServerRatesWriter) : ServerRates {
 
     override suspend fun pull(): Boolean = engine.syncRates(
         ServerRatesSink { response -> write(response) },
