@@ -13,9 +13,13 @@ import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.protocol.api.Role
 import app.moneta.sync.protocol.api.SessionResponse
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.Koin
 import kotlin.time.Clock
+import kotlin.time.Duration
 
 private const val IN_PROCESS = "in-process"
 
@@ -42,6 +46,9 @@ internal class Replica(
     private val principal: ConnectorPrincipal,
     backend: ConnectorBackend,
     private val clock: Clock,
+    /** Очередь первых загрузок, общая для всех реплик. */
+    private val loading: Semaphore,
+    private val loadTimeout: Duration,
 ) {
     private val platform = InMemoryDatabasePlatform()
     val ids = RequestIdGenerator()
@@ -78,19 +85,23 @@ internal class Replica(
 
     suspend fun refresh() {
         if (!ready) {
-            val session = SessionResponse(
-                principal.familyId.toString(), principal.memberId.toString(), principal.deviceId.toString(),
-                Role.MEMBER, IN_PROCESS, clock.now().toEpochMilliseconds(),
-            )
-            requireSynced(engine.signIn(IN_PROCESS, session).ok)
-            pullRates()
-            // Запись курсов попадает в журнал изменений: разобрать его сейчас, чтобы реплика осталась чистой.
-            engine.capture()
-            ready = true
+            loading.withPermit { withTimeoutOrNull(loadTimeout) { load() } ?: throw RefreshFailedException() }
         } else {
             pullRates()
             requireSynced(engine.syncOnce().ok)
         }
+    }
+
+    private suspend fun load() {
+        val session = SessionResponse(
+            principal.familyId.toString(), principal.memberId.toString(), principal.deviceId.toString(),
+            Role.MEMBER, IN_PROCESS, clock.now().toEpochMilliseconds(),
+        )
+        requireSynced(engine.signIn(IN_PROCESS, session).ok)
+        pullRates()
+        // Запись курсов попадает в журнал изменений: разобрать его сейчас, чтобы реплика осталась чистой.
+        engine.capture()
+        ready = true
     }
 
     /** Перед обработчиком записи; снимают успешный [send] и [abandonWrite]. */
