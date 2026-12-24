@@ -133,5 +133,19 @@ internal suspend fun HttpClient.connectClaude(approverToken: String): Connection
     return Connection(clientId, code, exchange(clientId, code).tokens())
 }
 
+/** Access-токен Gemini, подключённого телефоном [approverToken]; [redirectUri] — приложения или CLI. */
+internal suspend fun HttpClient.connectGemini(approverToken: String, redirectUri: String): String {
+    val registered = registerRaw("""{"redirect_uris":["$redirectUri"],"token_endpoint_auth_method":"client_secret_post"}""").json()
+    val clientId = registered.text("client_id")!!
+    val page = authorize(clientId, "redirect_uri" to redirectUri).loginPage()
+    post(SyncPaths.CONNECTOR_LOGIN_APPROVE) {
+        bearer(approverToken)
+        contentType(ContentType.Application.Json)
+        setBody(ConnectorLoginCodeRequest(page.code, namesAssistant = true))
+    }
+    val code = Url(loginStatus(page.id).json().text("redirect")!!).parameters["code"]!!
+    return exchange(clientId, code, "redirect_uri" to redirectUri, "client_secret" to registered.text("client_secret")).tokens().access
+}
+
 internal const val AFTER_CODE_TTL = OAuthStore.CODE_TTL_MILLIS
 internal val LOCATION = HttpHeaders.Location

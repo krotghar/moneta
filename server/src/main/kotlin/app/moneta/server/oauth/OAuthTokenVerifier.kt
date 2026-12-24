@@ -26,8 +26,8 @@ internal class OAuthTokenVerifier(
     override suspend fun verify(accessToken: String): ConnectorPrincipal? = db.inTx { c ->
         val now = clock.millis()
         val row = c.query(
-            """select d.family_id, d.member_id, d.id, d.last_seen_at, d.created_at
-               from oauth_token t join device d on d.id = t.device_id
+            """select d.family_id, d.member_id, d.id, d.last_seen_at, d.created_at, o.redirect_uris[1]
+               from oauth_token t join device d on d.id = t.device_id join oauth_client o on o.id = t.client_id
                where t.token_hash = ? and t.kind = 'access' and t.expires_at > ? and t.resource = ?
                and d.kind = 'ai' and d.revoked_at is null""",
             TokenHasher.hash(accessToken), ts(now), addresses.resource,
@@ -37,6 +37,8 @@ internal class OAuthTokenVerifier(
                     rs.getObject(1, UUID::class.java),
                     rs.getObject(2, UUID::class.java),
                     rs.getObject(3, UUID::class.java),
+                    // Все адреса регистрации — одного помощника.
+                    confirmWrites = RedirectUri.parse(rs.getString(6))?.assistant?.confirmWrites ?: true,
                 ),
                 rs.getTimestamp(4)?.time,
                 rs.getTimestamp(5).time,

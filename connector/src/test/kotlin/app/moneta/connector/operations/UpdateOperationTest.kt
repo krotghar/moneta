@@ -355,7 +355,7 @@ class UpdateOperationTest {
         // Prepare
         family.expense()
         val id = human()
-        val expected = "Метку «ai» ставит только создание операции через Claude"
+        val expected = "Метку «ai» ставит только создание операции через помощника"
 
         // Do
         val actual = family.update(id, "tags" to listOf("ai", "поездка")).text
