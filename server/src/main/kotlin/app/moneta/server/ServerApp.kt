@@ -6,6 +6,7 @@ import app.moneta.server.auth.CodeLogins
 import app.moneta.server.auth.DeviceAuth
 import app.moneta.server.connector.ServerConnectorBackend
 import app.moneta.server.auth.authRoutes
+import app.moneta.server.db.isDbUnavailable
 import app.moneta.server.rates.RatesJob
 import app.moneta.server.rates.RatesRepository
 import app.moneta.server.rates.ratesRoutes
@@ -157,6 +158,10 @@ fun Application.module(deps: ServerDeps, historyPause: Duration = 5.seconds) {
         }
         exception<Throwable> { call, e ->
             if (e is CancellationException) throw e
+            if (e.isDbUnavailable()) {
+                log.warn("Database unavailable: {} {}", e.javaClass.simpleName, e.message)
+                return@exception call.respond(HttpStatusCode.ServiceUnavailable, ApiError(ApiErrors.INTERNAL))
+            }
             log.error("Unhandled error", e)
             call.respond(HttpStatusCode.InternalServerError, ApiError(ApiErrors.INTERNAL))
         }

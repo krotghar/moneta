@@ -19,7 +19,7 @@ class ReportLinks(
     private val maxPerDevice: Int = MAX_PER_DEVICE,
     private val maxTotal: Int = MAX_TOTAL,
 ) {
-    private class Grant(val reporter: String, val deviceId: UUID, val issuedAt: Long, val expiresAt: Long)
+    class Grant internal constructor(val reporter: String, val deviceId: UUID, val issuedAt: Long, val expiresAt: Long)
 
     private val grants = ConcurrentHashMap<String, Grant>()
 
@@ -46,10 +46,12 @@ class ReportLinks(
         return grant.reporter.takeIf { grant.expiresAt > clock.millis() }
     }
 
-    /** Гасит ссылку и возвращает отправителя; из одновременных запросов с одной ссылкой успешен только один. */
-    fun take(token: String): String? {
-        val grant = grants.remove(key(token)) ?: return null
-        return grant.reporter.takeIf { grant.expiresAt > clock.millis() }
+    /** Гасит ссылку; из одновременных запросов с одной ссылкой успешен только один. */
+    fun take(token: String): Grant? = grants.remove(key(token))?.takeIf { it.expiresAt > clock.millis() }
+
+    /** Возвращает взятую [take] ссылку, когда отчёт не записался: повтор с ней должен пройти. */
+    fun giveBack(token: String, grant: Grant) {
+        grants[key(token)] = grant
     }
 
     private fun key(token: String): String = TokenHasher.hash(token).joinToString("") { "%02x".format(it) }

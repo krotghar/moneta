@@ -9,6 +9,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
+import java.sql.SQLException
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -46,6 +47,24 @@ class ToolLogTest {
         )
 
         // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the database fails under a call EXPECT its state in the log without the text`() = runBlocking {
+        // Prepare
+        harness.seedAccount(alice)
+        harness.backend.pullError = IllegalStateException(SQLException("secret-content", "57014"))
+        appender.start()
+        logger.addAppender(appender)
+
+        // Do
+        harness.listAccounts(alice)
+        val lines = appender.list.map { it.formattedMessage + it.throwableProxy?.message.orEmpty() }
+        val actual = lines.any { "Backend call failed" in it && "57014" in it } to lines.filter { "secret-content" in it }
+
+        // Check
+        val expected = true to emptyList<String>()
         assertEquals(expected, actual)
     }
 }

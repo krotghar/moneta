@@ -90,15 +90,15 @@ private suspend fun HttpClient.signIn(deviceToken: String): String {
     return get("/v1/reports/login/${start.id}").body<LoginStatusResponse>().session.orEmpty()
 }
 
-private suspend fun HttpClient.listReports(secret: String, since: Long? = null): HttpResponse =
+internal suspend fun HttpClient.listReports(secret: String, since: Long? = null): HttpResponse =
     get(ReportPaths.REPORTS + (since?.let { "?since=$it" } ?: "")) { header(SyncHeaders.BOOTSTRAP_SECRET, secret) }
 
 private val mp4Head = byteArrayOf(0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6F, 0x6D, 0, 0, 2, 0)
-private fun mp4(size: Int): ByteArray = mp4Head.copyOf(size)
+internal fun mp4(size: Int): ByteArray = mp4Head.copyOf(size)
 
 private const val multipartBoundary = "test-boundary"
 
-private class Clip(val type: String, val bytes: ByteArray)
+internal class Clip(val type: String, val bytes: ByteArray)
 
 private fun multipartBody(reportJson: String?, clips: List<Clip>, reportAsFile: Boolean = true): ByteArray {
     val out = java.io.ByteArrayOutputStream()
@@ -117,7 +117,7 @@ private fun multipartBody(reportJson: String?, clips: List<Clip>, reportAsFile: 
 }
 
 /** Multipart-отчёт; [chunked] — без Content-Length, как стрим неизвестной длины. */
-private suspend fun HttpClient.postMultipart(
+internal suspend fun HttpClient.postMultipart(
     header: String,
     value: String,
     reportJson: String?,
@@ -144,7 +144,7 @@ private suspend fun HttpClient.postMultipart(
 
 private fun java.nio.file.Path.fileNames(): List<String> = File(toString()).list().orEmpty().sorted()
 
-private suspend fun HttpClient.readVideo(secret: String, id: Long): HttpResponse =
+internal suspend fun HttpClient.readVideo(secret: String, id: Long): HttpResponse =
     get("/v1/reports/$id/videos/1") { header(SyncHeaders.BOOTSTRAP_SECRET, secret) }
 
 class ReportRoutesTest {

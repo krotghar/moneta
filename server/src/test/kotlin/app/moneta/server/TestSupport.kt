@@ -71,10 +71,10 @@ class ServerFixture(
     /** Пусто — коннектор выключен. */
     connectorUrl: String = "",
     ratesEnabled: Boolean = false,
+    val db: Db = Db(TestDatabase.create()),
 ) {
     val filesDir: java.nio.file.Path = TestFiles.newDir()
     val clock = TestClock()
-    val db = Db(TestDatabase.create())
     val config = ServerConfig(
         dbUrl = "unused",
         dbUser = "unused",
