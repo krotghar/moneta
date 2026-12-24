@@ -54,13 +54,15 @@ import kotlinx.coroutines.launch
 import java.nio.file.Path
 import org.slf4j.LoggerFactory
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /** Лимит действует и на сжатое тело, и на распакованное. */
 internal const val BODY_LIMIT_BYTES = 8L * 1024 * 1024
 
-fun Application.module(deps: ServerDeps) {
+fun Application.module(deps: ServerDeps, historyPause: Duration = 5.seconds) {
     val log = LoggerFactory.getLogger("app.moneta.server")
     install(ContentNegotiation) { json(SyncJson) }
     install(XForwardedHeaders) { useLastProxy() }
@@ -135,17 +137,12 @@ fun Application.module(deps: ServerDeps) {
 
     val sources = deps.rates
     if (deps.config.ratesEnabled && sources != null) {
-        val job = RatesJob(sources, ratesRepository, deps.db, deps.clock)
+        val job = RatesJob(sources, ratesRepository, deps.db, deps.clock, historyPause)
         monitor.subscribe(ApplicationStarted) {
             launch {
                 while (true) {
-                    try {
-                        job.refresh()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        log.warn("Rates refresh failed: {}", e.message)
-                    }
+                    // История грузится в этой же корутине: при двух писателях клиент по курсору ревизий пропустил бы строки.
+                    job.cycle()
                     delay(REFRESH_PERIOD)
                 }
             }

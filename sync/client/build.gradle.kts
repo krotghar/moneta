@@ -27,6 +27,8 @@ kotlin {
         getByName("desktopTest").dependencies {
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.sqldelight.sqlite.driver)
+            implementation(projects.core.budget)
+            implementation(projects.core.analytics)
             implementation(projects.server)
             implementation(libs.ktor.server.core)
             implementation(libs.ktor.server.netty)
