@@ -8,6 +8,7 @@ import app.moneta.core.model.rate.ExchangeRateInput
 import app.moneta.core.model.rate.RateSource
 import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.rates.RatesCalendar.AMD
+import app.moneta.core.rates.ServerOfficialRate
 import app.moneta.core.rates.source.FetchedRate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -31,12 +32,25 @@ internal class RateStore(private val repository: ExchangeRateRepository) {
         }
     }
 
-    /** A rate published by the sync server, under the same merge rule as a download. */
-    suspend fun writeServer(date: LocalDate, currency: CurrencyCode, perUnit: FixedDecimal, source: RateSource): Unit = lock.withLock {
-        val existing = stored(currency, date, date).firstOrNull()
-        if (RateMergePolicy.shouldWrite(existing, perUnit, source)) {
-            repository.upsert(ExchangeRateInput(date, currency, AMD, perUnit, source))
+    /** Rates published by the sync server, under the same merge rule as a download; one transaction for all of them. */
+    suspend fun writeServer(rates: List<ServerOfficialRate>): Unit = lock.withLock {
+        val toWrite = mutableListOf<ExchangeRateInput>()
+        for ((currency, currencyRates) in rates.groupBy { it.currency }) {
+            val existing = stored(currency, currencyRates.minOf { it.date }, currencyRates.maxOf { it.date }).associateBy { it.date }
+            val accepted = mutableMapOf<LocalDate, ExchangeRateInput>()
+            for (rate in currencyRates) {
+                val source = if (rate.market) RateSource.MARKET else RateSource.CBA
+                val pending = accepted[rate.date]
+                val shouldWrite = if (pending != null) {
+                    RateMergePolicy.shouldWrite(pending, rate.perUnit, source)
+                } else {
+                    RateMergePolicy.shouldWrite(existing[rate.date], rate.perUnit, source)
+                }
+                if (shouldWrite) accepted[rate.date] = ExchangeRateInput(rate.date, currency, AMD, rate.perUnit, source)
+            }
+            toWrite += accepted.values
         }
+        repository.upsertAll(toWrite)
     }
 
     suspend fun writeManual(currency: CurrencyCode, date: LocalDate, perUnit: FixedDecimal): ExchangeRateId =

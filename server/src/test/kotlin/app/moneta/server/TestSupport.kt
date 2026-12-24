@@ -70,6 +70,7 @@ class ServerFixture(
     reportVideoMaxBytes: Long = 50L * 1024 * 1024,
     /** Пусто — коннектор выключен. */
     connectorUrl: String = "",
+    ratesEnabled: Boolean = false,
 ) {
     val filesDir: java.nio.file.Path = TestFiles.newDir()
     val clock = TestClock()
@@ -79,7 +80,7 @@ class ServerFixture(
         dbUser = "unused",
         dbPassword = "unused",
         bootstrapSecret = bootstrapSecret,
-        ratesEnabled = false,
+        ratesEnabled = ratesEnabled,
         authRateLimitPerMinute = rateLimitPerMinute,
         reportCodes = reportCode?.let { mapOf(reporterName to it) }.orEmpty(),
         reportFailedAttemptsPerHour = reportFailedAttemptsPerHour,

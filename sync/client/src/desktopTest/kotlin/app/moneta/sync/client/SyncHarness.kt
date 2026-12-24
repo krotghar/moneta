@@ -14,7 +14,11 @@ import app.moneta.server.ServerConfig
 import app.moneta.server.ServerDeps
 import app.moneta.server.auth.TokenGenerator
 import app.moneta.server.db.Db
+import app.moneta.server.db.query
 import app.moneta.server.module
+import app.moneta.server.rates.RatesJob
+import app.moneta.server.rates.RatesRepository
+import app.moneta.server.rates.RatesSources
 import app.moneta.sync.client.api.KtorSyncApi
 import app.moneta.sync.client.api.syncHttpClient
 import app.moneta.sync.client.api.SyncApi
@@ -33,6 +37,7 @@ import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Instant
 
 /** One embedded Postgres per JVM; every [TestServer] gets its own database and a real Netty port. */
@@ -58,6 +63,19 @@ class TestServer(connectorUrl: String = "") : AutoCloseable {
     )
     private val server: EmbeddedServer<*, *> = embeddedServer(Netty, port = 0, host = "127.0.0.1") { module(deps) }.start(wait = false)
     val url: String = "http://127.0.0.1:" + runBlocking { server.engine.resolvedConnectors().first().port }
+
+    /** One run of the server's own rates job, which the running server repeats every few hours. */
+    suspend fun refreshRates(sources: RatesSources) = ratesJob(sources).cycle()
+
+    /** The same run without the history load: the server as it was before it. */
+    suspend fun refreshDailyRates(sources: RatesSources) = ratesJob(sources).refresh()
+
+    fun recordCount(type: String): Long = deps.db.tx { c ->
+        c.query("select count(*) from sync_record where entity_type = ?", type) { it.getLong(1) }.single()
+    }
+
+    private fun ratesJob(sources: RatesSources) =
+        RatesJob(sources, RatesRepository(deps.db), deps.db, deps.clock, historyPause = Duration.ZERO)
 
     override fun close() = server.stop(100, 1_000)
 }
