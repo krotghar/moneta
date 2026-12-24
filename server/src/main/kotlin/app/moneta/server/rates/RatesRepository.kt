@@ -1,5 +1,6 @@
 package app.moneta.server.rates
 
+import app.moneta.core.rates.RatesCalendar
 import app.moneta.server.db.Db
 import app.moneta.server.db.query
 import app.moneta.server.db.update
@@ -8,9 +9,13 @@ import app.moneta.sync.protocol.api.BankRateDto
 import app.moneta.sync.protocol.api.OfficialRateDto
 import app.moneta.sync.protocol.api.OfficialRateSource
 import app.moneta.sync.protocol.api.RatesResponse
+import kotlinx.datetime.LocalDate
 import java.sql.Connection
 
 class BankRateRow(val type: String, val currency: String, val buy: Long?, val sell: Long?)
+
+/** Валюты, которым нужен курс, и самая ранняя дата среди всех семей. */
+class HistoryNeed(val currencies: Set<String>, val earliest: LocalDate)
 
 class RatesRepository(private val db: Db) {
 
@@ -29,9 +34,53 @@ class RatesRepository(private val db: Db) {
             date, currency, rate, source.name, ts(fetchedAt),
         ) > 0
 
-    /** Самая ранняя дата официального курса ЦБА (ISO) или `null`, если его ещё нет. */
-    fun earliestCbaDate(c: Connection): String? =
-        c.query("select min(date)::text from official_rate where source = 'CBA'") { it.getString(1) }.single()
+    fun earliestCbaDates(c: Connection): Map<String, LocalDate> =
+        c.query("select currency, min(date)::text from official_rate where source = 'CBA' group by currency") {
+            it.getString(1) to LocalDate.parse(it.getString(2))
+        }.toMap()
+
+    /**
+     * Где семьям нужен курс: операции и ненулевые стартовые остатки в валюте счёта и распределения бюджета не в
+     * основной валюте семьи. Учитываются только строки, где одна из двух валют есть в [quoted]; операции раньше начала
+     * архива ЦБ не учитываются. `null` — таких данных нет.
+     */
+    fun historyNeed(c: Connection, quoted: Set<String>): HistoryNeed? {
+        // not materialized и свёртка операций по счёту до соединения держат запрос в долях секунды.
+        val rows = c.query(
+            """with live as not materialized (
+                   select family_id, entity_type, record_id, fields from sync_record
+                   where entity_type in ('ACCOUNT', 'OPERATION', 'BUDGET_ALLOCATION', 'SETTING') and fields->'deletedAt'->>'v' is null
+               ), by_account as (
+                   select family_id, account_id, min(date) as date from (
+                       select family_id, fields->'outcomeAccountId'->>'v' as account_id, fields->'date'->>'v' as date
+                       from live where entity_type = 'OPERATION' and fields->'date'->>'v' >= ?
+                       union all
+                       select family_id, fields->'incomeAccountId'->>'v', fields->'date'->>'v' from live
+                       where entity_type = 'OPERATION' and fields->'date'->>'v' >= ?
+                       union all
+                       select family_id, record_id, fields->'startDate'->>'v' from live
+                       where entity_type = 'ACCOUNT' and fields->'startBalance'->>'v' <> '0'
+                   ) used where account_id is not null group by 1, 2
+               ), need as (
+                   select a.family_id, a.fields->'currency'->>'v' as currency, u.date
+                   from by_account u
+                   join live a on a.family_id = u.family_id and a.entity_type = 'ACCOUNT' and a.record_id = u.account_id
+                   union all
+                   select family_id, fields->'currency'->>'v', (fields->'month'->>'v') || '-01' from live
+                   where entity_type = 'BUDGET_ALLOCATION'
+               )
+               select n.currency, coalesce(m.fields->'value'->>'v', 'AMD') as main, min(n.date) as earliest
+               from need n
+               left join live m on m.family_id = n.family_id and m.entity_type = 'SETTING' and m.record_id = 'main_currency'
+               where n.currency <> coalesce(m.fields->'value'->>'v', 'AMD')
+               group by 1, 2""",
+            toIso(RatesCalendar.OFFICIAL_HISTORY_START), toIso(RatesCalendar.OFFICIAL_HISTORY_START),
+        ) { Triple(it.getString(1), it.getString(2), LocalDate.parse(it.getString(3))) }
+            .filter { (currency, main, _) -> currency in quoted || main in quoted }
+        if (rows.isEmpty()) return null
+        val currencies = rows.flatMap { listOf(it.first, it.second) }.toSet() - "AMD"
+        return HistoryNeed(currencies, rows.minOf { it.third })
+    }
 
     /** Заменяет снимок банка за день: изменённые строки получают новую ревизию, одинаковые остаются. */
     fun replaceBankSnapshot(c: Connection, date: String, bank: String, rows: List<BankRateRow>, fetchedAt: Long): Boolean {

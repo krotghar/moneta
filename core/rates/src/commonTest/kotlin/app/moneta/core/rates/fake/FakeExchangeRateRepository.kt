@@ -32,15 +32,21 @@ class FakeExchangeRateRepository(initial: List<ExchangeRate> = emptyList()) : Ex
     override fun observeRateOnOrBefore(base: CurrencyCode, quote: CurrencyCode, date: LocalDate): Flow<ExchangeRate?> =
         rates.map { list -> list.filter { it.base == base && it.quote == quote && it.date <= date }.maxByOrNull { it.date } }
 
-    override suspend fun upsert(input: ExchangeRateInput): ExchangeRateId {
-        val existing = rates.value.firstOrNull { it.date == input.date && it.base == input.base && it.quote == input.quote }
-        val id = existing?.id ?: ExchangeRateId(Uuid.fromLongs(0, (nextId++).toLong()))
-        val rate = ExchangeRate(id, input.date, input.base, input.quote, input.rate, input.source, FAKE_META)
-        rates.value = rates.value.filterNot { it.id == id } + rate
-        return id
-    }
+    override suspend fun upsert(input: ExchangeRateInput): ExchangeRateId = upsertAll(listOf(input)).single()
 
-    override suspend fun upsertAll(inputs: List<ExchangeRateInput>): List<ExchangeRateId> = inputs.map { upsert(it) }
+    /** Observers see the batch as one change, as after a database transaction. */
+    override suspend fun upsertAll(inputs: List<ExchangeRateInput>): List<ExchangeRateId> {
+        var updated = rates.value
+        val ids = inputs.map { input ->
+            val existing = updated.firstOrNull { it.date == input.date && it.base == input.base && it.quote == input.quote }
+            val id = existing?.id ?: ExchangeRateId(Uuid.fromLongs(0, (nextId++).toLong()))
+            val rate = ExchangeRate(id, input.date, input.base, input.quote, input.rate, input.source, FAKE_META)
+            updated = updated.filterNot { it.id == id } + rate
+            id
+        }
+        rates.value = updated
+        return ids
+    }
 
     override suspend fun delete(id: ExchangeRateId) {
         rates.value = rates.value.filterNot { it.id == id }
