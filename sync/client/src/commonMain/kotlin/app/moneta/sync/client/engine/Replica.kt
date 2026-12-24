@@ -44,6 +44,9 @@ internal class Replica(
      * known to have (shadow, overlaid with the outbox) get a stamp at the time of the change. Processed log rows are deleted.
      */
     fun capture() {
+        // Downloaded rates come by the thousand, and marking them one by one is quadratic in the log size. The check comes
+        // first because even an empty UPDATE notifies `change_log` listeners.
+        if (q.hasUnsyncedDownloadedRates().executeAsOne()) q.markDownloadedRatesSynced()
         val changes = q.selectUnsyncedChanges().executeAsList()
         for (change in changes) {
             val codec = Codecs.ofName(change.entity_type)
