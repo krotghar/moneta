@@ -1,6 +1,8 @@
 package app.moneta.sync.client.api
 
 import app.moneta.sync.protocol.api.ApiError
+import app.moneta.sync.protocol.api.ConnectorLoginCodeRequest
+import app.moneta.sync.protocol.api.ConnectorLoginInspectResponse
 import app.moneta.sync.protocol.api.CreateFamilyRequest
 import app.moneta.sync.protocol.api.CreateInviteResponse
 import app.moneta.sync.protocol.api.FamilyResponse
@@ -61,6 +63,8 @@ interface SyncApi {
     suspend fun approveReportLogin(server: String, token: String, request: ReportLoginApproveRequest)
     suspend fun inspectWebLogin(server: String, token: String, request: WebLoginCodeRequest): WebLoginInspectResponse
     suspend fun approveWebLogin(server: String, token: String, request: WebLoginCodeRequest)
+    suspend fun inspectConnectorLogin(server: String, token: String, request: ConnectorLoginCodeRequest): ConnectorLoginInspectResponse
+    suspend fun approveConnectorLogin(server: String, token: String, request: ConnectorLoginCodeRequest)
     suspend fun startWebLogin(server: String, request: WebLoginStartRequest): WebLoginStartResponse
     suspend fun webLoginStatus(server: String, id: String): WebLoginStatusResponse
 }
@@ -145,6 +149,23 @@ class KtorSyncApi(private val http: HttpClient) : SyncApi {
             http.post(server + SyncPaths.WEB_LOGIN_APPROVE) {
                 common(token)
                 json(SyncJson.encodeToString(WebLoginCodeRequest.serializer(), request))
+            }
+        }
+    }
+
+    override suspend fun inspectConnectorLogin(server: String, token: String, request: ConnectorLoginCodeRequest) =
+        call(ConnectorLoginInspectResponse.serializer()) {
+            http.post(server + SyncPaths.CONNECTOR_LOGIN_INSPECT) {
+                common(token)
+                json(SyncJson.encodeToString(ConnectorLoginCodeRequest.serializer(), request))
+            }
+        }
+
+    override suspend fun approveConnectorLogin(server: String, token: String, request: ConnectorLoginCodeRequest) {
+        call<Unit>(null) {
+            http.post(server + SyncPaths.CONNECTOR_LOGIN_APPROVE) {
+                common(token)
+                json(SyncJson.encodeToString(ConnectorLoginCodeRequest.serializer(), request))
             }
         }
     }

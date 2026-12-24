@@ -13,21 +13,26 @@ object TokenHasher {
 class TokenGenerator(private val random: Random = SecureRandom()) {
 
     /** `mt_` + base64url(32 случайных байта). */
-    fun deviceToken(): String {
-        val bytes = ByteArray(TOKEN_BYTES).also(random::nextBytes)
-        return "mt_" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-    }
+    fun deviceToken(): String = secret("mt_")
 
     /** `rl_` + base64url(32 случайных байта) — ссылка на форму баг-репорта. */
-    fun reportLinkToken(): String {
-        val bytes = ByteArray(TOKEN_BYTES).also(random::nextBytes)
-        return "rl_" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-    }
+    fun reportLinkToken(): String = secret("rl_")
+
+    /** Вход из Claude: токены доступа и обновления, код авторизации и идентификатор клиента (он не секрет). */
+    fun oauthAccessToken(): String = secret("mca_")
+    fun oauthRefreshToken(): String = secret("mcr_")
+    fun oauthCode(): String = secret("mcc_")
+    fun oauthClientId(): String = secret("mcid_")
 
     /** 8 символов Crockford base32 (без `I L O U`), показ `XXXX-XXXX`. */
     fun inviteCode(): String {
         val raw = CharArray(CODE_LENGTH) { ALPHABET[random.nextInt(ALPHABET.length)] }
         return String(raw, 0, 4) + "-" + String(raw, 4, 4)
+    }
+
+    private fun secret(prefix: String): String {
+        val bytes = ByteArray(TOKEN_BYTES).also(random::nextBytes)
+        return prefix + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 
     companion object {

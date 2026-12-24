@@ -8,6 +8,8 @@ import app.moneta.core.model.account.DefaultAccount
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.AppUpdateRow
 import app.moneta.core.model.common.AppUpdates
+import app.moneta.core.model.common.ConnectorSignIn
+import app.moneta.core.model.common.ConnectorSignInCheck
 import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.ReminderStore
@@ -69,6 +71,7 @@ class SettingsViewModel(
     payees: PayeeRepository? = null,
     private val backups: BackupOperations? = null,
     private val webSignIn: WebSignIn = WebSignIn.None,
+    private val connectorSignIn: ConnectorSignIn = ConnectorSignIn.None,
 ) : ViewModel() {
 
     private val lastExportState = MutableStateFlow<LastExport>(LastExport.Loading)
@@ -203,6 +206,14 @@ class SettingsViewModel(
     suspend fun inspectWebSignIn(code: String): WebSignInCheck = webSignIn.inspect(code)
 
     suspend fun approveWebSignIn(code: String): SignInResult = webSignIn.approve(code)
+
+    /** The member whose data Claude gets by «Подключить Claude»; `null` — the row is hidden (not in a family). */
+    val connectorSignInMember: StateFlow<String?> =
+        flow { emit(connectorSignIn.memberName()) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    suspend fun inspectConnectorSignIn(code: String): ConnectorSignInCheck = connectorSignIn.inspect(code)
+
+    suspend fun approveConnectorSignIn(code: String): SignInResult = connectorSignIn.approve(code)
 
     /** Saves the main currency; ignored once it is set. */
     fun setMainCurrency(currency: CurrencyCode) {

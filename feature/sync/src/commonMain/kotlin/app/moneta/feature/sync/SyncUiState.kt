@@ -8,6 +8,8 @@ import app.moneta.sync.protocol.api.Role
 
 internal enum class SyncForm { Create, Join }
 
+private val TEMPORARY_KINDS = setOf(DeviceKinds.WEB, DeviceKinds.AI)
+
 internal data class SyncUiState(
     val screen: SyncScreenState = SyncScreenState.NotConnected,
     val savedServerUrl: String? = null,
@@ -46,6 +48,9 @@ internal data class DeviceUi(
     val lastSeenAt: Long?,
     val canRevoke: Boolean,
     val isWeb: Boolean = false,
+    val isAi: Boolean = false,
+    /** Live Claude connections approved on this device: revoking it cuts them off too. */
+    val claudeConnections: Int = 0,
 )
 
 internal data class InviteUi(val code: String, val expiresAt: Long, val link: String)
@@ -77,8 +82,8 @@ internal fun screenState(status: SyncStatus, family: FamilyResponse?, tab: Boole
 }
 
 /**
- * Owners first, then by joining time; inside a member — active devices before the revoked ones. Revoked web tabs are
- * hidden: every new tab is a new device, so they would pile up. The owner revokes any other device, a member — other
+ * Owners first, then by joining time; inside a member — active devices before the revoked ones. Revoked web tabs and
+ * Claude connections are hidden: every new one is a new device, so they would pile up. The owner revokes any other device, a member — other
  * devices of its own member (its web tabs). A web [tab] revokes nothing: it may only leave.
  */
 internal fun members(
@@ -96,7 +101,7 @@ internal fun members(
                 name = member.name,
                 isOwner = member.role == Role.OWNER,
                 devices = family.devices
-                    .filter { it.memberId == member.id && (it.kind != DeviceKinds.WEB || it.revokedAt == null) }
+                    .filter { it.memberId == member.id && (it.kind !in TEMPORARY_KINDS || it.revokedAt == null) }
                     .sortedWith(compareBy({ it.revokedAt != null }, { it.createdAt }))
                     .map { device ->
                         val isCurrent = device.id == currentDeviceId
@@ -109,6 +114,10 @@ internal fun members(
                             lastSeenAt = device.lastSeenAt,
                             canRevoke = !tab && (viewerIsOwner || device.memberId == viewerMemberId) && !isCurrent && !revoked,
                             isWeb = device.kind == DeviceKinds.WEB,
+                            isAi = device.kind == DeviceKinds.AI,
+                            claudeConnections = family.devices.count {
+                                it.kind == DeviceKinds.AI && it.revokedAt == null && it.approvedBy == device.id
+                            },
                         )
                     },
             )

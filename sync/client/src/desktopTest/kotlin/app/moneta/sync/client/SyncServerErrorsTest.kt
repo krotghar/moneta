@@ -12,6 +12,7 @@ import app.moneta.sync.client.api.SyncApiException
 import app.moneta.sync.client.engine.SyncProblem
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.protocol.api.ApiErrors
+import app.moneta.sync.protocol.api.ConnectorLoginCodeRequest
 import app.moneta.sync.protocol.api.CreateFamilyRequest
 import app.moneta.sync.protocol.api.CreateInviteResponse
 import app.moneta.sync.protocol.api.JoinRequest
@@ -215,6 +216,10 @@ private class FaultySyncApi : SyncApi {
         delegate.inspectWebLogin(server, token, request)
     override suspend fun approveWebLogin(server: String, token: String, request: WebLoginCodeRequest) =
         delegate.approveWebLogin(server, token, request)
+    override suspend fun inspectConnectorLogin(server: String, token: String, request: ConnectorLoginCodeRequest) =
+        delegate.inspectConnectorLogin(server, token, request)
+    override suspend fun approveConnectorLogin(server: String, token: String, request: ConnectorLoginCodeRequest) =
+        delegate.approveConnectorLogin(server, token, request)
     override suspend fun startWebLogin(server: String, request: WebLoginStartRequest) = delegate.startWebLogin(server, request)
     override suspend fun webLoginStatus(server: String, id: String) = delegate.webLoginStatus(server, id)
 }

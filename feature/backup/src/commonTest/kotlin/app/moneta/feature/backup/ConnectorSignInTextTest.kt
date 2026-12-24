@@ -1,0 +1,48 @@
+package app.moneta.feature.backup
+
+import app.moneta.core.model.common.ConnectorSignInCheck
+import app.moneta.feature.backup.ui.SignInCheck
+import app.moneta.feature.backup.ui.connectorCheck
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class ConnectorSignInTextTest {
+
+    @Test
+    fun `WHEN Claude waits for the code EXPECT the warning about the page first`() {
+        // Prepare
+        val check = ConnectorSignInCheck.Found("Claude", "claude.ai")
+        val expected: SignInCheck = SignInCheck.Found(
+            confirmText = "Подключение назвалось Claude, проверить это moneta не может.\n\n" +
+                "Claude сможет читать и менять данные семьи — операции, счета, бюджет — от имени Мама. " +
+                "Всё, что он прочитает, уходит на серверы Anthropic.\n\n" +
+                "Разрешайте, только если сами начали подключение. Если код вам прислали или продиктовали — нажмите «Отмена».",
+            warning = "Доступ получит тот, у кого открыта страница с этим кодом. Убедитесь, что она открыта у вас.",
+        )
+
+        // Do
+        val actual = connectorCheck(check, "Мама")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Claude Code waits for the code EXPECT the warning about the page first`() {
+        // Prepare
+        val check = ConnectorSignInCheck.Found("Claude Code", "localhost")
+        val expected: SignInCheck = SignInCheck.Found(
+            confirmText = "Подключение назвалось Claude Code, проверить это moneta не может.\n\n" +
+                "Claude сможет читать и менять данные семьи — операции, счета, бюджет — от имени Мама. " +
+                "Всё, что он прочитает, уходит на серверы Anthropic.\n\n" +
+                "Разрешайте, только если сами начали подключение. Если код вам прислали или продиктовали — нажмите «Отмена».",
+            warning = "Доступ получит тот, у кого открыта страница с этим кодом. Убедитесь, что она открыта у вас.",
+        )
+
+        // Do
+        val actual = connectorCheck(check, "Мама")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

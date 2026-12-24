@@ -24,7 +24,7 @@ internal enum class SyncAction { Create, Join, Sync, Invite, Revoke, Leave, Refr
 
 internal data class LeaveDialogTexts(val title: String, val text: String, val confirm: String)
 
-internal fun leaveDialogTexts(tab: Boolean, pending: Long): LeaveDialogTexts = if (tab) {
+internal fun leaveDialogTexts(tab: Boolean, pending: Long, claudeConnections: Int = 0): LeaveDialogTexts = if (tab) {
     LeaveDialogTexts(
         title = "Выйти из веб-версии?",
         text = "Чтобы вернуться, понадобится новый код с телефона." +
@@ -35,7 +35,12 @@ internal fun leaveDialogTexts(tab: Boolean, pending: Long): LeaveDialogTexts = i
     LeaveDialogTexts(
         title = "Выйти из семьи?",
         text = "Синхронизация остановится. Данные останутся на этом устройстве, но изменения больше не будут " +
-            "отправляться. Вернуться можно только по новому коду — с заменой данных.",
+            "отправляться. Вернуться можно только по новому коду — с заменой данных." +
+            when (claudeConnections) {
+                0 -> ""
+                1 -> " Claude, который подключили с этого устройства, тоже отключится."
+                else -> " Подключения Claude с этого устройства тоже отключатся: $claudeConnections."
+            },
         confirm = "Выйти",
     )
 }
@@ -112,7 +117,23 @@ internal fun deviceSubtitle(device: DeviceUi, now: Instant, timeZone: TimeZone):
         device.lastSeenAt != null -> "был в сети ${momentText(device.lastSeenAt, now, timeZone)}"
         else -> "ещё не подключалось"
     }
-    return if (device.isWeb) "веб-версия · $state" else state
+    return when {
+        device.isWeb -> "веб-версия · $state"
+        device.isAi -> "ассистент · $state"
+        else -> state
+    }
+}
+
+internal fun revokeText(device: DeviceUi): String = deviceRevokeText(device) + when (device.claudeConnections) {
+    0 -> ""
+    1 -> " Вместе с ним отключится Claude, который подключили с этого устройства."
+    else -> " Вместе с ним отключатся подключения Claude с этого устройства: ${device.claudeConnections}."
+}
+
+private fun deviceRevokeText(device: DeviceUi): String = when {
+    device.isWeb -> "Вкладка выйдет из семьи: чтобы вернуться, в браузере придётся снова войти по коду с телефона."
+    device.isAi -> "Claude сразу потеряет доступ к данным семьи. Чтобы вернуть его, подключите заново."
+    else -> "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся."
 }
 
 /** «ABCD-EFGH» for an 8-character code; other lengths as they are. */

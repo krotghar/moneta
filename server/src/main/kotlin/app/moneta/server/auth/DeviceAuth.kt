@@ -20,7 +20,7 @@ data class DevicePrincipal(val deviceId: UUID, val memberId: UUID, val familyId:
 
 /**
  * Проверка `Authorization: Bearer <token>` по хешу токена. Веб-устройство, не делавшее запросов [webIdleMillis],
- * отзывается здесь же и в [revokeIdleWeb]: вкладки обычно закрывают без «Выйти», и их токен больше не приходит.
+ * отзывается здесь же и в [revokeIdle]: вкладки обычно закрывают без «Выйти», и их токен больше не приходит.
  */
 class DeviceAuth(
     private val db: Db,
@@ -72,13 +72,15 @@ class DeviceAuth(
         if (it.kind != DeviceKinds.APP) throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
     }
 
-    /** Отзывает простаивающие веб-устройства семьи [familyId], даже те, что больше не придут сами. */
-    fun revokeIdleWeb(c: Connection, familyId: UUID) {
+    /** Отзывает простаивающие вкладки и подключения Claude семьи [familyId], даже те, что больше не придут сами. */
+    fun revokeIdle(c: Connection, familyId: UUID) {
         val now = clock.millis()
         c.update(
-            """update device set revoked_at = ? where family_id = ? and kind = 'web' and revoked_at is null
-               and coalesce(last_seen_at, created_at) <= ?""",
-            ts(now), familyId, ts(now - webIdleMillis),
+            """update device set revoked_at = ? where revoked_at is null and id in (select id from device
+               where family_id = ? and revoked_at is null
+               and (kind = 'web' and coalesce(last_seen_at, created_at) <= ? or kind = 'ai' and coalesce(last_seen_at, created_at) <= ?)
+               order by id for update)""",
+            ts(now), familyId, ts(now - webIdleMillis), ts(now - AI_IDLE_MILLIS),
         )
     }
 
@@ -87,9 +89,12 @@ class DeviceAuth(
     }
 
     companion object {
-        private const val LAST_SEEN_STEP_MILLIS = 60_000L
+        internal const val LAST_SEEN_STEP_MILLIS = 60_000L
 
         /** Простой веб-устройства до отзыва (решение пользователя 16.12.2026). */
         const val WEB_IDLE_MILLIS = 30L * 24 * 3_600_000
+
+        /** Простой подключения Claude до отзыва. Его токены проверяет не этот класс, а `oauth`. */
+        const val AI_IDLE_MILLIS = 90L * 24 * 3_600_000
     }
 }

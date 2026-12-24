@@ -52,12 +52,12 @@ private object Postgres {
     }
 }
 
-class TestServer : AutoCloseable {
+class TestServer(connectorUrl: String = "") : AutoCloseable {
     val secret: String = UUID.randomUUID().toString()
     private val deps = ServerDeps(
         Db(Postgres.newDatabase()),
         Clock.System,
-        ServerConfig(dbUrl = "unused", dbUser = "unused", dbPassword = "unused", bootstrapSecret = secret, ratesEnabled = false, authRateLimitPerMinute = 1_000),
+        ServerConfig(dbUrl = "unused", dbUser = "unused", dbPassword = "unused", bootstrapSecret = secret, ratesEnabled = false, authRateLimitPerMinute = 1_000, connectorUrl = connectorUrl),
         null,
         TokenGenerator(),
     )

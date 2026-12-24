@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.model.common.AppVersion
 import app.moneta.core.model.common.AuthorDirectory
+import app.moneta.core.model.common.ConnectorSignIn
 import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.SyncServerAddress
 import app.moneta.core.model.common.UpdateServerAddress
@@ -15,6 +16,7 @@ import app.moneta.sync.client.engine.SyncStatus
 import kotlinx.coroutines.flow.map
 import app.moneta.core.rates.ServerRates
 import app.moneta.sync.client.FamilyAuthorDirectory
+import app.moneta.sync.client.SyncConnectorSignIn
 import app.moneta.sync.client.ServerRatesAdapter
 import app.moneta.sync.client.SyncProblemReports
 import app.moneta.sync.client.SyncScheduler
@@ -58,6 +60,7 @@ val syncModule: Module = module {
         SyncProblemReports(engine, { resolveServerAddress(engine.serverUrl(), updateServer.get()) }, getOrNull() ?: AppVersion.None)
     }
     single<WebSignIn> { SyncWebSignIn(get()) }
+    single<ConnectorSignIn> { SyncConnectorSignIn(get(), get(), get()) }
 }
 
 internal expect val syncPlatformModule: Module

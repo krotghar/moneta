@@ -60,6 +60,8 @@ data class DeviceDto(
     val revokedAt: Long? = null,
     /** [DeviceKinds]; старый сервер поле не шлёт — значит приложение. */
     val kind: String = DeviceKinds.APP,
+    /** Только у [DeviceKinds.AI]: устройство, с которого разрешили доступ; отзывается вместе с ним. */
+    val approvedBy: String? = null,
 )
 
 object DeviceKinds {
@@ -67,6 +69,9 @@ object DeviceKinds {
 
     /** Вкладка веб-версии: вход кодом с телефона, отзывается сервером после простоя. */
     const val WEB = "web"
+
+    /** Коннектор Claude: вход кодом с телефона, ходит со своими токенами OAuth, отзывается сервером после простоя. */
+    const val AI = "ai"
 }
 
 @Serializable
@@ -195,6 +200,17 @@ data class WebLoginCodeRequest(val code: String)
 @Serializable
 data class WebLoginInspectResponse(val deviceName: String, val expiresAt: Long)
 
+/** Код со страницы подключения Claude, набранный на телефоне. */
+@Serializable
+data class ConnectorLoginCodeRequest(val code: String)
+
+/**
+ * Что увидит человек перед подтверждением. [clientName] сервер выбирает по [redirectHost], а тот взят из запроса: это не
+ * подтверждение, что подключается именно Claude. Доступ получит тот, у кого открыта страница с кодом.
+ */
+@Serializable
+data class ConnectorLoginInspectResponse(val clientName: String, val redirectHost: String, val expiresAt: Long)
+
 object ApiErrors {
     const val UNAUTHORIZED = "unauthorized"
     const val DEVICE_REVOKED = "device_revoked"
@@ -238,6 +254,12 @@ object SyncPaths {
 
     /** `POST` под токеном устройства, тело [WebLoginCodeRequest]; 204 — вход подтверждён, 404 — запроса нет. */
     const val WEB_LOGIN_APPROVE = "/v1/web/login/approve"
+
+    /** `POST` под токеном приложения, тело [ConnectorLoginCodeRequest] — [ConnectorLoginInspectResponse]; 404 — запроса нет. */
+    const val CONNECTOR_LOGIN_INSPECT = "/v1/connector/login/inspect"
+
+    /** `POST` под токеном приложения, тело [ConnectorLoginCodeRequest]; 204 — доступ разрешён, 404 — запроса нет. */
+    const val CONNECTOR_LOGIN_APPROVE = "/v1/connector/login/approve"
 
     /** `POST`, заголовок [SyncHeaders.BOOTSTRAP_SECRET]; восстановление владельца. */
     const val OWNER_INVITES = "/v1/families/{familyId}/owner-invites"

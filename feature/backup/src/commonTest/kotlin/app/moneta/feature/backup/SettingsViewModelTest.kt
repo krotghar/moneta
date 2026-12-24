@@ -14,6 +14,7 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.AuthorId
+import app.moneta.core.model.common.ConnectorSignIn
 import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.ProblemReports
@@ -557,6 +558,43 @@ class SettingsViewModelTest {
         // Do
         advanceUntilIdle()
         val actual = viewModel.webSignInMember.value
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    @Test
+    fun `WHEN the device is in a family EXPECT the Claude row shows its member`() = runTest {
+        // Prepare
+        val connectorSignIn = object : ConnectorSignIn by ConnectorSignIn.None {
+            override suspend fun memberName(): String = "Мама"
+        }
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+            connectorSignIn = connectorSignIn,
+        )
+        backgroundScope.launch { viewModel.connectorSignInMember.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.connectorSignInMember.value
+
+        // Check
+        val expected = "Мама"
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the device is not in a family EXPECT no Claude row`() = runTest {
+        // Prepare
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+        )
+        backgroundScope.launch { viewModel.connectorSignInMember.collect {} }
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.connectorSignInMember.value
 
         // Check
         assertEquals(null, actual)
