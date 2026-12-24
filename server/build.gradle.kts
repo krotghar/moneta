@@ -25,6 +25,7 @@ application {
 dependencies {
     implementation(projects.sync.protocol)
     implementation(projects.core.rates)
+    implementation(projects.connector)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.ktor.server.core)

@@ -20,7 +20,11 @@ data class ServerConfig(
     val reportFilesDir: String = "report-files",
     /** Предел одного видео в отчёте. */
     val reportVideoMaxBytes: Long = 50L * 1024 * 1024,
+    /** Внешний адрес коннектора для Claude (`https://<домен>/mcp`), он же `resource` в OAuth. Пусто — коннектор выключен. */
+    val connectorUrl: String = "",
 ) {
+    val connectorEnabled: Boolean get() = connectorUrl.isNotEmpty()
+
     // Секрет в логи не попадает.
     override fun toString(): String = "ServerConfig(dbUrl=$dbUrl, dbUser=$dbUser, port=$port, ratesEnabled=$ratesEnabled, reportFilesDir=$reportFilesDir)"
 
@@ -44,6 +48,7 @@ data class ServerConfig(
                 reportCodes = parseReportCodes(env["MONETA_REPORT_CODES"].orEmpty()),
                 reportFailedAttemptsPerHour = number("MONETA_REPORT_FAILED_ATTEMPTS_PER_HOUR", 10).toInt(),
                 reportFilesDir = env["MONETA_REPORT_FILES_DIR"]?.takeIf { it.isNotBlank() } ?: "report-files",
+                connectorUrl = parseConnectorUrl(env["MONETA_CONNECTOR_URL"].orEmpty()),
             )
         }
     }
@@ -64,3 +69,17 @@ internal fun parseReportCodes(text: String): Map<String, String> {
     }
     return codes
 }
+
+/** `https://<домен>/mcp`; http — только для локальной проверки. */
+internal fun parseConnectorUrl(text: String): String {
+    val url = text.trim()
+    if (url.isEmpty()) return ""
+    val uri = runCatching { java.net.URI(url) }.getOrNull()
+    val local = uri?.host == "localhost" || uri?.host == "127.0.0.1"
+    val valid = uri != null && !uri.host.isNullOrEmpty() && (uri.scheme == "https" || uri.scheme == "http" && local) &&
+        uri.path == CONNECTOR_PATH && uri.query == null && uri.fragment == null && uri.userInfo == null
+    if (!valid) throw ConfigException("MONETA_CONNECTOR_URL must be https://<host>$CONNECTOR_PATH")
+    return url
+}
+
+const val CONNECTOR_PATH = "/mcp"
