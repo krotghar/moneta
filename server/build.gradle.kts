@@ -47,6 +47,8 @@ dependencies {
     implementation(libs.logback.classic)
 
     testImplementation(libs.kotlin.test.junit5)
+    testImplementation(projects.core.budget)
+    testImplementation(projects.core.analytics)
     testImplementation(projects.sync.client)
     testImplementation(projects.core.database)
     testImplementation(libs.mcp.kotlin.client)
