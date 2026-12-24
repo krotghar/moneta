@@ -16,9 +16,11 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.AppUpdateRow
 import app.moneta.core.model.common.AuthorId
+import app.moneta.core.model.common.ConnectorSignInCheck
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.common.RowTone
+import app.moneta.core.model.common.SignInResult
 import app.moneta.core.model.common.SyncSummaryLine
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.feature.backup.model.BackupError
@@ -37,8 +39,14 @@ import app.moneta.feature.backup.ui.MainCurrencySheet
 import app.moneta.feature.backup.ui.MoreRowLines
 import app.moneta.feature.backup.ui.ThemeSheet
 import app.moneta.feature.backup.ui.SettingsContent
-import app.moneta.feature.backup.ui.WebSignInDialogContent
-import app.moneta.feature.backup.ui.WebSignInStep
+import app.moneta.feature.backup.ui.SignInDialogContent
+import app.moneta.feature.backup.ui.SignInDialogTexts
+import app.moneta.feature.backup.ui.SignInStep
+import app.moneta.feature.backup.ui.SignInCheck
+import app.moneta.feature.backup.ui.connectorCheck
+import app.moneta.feature.backup.ui.connectorSignInTexts
+import app.moneta.feature.backup.ui.webConfirmText
+import app.moneta.feature.backup.ui.webSignInTexts
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import org.jetbrains.skia.EncodedImageFormat
@@ -144,16 +152,22 @@ private fun SettingsSample(
         onOpenCalculator = {},
         onOpenBackup = {},
         onSignInToWeb = {},
+        onConnectClaude = {},
     )
 }
 
 @Composable
-private fun WebSignInSample(step: WebSignInStep, code: String = "", error: String? = null) {
+private fun SignInSample(texts: SignInDialogTexts, step: SignInStep, code: String = "", error: String? = null) {
     SettingsSample()
-    WebSignInDialogContent(
-        step = step, member = "Мама", code = code, onCodeChange = {}, error = error, busy = false,
+    SignInDialogContent(
+        texts = texts, step = step, code = code, onCodeChange = {}, error = error, busy = false,
         onNext = {}, onAllow = {}, onDismiss = {},
     )
+}
+
+private fun connectorConfirmStep(client: String, redirectHost: String): SignInStep {
+    val found = connectorCheck(ConnectorSignInCheck.Found(client, redirectHost), "Мама") as SignInCheck.Found
+    return SignInStep.Confirm(found.confirmText, found.warning)
 }
 
 private val unsetCurrency = sampleSettings.copy(mainCurrency = null, lastImportAt = null)
@@ -188,12 +202,24 @@ private val snapshots: List<Pair<String, @Composable () -> Unit>> = listOf(
         SettingsSample(sampleSettings.copy(dynamicColorAvailable = true))
         ColorSourceSheet(selected = ColorSource.Wallpaper, onSelect = {}, onDismiss = {})
     },
-    "web-sign-in-code" to { WebSignInSample(WebSignInStep.Code, code = "K7M2QX") },
+    "web-sign-in-code" to { SignInSample(webSignInTexts, SignInStep.Code, code = "K7M2QX") },
     "web-sign-in-code-error" to {
-        WebSignInSample(WebSignInStep.Code, code = "K7M2QX", error = "Код не подошёл или устарел — обновите страницу в браузере и введите новый.")
+        SignInSample(webSignInTexts, SignInStep.Code, code = "K7M2QX", error = "Код не подошёл или устарел — обновите страницу в браузере и введите новый.")
     },
-    "web-sign-in-confirm" to { WebSignInSample(WebSignInStep.Confirm("Chrome · macOS")) },
-    "web-sign-in-done" to { WebSignInSample(WebSignInStep.Done) },
+    "web-sign-in-confirm" to { SignInSample(webSignInTexts, SignInStep.Confirm(webConfirmText("Chrome · macOS", "Мама"))) },
+    "web-sign-in-done" to { SignInSample(webSignInTexts, SignInStep.Done) },
+    "connector-sign-in-code" to { SignInSample(connectorSignInTexts, SignInStep.Code) },
+    "connector-sign-in-code-filled" to { SignInSample(connectorSignInTexts, SignInStep.Code, code = "K7M2QX") },
+    "connector-sign-in-code-error" to {
+        SignInSample(connectorSignInTexts, SignInStep.Code, code = "K7M2QX", error = connectorSignInTexts.error(SignInResult.NotFound))
+    },
+    "connector-sign-in-confirm" to {
+        SignInSample(connectorSignInTexts, connectorConfirmStep("Claude", "claude.ai"))
+    },
+    "connector-sign-in-confirm-loopback" to {
+        SignInSample(connectorSignInTexts, connectorConfirmStep("Claude Code", "localhost"))
+    },
+    "connector-sign-in-done" to { SignInSample(connectorSignInTexts, SignInStep.Done) },
     "backup-route" to { BackupContent(onBack = {}, backupSection = { BackupSectionSample(BackupUiState.Idle) }) },
 )
 

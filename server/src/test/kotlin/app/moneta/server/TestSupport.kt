@@ -33,10 +33,13 @@ object TestDatabase {
     private val postgres: EmbeddedPostgres by lazy { EmbeddedPostgres.builder().start() }
     private val counter = AtomicInteger()
 
-    fun create(): DataSource {
+    fun create(): DataSource = createEmpty().also(Db::migrate)
+
+    /** База без миграций: для проверки перехода между версиями. */
+    fun createEmpty(): DataSource {
         val name = "test_${counter.incrementAndGet()}"
         postgres.postgresDatabase.connection.use { it.createStatement().execute("create database $name") }
-        return postgres.getDatabase("postgres", name).also(Db::migrate)
+        return postgres.getDatabase("postgres", name)
     }
 }
 
@@ -65,6 +68,8 @@ class ServerFixture(
     val reporterName: String = "Мама",
     reportFailedAttemptsPerHour: Int = 1_000,
     reportVideoMaxBytes: Long = 50L * 1024 * 1024,
+    /** Пусто — коннектор выключен. */
+    connectorUrl: String = "",
 ) {
     val filesDir: java.nio.file.Path = TestFiles.newDir()
     val clock = TestClock()
@@ -80,6 +85,7 @@ class ServerFixture(
         reportFailedAttemptsPerHour = reportFailedAttemptsPerHour,
         reportFilesDir = filesDir.toString(),
         reportVideoMaxBytes = reportVideoMaxBytes,
+        connectorUrl = connectorUrl,
     )
     val deps = ServerDeps(db, clock, config, rates, TokenGenerator(java.util.Random(1)))
 }

@@ -14,6 +14,22 @@ import app.moneta.server.report.ReportAccess
 import app.moneta.server.report.ReportPaths
 import app.moneta.server.report.ReportVideos
 import app.moneta.server.report.reportRoutes
+import app.moneta.server.oauth.ConnectorTokenVerifierKey
+import app.moneta.server.oauth.ConnectorLoginEncoding
+import app.moneta.server.oauth.OAUTH_BODY_LIMIT_BYTES
+import app.moneta.server.oauth.OAUTH_LOGIN_LIMIT
+import app.moneta.server.oauth.OAUTH_LOGIN_RATE_LIMIT
+import app.moneta.server.oauth.OAUTH_REGISTER_LIMIT
+import app.moneta.server.oauth.OAUTH_REGISTER_RATE_LIMIT
+import app.moneta.server.oauth.OAUTH_STATUS_LIMIT
+import app.moneta.server.oauth.OAUTH_STATUS_RATE_LIMIT
+import app.moneta.server.oauth.OAUTH_TOKEN_LIMIT
+import app.moneta.server.oauth.OAUTH_TOKEN_RATE_LIMIT
+import app.moneta.server.oauth.OAuthAddresses
+import app.moneta.server.oauth.OAuthStore
+import app.moneta.server.oauth.OAuthTokenVerifier
+import app.moneta.server.oauth.isConnectorLoginPath
+import app.moneta.server.oauth.oauthRoutes
 import app.moneta.server.web.webLoginRoutes
 import app.moneta.server.sync.SyncService
 import app.moneta.server.sync.syncRoutes
@@ -34,6 +50,7 @@ import io.ktor.server.application.install
 import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.bodylimit.RequestBodyLimit
 import io.ktor.server.plugins.calllogging.CallLogging
+import io.ktor.server.plugins.calllogging.processingTimeMillis
 import io.ktor.server.plugins.compression.Compression
 import io.ktor.server.plugins.compression.CompressionConfig
 import io.ktor.server.plugins.compression.gzip
@@ -44,6 +61,7 @@ import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.ratelimit.RateLimit
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.contentType
+import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
@@ -65,11 +83,19 @@ fun Application.module(deps: ServerDeps) {
     install(ContentNegotiation) { json(SyncJson) }
     install(XForwardedHeaders) { useLastProxy() }
     install(ProtocolVersion)
-    install(CallLogging)
+    install(CallLogging) {
+        // Свой формат: стандартный пишет адрес редиректа, а в нём `state` клиента.
+        format { call ->
+            "${call.request.httpMethod.value} ${call.request.path()} - ${call.response.status()?.value} in ${call.processingTimeMillis()}ms"
+        }
+    }
+    if (deps.config.connectorEnabled) install(ConnectorLoginEncoding)
     install(RequestBodyLimit) {
         bodyLimit { call ->
-            // Видео в multipart-отчёте: до своего лимита плюс запас под текст, скриншоты и служебные байты.
-            if (call.request.path() == ReportPaths.REPORTS && call.request.contentType().match(ContentType.MultiPart.FormData)) {
+            if (call.isConnectorLoginPath()) {
+                OAUTH_BODY_LIMIT_BYTES
+            } else if (call.request.path() == ReportPaths.REPORTS && call.request.contentType().match(ContentType.MultiPart.FormData)) {
+                // Видео в multipart-отчёте: до своего лимита плюс запас под текст, скриншоты и служебные байты.
                 deps.config.reportVideoMaxBytes + BODY_LIMIT_BYTES
             } else {
                 BODY_LIMIT_BYTES
@@ -87,7 +113,18 @@ fun Application.module(deps: ServerDeps) {
     install(RateLimit) {
         register(AUTH_RATE_LIMIT) {
             rateLimiter(limit = deps.config.authRateLimitPerMinute, refillPeriod = 1.minutes)
-            requestKey { it.request.origin.remoteAddress }
+            requestKey { it.clientNetwork() }
+        }
+        listOf(
+            OAUTH_REGISTER_RATE_LIMIT to OAUTH_REGISTER_LIMIT,
+            OAUTH_LOGIN_RATE_LIMIT to OAUTH_LOGIN_LIMIT,
+            OAUTH_STATUS_RATE_LIMIT to OAUTH_STATUS_LIMIT,
+            OAUTH_TOKEN_RATE_LIMIT to OAUTH_TOKEN_LIMIT,
+        ).forEach { (name, limit) ->
+            register(name) {
+                rateLimiter(limit = limit, refillPeriod = 1.minutes)
+                requestKey { it.clientNetwork() }
+            }
         }
         register(REPORT_RATE_LIMIT) {
             rateLimiter(limit = deps.config.reportFailedAttemptsPerHour, refillPeriod = 1.hours)
@@ -131,6 +168,12 @@ fun Application.module(deps: ServerDeps) {
         ratesRoutes(auth, ratesRepository)
         reportRoutes(deps, auth, reportAccess, reportVideos)
         webLoginRoutes(deps, auth, CodeLogins(deps.clock))
+        if (deps.config.connectorEnabled) {
+            val addresses = OAuthAddresses(deps.config.connectorUrl)
+            // Маршрут `/mcp` берёт проверку токенов отсюда.
+            this@module.attributes.put(ConnectorTokenVerifierKey, OAuthTokenVerifier(deps.db, deps.clock, addresses))
+            oauthRoutes(auth, addresses, OAuthStore(deps.db, deps.clock, deps.tokens, addresses), CodeLogins(deps.clock))
+        }
     }
 
     val sources = deps.rates
