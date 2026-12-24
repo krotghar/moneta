@@ -29,7 +29,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-private const val MAX_AWAITING = 10
+internal const val MAX_AWAITING = 10
 private const val UPCOMING = 3
 
 internal val WEEKDAYS: Map<String, DayOfWeek> = DayOfWeek.entries.associateBy { it.name.take(3).lowercase() }

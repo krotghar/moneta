@@ -5,6 +5,7 @@ import app.moneta.connector.tool.Match
 import app.moneta.connector.tool.ToolContext
 import app.moneta.connector.tool.ToolError
 import app.moneta.connector.tool.cleanText
+import app.moneta.connector.tool.normalize
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
@@ -18,10 +19,12 @@ import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.firstDates
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 import kotlin.uuid.Uuid
 
 private const val MAX_STEP = 999
 private const val MAX_COUNT = 999
+private val EARLIEST = LocalDate(2000, 1, 1)
 private val EXPENSE_KINDS = setOf(CategoryKind.EXPENSE, CategoryKind.BOTH)
 private val INCOME_KINDS = setOf(CategoryKind.INCOME, CategoryKind.BOTH)
 
@@ -147,7 +150,8 @@ internal class RuleDetails(private val context: ToolContext, private val args: A
         val text = args.text("payee") ?: return PayeeChoice.Known(null)
         val match = context.lookup.payee(text)
         if (match is Match.Found && match.exact) return PayeeChoice.Known(match.item.id)
-        if (Uuid.parseOrNull(text.trim()) != null) match.orFail()
+        val sameNames = match is Match.Ambiguous && match.items.any { normalize(it.label) == normalize(text) }
+        if (sameNames || Uuid.parseOrNull(text.trim()) != null) match.orFail()
         return PayeeChoice.New(cleanText(text).trim().ifEmpty { throw ToolError("Имя получателя пустое") })
     }
 }
@@ -187,6 +191,7 @@ internal fun schedule(args: Args, old: RecurrenceRule?): RecurrenceRule {
     val step = args.integer("step") ?: same?.step ?: 1
     if (step !in 1..MAX_STEP) throw ToolError("step — от 1 до $MAX_STEP")
     val start = args.date("start_date") ?: old?.startDate ?: args.requireDate("start_date")
+    if (start < EARLIEST) throw ToolError("start_date — не раньше $EARLIEST")
     val moved = old != null && start != old.startDate
 
     val weekdays = if (args.has("weekdays")) {
@@ -205,7 +210,7 @@ internal fun schedule(args: Args, old: RecurrenceRule?): RecurrenceRule {
     if (newCount == 1) throw ToolError("Один раз — это не регулярный платёж: запиши операцию с будущей датой")
     if (newCount != null && newCount !in 2..MAX_COUNT) throw ToolError("count — от 2 до $MAX_COUNT")
     val end = newEnd ?: old?.endDate?.takeIf { !args.has("end_date") && newCount == null }
-    val count = newCount ?: old?.count?.takeIf { !args.has("count") && newEnd == null }
+    val count = newCount ?: old?.count?.takeIf { !args.has("count") && !args.has("end_date") }
     if (end != null && end < start) throw ToolError("Окончание $end раньше начала $start")
 
     val rule = RecurrenceRule(start, end, unit, step, weekdays, monthDay, count)

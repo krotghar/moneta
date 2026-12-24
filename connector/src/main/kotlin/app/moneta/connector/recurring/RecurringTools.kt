@@ -23,8 +23,10 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlin.uuid.Uuid
 
 private const val AFTER_RULE = "Сама операция появится, только когда человек нажмёт «Провести» в приложении; метку «ai» она не получит."
@@ -71,7 +73,7 @@ private fun InputBuilder.schedule(create: Boolean) {
     list("weekdays", "Только для unit=week: ${WEEKDAYS.keys.joinToString()}. По умолчанию день недели start_date")
     integer("month_day", "Только для unit=month: число месяца, 31 — последний день. По умолчанию число start_date")
     date("start_date", "Первая возможная дата; если она в прошлом, прошедшие даты сразу ждут «Провести»", required = create)
-    date("end_date", "Последний возможный день" + if (create) "; без него — бессрочно" else "; null — бессрочно")
+    date("end_date", "Последний возможный день" + if (create) "; без него — бессрочно" else "; null — бессрочно, count тоже снимается")
     integer("count", "Вместо end_date: сколько всего раз, от 2" + if (create) "" else "; null — убрать")
 }
 
@@ -110,8 +112,8 @@ private val updateRecurring = writeTool(
     name = "update_recurring",
     title = "Изменить регулярный платёж",
     description = "Изменить регулярный платёж по id из list_recurring. Передавай только то, что меняется. Уже проведённые операции не " +
-        "меняются; ждущие «Провести» и будущие пойдут с новыми значениями. Новое расписание действует с завтрашнего дня, если по " +
-        "платежу уже что-то проводили или пропускали. Вид (расход, доход, перевод) не меняется: отключи этот и создай новый. " +
+        "меняются; ждущие «Провести» и будущие пойдут с новыми значениями. Если по платежу уже что-то проводили или пропускали, новое " +
+        "расписание действует с завтрашнего дня, а прежние ждущие даты пропадают: они в dropped_awaiting, скажи о них человеку. Вид (расход, доход, перевод) не меняется: отключи этот и создай новый. " +
         "У one_time из расписания меняется только start_date. Ответ — before и after с ближайшими датами.",
     destructive = true,
     input = {
@@ -126,9 +128,12 @@ private val updateRecurring = writeTool(
         listOf("unit", "step", "weekdays", "month_day", "end_date", "count").firstOrNull(args::has)
             ?.let { throw ToolError("Это операция на одну дату: из расписания меняется только start_date, а не «$it»") }
     }
+    val before = ruleView()
+    if (old.isOneTime && before.nextDue(old) == null) {
+        throw ToolError("Эта запланированная операция уже проведена или отменена. Проведённую меняет update_operation")
+    }
     val draft = RuleDetails(this, args, old.details.kind.name.lowercase(), old.details).draft()
     val rule = if (old.isOneTime) old.rule.copy(startDate = args.date("start_date") ?: old.rule.startDate) else schedule(args, old.rule)
-    val before = ruleView()
     val (payeeId, newPayee) = resolve(draft.payee)
     val handled = rules.observeHandled().first().any { it.recurringOperationId == old.id }
     val input = RecurringOperationInput(
@@ -138,7 +143,10 @@ private val updateRecurring = writeTool(
     val saved = checkNotNull(rules.observeRecurringOperation(old.id).first())
     buildJsonObject {
         put("before", before.json(old))
-        put("after", ruleView().json(saved))
+        val after = ruleView()
+        put("after", after.json(saved))
+        val dropped = before.awaiting(old) - after.awaiting(saved).toSet()
+        if (dropped.isNotEmpty()) putJsonArray("dropped_awaiting") { dropped.take(MAX_AWAITING).forEach { add(it.toString()) } }
         if (newPayee) put("new_payee", true)
         if (input == old.toInput()) put("unchanged", true)
     }
@@ -150,7 +158,8 @@ private val disableRecurring = writeTool(
     description = "Отключить регулярный платёж по id из list_recurring: новых дат не будет. По умолчанию — уже с сегодняшнего дня; " +
         "end_date — последний день, за который платёж ещё ждут. Проведённые операции остаются. Более ранние даты, которые ждут " +
         "«Провести», тоже остаются (awaiting в ответе): их проводит или пропускает человек в приложении. one_time отменяется целиком. " +
-        "Вернуть платёж — update_recurring с end_date=null (даты, прошедшие с отключения, станут ждать «Провести»). Ответ — before и after.",
+        "Вернуть платёж — update_recurring с прежним end_date или count из before, а если окончания не было — с end_date=null; " +
+        "даты, прошедшие с отключения, станут ждать «Провести». Ответ — before и after.",
     destructive = true,
     input = {
         text("id", "id из list_recurring", required = true)
@@ -187,6 +196,8 @@ private fun RecurringOperation.endingOn(end: LocalDate): RecurringOperationInput
 
 /** Повторяет `RecurringFormState.toInput`: новое расписание не трогает то, что уже проводили или пропускали. */
 private fun trackFrom(old: RecurringOperation, new: RecurrenceRule, handled: Boolean, today: LocalDate): LocalDate? {
+    val neverBegan = !handled && old.rule.endDate == old.rule.startDate && old.trackFrom == old.rule.startDate.plus(1, DateTimeUnit.DAY)
+    if (neverBegan && (new.endDate != old.rule.endDate || new.startDate != old.rule.startDate)) return null
     if (!handled && old.trackFrom == null || !scheduleChanged(old.rule, new)) return old.trackFrom
     val tomorrow = today.plus(1, DateTimeUnit.DAY)
     return maxOf(old.trackFrom ?: tomorrow, tomorrow)

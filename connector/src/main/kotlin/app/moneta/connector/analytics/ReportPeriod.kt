@@ -13,16 +13,20 @@ import kotlinx.datetime.yearMonth
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
-private val EARLIEST = LocalDate(2000, 1, 1)
+internal val EARLIEST = LocalDate(2000, 1, 1)
 
-/** Период из `from` и `to`; по умолчанию текущий месяц, без `to` — по сегодня. */
-internal fun period(args: Args, today: LocalDate): AnalyticsPeriod {
+/** Период из `from` и `to`; по умолчанию текущий месяц, без `to` — по сегодня. [onDate] — отчёту хватает одного `to`. */
+internal fun period(args: Args, today: LocalDate, onDate: Boolean = false): AnalyticsPeriod {
     val from = args.date("from")
     val to = args.date("to")
     if (from == null) {
-        if (to != null) throw ToolError("Вместе с to нужен from")
-        return AnalyticsPeriod.Month(today.yearMonth)
+        if (to == null) return AnalyticsPeriod.Month(today.yearMonth)
+        if (!onDate) throw ToolError("Вместе с to нужен from")
+        if (to > today) throw ToolError("Эта дата ещё не наступила: сегодня $today")
+        if (to < EARLIEST) throw ToolError("to — не раньше $EARLIEST")
+        return AnalyticsPeriod.Custom(to, to)
     }
     val end = to ?: today
     if (from > today) throw ToolError("Период ещё не начался: сегодня $today")
@@ -48,14 +52,21 @@ internal fun PeriodClip.json(): JsonObject = buildJsonObject {
     if (isPartial) put("through", through.toString())
 }
 
+private fun AnalyticsPeriod.bases(base: ComparisonBase): List<AnalyticsPeriod> = when (base) {
+    ComparisonBase.PREVIOUS -> listOf(shift(-1))
+    ComparisonBase.AVERAGE_3 -> (3 downTo 1).map { shift(-it) }
+    ComparisonBase.YEAR_AGO -> listOf(yearAgo())
+}
+
+internal fun AnalyticsPeriod.baseStart(base: ComparisonBase): LocalDate = bases(base).minOf { it.from }
+
 /** С чем сравнили: у неоконченного периода — на то же число. */
-internal fun PeriodClip.baseJson(base: ComparisonBase): JsonObject = buildJsonObject {
-    val periods = when (base) {
-        ComparisonBase.PREVIOUS -> listOf(period.shift(-1))
-        ComparisonBase.AVERAGE_3 -> listOf(period.shift(-3), period.shift(-1))
-        ComparisonBase.YEAR_AGO -> listOf(period.yearAgo())
+internal fun PeriodClip.baseJson(base: ComparisonBase): JsonObject {
+    val ranges = period.bases(base).map { range ->
+        buildJsonObject {
+            put("from", range.from.toString())
+            put("to", baseThrough(range, this@baseJson).toString())
+        }
     }
-    put("from", periods.first().from.toString())
-    put("to", baseThrough(periods.last(), this@baseJson).toString())
-    if (base == ComparisonBase.AVERAGE_3) put("average_of", 3)
+    return ranges.singleOrNull() ?: buildJsonObject { putJsonArray("average_of") { ranges.forEach { add(it) } } }
 }

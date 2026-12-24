@@ -48,6 +48,12 @@ internal suspend fun ToolContext.reportNames(): ReportNames {
     )
 }
 
+/** Имя и id: по id находится и архивная. У «Без категории» id нет. */
+internal fun JsonObjectBuilder.putCategory(names: ReportNames, id: CategoryId) {
+    if (id != CategoryId.UNCATEGORIZED) put("id", id.value.toString())
+    put("category", names.category(id))
+}
+
 /** Доля в процентах с одним знаком. */
 internal fun percent(ratio: Double): Double = (ratio * 1000).roundToLong() / 10.0
 
@@ -68,7 +74,7 @@ internal fun IncomeExpense.json(): JsonObject = buildJsonObject {
 }
 
 internal fun CategoryDelta.json(names: ReportNames): JsonObject = buildJsonObject {
-    put("category", names.category(categoryId))
+    putCategory(names, categoryId)
     put("amount", money(delta.current))
     putDelta(delta)
     (hint as? DeltaHint.PriceIncrease)?.let { put("subscription_price_rose_since", it.since.toString()) }
@@ -90,20 +96,20 @@ internal fun TopOperation.json(names: ReportNames): JsonObject = buildJsonObject
 }
 
 /**
- * Что не вошло в цифры из-за отсутствия курса. Старые операции тоже важны: от них зависят остатки и конверты,
- * поэтому берутся все по [through], а не только за период; `null` — отчёт считает только остатки.
+ * Что не вошло в цифры из-за отсутствия курса: операции в [dates] (вместе с базой сравнения); `null` — отчёт считает
+ * только остатки.
  */
-internal fun JsonObjectBuilder.putIncomplete(book: AnalyticsBook, through: LocalDate?, reportWarnings: List<AnalyticsWarning> = emptyList()) {
-    val operations = book.warnings.filterIsInstance<AnalyticsWarning.MissingRate>().filter { through != null && it.date <= through }
+internal fun JsonObjectBuilder.putIncomplete(book: AnalyticsBook, dates: ClosedRange<LocalDate>?, reportWarnings: List<AnalyticsWarning> = emptyList()) {
+    val operations = book.warnings.filterIsInstance<AnalyticsWarning.MissingRate>().filter { dates != null && it.date in dates }
     val balances = reportWarnings.filterIsInstance<AnalyticsWarning.MissingBalanceRate>()
     if (operations.isEmpty() && balances.isEmpty()) return
-    val dates = operations.map { it.date } + balances.map { it.date }
+    val days = operations.map { it.date } + balances.map { it.date }
     putJsonObject("incomplete") {
         put("message", "Цифры неполные: нет курса, и эти суммы не вошли. Скажи об этом человеку.")
         putJsonArray("currencies") { (operations + balances).map { it.currency.value }.distinct().sorted().forEach { add(it) } }
         if (operations.isNotEmpty()) put("operations", operations.size)
         if (balances.isNotEmpty()) put("accounts", balances.map { it.accountId }.distinct().size)
-        put("first_date", dates.min().toString())
-        put("last_date", dates.max().toString())
+        put("first_date", days.min().toString())
+        put("last_date", days.max().toString())
     }
 }

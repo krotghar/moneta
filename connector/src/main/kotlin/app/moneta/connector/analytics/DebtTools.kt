@@ -45,6 +45,7 @@ internal val listDebts = readTool(
             buildJsonObject {
                 put("id", row.operationId.value.toString())
                 put("date", row.date.toString())
+                if (row.date > day) put("planned", true)
                 put("direction", if (row.direction == DebtDirection.GIVEN) "given" else "received")
                 put("amount", money(Money(row.amountMinor, row.currency)))
                 put("balance_after", money(Money(row.saldoAfterMinor, row.currency)))

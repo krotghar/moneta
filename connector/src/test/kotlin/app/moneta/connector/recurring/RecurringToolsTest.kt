@@ -495,4 +495,115 @@ class RecurringToolsTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN a disabled rule is brought back EXPECT the first date and the count as before`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val rule = RecurrenceRule(LocalDate(2030, 3, 20), null, PeriodUnit.MONTH, 1, count = 12)
+        val id = seedRule(rule)
+        val expected = listOf(rule, null, LocalDate(2030, 3, 20))
+
+        // Do
+        call(disable, "id" to id)
+        call(update, "id" to id, "count" to 12, "request_id" to "request-0002")
+        val restored = onPhone().single()
+        val actual = listOf(restored.rule, restored.trackFrom, nextOnPhone())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the end is cleared EXPECT the count gone too`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val rule = RecurrenceRule(LocalDate(2030, 3, 20), null, PeriodUnit.MONTH, 1, count = 12)
+        val id = seedRule(rule)
+        val expected = rule.copy(count = null)
+
+        // Do
+        call(update, "id" to id, "end_date" to null)
+        val actual = onPhone().single().rule
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a planned operation is already posted EXPECT it not to wait again`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val id = seedRule(OneTimePlan.rule(LocalDate(2030, 3, 10)), posted = listOf(LocalDate(2030, 3, 10)))
+        val expected = listOf(
+            Reply("Эта запланированная операция уже проведена или отменена. Проведённую меняет update_operation", true), null,
+        )
+
+        // Do
+        val actual = listOf(call(update, "id" to id, "start_date" to "2030-04-05"), nextOnPhone())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two payees share the name EXPECT a refusal and no third one`() = runBlocking {
+        // Prepare
+        seedRecords()
+        harness.seed(alice) { it.get<PayeeRepository>().create("Арам") }
+        val expected = listOf(true, true, 2)
+
+        // Do
+        val reply = call(create, *rentArgs())
+        val payees = harness.backend.records(alice.familyId, EntityType.PAYEE).size
+        val actual = listOf(reply.isError, reply.text.startsWith("Подходит несколько получателей"), payees)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new schedule drops awaited dates EXPECT them named in the answer`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val id = seedRule(RecurrenceRule(LocalDate(2030, 1, 10), null, PeriodUnit.MONTH, 1), posted = listOf(LocalDate(2030, 1, 10)))
+        val expected = listOf("2030-02-10", "2030-03-10")
+
+        // Do
+        val actual = call(update, "id" to id, "month_day" to 5).json.dates("dropped_awaiting")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the start is absurdly old EXPECT a refusal`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val expected = Reply("start_date — не раньше 2000-01-01", true)
+
+        // Do
+        val actual = call(create, *rentArgs("start_date" to "0203-03-20"))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a transfer changes EXPECT both amounts kept and the category gone with the account that allowed it`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val rule = RecurrenceRule(LocalDate(2030, 3, 20), null, PeriodUnit.MONTH, 1)
+        val currency = seedRule(rule, details = OperationDetails.Transfer(card, 40_000, dollars, 100, null))
+        val savings = seedRule(rule, details = OperationDetails.Transfer(card, 50_000, deposit, 50_000, rent))
+        val expected = setOf(OperationDetails.Transfer(card, 40_000, dollars, 100, null), OperationDetails.Transfer(card, 50_000, dollars, 200, null))
+
+        // Do
+        call(update, "id" to currency, "comment" to "обмен")
+        call(update, "id" to savings, "to_account" to "Доллары", "to_amount" to "2", "request_id" to "request-0002")
+        val actual = onPhone().map { it.details }.toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

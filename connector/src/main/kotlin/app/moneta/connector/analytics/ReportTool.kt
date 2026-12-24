@@ -11,6 +11,7 @@ import app.moneta.core.analytics.AnalyticsBook
 import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.analytics.AnalyticsState
 import app.moneta.core.analytics.clip
+import app.moneta.core.analytics.report.COMPARE_THRESHOLD_UNITS
 import app.moneta.core.analytics.report.ComparisonBase
 import app.moneta.core.analytics.report.PaceBase
 import app.moneta.core.analytics.report.RecurringPattern
@@ -29,6 +30,8 @@ import app.moneta.core.analytics.report.top
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
 import kotlinx.coroutines.flow.first
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.minus
 import kotlinx.datetime.yearMonth
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -70,16 +73,17 @@ internal val getReport = readTool(
         - pace — «укладываемся ли в этом месяце»: траты месяца на сегодня против прошлого месяца и остаток каждого конверта;
         - categories — «на что ушли деньги»: расходы по категориям; с category — одна категория по подкатегориям и месяцам;
         - compare — «почему потратили больше»: какие категории выросли и упали;
-        - income_expense — «сколько зарабатываем и откладываем»: доходы, расходы и норма сбережений по месяцам;
+        - income_expense — «сколько зарабатываем и откладываем»: totals — за период, months — для хода по времени, до 24 месяцев, а не только период;
         - review — итоги месяца или года: главное, рекорды, самая крупная трата;
         - payees — кому платим или от кого получаем;
         - top — крупнейшие отдельные траты или доходы;
-        - capital — сколько всего денег на дату to, с долгами и кредитами, и как менялось за год;
+        - capital — сколько всего денег на дату to (from не нужен), с долгами и кредитами, и как менялось за год;
         - age_of_money — «возраст денег»: сколько дней деньги лежат до траты;
         - subscriptions — найденные повторяющиеся платежи и их цена в год.
         Период — from и to; без них текущий месяц, без to — по сегодня. Неоконченный период сравнивается с прошлым на то же число.
         Считаются только счета бюджета (в capital — все). Перевод из бюджета в накопления — трата в pace, categories, compare и top,
         а в payees он в строке без получателя; в income_expense и review он не трата, а moved_to_savings. Возвраты вычитаются из расходов.
+        Взятое в долг и возвращённые вам долги входят в доходы, выданное в долг и отданное — в расходы.
         Если есть incomplete, части курсов нет и суммы неполные. Поиск и суммы по отдельным операциям — search_operations и summarize_operations.
     """.trimIndent(),
     input = {
@@ -88,7 +92,7 @@ internal val getReport = readTool(
         date("to", "Конец периода; по умолчанию сегодня")
         choice("base", ComparisonBase.entries.map { it.name.lowercase() }, "С чем сравнить в pace, categories, compare: прошлый период (по умолчанию), среднее трёх прошлых, год назад (не для pace)")
         choice("kind", TopKind.entries.map { it.name.lowercase() }, "Для payees и top: расходы (по умолчанию) или доходы")
-        text("category", "Для categories: категория верхнего уровня, имя или id")
+        text("category", "Для categories: категория верхнего уровня, имя или id из отчёта (архивная — только по id)")
         integer("limit", "Для top: сколько строк, по умолчанию $DEFAULT_TOP, до $MAX_TOP")
     },
 ) { args ->
@@ -97,7 +101,7 @@ internal val getReport = readTool(
         val known = if (report.params.isEmpty()) "параметров у него нет" else "у него есть: ${report.params.joinToString()}"
         throw ToolError("Отчёт ${report.name.lowercase()} не понимает «$extra»; $known")
     }
-    val period = period(args, today())
+    val period = period(args, today(), onDate = report == Report.CAPITAL)
     val book = when (val state = analytics.observeBook().first()) {
         AnalyticsState.NotConfigured -> throw ToolError("В приложении не выбрана основная валюта — отчётов пока нет")
         is AnalyticsState.Ready -> state.book
@@ -119,6 +123,9 @@ internal val getReport = readTool(
         }
     }
 }
+
+/** Меньшие изменения `compare` и `periodReview` не показывают. */
+private fun threshold(book: AnalyticsBook) = Money.ofDecimal(COMPARE_THRESHOLD_UNITS.toString(), book.mainCurrency)
 
 private fun Args.base(): ComparisonBase = choice("base")?.let { ComparisonBase.valueOf(it.uppercase()) } ?: ComparisonBase.PREVIOUS
 
@@ -156,7 +163,7 @@ private fun JsonObjectBuilder.pace(book: AnalyticsBook, period: AnalyticsPeriod,
         }
     }
     put("spent_without_category", money(report.uncategorizedSpent))
-    putIncomplete(book, report.through)
+    putIncomplete(book, EARLIEST..report.through)
     if (report.envelopes.isEmpty()) put("message", "За этот месяц конвертов нет: бюджет ещё не начат или пуст")
     val rows = report.envelopes.sortedByDescending { it.spent.amountMinor }.map { envelope ->
         buildJsonObject {
@@ -177,10 +184,10 @@ private fun JsonObjectBuilder.categories(book: AnalyticsBook, period: AnalyticsP
     header(book, period, args.base(), report.baseAvailable)
     put("total_amount", money(report.total))
     putDelta(report.totalDelta)
-    putIncomplete(book, report.clip.through)
+    putIncomplete(book, period.baseStart(args.base())..report.clip.through)
     val rows = report.rows.map { row ->
         buildJsonObject {
-            put("category", names.category(row.categoryId))
+            putCategory(names, row.categoryId)
             put("amount", money(row.amount))
             put("share_percent", percent(row.share))
             put("operations", row.operationCount)
@@ -199,13 +206,13 @@ private fun JsonObjectBuilder.category(
 ) {
     val report = book.category(id, period, args.base())
     header(book, period, args.base(), report.delta != null)
-    put("category", names.category(id))
+    putCategory(names, id)
     put("total_amount", money(report.amount))
     putDelta(report.delta)
     report.shareOfAll?.let { put("share_percent", percent(it)) }
     put("operations", report.operationCount)
     report.average3?.let { put("average_of_3_months_before", money(it)) }
-    putIncomplete(book, report.clip.through)
+    putIncomplete(book, minOf(period.baseStart(args.base()), report.months.first().month.firstDay)..report.clip.through)
     putJsonArray("months") {
         report.months.filter { it.month <= book.today.yearMonth }.forEach {
             addJsonObject {
@@ -230,7 +237,8 @@ private fun JsonObjectBuilder.compare(book: AnalyticsBook, period: AnalyticsPeri
     header(book, period, args.base(), report.baseAvailable)
     put("total_amount", money(report.current))
     putDelta(report.delta)
-    putIncomplete(book, report.clip.through)
+    putIncomplete(book, period.baseStart(args.base())..report.clip.through)
+    put("changes_from", money(threshold(book)))
     boundedList("changes", (report.increased + report.decreased).sortedByDescending { abs(it.delta.diff.amountMinor) }.map { it.json(names) })
 }
 
@@ -238,10 +246,17 @@ private fun JsonObjectBuilder.incomeExpense(book: AnalyticsBook, period: Analyti
     val report = book.incomeExpense(period, INCOME_EXPENSE_MONTHS)
     header(book, period)
     put("totals", report.totals.json())
-    report.averageSavingsRate?.let { put("average_saved_percent", percent(it)) }
-    putIncomplete(book, report.clip.through)
+    putIncomplete(book, report.months.first().month.firstDay..report.clip.through)
     val first = report.firstMonth
     val months = report.months.filter { first != null && it.month >= first && it.month <= book.today.yearMonth }.asReversed()
+    report.averageSavingsRate?.let { rate ->
+        put("average_saved_percent", percent(rate))
+        val full = months.filterNot { it.isPartial }
+        putJsonObject("average_over") {
+            put("from", full.last().month.toString())
+            put("to", full.first().month.toString())
+        }
+    }
     boundedList("months", months.map { month ->
         JsonObject(buildJsonObject {
             put("month", month.month.toString())
@@ -259,6 +274,8 @@ private fun JsonObjectBuilder.review(book: AnalyticsBook, period: AnalyticsPerio
     put("totals", report.totals.json())
     report.baseTotals?.let { put("totals_before", it.json()) }
     report.averageSavingsRate?.let { put("average_saved_percent", percent(it)) }
+    if (report.averageSavingsRate != null) put("average_over_months", report.averageMonths)
+    put("changes_from", money(threshold(book)))
     report.rising?.let { put("grew_most", it.json(names)) }
     report.falling?.let { put("fell_most", it.json(names)) }
     report.largest?.let {
@@ -282,7 +299,7 @@ private fun JsonObjectBuilder.review(book: AnalyticsBook, period: AnalyticsPerio
     records.minMonth?.let { put("cheapest_month", it.month.toString()) }
     records.bestSavingsMonth?.let { put("best_saving_month", it.month.toString()) }
     records.bestSavingsOfMonths?.let { put("best_saving_of_months", it) }
-    putIncomplete(book, report.clip.through)
+    putIncomplete(book, minOf(period.baseStart(ComparisonBase.PREVIOUS), period.lastMonth.minus(11, DateTimeUnit.MONTH).firstDay)..report.clip.through)
 }
 
 private fun JsonObjectBuilder.payees(book: AnalyticsBook, period: AnalyticsPeriod, args: Args, names: ReportNames) {
@@ -292,7 +309,7 @@ private fun JsonObjectBuilder.payees(book: AnalyticsBook, period: AnalyticsPerio
     put("total_amount", money(report.total))
     put("operations", report.operationCount)
     put("operations_with_payee", report.operationsWithPayee)
-    putIncomplete(book, report.clip.through)
+    putIncomplete(book, period.baseStart(ComparisonBase.PREVIOUS)..report.clip.through)
     val rows = report.rows.map { row ->
         buildJsonObject {
             put("payee", names.payee(row.payeeId) ?: "Без получателя")
@@ -314,7 +331,7 @@ private fun JsonObjectBuilder.top(book: AnalyticsBook, period: AnalyticsPeriod, 
     put("kind", args.kind().name.lowercase())
     put("total_amount", money(report.total))
     put("shown_sum", money(report.topSum))
-    putIncomplete(book, report.clip.through)
+    putIncomplete(book, period.from..report.clip.through)
     boundedList("operations", report.rows.map { it.json(names) })
 }
 
@@ -352,7 +369,7 @@ private fun JsonObjectBuilder.ageOfMoney(book: AnalyticsBook) {
     put("days", report.current.days)
     if (report.current.days == null) put("message", "Пока мало трат, чтобы посчитать")
     report.changeMonth?.let { put("change_over_month", it) }
-    putIncomplete(book, book.today, report.warnings)
+    putIncomplete(book, EARLIEST..book.today, report.warnings)
     putJsonArray("months") {
         report.points.filter { it.days != null }.forEach {
             addJsonObject {
@@ -375,7 +392,7 @@ private fun JsonObjectBuilder.subscriptions(book: AnalyticsBook, names: ReportNa
     report.historyStart?.let { put("history_since", it.toString()) }
     val noRate = report.patterns.filter { it.annualCost == null }.map { it.typicalAmount.currency.value }.distinct()
     if (noRate.isNotEmpty()) put("annual_cost_incomplete", "нет курса ${noRate.joinToString()}: эти платежи не вошли в annual_cost")
-    putIncomplete(book, book.today)
+    putIncomplete(book, EARLIEST..book.today)
     boundedList("subscriptions", report.patterns.map { pattern ->
         buildJsonObject {
             put("category", names.category(pattern.categoryId))

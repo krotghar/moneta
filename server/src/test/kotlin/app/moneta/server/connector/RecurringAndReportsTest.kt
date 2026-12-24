@@ -1,13 +1,28 @@
 package app.moneta.server.connector
 
+import app.moneta.core.analytics.AnalyticsBook
+import app.moneta.core.analytics.AnalyticsPeriod
+import app.moneta.core.analytics.AnalyticsService
+import app.moneta.core.analytics.AnalyticsState
+import app.moneta.core.analytics.report.capital
+import app.moneta.core.analytics.report.categories
+import app.moneta.core.analytics.report.incomeExpense
+import app.moneta.core.analytics.report.pace
+import app.moneta.core.analytics.report.payees
+import app.moneta.core.analytics.report.top
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.FixedDecimal
+import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.rate.ExchangeRateInput
+import app.moneta.core.model.rate.RateSource
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
@@ -18,6 +33,7 @@ import io.ktor.http.HttpHeaders
 import io.modelcontextprotocol.kotlin.sdk.client.Client
 import io.modelcontextprotocol.kotlin.sdk.client.mcpStreamableHttp
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DateTimeUnit
@@ -161,6 +177,53 @@ class RecurringAndReportsTest {
             "subscriptions" to report("subscriptions").text("count"),
             "debts" to listOf(debts.text("owed_to_you"), debts.text("you_owe")),
             "rates" to call("get_rates", "currency" to "USD", "amount" to "25").text("result"),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** Книга, которую строит телефон по своей базе и тем же курсам. */
+    private suspend fun phoneBook(): AnalyticsBook {
+        val dram = CurrencyCode("AMD")
+        phone.get<ExchangeRateRepository>().upsert(
+            ExchangeRateInput(phone.today.minus(3, DateTimeUnit.DAY), CurrencyCode("USD"), dram, FixedDecimal.parse("400"), RateSource.CBA),
+        )
+        val service = AnalyticsService(
+            phone.get(), phone.get(), phone.get(), phone.get(), phone.get(), phone.get(), phone.get(), phone.get(), phone.get(), Dispatchers.Default,
+        )
+        return (service.observeBook().first() as AnalyticsState.Ready).book
+    }
+
+    @Test
+    fun `WHEN Claude asks for reports EXPECT the figures the phone computes itself`() = runBlocking {
+        // Prepare
+        seed()
+        val book = phoneBook()
+        val month = AnalyticsPeriod.Month(phone.today.yearMonth)
+        fun Money.shown() = "${toDecimalString()} ${currency.value}"
+        val pace = book.pace(month)
+        val totals = book.incomeExpense(month).totals
+        val expected = listOf(
+            book.categories(month).rows.map { it.amount.shown() },
+            listOf(pace.spent.shown(), pace.uncategorizedSpent.shown()) + pace.envelopes.map { it.spent.shown() },
+            listOf(totals.income, totals.expense, totals.savings).map { it.shown() },
+            book.payees(month).rows.map { it.amount.shown() },
+            book.top(month).rows.map { it.flow.operationId.value.toString() },
+            book.capital(month).total.shown(),
+        )
+
+        // Do
+        suspend fun report(name: String) = call("get_report", "report" to name)
+        val claudePace = report("pace")
+        val claudeTotals = report("income_expense").part("totals")
+        val actual = listOf(
+            report("categories").rows("categories").map { it.text("amount") },
+            listOf(claudePace.text("spent"), claudePace.text("spent_without_category")) + claudePace.rows("envelopes").map { it.text("spent") },
+            listOf("income", "expense", "saved").map { claudeTotals.text(it) },
+            report("payees").rows("payees").map { it.text("amount") },
+            report("top").rows("operations").map { it.text("id") },
+            report("capital").text("total_amount"),
         )
 
         // Check

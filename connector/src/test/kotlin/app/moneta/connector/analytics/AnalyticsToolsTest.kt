@@ -11,6 +11,7 @@ import app.moneta.core.analytics.AnalyticsBook
 import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.analytics.AnalyticsService
 import app.moneta.core.analytics.AnalyticsState
+import app.moneta.core.analytics.clip
 import app.moneta.core.analytics.report.ComparisonBase
 import app.moneta.core.analytics.report.IncomeExpense
 import app.moneta.core.analytics.report.TopKind
@@ -52,6 +53,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.math.abs
 import kotlin.properties.Delegates
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -347,17 +349,99 @@ class AnalyticsToolsTest {
     }
 
     @Test
-    fun `WHEN old rates are missing EXPECT every kind of report to say its figures are incomplete`() = runBlocking {
+    fun `WHEN rates are missing EXPECT each report to count only what its figures lost`() = runBlocking {
         // Prepare
         seed(rates = listOf(rate("2030-03-15", 500)))
-        val names = listOf("pace", "categories", "compare", "income_expense", "review", "payees", "top", "age_of_money", "subscriptions")
-        val expected = names.map { it to listOf("3", "2030-03-08") } + ("capital" to listOf(null, "2030-02-28")) + ("february" to listOf("2", "2030-02-08"))
+        val expected = mapOf(
+            "pace" to "3", "age_of_money" to "3", "subscriptions" to "3", "income_expense" to "3", "review" to "3",
+            "categories" to "2", "compare" to "2", "payees" to "2", "top" to "1", "capital" to null,
+        )
 
         // Do
-        fun Reply.incomplete() = json.getValue("incomplete").jsonObject
-        val actual = names.map { it to report(it).incomplete().texts("operations", "last_date") } +
-            ("capital" to report("capital").incomplete().texts("operations", "last_date")) +
-            ("february" to report("categories", *FEBRUARY_ARGS).incomplete().texts("operations", "last_date"))
+        val actual = expected.keys.associateWith { report(it).json.getValue("incomplete").jsonObject.text("operations") }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only to is given EXPECT the capital on that date`() = runBlocking {
+        // Prepare
+        seed()
+        val expected = listOf("2030-02-10", money(phoneBook().capital(AnalyticsPeriod.Custom(LocalDate(2030, 2, 10), LocalDate(2030, 2, 10))).total))
+
+        // Do
+        val actual = report("capital", "to" to "2030-02-10").json.texts("as_of", "total_amount")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the base is an average or a year ago EXPECT its ranges named`() = runBlocking {
+        // Prepare
+        seed()
+        val expected = listOf(
+            listOf("2029-12-01" to "2029-12-17", "2030-01-01" to "2030-01-17", "2030-02-01" to "2030-02-17"), listOf("2029-03-01" to "2029-03-17"),
+        )
+
+        // Do
+        fun JsonObject.range() = text("from") to text("to")
+        val clip = MARCH.clip(LocalDate(2030, 3, 17))
+        val actual = listOf(
+            clip.baseJson(ComparisonBase.AVERAGE_3).getValue("average_of").jsonArray.map { it.jsonObject.range() },
+            listOf(clip.baseJson(ComparisonBase.YEAR_AGO).range()),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN averages and thresholds shape the answer EXPECT them named`() = runBlocking {
+        // Prepare
+        seed()
+        val expected = listOf("2030-01" to "2030-02", "500.00 AMD", "500.00 AMD", "2")
+
+        // Do
+        val over = report("income_expense").json.getValue("average_over").jsonObject
+        val review = report("review").json
+        val actual = listOf(
+            over.text("from") to over.text("to"), report("compare").json.text("changes_from"), review.text("changes_from"), review.text("average_over_months"),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a category from a report is archived EXPECT it to open by the id of its row`() = runBlocking {
+        // Prepare
+        seed()
+        harness.seed(alice) { koin ->
+            koin.get<CategoryRepository>().update(leisure, CategoryInput(null, "Подписки", CategoryKind.EXPENSE, archived = true, color = null, icon = null))
+        }
+        val expected = "3000.00 AMD"
+
+        // Do
+        val id = report("categories").rows("categories").first { it.text("category") == "Подписки" }.text("id")!!
+        val actual = report("categories", "category" to id).json.text("total_amount")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rows are sorted by size EXPECT the biggest first`() = runBlocking {
+        // Prepare
+        seed()
+        fun Reply.sizes(list: String, field: String) = rows(list).map { abs(it.text(field)!!.substringBefore(' ').toDouble()) }
+        val expected = true to true
+
+        // Do
+        val changes = report("compare").sizes("changes", "diff")
+        val envelopes = report("pace").sizes("envelopes", "spent")
+        val actual = (changes.size > 1 && changes == changes.sortedDescending()) to (envelopes.size > 1 && envelopes == envelopes.sortedDescending())
 
         // Check
         assertEquals(expected, actual)
@@ -498,8 +582,8 @@ class AnalyticsToolsTest {
         // Prepare
         seed()
         val expected = listOf(
-            listOf("1.00 USD", "500.00 AMD", "500", "2030-03-15"), listOf("10.00 USD", "4000.00 AMD", "400", "2030-01-01"),
-            listOf("1000.00 AMD", "2.00 USD", "500", "2030-03-15"),
+            listOf("1 USD = 500 AMD", null, null, "500", "2030-03-15"), listOf("1 USD = 400 AMD", "10.00 USD", "4000.00 AMD", "400", "2030-01-01"),
+            listOf("1 AMD = 0.002 USD", "1000.00 AMD", "2.00 USD", "500", "2030-03-15"),
         )
 
         // Do
@@ -508,8 +592,34 @@ class AnalyticsToolsTest {
             arrayOf("currency" to "AMD", "to" to "USD", "amount" to "1000"),
         ).map { args ->
             val json = harness.call(alice, getRates, *args).json
-            json.texts("amount", "result") + json.getValue("rates").jsonArray.single().jsonObject.texts("in_AMD", "date")
+            json.texts("rate", "amount", "result") + json.getValue("rates").jsonArray.single().jsonObject.texts("in_AMD", "date")
         }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN neither currency is the dram EXPECT the exact rate of the pair`() = runBlocking {
+        // Prepare
+        seed(rates = listOf(rate("2030-03-15", 400), rate("2030-03-15", 5).copy(currency = "RUB")))
+        val expected = listOf("1 RUB = 0.0125 USD", "1250.00 USD")
+
+        // Do
+        val actual = harness.call(alice, getRates, "currency" to "RUB", "to" to "USD", "amount" to "100000").json.texts("rate", "result")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the amount does not fit EXPECT an explanation`() = runBlocking {
+        // Prepare
+        seed()
+        val expected = Reply("Сумма слишком большая", true)
+
+        // Do
+        val actual = harness.call(alice, getRates, "currency" to "USD", "amount" to "10000000000000000")
 
         // Check
         assertEquals(expected, actual)
