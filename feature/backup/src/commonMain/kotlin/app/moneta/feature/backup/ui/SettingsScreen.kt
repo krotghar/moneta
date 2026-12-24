@@ -160,7 +160,7 @@ internal fun SettingsScreen(navigator: Navigator) {
         reminderEnabled = reminderEnabled,
         onReminderChange = settingsViewModel::setReminderEnabled,
         onSignInToWeb = if (signInApprovalOnPlatform && webSignInMember != null) ({ webSignInVisible = true }) else null,
-        onConnectClaude = if (signInApprovalOnPlatform && connectorSignInMember != null) ({ connectorSignInVisible = true }) else null,
+        onConnectAssistant = if (signInApprovalOnPlatform && connectorSignInMember != null) ({ connectorSignInVisible = true }) else null,
     )
 }
 
@@ -193,7 +193,7 @@ internal fun SettingsContent(
     reminderEnabled: Boolean? = null,
     onReminderChange: (Boolean) -> Unit = {},
     onSignInToWeb: (() -> Unit)? = null,
-    onConnectClaude: (() -> Unit)? = null,
+    onConnectAssistant: (() -> Unit)? = null,
 ) {
     val colors = MonetaTheme.colors
     val loaded = settings as? SettingsUiState.Loaded
@@ -272,12 +272,12 @@ internal fun SettingsContent(
                     onClick = onSignInToWeb,
                 )
             }
-            if (onConnectClaude != null) {
+            if (onConnectAssistant != null) {
                 SettingsRow(
                     icon = "smart_toy",
-                    title = "Подключить Claude",
+                    title = "Подключить Claude или Gemini",
                     subtitle = "бюджет в чате — по коду со страницы",
-                    onClick = onConnectClaude,
+                    onClick = onConnectAssistant,
                 )
             }
             if (reminderEnabled != null) {

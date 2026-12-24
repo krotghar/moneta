@@ -29,12 +29,13 @@ import kotlin.test.assertEquals
 
 private const val RESOURCE = "https://sync.example.com/mcp"
 private const val CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+private const val GEMINI_CALLBACK = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1-sync_example_com"
 private const val VERIFIER = "moneta-test-verifier-0123456789-0123456789-abc"
 private val CHALLENGE = Base64.getUrlEncoder().withoutPadding()
     .encodeToString(MessageDigest.getInstance("SHA-256").digest(VERIFIER.toByteArray()))
 private val PAGE_REQUEST = Regex("""data-id="([^"]+)" data-code="([^"]+)"""")
 
-/** «Подключить Claude» on the phone against a real server; Claude's side is plain HTTP. */
+/** «Подключить Claude или Gemini» on the phone against a real server; Claude's side is plain HTTP. */
 class SyncConnectorSignInTest {
     private val server = TestServer(connectorUrl = RESOURCE)
     private val phone = TestClient("phone", System.currentTimeMillis())
@@ -51,20 +52,20 @@ class SyncConnectorSignInTest {
     private fun field(json: String, name: String): String =
         SyncJson.parseToJsonElement(json).jsonObject.getValue(name).jsonPrimitive.content
 
-    private suspend fun register(): String = field(
+    private suspend fun register(callback: String = CALLBACK): String = field(
         claude.post(server.url + "/oauth/register") {
             contentType(ContentType.Application.Json)
-            setBody("""{"redirect_uris":["$CALLBACK"]}""")
+            setBody("""{"redirect_uris":["$callback"]}""")
         }.bodyAsText(),
         "client_id",
     )
 
     /** The id of the request and the code the page shows. */
-    private suspend fun openPage(clientId: String): Pair<String, String> {
+    private suspend fun openPage(clientId: String, callback: String = CALLBACK): Pair<String, String> {
         val page = claude.get(server.url + "/oauth/authorize") {
             parameter("response_type", "code")
             parameter("client_id", clientId)
-            parameter("redirect_uri", CALLBACK)
+            parameter("redirect_uri", callback)
             parameter("code_challenge", CHALLENGE)
             parameter("code_challenge_method", "S256")
             parameter("resource", RESOURCE)
@@ -106,7 +107,21 @@ class SyncConnectorSignInTest {
         val actual = connectorSignIn.inspect(code)
 
         // Check
-        val expected = ConnectorSignInCheck.Found("Claude", "claude.ai")
+        val expected = ConnectorSignInCheck.Found("Claude", "claude.ai", "Claude", "Anthropic")
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the page waits for Gemini EXPECT Gemini with Google as the recipient and the approval accepted`() = runBlocking {
+        // Prepare
+        phone.engine.createFamily(server.url, server.secret, "Family", "Мама", "Pixel")
+        val (_, code) = openPage(register(GEMINI_CALLBACK), GEMINI_CALLBACK)
+
+        // Do
+        val actual = connectorSignIn.inspect(code) to connectorSignIn.approve(code)
+
+        // Check
+        val expected = ConnectorSignInCheck.Found("Gemini", "oauth-redirect.googleusercontent.com", "Gemini", "Google") to SignInResult.Approved
         assertEquals(expected, actual)
     }
 

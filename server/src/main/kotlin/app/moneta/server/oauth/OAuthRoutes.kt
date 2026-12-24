@@ -15,6 +15,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.http.URLDecodeException
 import io.ktor.http.decodeURLPart
+import io.ktor.http.decodeURLQueryComponent
 import io.ktor.http.encodeURLParameter
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createApplicationPlugin
@@ -45,6 +46,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import java.util.Base64
 
 val OAUTH_REGISTER_RATE_LIMIT = RateLimitName("oauth-register")
 val OAUTH_LOGIN_RATE_LIMIT = RateLimitName("oauth-login")
@@ -65,10 +67,14 @@ const val OAUTH_STATUS_LIMIT = 600
 const val OAUTH_BODY_LIMIT_BYTES = 64L * 1024
 
 private const val MAX_REDIRECT_URIS = 10
-private const val MAX_STATE_LENGTH = 2_000
+// У Gemini `state` около 1 400 символов.
+private const val MAX_STATE_LENGTH = 3_000
 private const val SCOPE = "offline_access"
 private const val GRANT_CODE = "authorization_code"
 private const val GRANT_REFRESH = "refresh_token"
+private const val AUTH_NONE = "none"
+private const val AUTH_POST = "client_secret_post"
+private const val AUTH_BASIC = "client_secret_basic"
 private val CLIENT_ID = Regex("[A-Za-z0-9_-]{1,100}")
 private val CODE_CHALLENGE = Regex("[A-Za-z0-9_-]{43}")
 
@@ -77,12 +83,12 @@ private val CODE_CHALLENGE = Regex("[A-Za-z0-9_-]{43}")
 private class AuthorizeStatusRequest(val id: String)
 
 @Serializable
-private class AuthorizeStatusResponse(val status: String, val redirect: String? = null)
+private class AuthorizeStatusResponse(val status: String, val redirect: String? = null, val outdatedApp: Boolean = false)
 
 /**
- * Вход из Claude (OAuth 2.1, спецификация авторизации MCP): Claude регистрируется и открывает страницу с кодом, телефон
- * семьи вводит код и разрешает доступ, страница возвращает Claude код авторизации, а тот меняет его на токены
- * устройства `ai` подтвердившего участника.
+ * Вход помощника (OAuth 2.1, спецификация авторизации MCP): Claude или Gemini регистрируется и открывает страницу с
+ * кодом, телефон семьи вводит код и разрешает доступ, страница возвращает помощнику код авторизации, а тот меняет его на
+ * токены устройства `ai` подтвердившего участника.
  */
 internal fun Route.oauthRoutes(auth: DeviceAuth, addresses: OAuthAddresses, store: OAuthStore, logins: CodeLogins<Authorization>) {
     metadataRoutes(addresses)
@@ -96,14 +102,22 @@ internal fun Route.oauthRoutes(auth: DeviceAuth, addresses: OAuthAddresses, stor
 
         post(SyncPaths.CONNECTOR_LOGIN_INSPECT) {
             auth.authenticateApp(call)
-            val pending = logins.inspect(call.receive<ConnectorLoginCodeRequest>().code) ?: notFound()
+            val request = call.receive<ConnectorLoginCodeRequest>()
+            val pending = logins.inspect(request.code) ?: notFound()
+            requireNamedAssistant(request, pending.payload)
             val redirect = pending.payload.redirect
-            call.respond(ConnectorLoginInspectResponse(redirect.clientName, redirect.host, pending.expiresAt))
+            call.respond(
+                ConnectorLoginInspectResponse(
+                    redirect.clientName, redirect.host, pending.expiresAt, redirect.assistant.title, redirect.assistant.recipient,
+                ),
+            )
         }
 
         post(SyncPaths.CONNECTOR_LOGIN_APPROVE) {
             val principal = auth.authenticateApp(call)
-            if (!logins.approve(call.receive<ConnectorLoginCodeRequest>().code, principal.deviceId)) notFound()
+            val request = call.receive<ConnectorLoginCodeRequest>()
+            requireNamedAssistant(request, (logins.inspect(request.code) ?: notFound()).payload)
+            if (!logins.approve(request.code, principal.deviceId)) notFound()
             call.respond(HttpStatusCode.NoContent)
         }
     }
@@ -111,8 +125,9 @@ internal fun Route.oauthRoutes(auth: DeviceAuth, addresses: OAuthAddresses, stor
     rateLimit(OAUTH_STATUS_RATE_LIMIT) {
         post(OAuthPaths.AUTHORIZE_STATUS) {
             call.noStore()
-            val response = when (val poll = logins.poll(call.receive<AuthorizeStatusRequest>().id)) {
-                CodeLogins.Poll.Waiting -> AuthorizeStatusResponse("pending")
+            val id = call.receive<AuthorizeStatusRequest>().id
+            val response = when (val poll = logins.poll(id)) {
+                CodeLogins.Poll.Waiting -> AuthorizeStatusResponse("pending", outdatedApp = logins.peek(id)?.outdatedApp == true)
                 CodeLogins.Poll.Unknown -> notFound()
                 is CodeLogins.Poll.Approved -> {
                     val code = store.createCode(poll.payload, poll.approverDeviceId) ?: notFound()
@@ -130,15 +145,18 @@ internal fun Route.oauthRoutes(auth: DeviceAuth, addresses: OAuthAddresses, stor
             call.noStore()
             val form = call.receiveForm() ?: return@post call.respond(HttpStatusCode.UnsupportedMediaType)
             val token = form.single("token")
-            val clientId = form.clientId()
-            if (token != null && clientId != null) store.revoke(clientId, token)
+            val client = call.clientCredentials(form)
+            val unreadable = client == null && (call.basicCredentials() != null || "client_secret" in form)
+            if (unreadable || token != null && client != null && !store.revoke(client, token)) {
+                return@post call.respondUnknownClient("Unknown client")
+            }
             call.respond(HttpStatusCode.OK)
         }
     }
 }
 
 /**
- * Пути входа из Claude. Сравниваются так же, как их видит маршрутизация Ktor: сегменты раскодированы, пустые пропущены,
+ * Пути входа помощников. Сравниваются так же, как их видит маршрутизация Ktor: сегменты раскодированы, пустые пропущены,
  * иначе ограничения обходились бы записью `/%6Fauth/token`.
  */
 internal fun ApplicationCall.isConnectorLoginPath(): Boolean {
@@ -162,6 +180,13 @@ internal val ConnectorLoginEncoding = createApplicationPlugin("ConnectorLoginEnc
     }
 }
 
+/** Приложение 1.1.0 про любой код пишет «Claude» и «Anthropic»: чужого помощника такой экран подтверждать не должен. */
+private fun requireNamedAssistant(request: ConnectorLoginCodeRequest, login: Authorization) {
+    if (request.namesAssistant || login.redirect.assistant == Assistant.CLAUDE) return
+    login.outdatedApp = true
+    throw ApiException(HttpStatusCode.UpgradeRequired, ApiErrors.UNSUPPORTED_VERSION, "Update the app to connect ${login.redirect.assistant.title}")
+}
+
 private fun notFound(): Nothing = throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
 
 private fun Route.metadataRoutes(addresses: OAuthAddresses) {
@@ -179,8 +204,8 @@ private fun Route.metadataRoutes(addresses: OAuthAddresses) {
         put("revocation_endpoint", addresses.issuer + OAuthPaths.REVOKE)
         putStrings("response_types_supported", "code")
         putStrings("grant_types_supported", GRANT_CODE, GRANT_REFRESH)
-        putStrings("token_endpoint_auth_methods_supported", "none")
-        putStrings("revocation_endpoint_auth_methods_supported", "none")
+        putStrings("token_endpoint_auth_methods_supported", AUTH_NONE, AUTH_POST, AUTH_BASIC)
+        putStrings("revocation_endpoint_auth_methods_supported", AUTH_NONE, AUTH_POST, AUTH_BASIC)
         putStrings("code_challenge_methods_supported", "S256")
         putStrings("scopes_supported", SCOPE)
         put("authorization_response_iss_parameter_supported", true)
@@ -198,20 +223,37 @@ private suspend fun ApplicationCall.register(store: OAuthStore) {
         null
     } ?: return respondOAuthError(OAuthError.INVALID_CLIENT_METADATA, "The body must be a JSON object")
 
-    val redirectUris = body["redirect_uris"].strings()
-    if (redirectUris == null || redirectUris.size !in 1..MAX_REDIRECT_URIS || redirectUris.any { RedirectUri.parse(it) == null }) {
-        return respondOAuthError(OAuthError.INVALID_REDIRECT_URI, "Only Claude callback addresses are allowed")
+    val redirectUris = body["redirect_uris"].strings().orEmpty()
+    val redirects = redirectUris.map(RedirectUri::parse)
+    // У одной регистрации один помощник: по ней решается, выдавать ли секрет.
+    val sameAssistant = redirects.distinctBy { it?.assistant to it?.geminiApp }.size == 1
+    if (redirectUris.size > MAX_REDIRECT_URIS || null in redirects || !sameAssistant) {
+        return respondOAuthError(OAuthError.INVALID_REDIRECT_URI, "Only Claude or Gemini callback addresses are allowed")
     }
     if (!body.allows("grant_types", GRANT_CODE) || !body.allows("response_types", "code")) {
         return respondOAuthError(OAuthError.INVALID_CLIENT_METADATA, "Only the authorization code flow is supported")
     }
 
-    val client = store.register(redirectUris)
+    val authMethod = if (redirects.first()?.geminiApp == true) {
+        // Без поля — `client_secret_basic` (RFC 7591, 2).
+        body["token_endpoint_auth_method"].text() ?: AUTH_BASIC
+    } else {
+        AUTH_NONE
+    }
+    if (authMethod !in setOf(AUTH_NONE, AUTH_POST, AUTH_BASIC)) {
+        return respondOAuthError(OAuthError.INVALID_CLIENT_METADATA, "Unsupported token_endpoint_auth_method")
+    }
+
+    val client = store.register(redirectUris, withSecret = authMethod != AUTH_NONE)
     val response = buildJsonObject {
         put("client_id", client.id)
         put("client_id_issued_at", client.issuedAt / 1_000)
         putStrings("redirect_uris", *redirectUris.toTypedArray())
-        put("token_endpoint_auth_method", "none")
+        put("token_endpoint_auth_method", authMethod)
+        client.secret?.let {
+            put("client_secret", it)
+            put("client_secret_expires_at", 0)
+        }
         putStrings("grant_types", GRANT_CODE, GRANT_REFRESH)
         putStrings("response_types", "code")
     }
@@ -224,7 +266,9 @@ private suspend fun ApplicationCall.authorize(addresses: OAuthAddresses, store: 
     val registered = clientId?.let { store.redirectUris(it) }
     val redirect = query.single("redirect_uri")?.let(RedirectUri::parse)
     // Дальше ошибки уходят на адрес возврата, поэтому сам он проверяется первым и без редиректа.
-    if (clientId == null || registered == null || redirect == null || registered.none(redirect::matchesRegistered)) {
+    if (clientId == null || registered == null || redirect == null || !redirect.acceptsLogin ||
+        registered.none(redirect::matchesRegistered)
+    ) {
         return respondPage(HttpStatusCode.BadRequest) { nonce -> errorPage(nonce) }
     }
 
@@ -243,12 +287,14 @@ private suspend fun ApplicationCall.authorize(addresses: OAuthAddresses, store: 
         query.single("response_type") != "code" -> return refuse(OAuthError.UNSUPPORTED_RESPONSE_TYPE)
         query.single("code_challenge_method") != "S256" -> return refuse(OAuthError.INVALID_REQUEST)
         challenge == null || !CODE_CHALLENGE.matches(challenge) -> return refuse(OAuthError.INVALID_REQUEST)
-        resource == null || !addresses.isResource(resource) -> return refuse(OAuthError.INVALID_TARGET)
+        // Передаёт ли `resource` приложение Gemini, Google не пишет; ресурс здесь один, и токен привяжется к нему и так.
+        resource == null && !(redirect.geminiApp && query.getAll("resource") == null) -> return refuse(OAuthError.INVALID_TARGET)
+        resource != null && !addresses.isResource(resource) -> return refuse(OAuthError.INVALID_TARGET)
     }
     if (!store.markOpened(clientId)) return respondPage(HttpStatusCode.BadRequest) { nonce -> errorPage(nonce) }
     val start = logins.start(Authorization(clientId, redirect, challenge, state), clientNetwork())
         ?: return refuse(OAuthError.TEMPORARILY_UNAVAILABLE)
-    respondPage(HttpStatusCode.OK) { nonce -> codePage(nonce, start.id, start.code, redirect.host) }
+    respondPage(HttpStatusCode.OK) { nonce -> codePage(nonce, start.id, start.code, redirect) }
 }
 
 private suspend fun ApplicationCall.token(store: OAuthStore) {
@@ -256,24 +302,22 @@ private suspend fun ApplicationCall.token(store: OAuthStore) {
     val form = receiveForm()
         ?: return respondOAuthError(OAuthError.INVALID_REQUEST, "Use application/x-www-form-urlencoded", HttpStatusCode.UnsupportedMediaType)
     if (form.hasRepeated()) return respondOAuthError(OAuthError.INVALID_REQUEST, "Repeated parameter")
-    val clientId = form.clientId()
+    val client = clientCredentials(form)
     val resource = form.single("resource")
     val result = when (form.single("grant_type")) {
         null -> TokenResult.Refused(OAuthError.INVALID_REQUEST, "Missing grant_type")
         GRANT_CODE -> form.single("code")
-            ?.let { store.exchange(CodeExchange(clientId, it, form.single("redirect_uri"), form.single("code_verifier"), resource)) }
+            ?.let { store.exchange(CodeExchange(client, it, form.single("redirect_uri"), form.single("code_verifier"), resource)) }
             ?: TokenResult.Refused(OAuthError.INVALID_REQUEST, "Missing code")
         GRANT_REFRESH -> form.single("refresh_token")
-            ?.let { store.refresh(clientId, it, resource) }
+            ?.let { store.refresh(client, it, resource) }
             ?: TokenResult.Refused(OAuthError.INVALID_REQUEST, "Missing refresh_token")
         else -> TokenResult.Refused(OAuthError.UNSUPPORTED_GRANT_TYPE, "Unsupported grant_type")
     }
     when (result) {
-        is TokenResult.Refused -> respondOAuthError(
-            result.error,
-            result.description,
-            if (result.error == OAuthError.INVALID_CLIENT) HttpStatusCode.Unauthorized else HttpStatusCode.BadRequest,
-        )
+        is TokenResult.Refused ->
+            if (result.error == OAuthError.INVALID_CLIENT) respondUnknownClient(result.description)
+            else respondOAuthError(result.error, result.description)
         is TokenResult.Issued -> respondJson(
             buildJsonObject {
                 put("access_token", result.accessToken)
@@ -313,7 +357,33 @@ private fun Parameters.single(name: String): String? = getAll(name)?.singleOrNul
 /** Чужой вид значения равен неизвестному клиенту: до базы он не доходит. */
 private fun Parameters.clientId(): String? = single("client_id")?.takeIf(CLIENT_ID::matches)
 
+private fun ApplicationCall.basicCredentials(): String? =
+    request.headers[HttpHeaders.Authorization]?.takeIf { it.startsWith("Basic ", ignoreCase = true) }?.substring(6)?.trim()
+
+/** Клиент — из формы или из заголовка Basic (RFC 6749, 2.3.1); оба способа сразу не принимаются. */
+private fun ApplicationCall.clientCredentials(form: Parameters): ClientCredentials? {
+    val basic = basicCredentials() ?: return form.clientId()?.let { ClientCredentials(it, form.single("client_secret")) }
+    if (form.getAll("client_secret") != null) return null
+    return try {
+        val pair = Base64.getDecoder().decode(basic).decodeToString()
+        val id = pair.substringBefore(':').decodeURLQueryComponent(plusIsSpace = true).takeIf(CLIENT_ID::matches) ?: return null
+        if (form.getAll("client_id") != null && form.clientId() != id) return null
+        ClientCredentials(id, pair.substringAfter(':', "").decodeURLQueryComponent(plusIsSpace = true).takeIf { it.isNotEmpty() })
+    } catch (_: IllegalArgumentException) {
+        null
+    } catch (_: URLDecodeException) {
+        null
+    }
+}
+
+private suspend fun ApplicationCall.respondUnknownClient(description: String) {
+    if (request.headers[HttpHeaders.Authorization] != null) response.header(HttpHeaders.WWWAuthenticate, "Basic realm=\"moneta\"")
+    respondOAuthError(OAuthError.INVALID_CLIENT, description, HttpStatusCode.Unauthorized)
+}
+
 private fun Parameters.hasRepeated(): Boolean = entries().any { it.value.size > 1 }
+
+private fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 private fun JsonElement?.strings(): List<String>? =
     (this as? JsonArray)?.map { element -> (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null }

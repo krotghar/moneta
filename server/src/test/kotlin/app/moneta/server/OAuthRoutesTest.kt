@@ -208,7 +208,8 @@ class OAuthRoutesTest {
             """{"issuer":"$ISSUER","authorization_endpoint":"$ISSUER/oauth/authorize","token_endpoint":"$ISSUER/oauth/token",
                "registration_endpoint":"$ISSUER/oauth/register","revocation_endpoint":"$ISSUER/oauth/revoke",
                "response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],
-               "token_endpoint_auth_methods_supported":["none"],"revocation_endpoint_auth_methods_supported":["none"],
+               "token_endpoint_auth_methods_supported":["none","client_secret_post","client_secret_basic"],
+               "revocation_endpoint_auth_methods_supported":["none","client_secret_post","client_secret_basic"],
                "code_challenge_methods_supported":["S256"],"scopes_supported":["offline_access"],
                "authorization_response_iss_parameter_supported":true}""",
         )
@@ -446,7 +447,7 @@ class OAuthRoutesTest {
             "&code_challenge_method=S256&resource=$CONNECTOR_URL"
 
         // Do
-        val actual = listOf("&resource=$CONNECTOR_URL", "&scope=a&scope=b", "&state=a&state=b", "&state=" + "a".repeat(2_001))
+        val actual = listOf("&resource=$CONNECTOR_URL", "&scope=a&scope=b", "&state=a&state=b", "&state=" + "a".repeat(3_001))
             .map { Url(client.get("/oauth/authorize?$query$it").headers[LOCATION]!!).parameters["error"] }
 
         // Check

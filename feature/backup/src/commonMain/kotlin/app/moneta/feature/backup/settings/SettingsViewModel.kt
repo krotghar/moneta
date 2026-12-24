@@ -207,7 +207,7 @@ class SettingsViewModel(
 
     suspend fun approveWebSignIn(code: String): SignInResult = webSignIn.approve(code)
 
-    /** The member whose data Claude gets by «Подключить Claude»; `null` — the row is hidden (not in a family). */
+    /** The member whose data the assistant gets by «Подключить Claude или Gemini»; `null` — the row is hidden (not in a family). */
     val connectorSignInMember: StateFlow<String?> =
         flow { emit(connectorSignIn.memberName()) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 

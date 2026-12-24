@@ -49,8 +49,8 @@ internal data class DeviceUi(
     val canRevoke: Boolean,
     val isWeb: Boolean = false,
     val isAi: Boolean = false,
-    /** Live Claude connections approved on this device: revoking it cuts them off too. */
-    val claudeConnections: Int = 0,
+    /** Names of the live assistants (Claude, Gemini) approved on this device: revoking it cuts them off too. */
+    val assistants: List<String> = emptyList(),
 )
 
 internal data class InviteUi(val code: String, val expiresAt: Long, val link: String)
@@ -83,7 +83,7 @@ internal fun screenState(status: SyncStatus, family: FamilyResponse?, tab: Boole
 
 /**
  * Owners first, then by joining time; inside a member — active devices before the revoked ones. Revoked web tabs and
- * Claude connections are hidden: every new one is a new device, so they would pile up. The owner revokes any other device, a member — other
+ * assistant connections are hidden: every new one is a new device, so they would pile up. The owner revokes any other device, a member — other
  * devices of its own member (its web tabs). A web [tab] revokes nothing: it may only leave.
  */
 internal fun members(
@@ -115,9 +115,9 @@ internal fun members(
                             canRevoke = !tab && (viewerIsOwner || device.memberId == viewerMemberId) && !isCurrent && !revoked,
                             isWeb = device.kind == DeviceKinds.WEB,
                             isAi = device.kind == DeviceKinds.AI,
-                            claudeConnections = family.devices.count {
-                                it.kind == DeviceKinds.AI && it.revokedAt == null && it.approvedBy == device.id
-                            },
+                            assistants = family.devices
+                                .filter { it.kind == DeviceKinds.AI && it.revokedAt == null && it.approvedBy == device.id }
+                                .map { it.name },
                         )
                     },
             )

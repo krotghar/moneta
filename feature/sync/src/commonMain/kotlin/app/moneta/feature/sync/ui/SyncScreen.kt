@@ -211,7 +211,7 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
         val texts = leaveDialogTexts(
             tab = isWebTab,
             pending = connected?.pending ?: 0,
-            claudeConnections = own?.claudeConnections ?: 0,
+            assistants = own?.assistants.orEmpty(),
         )
         ConfirmDialog(
             title = texts.title,

@@ -158,7 +158,7 @@ class MigrationTest {
 
         // Check
         val actual = Db(dataSource).tx { c -> c.query("select count(*) from flyway_schema_history") { it.getLong(1) }.single() }
-        val expected = 5L
+        val expected = 6L
         assertEquals(expected, actual)
     }
 }

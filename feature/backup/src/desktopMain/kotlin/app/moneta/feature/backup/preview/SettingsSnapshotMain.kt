@@ -152,7 +152,7 @@ private fun SettingsSample(
         onOpenCalculator = {},
         onOpenBackup = {},
         onSignInToWeb = {},
-        onConnectClaude = {},
+        onConnectAssistant = {},
     )
 }
 
@@ -165,8 +165,8 @@ private fun SignInSample(texts: SignInDialogTexts, step: SignInStep, code: Strin
     )
 }
 
-private fun connectorConfirmStep(client: String, redirectHost: String): SignInStep {
-    val found = connectorCheck(ConnectorSignInCheck.Found(client, redirectHost), "Мама") as SignInCheck.Found
+private fun connectorConfirmStep(client: String, redirectHost: String, assistant: String, recipient: String): SignInStep {
+    val found = connectorCheck(ConnectorSignInCheck.Found(client, redirectHost, assistant, recipient), "Мама") as SignInCheck.Found
     return SignInStep.Confirm(found.confirmText, found.warning)
 }
 
@@ -214,10 +214,13 @@ private val snapshots: List<Pair<String, @Composable () -> Unit>> = listOf(
         SignInSample(connectorSignInTexts, SignInStep.Code, code = "K7M2QX", error = connectorSignInTexts.error(SignInResult.NotFound))
     },
     "connector-sign-in-confirm" to {
-        SignInSample(connectorSignInTexts, connectorConfirmStep("Claude", "claude.ai"))
+        SignInSample(connectorSignInTexts, connectorConfirmStep("Claude", "claude.ai", "Claude", "Anthropic"))
     },
     "connector-sign-in-confirm-loopback" to {
-        SignInSample(connectorSignInTexts, connectorConfirmStep("Claude Code", "localhost"))
+        SignInSample(connectorSignInTexts, connectorConfirmStep("Claude Code", "localhost", "Claude", "Anthropic"))
+    },
+    "connector-sign-in-confirm-gemini" to {
+        SignInSample(connectorSignInTexts, connectorConfirmStep("Gemini", "oauth-redirect.googleusercontent.com", "Gemini", "Google"))
     },
     "connector-sign-in-done" to { SignInSample(connectorSignInTexts, SignInStep.Done) },
     "backup-route" to { BackupContent(onBack = {}, backupSection = { BackupSectionSample(BackupUiState.Idle) }) },
