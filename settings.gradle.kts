@@ -97,3 +97,4 @@ include(":sync:protocol")
 include(":sync:client")
 
 include(":server")
+include(":connector")
