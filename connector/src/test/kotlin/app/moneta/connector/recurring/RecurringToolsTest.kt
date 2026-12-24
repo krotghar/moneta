@@ -536,7 +536,7 @@ class RecurringToolsTest {
         seedRecords()
         val id = seedRule(OneTimePlan.rule(LocalDate(2030, 3, 10)), posted = listOf(LocalDate(2030, 3, 10)))
         val expected = listOf(
-            Reply("Эта запланированная операция уже проведена или отменена. Проведённую меняет update_operation", true), null,
+            Reply("Эта запланированная операция уже проведена или отменена. Проведённую меняет update_operation, отменённую заведи заново через add_operation", true), null,
         )
 
         // Do
@@ -556,7 +556,7 @@ class RecurringToolsTest {
         // Do
         val reply = call(create, *rentArgs())
         val payees = harness.backend.records(alice.familyId, EntityType.PAYEE).size
-        val actual = listOf(reply.isError, reply.text.startsWith("Подходит несколько получателей"), payees)
+        val actual = listOf(reply.isError, reply.text.startsWith("«арам» подходит не целиком или не к одной записи"), payees)
 
         // Check
         assertEquals(expected, actual)
@@ -602,6 +602,66 @@ class RecurringToolsTest {
         call(update, "id" to currency, "comment" to "обмен")
         call(update, "id" to savings, "to_account" to "Доллары", "to_amount" to "2", "request_id" to "request-0002")
         val actual = onPhone().map { it.details }.toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only a part of a name is given EXPECT the options with ids and nothing saved`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val id = seedRule(RecurrenceRule(LocalDate(2030, 3, 20), null, PeriodUnit.MONTH, 1))
+        val before = onPhone()
+        fun refusal(query: String, name: String, id: Any, hint: String = "") = Reply(
+            "«$query» подходит не целиком или не к одной записи: «$name» ($id). Если ясно, что имел в виду человек, повтори с id.$hint", true,
+        )
+        val newPayee = " Если это другой, новый получатель — с new_payee=true."
+        val refusals = listOf(
+            refusal("Арен", "Аренда", rent.value), refusal("Кар", "Карта", card.value), refusal("Ара", "Арам", landlord.value, newPayee),
+        )
+        val expected = listOf(refusals, refusals, before, 1)
+
+        // Do
+        val parts = listOf("category" to "Арен", "account" to "Кар", "payee" to "Ара")
+        val created = parts.mapIndexed { index, part -> call(create, *rentArgs(part), "request_id" to "request-100$index") }
+        val updated = parts.mapIndexed { index, part -> call(update, "id" to id, part, "request_id" to "request-200$index") }
+        val actual = listOf(created, updated, onPhone(), harness.backend.records(alice.familyId, EntityType.PAYEE).size)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the similar payee is not the one meant EXPECT the flag to create a new one`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val expected = listOf("Ара", "true", 2)
+
+        // Do
+        val reply = call(create, *rentArgs("payee" to "Ара", "new_payee" to true))
+        val payees = harness.backend.records(alice.familyId, EntityType.PAYEE).size
+        val actual = listOf(reply.rule("recurring").text("payee"), reply.json.text("new_payee"), payees)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a later date was skipped before disabling EXPECT the first date back after enabling`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val id = seedRule(RecurrenceRule(LocalDate(2030, 3, 20), null, PeriodUnit.MONTH, 1))
+        harness.seed(alice) { koin ->
+            val rules = koin.get<RecurringOperationRepository>()
+            rules.skip(rules.observeRecurringOperations().first().single().id, LocalDate(2030, 4, 20))
+        }
+        val expected = LocalDate(2030, 3, 20)
+
+        // Do
+        call(disable, "id" to id)
+        call(update, "id" to id, "end_date" to null, "request_id" to "request-0002")
+        val actual = nextOnPhone()
 
         // Check
         assertEquals(expected, actual)

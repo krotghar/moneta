@@ -24,6 +24,7 @@ import kotlin.uuid.Uuid
 
 private const val MAX_STEP = 999
 private const val MAX_COUNT = 999
+private const val MAX_SIMILAR = 10
 private val EARLIEST = LocalDate(2000, 1, 1)
 private val EXPENSE_KINDS = setOf(CategoryKind.EXPENSE, CategoryKind.BOTH)
 private val INCOME_KINDS = setOf(CategoryKind.INCOME, CategoryKind.BOTH)
@@ -42,7 +43,7 @@ internal class RuleDetails(private val context: ToolContext, private val args: A
     suspend fun draft(): DetailsDraft {
         if (kind != "transfer") reject("для перевода", "to_account", "to_amount")
         if (kind != "debt") reject("для долга", "debt_direction")
-        if (kind == "transfer") reject("не для перевода", "payee")
+        if (kind == "transfer") reject("не для перевода", "payee", "new_payee")
         return when (kind) {
             "transfer" -> transfer()
             "debt" -> debt()
@@ -119,7 +120,7 @@ internal class RuleDetails(private val context: ToolContext, private val args: A
 
     private suspend fun account(name: String, current: AccountId?): Account {
         if (!args.has(name) && current != null) return byId(current)
-        val account = context.lookup.account(args.requireText(name)).orFail()
+        val account = context.lookup.account(args.requireText(name)).whole({ it.name }, { it.id.value })
         if (account.archived) throw ToolError("Счёт «${cleanText(account.name)}» в архиве")
         return account
     }
@@ -136,7 +137,7 @@ internal class RuleDetails(private val context: ToolContext, private val args: A
         if (!args.has("category")) return old?.category()?.takeIf { allowed == before }
         val text = args.text("category") ?: return null
         if (allowed.isEmpty()) throw ToolError("Здесь категории не бывает: она есть у перевода из бюджета на счёт вне бюджета и у выданного с бюджетного счёта долга")
-        val category = context.lookup.category(text).orFail()
+        val category = context.lookup.category(text).whole({ it.name }, { it.id.value })
         val name = cleanText(category.name)
         if (category.archived) throw ToolError("Категория «$name» в архиве")
         if (category.kind !in allowed) {
@@ -146,14 +147,34 @@ internal class RuleDetails(private val context: ToolContext, private val args: A
     }
 
     private suspend fun payee(current: PayeeId?): PayeeChoice {
-        if (!args.has("payee")) return PayeeChoice.Known(current)
-        val text = args.text("payee") ?: return PayeeChoice.Known(null)
+        val text = args.text("payee")
+        if (text == null) {
+            if (args.has("new_payee")) throw ToolError("new_payee — только вместе с payee")
+            return PayeeChoice.Known(current.takeUnless { args.has("payee") })
+        }
         val match = context.lookup.payee(text)
-        if (match is Match.Found && match.exact) return PayeeChoice.Known(match.item.id)
-        val sameNames = match is Match.Ambiguous && match.items.any { normalize(it.label) == normalize(text) }
-        if (sameNames || Uuid.parseOrNull(text.trim()) != null) match.orFail()
+        val exact = when (match) {
+            is Match.Found -> match.exact
+            is Match.Ambiguous -> match.items.any { normalize(it.label) == normalize(text) }
+            is Match.Missing -> false
+        }
+        if (exact || Uuid.parseOrNull(text.trim()) != null) return PayeeChoice.Known(match.whole({ it.name }, { it.id.value }).id)
+        if (match !is Match.Missing && !args.flag("new_payee")) {
+            match.whole({ it.name }, { it.id.value }, " Если это другой, новый получатель — с new_payee=true.")
+        }
         return PayeeChoice.New(cleanText(text).trim().ifEmpty { throw ToolError("Имя получателя пустое") })
     }
+}
+
+/** Запись — только по полному имени или id: по части имени «Дом» стал бы «Домашними животными». */
+private fun <T> Match<T>.whole(name: (T) -> String, id: (T) -> Uuid, hint: String = ""): T {
+    val similar = when (this) {
+        is Match.Missing -> return orFail()
+        is Match.Found -> if (exact) return item else listOf(name(item) to id(item).toString())
+        is Match.Ambiguous -> items.map { it.label to it.id }
+    }
+    val options = similar.take(MAX_SIMILAR).joinToString { (label, key) -> "«${cleanText(label)}» ($key)" }
+    throw ToolError("«${cleanText(query)}» подходит не целиком или не к одной записи: $options. Если ясно, что имел в виду человек, повтори с id.$hint")
 }
 
 private fun OperationDetails.account(): AccountId = when (this) {

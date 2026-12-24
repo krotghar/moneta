@@ -21,6 +21,7 @@ import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.rate.ExchangeRateInput
 import app.moneta.core.model.rate.RateSource
 import app.moneta.core.model.recurring.RecurringOperation
+import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.OperationRepository
@@ -37,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.yearMonth
@@ -78,15 +80,17 @@ class RecurringAndReportsTest {
     private fun JsonObject.part(name: String): JsonObject = getValue(name).jsonObject
     private fun JsonObject.rows(name: String): List<JsonObject> = getValue(name).jsonArray.map { it.jsonObject }
 
+    private fun rate(date: LocalDate, drams: Long) = server.db.tx {
+        it.update(
+            "insert into official_rate (date, currency, rate, source, fetched_at, revision) values (?::date, 'USD', ?, 'CBA', now(), nextval('rates_revision_seq'))",
+            date.toString(), drams * 10_000_000_000,
+        )
+    }
+
     /** Всё — сегодняшним числом: тест не зависит от дня месяца. */
     private suspend fun seed() {
         phone.createFamily()
-        server.db.tx {
-            it.update(
-                "insert into official_rate (date, currency, rate, source, fetched_at, revision) values (?::date, 'USD', ?, 'CBA', now(), nextval('rates_revision_seq'))",
-                phone.today.minus(3, DateTimeUnit.DAY).toString(), 400L * 10_000_000_000,
-            )
-        }
+        rate(phone.today.minus(3, DateTimeUnit.DAY), 400)
         phone.get<SettingsRepository>().setMainCurrency(CurrencyCode("AMD"))
         phone.get<SettingsRepository>().setBudgetStartMonth(phone.today.yearMonth)
         val card = phone.account("Карта", 100_000_000)
@@ -225,6 +229,28 @@ class RecurringAndReportsTest {
             report("top").rows("operations").map { it.text("id") },
             report("capital").text("total_amount"),
         )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Claude asks about an old month in dollars EXPECT the old rate, or the gap named until it comes`() = runBlocking {
+        // Prepare
+        seed()
+        val old = phone.today.minus(2, DateTimeUnit.YEAR)
+        val dollars = phone.get<AccountRepository>().observeAccounts().first().first { it.name == "Доллары" }.id
+        phone.get<OperationRepository>().create(OperationInput(old, OperationDetails.Expense(dollars, 1_000, null, null), null, emptySet()))
+        phone.sync()
+        val expected = listOf("0.00 AMD" to "1", "3500.00 AMD" to null)
+
+        // Do
+        suspend fun month() = call(
+            "get_report", "report" to "categories", "from" to old.yearMonth.firstDay.toString(), "to" to old.yearMonth.lastDay.toString(),
+        ).let { it.text("total_amount") to (it["incomplete"] as? JsonObject)?.text("operations") }
+        val before = month()
+        rate(old, 350)
+        val actual = listOf(before, month())
 
         // Check
         assertEquals(expected, actual)
