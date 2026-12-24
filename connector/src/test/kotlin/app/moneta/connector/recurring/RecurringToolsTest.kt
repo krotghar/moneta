@@ -536,7 +536,7 @@ class RecurringToolsTest {
         seedRecords()
         val id = seedRule(OneTimePlan.rule(LocalDate(2030, 3, 10)), posted = listOf(LocalDate(2030, 3, 10)))
         val expected = listOf(
-            Reply("Эта запланированная операция уже проведена или отменена. Проведённую меняет update_operation, отменённую заведи заново через add_operation", true), null,
+            Reply("Эта запланированная операция уже проведена или отменена. Проведённую меняет update_operation, отменённую верни через restore_operation", true), null,
         )
 
         // Do

@@ -132,7 +132,7 @@ private val updateRecurring = writeTool(
     }
     val before = ruleView()
     if (old.isOneTime && before.nextDue(old) == null) {
-        throw ToolError("Эта запланированная операция уже проведена или отменена. Проведённую меняет update_operation, отменённую заведи заново через add_operation")
+        throw ToolError("Эта запланированная операция уже проведена или отменена. Проведённую меняет update_operation, отменённую верни через restore_operation")
     }
     val draft = RuleDetails(this, args, old.details.kind.name.lowercase(), old.details).draft()
     val rule = if (old.isOneTime) old.rule.copy(startDate = args.date("start_date") ?: old.rule.startDate) else schedule(args, old.rule)
