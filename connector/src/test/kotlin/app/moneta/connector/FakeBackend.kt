@@ -45,6 +45,7 @@ class FakeBackend(private val clock: Clock) : ConnectorBackend {
     @Volatile var afterPush: (ConnectorPrincipal) -> Unit = {}
 
     @Volatile var failPull = false
+    @Volatile var pullError: Exception? = null
 
     @Volatile var failFamily = false
 
@@ -82,6 +83,7 @@ class FakeBackend(private val clock: Clock) : ConnectorBackend {
             }
             if (pullDelayMillis > 0) delay(pullDelayMillis)
             if (failPull) error("pull failed")
+            pullError?.let { throw it }
             val family = family(principal.familyId)
             return synchronized(family) {
                 val rows = family.records.values.filter { it.revision!! > after }.sortedBy { it.revision }

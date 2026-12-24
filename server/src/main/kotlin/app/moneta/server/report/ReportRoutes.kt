@@ -46,6 +46,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import java.nio.file.Files
 import java.nio.file.Path
+import java.sql.SQLException
 import java.util.Base64
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -144,6 +145,17 @@ fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess,
 
     fun tooBusy(): Nothing = throw ApiException(HttpStatusCode.ServiceUnavailable, ApiErrors.RATE_LIMITED)
 
+    /** Чем кончилась транзакция; `null` — ещё идёт или узнать не удалось. */
+    suspend fun isCommitted(transaction: String): Boolean? = try {
+        when (db.inTx { c -> c.query("select pg_xact_status(?::xid8)", transaction) { it.getString(1) }.single() }) {
+            "committed" -> true
+            "aborted" -> false
+            else -> null
+        }
+    } catch (_: SQLException) {
+        null
+    }
+
     suspend fun saveReport(call: ApplicationCall, known: String, request: CreateReportRequest, videoTmp: Path?) {
         val what = request.what.trim().take(ReportLimits.MAX_TEXT)
         if (what.isEmpty()) throw badRequest("Empty description")
@@ -155,33 +167,42 @@ fun Route.reportRoutes(deps: ServerDeps, auth: DeviceAuth, access: ReportAccess,
         }
         // Ссылка гасится до записи: из одновременных отправок по одной ссылке проходит одна.
         val linkToken = call.request.headers[ReportPaths.TOKEN_HEADER]
-        val reporter = if (linkToken != null) access.links.take(linkToken) else known
+        val link = linkToken?.let(access.links::take)
+        val reporter = if (linkToken != null) link?.reporter else known
         if (reporter == null) throw ApiException(HttpStatusCode.Forbidden, ApiErrors.FORBIDDEN)
-        var committed: Long? = null
+        var inserted: Pair<Long, String>? = null
         // Запись и перенос файла не прерываются отменой запроса: иначе файл мог бы остаться без строки.
         val id = try {
             withContext(NonCancellable) { db.inTx { c ->
-                val id = c.query(
-                    "insert into bug_report (created_at, what, steps, app_version, reporter) values (?, ?, ?, ?, ?) returning id",
+                val (id, transaction) = c.query(
+                    """insert into bug_report (created_at, what, steps, app_version, reporter) values (?, ?, ?, ?, ?)
+                       returning id, pg_current_xact_id()::text""",
                     ts(deps.clock.millis()),
                     what,
                     request.steps.trim().take(ReportLimits.MAX_TEXT),
                     request.appVersion.trim().take(ReportLimits.MAX_SHORT_TEXT),
                     reporter,
-                ) { it.getLong(1) }.single()
+                ) { it.getLong(1) to it.getString(2) }.single()
+                inserted = id to transaction
                 screenshots.forEachIndexed { i, s ->
                     c.update("insert into bug_report_screenshot (report_id, n, mime, data) values (?, ?, ?, ?)", id, i + 1, s.mime, s.data)
                 }
                 if (video != null) {
                     c.update("insert into bug_report_video (report_id, n, mime, size) values (?, ?, ?, ?)", id, 1, video.mime, video.size)
                     videos.commit(video.tmp, id, 1)
-                    committed = id
                 }
                 id
             } }
         } catch (e: Throwable) {
-            committed?.let { videos.delete(it, listOf(1)) }
-            throw e
+            // Ответ базы на commit мог потеряться; когда исход неизвестен, файл остаётся.
+            val (id, transaction) = inserted ?: (null to null)
+            val saved = if (transaction == null) false else withContext(NonCancellable) { isCommitted(transaction) }
+            if (saved != true) {
+                if (saved == false && id != null) videos.delete(id, listOf(1))
+                if (linkToken != null && link != null) access.links.giveBack(linkToken, link)
+                throw e
+            }
+            checkNotNull(id)
         }
         call.respond(HttpStatusCode.Created, CreateReportResponse(id))
     }

@@ -11,8 +11,12 @@ import app.moneta.sync.protocol.api.PushRequest
 import app.moneta.sync.protocol.api.PushResponse
 import app.moneta.sync.protocol.api.RejectReason
 import app.moneta.sync.protocol.merge.EntityType
+import org.slf4j.LoggerFactory
 import java.lang.reflect.Proxy
+import java.sql.SQLException
 import kotlin.coroutines.cancellation.CancellationException
+
+private val log = LoggerFactory.getLogger("app.moneta.connector")
 
 /** Запись, которую сервер не принял; `detail` отказа не берётся: в нём может быть содержимое записи. */
 internal data class RejectedRecord(val type: EntityType, val reason: RejectReason)
@@ -59,6 +63,9 @@ internal class InProcessSyncApi(
     } catch (_: ConnectorAccessRevokedException) {
         throw SyncApiException(401, ApiErrors.DEVICE_REVOKED)
     } catch (e: Exception) {
+        val state = generateSequence<Throwable>(e) { it.cause }.take(10).filterIsInstance<SQLException>().firstOrNull()?.sqlState
+        // Без текста: в нём может быть содержимое записи.
+        log.warn("Backend call failed: {} {}", e.javaClass.simpleName, state.orEmpty())
         throw SyncNetworkException(e)
     }
 }

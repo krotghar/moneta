@@ -52,6 +52,10 @@ export MONETA_BOOTSTRAP_SECRET=<секрет>
 `MONETA_AUTH_RATE_LIMIT_PER_MINUTE` (10 запросов в минуту на IP, у IPv6 —
 на сеть /64, для `/v1/families`, `/v1/join`, owner-invites, входа в веб-версию). Миграции Flyway применяются на старте.
 
+Пределы ожидания Postgres (`DbLimits`): соединение из пула и блокировка — 10 с, запрос — 30 с, молчание базы — 45 с. Когда
+предел истёк, клиент получает 503 и повторит запрос; в логе — `Database unavailable`, для вызовов Claude — `Backend call failed`.
+На миграции при старте пределы не действуют.
+
 ## Деплой на VPS
 
 1. Сервер: 1 vCPU / 1 ГБ RAM, Ubuntu LTS, Docker Engine с compose plugin. Откройте только 22, 80 и 443
