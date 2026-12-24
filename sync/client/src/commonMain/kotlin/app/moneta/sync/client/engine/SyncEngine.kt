@@ -96,8 +96,8 @@ class SyncEngine(
     private val newId: () -> String = { Uuid.random().toString() },
     private val vacuumMinFreeBytes: Long = DEFAULT_VACUUM_MIN_FREE_BYTES,
     private val updateGate: UpdateGate = UpdateGate.None,
+    private val lock: Mutex = processLock,
 ) {
-    private val lock = processLock
     private val q = database.syncQueries
     private val store = SyncStore(q)
     private val local = SyncLocal(q)
