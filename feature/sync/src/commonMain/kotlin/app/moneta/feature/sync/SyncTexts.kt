@@ -24,7 +24,7 @@ internal enum class SyncAction { Create, Join, Sync, Invite, Revoke, Leave, Refr
 
 internal data class LeaveDialogTexts(val title: String, val text: String, val confirm: String)
 
-internal fun leaveDialogTexts(tab: Boolean, pending: Long, claudeConnections: Int = 0): LeaveDialogTexts = if (tab) {
+internal fun leaveDialogTexts(tab: Boolean, pending: Long, assistants: List<String> = emptyList()): LeaveDialogTexts = if (tab) {
     LeaveDialogTexts(
         title = "Выйти из веб-версии?",
         text = "Чтобы вернуться, понадобится новый код с телефона." +
@@ -36,10 +36,10 @@ internal fun leaveDialogTexts(tab: Boolean, pending: Long, claudeConnections: In
         title = "Выйти из семьи?",
         text = "Синхронизация остановится. Данные останутся на этом устройстве, но изменения больше не будут " +
             "отправляться. Вернуться можно только по новому коду — с заменой данных." +
-            when (claudeConnections) {
+            when (assistants.size) {
                 0 -> ""
-                1 -> " Claude, который подключили с этого устройства, тоже отключится."
-                else -> " Подключения Claude с этого устройства тоже отключатся: $claudeConnections."
+                1 -> " ${assistants.single()}, который подключили с этого устройства, тоже отключится."
+                else -> " Помощники, которых подключили с этого устройства, тоже отключатся: ${assistantList(assistants)}."
             },
         confirm = "Выйти",
     )
@@ -124,15 +124,19 @@ internal fun deviceSubtitle(device: DeviceUi, now: Instant, timeZone: TimeZone):
     }
 }
 
-internal fun revokeText(device: DeviceUi): String = deviceRevokeText(device) + when (device.claudeConnections) {
+internal fun revokeText(device: DeviceUi): String = deviceRevokeText(device) + when (device.assistants.size) {
     0 -> ""
-    1 -> " Вместе с ним отключится Claude, который подключили с этого устройства."
-    else -> " Вместе с ним отключатся подключения Claude с этого устройства: ${device.claudeConnections}."
+    1 -> " Вместе с ним отключится ${device.assistants.single()}, который подключили с этого устройства."
+    else -> " Вместе с ним отключатся помощники, которых подключили с этого устройства: ${assistantList(device.assistants)}."
 }
+
+/** «Claude, Gemini»; одинаковые — с числом: «Claude (2), Gemini». */
+private fun assistantList(names: List<String>): String =
+    names.groupingBy { it }.eachCount().entries.joinToString { (name, count) -> if (count == 1) name else "$name ($count)" }
 
 private fun deviceRevokeText(device: DeviceUi): String = when {
     device.isWeb -> "Вкладка выйдет из семьи: чтобы вернуться, в браузере придётся снова войти по коду с телефона."
-    device.isAi -> "Claude сразу потеряет доступ к данным семьи. Чтобы вернуть его, подключите заново."
+    device.isAi -> "${device.name} сразу потеряет доступ к данным семьи. Чтобы вернуть его, подключите заново."
     else -> "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся."
 }
 

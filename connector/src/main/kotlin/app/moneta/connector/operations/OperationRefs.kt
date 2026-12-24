@@ -128,7 +128,7 @@ private suspend fun ToolContext.planTags(args: Args, current: Set<TagId>?): List
     }
     val ownAi = own.filter { it.id in aiIds }
     if (current != null && askedForAi && ownAi.isEmpty()) {
-        throw ToolError("Метку «ai» ставит только создание операции через Claude")
+        throw ToolError("Метку «ai» ставит только создание операции через помощника")
     }
     return (refs + ownAi.map { Ref.Existing(it.id) }).distinct()
 }

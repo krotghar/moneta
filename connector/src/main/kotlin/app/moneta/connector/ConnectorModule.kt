@@ -96,6 +96,6 @@ private fun mcpServer(principal: ConnectorPrincipal, runner: ToolRunner): Server
     INSTRUCTIONS,
 ).apply {
     connectorTools.forEach { tool ->
-        addTool(tool.definition) { request -> runner.call(principal, tool, request.arguments) }
+        addTool(tool.definitionFor(principal)) { request -> runner.call(principal, tool, request.arguments) }
     }
 }

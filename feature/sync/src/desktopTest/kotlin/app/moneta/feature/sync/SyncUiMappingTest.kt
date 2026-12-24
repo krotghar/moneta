@@ -167,6 +167,19 @@ class SyncUiMappingTest {
     }
 
     @Test
+    fun `WHEN a Gemini connection is revoked by hand EXPECT the warning names Gemini`() {
+        // Prepare
+        val device = DeviceUi("d7", "Gemini", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, isAi = true)
+
+        // Do
+        val actual = revokeText(device)
+
+        // Check
+        val expected = "Gemini сразу потеряет доступ к данным семьи. Чтобы вернуть его, подключите заново."
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a device approved one Claude connection EXPECT it is counted`() {
         // Prepare
         val devices = family.devices + claudeOfComputer
@@ -175,8 +188,8 @@ class SyncUiMappingTest {
         val screen = screenState(connected(Role.OWNER), family.copy(devices = devices)) as SyncScreenState.Connected
 
         // Check
-        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.claudeConnections
-        assertEquals(1, actual)
+        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.assistants
+        assertEquals(listOf("Claude"), actual)
     }
 
     @Test
@@ -188,8 +201,8 @@ class SyncUiMappingTest {
         val screen = screenState(connected(Role.OWNER), family.copy(devices = devices)) as SyncScreenState.Connected
 
         // Check
-        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.claudeConnections
-        assertEquals(2, actual)
+        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.assistants
+        assertEquals(listOf("Claude", "Claude"), actual)
     }
 
     @Test
@@ -201,8 +214,8 @@ class SyncUiMappingTest {
         val screen = screenState(connected(Role.OWNER), family.copy(devices = devices)) as SyncScreenState.Connected
 
         // Check
-        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.claudeConnections
-        assertEquals(0, actual)
+        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.assistants
+        assertEquals(emptyList(), actual)
     }
 
     @Test
@@ -214,8 +227,8 @@ class SyncUiMappingTest {
         val screen = screenState(connected(Role.OWNER), family.copy(devices = devices)) as SyncScreenState.Connected
 
         // Check
-        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.claudeConnections
-        assertEquals(0, actual)
+        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.assistants
+        assertEquals(emptyList(), actual)
     }
 
     @Test
@@ -227,14 +240,14 @@ class SyncUiMappingTest {
         val screen = screenState(connected(Role.OWNER), family.copy(devices = devices)) as SyncScreenState.Connected
 
         // Check
-        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.claudeConnections
-        assertEquals(0, actual)
+        val actual = screen.members.flatMap { it.devices }.first { it.id == "d1" }.assistants
+        assertEquals(emptyList(), actual)
     }
 
     @Test
     fun `WHEN a phone without Claude is revoked EXPECT the usual warning`() {
         // Prepare
-        val device = DeviceUi("d1", "Pixel", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, claudeConnections = 0)
+        val device = DeviceUi("d1", "Pixel", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, assistants = emptyList())
 
         // Do
         val actual = revokeText(device)
@@ -247,7 +260,7 @@ class SyncUiMappingTest {
     @Test
     fun `WHEN a phone with a Claude connection is revoked EXPECT Claude is mentioned`() {
         // Prepare
-        val device = DeviceUi("d1", "Pixel", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, claudeConnections = 1)
+        val device = DeviceUi("d1", "Pixel", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, assistants = listOf("Claude"))
 
         // Do
         val actual = revokeText(device)
@@ -259,46 +272,46 @@ class SyncUiMappingTest {
     }
 
     @Test
-    fun `WHEN a phone with several Claude connections is revoked EXPECT their number`() {
+    fun `WHEN a phone with several assistants is revoked EXPECT all of them named`() {
         // Prepare
-        val device = DeviceUi("d1", "Pixel", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, claudeConnections = 3)
+        val device = DeviceUi("d1", "Pixel", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, assistants = listOf("Claude", "Gemini", "Claude"))
 
         // Do
         val actual = revokeText(device)
 
         // Check
         val expected = "Устройство перестанет получать и отправлять изменения семьи. Данные на нём останутся. " +
-            "Вместе с ним отключатся подключения Claude с этого устройства: 3."
+            "Вместе с ним отключатся помощники, которых подключили с этого устройства: Claude (2), Gemini."
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN leaving with a Claude connection EXPECT Claude is mentioned`() {
+    fun `WHEN leaving with a Gemini connection EXPECT Gemini is mentioned`() {
         // Prepare
-        val connections = 1
+        val connections = listOf("Gemini")
 
         // Do
-        val actual = leaveDialogTexts(tab = false, pending = 0, claudeConnections = connections).text
+        val actual = leaveDialogTexts(tab = false, pending = 0, assistants = connections).text
 
         // Check
         val expected = "Синхронизация остановится. Данные останутся на этом устройстве, но изменения больше не будут " +
             "отправляться. Вернуться можно только по новому коду — с заменой данных. " +
-            "Claude, который подключили с этого устройства, тоже отключится."
+            "Gemini, который подключили с этого устройства, тоже отключится."
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN leaving with several Claude connections EXPECT their number`() {
+    fun `WHEN leaving with several assistants EXPECT all of them named`() {
         // Prepare
-        val connections = 2
+        val connections = listOf("Claude", "Gemini")
 
         // Do
-        val actual = leaveDialogTexts(tab = false, pending = 0, claudeConnections = connections).text
+        val actual = leaveDialogTexts(tab = false, pending = 0, assistants = connections).text
 
         // Check
         val expected = "Синхронизация остановится. Данные останутся на этом устройстве, но изменения больше не будут " +
             "отправляться. Вернуться можно только по новому коду — с заменой данных. " +
-            "Подключения Claude с этого устройства тоже отключатся: 2."
+            "Помощники, которых подключили с этого устройства, тоже отключатся: Claude, Gemini."
         assertEquals(expected, actual)
     }
 

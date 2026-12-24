@@ -8,7 +8,7 @@ import app.moneta.sync.client.api.SyncApiException
 import app.moneta.sync.client.engine.SyncEngine
 import app.moneta.sync.protocol.api.ConnectorLoginCodeRequest
 
-/** Approves Claude's sign-in to the connector on the sync server under this device's token. */
+/** Approves an assistant's sign-in to the connector on the sync server under this device's token. */
 class SyncConnectorSignIn(
     private val engine: SyncEngine,
     private val api: SyncApi,
@@ -22,8 +22,8 @@ class SyncConnectorSignIn(
     ) {
         authorized(onMissing = ConnectorSignInCheck.Failed(SignInResult.NotInFamily)) { url, token ->
             try {
-                val found = api.inspectConnectorLogin(url, token, ConnectorLoginCodeRequest(code))
-                ConnectorSignInCheck.Found(found.clientName, found.redirectHost)
+                val found = api.inspectConnectorLogin(url, token, ConnectorLoginCodeRequest(code, namesAssistant = true))
+                ConnectorSignInCheck.Found(found.clientName, found.redirectHost, found.assistant, found.recipient)
             } catch (e: SyncApiException) {
                 if (e.status != 404) throw e
                 ConnectorSignInCheck.Failed(SignInResult.NotFound)
@@ -34,7 +34,7 @@ class SyncConnectorSignIn(
     override suspend fun approve(code: String): SignInResult = engine.signInRequest(onFailure = { it }) {
         authorized(onMissing = SignInResult.NotInFamily) { url, token ->
             try {
-                api.approveConnectorLogin(url, token, ConnectorLoginCodeRequest(code))
+                api.approveConnectorLogin(url, token, ConnectorLoginCodeRequest(code, namesAssistant = true))
                 SignInResult.Approved
             } catch (e: SyncApiException) {
                 if (e.status != 404) throw e

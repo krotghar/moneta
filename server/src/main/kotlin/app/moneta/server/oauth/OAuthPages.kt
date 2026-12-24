@@ -40,16 +40,19 @@ internal fun escapeHtml(text: String): String = buildString(text.length) {
     }
 }
 
-internal fun codePage(nonce: String, requestId: String, code: String, redirectHost: String): String {
+internal fun codePage(nonce: String, requestId: String, code: String, redirect: RedirectUri): String {
+    val assistant = escapeHtml(redirect.assistant.title)
+    val menuItem = if (redirect.assistant == Assistant.CLAUDE) "Подключить Claude" else "Подключить Claude или Gemini"
     val shownCode = code.chunked(code.length / 2).joinToString(" ")
     return page(
         nonce,
-        title = "Подключение Claude — moneta",
+        title = "Подключение ${redirect.assistant.title} — moneta",
         body = """
-<main id="login" data-id="${escapeHtml(requestId)}" data-code="${escapeHtml(code)}">
-  <h1>Подключение Claude</h1>
+<main id="login" data-id="${escapeHtml(requestId)}" data-code="${escapeHtml(code)}" data-assistant="$assistant">
+  <h1>Подключение $assistant</h1>
   <p class="lead">Разрешите доступ кодом с телефона, где установлена moneta.</p>
-  <noscript><p class="note">Чтобы вернуться в Claude после подтверждения, включите в браузере JavaScript и обновите страницу.</p></noscript>
+  <noscript><p class="note">Чтобы вернуться в $assistant после подтверждения, включите в браузере JavaScript и обновите страницу.</p></noscript>
+  <p class="note" id="outdated" role="alert" hidden>В вашей moneta пока нельзя подключить $assistant. Обновите приложение и введите этот код ещё раз.</p>
   <div id="active">
     <section class="code" aria-label="Код подключения">
       <p class="digits" id="code">${escapeHtml(shownCode)}</p>
@@ -57,12 +60,12 @@ internal fun codePage(nonce: String, requestId: String, code: String, redirectHo
     </section>
     <ol>
       <li>Откройте moneta на телефоне.</li>
-      <li>Нажмите «Ещё» → «Подключить Claude».</li>
+      <li>Нажмите «Ещё» → «$menuItem».</li>
       <li>Введите код и разрешите доступ.</li>
     </ol>
-    <p class="hint">После подтверждения вы вернётесь на <b>${escapeHtml(redirectHost)}</b>.</p>
+    <p class="hint">После подтверждения вы вернётесь на <b>${escapeHtml(redirect.host)}</b>.</p>
     <p class="note">Никому не отправляйте этот код: по нему открывается доступ к данным семьи.
-      Если вы открыли страницу по чужой ссылке, а не из Claude, закройте её.</p>
+      Если вы открыли страницу по чужой ссылке, а не из $assistant, закройте её.</p>
   </div>
   <p class="status" id="status" role="status" aria-live="polite">Ждём подтверждения на телефоне…</p>
   <button class="btn" id="again" type="button" hidden>Получить новый код</button>
@@ -77,8 +80,8 @@ internal fun errorPage(nonce: String): String = page(
     body = """
 <main>
   <h1>Ссылка не подошла</h1>
-  <p class="lead">Запрос на подключение устарел или пришёл не из Claude.</p>
-  <p class="note">Вернитесь в Claude и начните подключение moneta заново. Если не поможет, удалите там коннектор и добавьте его ещё раз.</p>
+  <p class="lead">Запрос на подключение устарел или пришёл не из Claude и не из Gemini.</p>
+  <p class="note">Вернитесь туда и начните подключение moneta заново. Если не поможет, удалите там коннектор и добавьте его ещё раз.</p>
 </main>""",
 )
 
@@ -173,6 +176,7 @@ private const val SCRIPT = """
   var status = document.getElementById("status");
   var copy = document.getElementById("copy");
   var again = document.getElementById("again");
+  var outdated = document.getElementById("outdated");
   var done = false, busy = false, timer = 0;
 
   function show(text, waiting) {
@@ -183,6 +187,7 @@ private const val SCRIPT = """
     done = true;
     clearTimeout(timer);
     active.hidden = true;
+    outdated.hidden = true;
     again.hidden = !expired;
     show(text, false);
   }
@@ -204,9 +209,10 @@ private const val SCRIPT = """
       if (!response.ok) throw new Error("status");
       return response.json().then(function (answer) {
         if (answer.status === "approved") {
-          finish("Готово, возвращаемся в Claude…", false);
+          finish("Готово, возвращаемся в " + login.dataset.assistant + "…", false);
           location.replace(answer.redirect);
         } else {
+          outdated.hidden = !answer.outdatedApp;
           show("Ждём подтверждения на телефоне…", true);
         }
       });
