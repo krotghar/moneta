@@ -70,7 +70,7 @@ object DeviceKinds {
     /** Вкладка веб-версии: вход кодом с телефона, отзывается сервером после простоя. */
     const val WEB = "web"
 
-    /** Коннектор Claude: вход кодом с телефона, ходит со своими токенами OAuth, отзывается сервером после простоя. */
+    /** Коннектор Claude или Gemini: вход кодом с телефона, ходит со своими токенами OAuth, отзывается сервером после простоя. */
     const val AI = "ai"
 }
 
@@ -200,16 +200,26 @@ data class WebLoginCodeRequest(val code: String)
 @Serializable
 data class WebLoginInspectResponse(val deviceName: String, val expiresAt: Long)
 
-/** Код со страницы подключения Claude, набранный на телефоне. */
+/**
+ * Код со страницы подключения помощника, набранный на телефоне. [namesAssistant] — приложение покажет, кто подключается и
+ * кому уйдут данные; 1.1.0 его не шлёт и всегда пишет «Claude», поэтому других помощников ему подтверждать нельзя.
+ */
 @Serializable
-data class ConnectorLoginCodeRequest(val code: String)
+data class ConnectorLoginCodeRequest(val code: String, val namesAssistant: Boolean = false)
 
 /**
  * Что увидит человек перед подтверждением. [clientName] сервер выбирает по [redirectHost], а тот взят из запроса: это не
- * подтверждение, что подключается именно Claude. Доступ получит тот, у кого открыта страница с кодом.
+ * подтверждение, что подключается именно этот помощник. Доступ получит тот, у кого открыта страница с кодом.
+ * [assistant] и [recipient] — помощник и чьи серверы получат данные; сервер 1.1.0 их не шлёт, он знает только Claude.
  */
 @Serializable
-data class ConnectorLoginInspectResponse(val clientName: String, val redirectHost: String, val expiresAt: Long)
+data class ConnectorLoginInspectResponse(
+    val clientName: String,
+    val redirectHost: String,
+    val expiresAt: Long,
+    val assistant: String = "Claude",
+    val recipient: String = "Anthropic",
+)
 
 object ApiErrors {
     const val UNAUTHORIZED = "unauthorized"

@@ -70,6 +70,9 @@ class CodeLogins<T : Any>(
     /** Живой запрос по [code], набранному в приложении; `null` — такого нет. */
     fun inspect(code: String): Pending<T>? = live(code)?.let { Pending(it.payload, it.expiresAt) }
 
+    /** То же по [id] страницы, не забирая запрос. */
+    fun peek(id: String): T? = byId[id]?.takeIf { it.expiresAt > clock.millis() }?.payload
+
     /**
      * Подтверждение устройством [deviceId]; `false` — такого живого запроса нет или его уже подтвердило другое
      * устройство: подтвердивший не перезаписывается. Под одним замком с [start]: подтверждаемый запрос не вытеснят.

@@ -18,11 +18,12 @@ class TokenGenerator(private val random: Random = SecureRandom()) {
     /** `rl_` + base64url(32 случайных байта) — ссылка на форму баг-репорта. */
     fun reportLinkToken(): String = secret("rl_")
 
-    /** Вход из Claude: токены доступа и обновления, код авторизации и идентификатор клиента (он не секрет). */
+    /** Вход помощника: токены доступа и обновления, код авторизации, идентификатор клиента (он не секрет) и его секрет. */
     fun oauthAccessToken(): String = secret("mca_")
     fun oauthRefreshToken(): String = secret("mcr_")
     fun oauthCode(): String = secret("mcc_")
     fun oauthClientId(): String = secret("mcid_")
+    fun oauthClientSecret(): String = secret("mcs_")
 
     /** 8 символов Crockford base32 (без `I L O U`), показ `XXXX-XXXX`. */
     fun inviteCode(): String {
