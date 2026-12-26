@@ -145,7 +145,9 @@ internal fun CompareTable(host: WideHost) {
         Column(Modifier.fillMaxSize()) {
             WideFilters {
                 WideTabs(comparisonBaseOptions(data.period), base.ordinal, { index -> viewModel.updateParams { ComparisonBase.entries[index] } })
-                report.delta?.let { WideNote(compareHeadline(it.diff, it.ratio, report.base, data.period), maxLines = 1) }
+                report.delta?.let {
+                    WideNote("${it.current.number(AmountSign.Auto)} против ${it.base.text(AmountSign.Auto)}. ${compareHeadline(it.diff, it.ratio, report.base, data.period)}", maxLines = 1)
+                }
             }
             RatePlate(data, data.book.warnings, host, Modifier.padding(start = WideSide, end = WideSide, bottom = 8.dp))
             if (!report.baseAvailable) {

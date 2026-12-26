@@ -314,7 +314,7 @@ internal fun CapitalTable(host: WideHost) {
                 fun title(index: Int) = "${RuMonths.day(points[index].date)} ${points[index].date.year}"
                 LineChart(
                     series = listOf(LineSeries(values, MonetaTheme.colors.primary, fill = true)),
-                    contentDescription = "Капитал по месяцам",
+                    contentDescription = "Капитал по месяцам: от ${points.first().total.text(AmountSign.Auto)} до ${points.last().total.text(AmountSign.Auto)}",
                     xLabels = points.indices.map { AxisLabel(it, RuMonths.short(points[it].month)) },
                     height = chartHeight(),
                     todayIndex = points.lastIndex,

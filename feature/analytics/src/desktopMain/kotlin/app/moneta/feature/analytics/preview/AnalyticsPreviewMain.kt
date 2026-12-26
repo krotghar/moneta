@@ -147,7 +147,7 @@ private fun seedFile(file: File) {
     println("Seeded: ${file.absolutePath}")
 }
 
-private fun previewKoin(url: String = JdbcSqliteDriver.IN_MEMORY): KoinApplication {
+internal fun previewKoin(url: String = JdbcSqliteDriver.IN_MEMORY): KoinApplication {
     val platform = object : DatabasePlatform {
         override val dispatcher: CoroutineDispatcher = Dispatchers.IO
         override fun createDriver(): SqlDriver = JdbcSqliteDriver(

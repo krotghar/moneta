@@ -119,13 +119,15 @@ internal fun OverviewReport(host: WideHost) {
     val viewModel = reportViewModel("wide-overview", Unit) { book, period, _ -> overview(book, period) }
     WideReady(viewModel) { data ->
         BoxWithConstraints {
+            // The charts stay side by side with the card open: or the clicked category would leave its place.
+            val chartsBeside = maxWidth > 640.dp
             val two = maxWidth > 820.dp
             val large = LocalWindowLayout.current.size == WideSize.ExtraLarge
             WideScroll {
                 RatePlate(data, data.book.warnings + data.report.capital.warnings, host)
                 Facts(data.report, host)
                 val chart = if (large) 230.dp else 190.dp
-                if (two) {
+                if (chartsBeside) {
                     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(CardGap)) {
                         PaceChartCard(data.report.pace, chart, Modifier.weight(1f).fillMaxHeight())
                         MonthsChartCard(data, chart, host, Modifier.weight(1f).fillMaxHeight())
@@ -273,7 +275,7 @@ internal fun changeText(delta: DeltaValue?): String = when (delta) {
 @Composable
 private fun CategoriesBlock(data: ReportData<OverviewData>, two: Boolean, rows: Int, host: WideHost) {
     val report = data.report.categories
-    val shown = report.rows.filter { it.amount.amountMinor > 0 }.take(if (two) rows * 2 else rows)
+    val shown = report.rows.filter { it.amount.amountMinor > 0 }.take(rows * 2)
     val against = if (report.baseAvailable) ", разница: ${comparisonBaseLabel(report.base, data.period, report.clip).lowercase()}" else ""
     WideCard(
         "Куда ушло",
