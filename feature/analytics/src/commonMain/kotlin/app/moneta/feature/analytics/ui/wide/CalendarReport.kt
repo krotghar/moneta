@@ -47,6 +47,7 @@ import app.moneta.core.analytics.report.weekdays
 import app.moneta.core.designsystem.chart.CalendarYearHeatmap
 import app.moneta.core.designsystem.chart.HeatMonth
 import app.moneta.core.designsystem.component.LocalWindowLayout
+import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.feature.analytics.navigation.reportViewModel
@@ -134,23 +135,28 @@ private fun MonthDays(month: CalendarMonth, today: LocalDate, host: WideHost) {
         cursor = next
         if (!overlays) host.show(CardItem.Day(next))
     }
+    fun take(key: Key, act: Boolean): Boolean {
+        when (key) {
+            Key.DirectionLeft -> if (act) move(-1)
+            Key.DirectionRight -> if (act) move(1)
+            Key.DirectionUp -> if (act) move(-7)
+            Key.DirectionDown -> if (act) move(7)
+            Key.Enter, Key.NumPadEnter, Key.Spacebar -> if (act) cursor?.let { host.show(CardItem.Day(it)) }
+            else -> return false
+        }
+        return true
+    }
+    MtShortcuts { shortcut ->
+        val arrow = shortcut.key in ArrowKeys && !shortcut.command
+        if (arrow) focus.requestFocus()
+        arrow && take(shortcut.key, act = true)
+    }
     Column(
         Modifier
             .widthIn(max = MaxGridWidth)
             .focusRequester(focus)
             .onFocusChanged { focused = it.hasFocus }
-            .onKeyEvent { event ->
-                val down = event.type == KeyEventType.KeyDown
-                when (event.key) {
-                    Key.DirectionLeft -> if (down) move(-1)
-                    Key.DirectionRight -> if (down) move(1)
-                    Key.DirectionUp -> if (down) move(-7)
-                    Key.DirectionDown -> if (down) move(7)
-                    Key.Enter, Key.NumPadEnter, Key.Spacebar -> if (down) cursor?.let { host.show(CardItem.Day(it)) }
-                    else -> return@onKeyEvent false
-                }
-                true
-            }
+            .onKeyEvent { take(it.key, act = it.type == KeyEventType.KeyDown) }
             .focusable(),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {

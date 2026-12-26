@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.LocalWindowLayout
+import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -99,6 +100,7 @@ internal fun rememberReportGridState(): ReportGridState {
     return remember(list) { ReportGridState(list) }
 }
 
+internal val ArrowKeys = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
 private val GridSide = 18.dp
 private val GridGap = 10.dp
 
@@ -143,6 +145,24 @@ internal fun <T> ReportGrid(
         if (!fits) scope.launch { state.list.scrollToItem(if (down > 0) (index - visible.size + 2).coerceAtLeast(0) else index) }
     }
 
+    /** `true` — the key is the table's, whether pressed in it or, with nothing focused, anywhere in the section. */
+    fun take(key: Key, act: Boolean): Boolean {
+        when (key) {
+            Key.DirectionDown -> if (act) move(1, 0)
+            Key.DirectionUp -> if (act) move(-1, 0)
+            Key.DirectionLeft -> if (opening.isEmpty()) return false else if (act) move(0, -1)
+            Key.DirectionRight -> if (opening.isEmpty()) return false else if (act) move(0, 1)
+            Key.Enter, Key.NumPadEnter, Key.Spacebar -> if (act) state.cursor?.let(::open)
+            else -> return false
+        }
+        return true
+    }
+    MtShortcuts { shortcut ->
+        val arrow = shortcut.key in ArrowKeys && !shortcut.command
+        if (arrow) state.focus.requestFocus()
+        arrow && take(shortcut.key, act = true)
+    }
+
     Column(modifier) {
         GridHeader(columns)
         LazyColumn(
@@ -150,18 +170,7 @@ internal fun <T> ReportGrid(
                 .fillMaxSize()
                 .focusRequester(state.focus)
                 .onFocusChanged { focused = it.hasFocus }
-                .onKeyEvent { event ->
-                    val down = event.type == KeyEventType.KeyDown
-                    when (event.key) {
-                        Key.DirectionDown -> if (down) move(1, 0)
-                        Key.DirectionUp -> if (down) move(-1, 0)
-                        Key.DirectionLeft -> if (opening.isEmpty()) return@onKeyEvent false else if (down) move(0, -1)
-                        Key.DirectionRight -> if (opening.isEmpty()) return@onKeyEvent false else if (down) move(0, 1)
-                        Key.Enter, Key.NumPadEnter, Key.Spacebar -> if (down) state.cursor?.let(::open)
-                        else -> return@onKeyEvent false
-                    }
-                    true
-                }
+                .onKeyEvent { take(it.key, act = it.type == KeyEventType.KeyDown) }
                 .focusable(),
             state = state.list,
             contentPadding = PaddingValues(bottom = 18.dp),

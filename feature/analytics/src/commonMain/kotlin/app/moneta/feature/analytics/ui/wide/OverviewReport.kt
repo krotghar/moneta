@@ -159,7 +159,11 @@ private fun Facts(report: OverviewData, host: WideHost) {
         Fact(
             "Потрачено из конвертов",
             share?.let(::percentText) ?: "—",
-            if (report.pace.envelopes.isEmpty()) "бюджет ещё не начат" else "${money(spent)} из ${money(had)}",
+            when {
+                report.pace.envelopes.isEmpty() -> "бюджет ещё не начат"
+                had <= 0 -> "${money(spent)}, а в конвертах пусто"
+                else -> "${money(spent)} из ${money(had)}"
+            },
         ) { host.openReport(WideReport.PlanFact) }
         Fact(
             "Норма сбережений",

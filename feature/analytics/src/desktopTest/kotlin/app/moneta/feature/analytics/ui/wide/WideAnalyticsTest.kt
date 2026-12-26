@@ -250,6 +250,21 @@ class WideAnalyticsTest {
     }
 
     @Test
+    fun `WHEN arrow is pressed before any click EXPECT the first row in the card`() {
+        // Prepare
+        val stage = show()
+        stage.awaitText("Получатели")
+        stage.click("Получатели")
+        stage.awaitText("Ереван Сити")
+
+        // Do
+        stage.press(Key.DirectionDown)
+
+        // Check
+        stage.awaitText("4 операции в ноябре")
+    }
+
+    @Test
     fun `WHEN month of the table is clicked EXPECT it chosen and the table not moved`() {
         // Prepare
         val stage = show()
