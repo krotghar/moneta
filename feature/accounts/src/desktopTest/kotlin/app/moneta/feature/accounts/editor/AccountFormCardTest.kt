@@ -31,6 +31,24 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.budget.BudgetService
+import org.koin.core.module.dsl.viewModel
+import app.moneta.feature.accounts.card.AccountCardViewModel
+import app.moneta.feature.accounts.card.AccountCardScreen
+import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.operation.OperationDetails
+import androidx.compose.runtime.Composable
+import kotlin.uuid.Uuid
+import app.moneta.feature.accounts.AMD
+import app.moneta.core.model.repository.SavingsGoalRepository
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.account.goal.SavingsGoalInput
+import app.moneta.core.model.account.goal.SavingsGoalId
+import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.component.formatShortDate
 import app.moneta.core.budget.PlannerExpectedRecurring
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
@@ -61,6 +79,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
 import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -118,7 +137,9 @@ class AccountFormCardTest {
         Dispatchers.resetMain()
     }
 
-    private fun open(detail: AccountsDetail) {
+    private fun open(detail: AccountsDetail) = open { AccountsScreen(NoNavigator, initialDetail = detail) }
+
+    private fun open(content: @Composable () -> Unit) {
         val navigation = object : NavigationEventDispatcherOwner {
             override val navigationEventDispatcher = NavigationEventDispatcher()
         }
@@ -138,7 +159,7 @@ class AccountFormCardTest {
             ) {
                 KoinIsolatedContext(application) {
                     MonetaTheme(darkTheme = false) {
-                        MtWindowLayout(Modifier.width(window.dp)) { AccountsScreen(NoNavigator, initialDetail = detail) }
+                        MtWindowLayout(Modifier.width(window.dp)) { content() }
                     }
                 }
             }
@@ -162,9 +183,46 @@ class AccountFormCardTest {
     }
 
     private fun type(label: String, text: String) {
-        field(label).config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
+        typeAtOnce(label, text)
         frames()
     }
+
+    /** No frame after: the next key or character comes before the screen is composed again. */
+    private fun typeAtOnce(label: String, text: String) {
+        field(label).config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
+    }
+
+    /** A key that lands before the next frame, the writes of the one before it done. */
+    private fun pressAtOnce(key: Key) {
+        scene!!.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown))
+        scene!!.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp))
+        repeat(10) { dispatcher.scheduler.runCurrent() }
+    }
+
+    private fun <T> read(block: suspend () -> T): T {
+        val job = CoroutineScope(dispatcher).async { block() }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+        return job.getCompleted()
+    }
+
+    private fun has(text: String): Boolean {
+        fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
+        return scene!!.semanticsOwners.flatMap { walk(it.unmergedRootSemanticsNode) }
+            .any { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text } }
+    }
+
+    private fun deposit(): String = read {
+        application.koin.get<AccountRepository>()
+            .create(AccountInput("Накопительный", AccountType.DEPOSIT, AMD, false, false, 100_000_000, today, null))
+            .value.toString()
+    }
+
+    private fun goal(account: String, name: String): SavingsGoalId = read {
+        application.koin.get<SavingsGoalRepository>()
+            .create(AccountId(Uuid.parse(account)), SavingsGoalInput(name, 500_000_00, null))
+    }
+
+    private fun moves(): List<Long?> = read { application.koin.get<SavingsGoalRepository>().observeMoves().first().map { it.amountMinor } }
 
     private fun press(key: Key) {
         scene!!.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown))
@@ -172,11 +230,7 @@ class AccountFormCardTest {
         frames()
     }
 
-    private fun names(): List<String> {
-        val job = CoroutineScope(dispatcher).async { application.koin.get<AccountRepository>().observeAccounts().first() }
-        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
-        return job.getCompleted().map { it.name }
-    }
+    private fun names(): List<String> = read { application.koin.get<AccountRepository>().observeAccounts().first().map { it.name } }
 
     @Test
     fun `WHEN Enter pressed in a filled form EXPECT the account created`() {
@@ -239,6 +293,162 @@ class AccountFormCardTest {
         window = WIDE
         frames()
         val actual = field("Название").config[SemanticsProperties.EditableText].text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter comes with the last character of «Разложить» EXPECT the whole amount moved`() {
+        // Prepare
+        val account = deposit()
+        goal(account, "Отпуск")
+        open(AccountsDetail.Split(account))
+        type("Отпуск", "15000")
+        val expected = listOf<Long?>(150_000_00)
+
+        // Do
+        typeAtOnce("Отпуск", "150000")
+        press(Key.Enter)
+        val actual = moves()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter comes with the last character of «Убрать из целей» EXPECT the whole amount taken`() {
+        // Prepare
+        val account = deposit()
+        val trip = goal(account, "Отпуск")
+        read { application.koin.get<SavingsGoalRepository>().move(today, mapOf(trip to 1_500_000_00L)) }
+        open(AccountsDetail.TakeBack(account))
+        type("Отпуск", "15000")
+        val expected = setOf<Long?>(1_500_000_00, -500_000_00)
+
+        // Do
+        typeAtOnce("Отпуск", "500000")
+        press(Key.Enter)
+        val actual = moves().toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter comes with the last character of a goal form EXPECT the whole amount saved`() {
+        // Prepare
+        val account = deposit()
+        open(AccountsDetail.GoalForm(account))
+        type("Название", "Отпуск")
+        type("Сколько нужно, ֏", "15000")
+        val expected = listOf("Отпуск" to 150_000_00L)
+
+        // Do
+        typeAtOnce("Сколько нужно, ֏", "150000")
+        press(Key.Enter)
+        val actual = read { application.koin.get<SavingsGoalRepository>().observeGoals().first().map { it.name to it.targetMinor } }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter is pressed again before the card has closed EXPECT one move written`() {
+        // Prepare
+        val account = deposit()
+        goal(account, "Отпуск")
+        open(AccountsDetail.Split(account))
+        type("Отпуск", "1000")
+        val expected = listOf<Long?>(1_000_00)
+
+        // Do
+        pressAtOnce(Key.Enter)
+        pressAtOnce(Key.Enter)
+        frames()
+        val actual = moves()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two fields of an account change before the next frame EXPECT both saved`() {
+        // Prepare
+        open(AccountsDetail.New())
+        val expected = listOf("Копилка" to 500_00L)
+
+        // Do
+        typeAtOnce("Название", "Копилка")
+        typeAtOnce("Начальный остаток", "500")
+        frames()
+        press(Key.Enter)
+        val actual = read {
+            application.koin.get<AccountRepository>().observeAccounts().first().map { it.name to it.startBalance.amountMinor }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two fields of a goal change before the next frame EXPECT both saved`() {
+        // Prepare
+        val account = deposit()
+        open(AccountsDetail.GoalForm(account))
+        val expected = listOf("Отпуск" to 500_00L)
+
+        // Do
+        typeAtOnce("Название", "Отпуск")
+        typeAtOnce("Сколько нужно, ֏", "500")
+        frames()
+        press(Key.Enter)
+        val actual = read { application.koin.get<SavingsGoalRepository>().observeGoals().first().map { it.name to it.targetMinor } }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new loan has no balance typed EXPECT what will be written said under the field`() {
+        // Prepare
+        open(AccountsDetail.New(AccountType.LOAN))
+        type("Сумма кредита", "3000000")
+        type("Ставка, % годовых", "14")
+        val expected = true
+
+        // Do
+        type("Срок, мес.", "60")
+        val note = "Запишется ${formatAmount(Money(-3_000_000_00, AMD), AmountSign.Auto)} на ${formatShortDate(LocalDate(2026, 11, 28))}"
+        val actual = has(note)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the card screen edits an account with operations on a wide window EXPECT the currency closed`() {
+        // Prepare
+        val account = deposit()
+        read {
+            application.koin.get<OperationRepository>()
+                .create(OperationInput(today, OperationDetails.Income(AccountId(Uuid.parse(account)), 1_000, null, null), null, emptySet()))
+        }
+        application.koin.loadModules(
+            listOf(
+                module {
+                    viewModel { (accountId: AccountId) ->
+                        AccountCardViewModel(accountId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get())
+                            .also { it.startEdit() }
+                    }
+                },
+            ),
+        )
+        val expected = true
+
+        // Do
+        open { AccountCardScreen(NoNavigator, account) }
+        val actual = has("Валюту нельзя менять: по счёту есть операции")
 
         // Check
         assertEquals(expected, actual)

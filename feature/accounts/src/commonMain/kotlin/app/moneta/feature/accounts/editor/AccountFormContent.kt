@@ -121,11 +121,11 @@ internal fun AccountFormContent(
     val fields: @Composable () -> Unit = {
         Labeled("Название") {
             TextInputField(
-            "edit",
-            form.name,
-            { form = form.copy(name = it) },
-                        placeholder = "Например, Карта Ameria",
-        )
+                "edit",
+                form.name,
+                { form = form.copy(name = it) },
+                placeholder = "Например, Карта Ameria",
+            )
         }
         Labeled("Тип") {
             ChipRow {

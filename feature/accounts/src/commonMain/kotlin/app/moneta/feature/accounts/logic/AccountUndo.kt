@@ -11,6 +11,7 @@ import app.moneta.core.model.account.PaymentSystem
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.rate.Bank
 import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.SavingsGoalRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 
@@ -92,9 +93,13 @@ internal suspend fun undoAccountEdit(accounts: AccountRepository, id: AccountId,
     if (wanted.goal != current.goal || wanted.loanPlan != current.loanPlan) accounts.updatePlanning(id, wanted.goal, wanted.loanPlan)
 }
 
-/** Deletes the new account if nobody has changed it; with operations on it the repository refuses. */
-internal suspend fun undoAccountCreate(accounts: AccountRepository, id: AccountId, written: AccountState) {
+/**
+ * Deletes the new account if nobody has changed it and it has no goals, which would go with it; with operations on it
+ * the repository refuses.
+ */
+internal suspend fun undoAccountCreate(accounts: AccountRepository, goals: SavingsGoalRepository, id: AccountId, written: AccountState) {
     check(accounts.current(id) == written) { "Changed since the account was created" }
+    check(goals.observeGoals().first().none { it.accountId == id }) { "The account has goals" }
     accounts.delete(id)
 }
 

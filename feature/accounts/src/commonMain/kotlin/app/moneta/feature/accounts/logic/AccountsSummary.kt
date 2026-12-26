@@ -146,7 +146,7 @@ internal object AccountsSummaryBuilder {
                         inMain = conversion.result
                         if (!account.archived) conversion.rates.forEach { usedRates[it.base] = it }
                     }
-                    is Conversion.MissingRate -> if (!account.archived) missing += conversion.currency
+                    is Conversion.MissingRate -> if (!account.archived || account.inBudget) missing += conversion.currency
                 }
             }
             val item = AccountItem(

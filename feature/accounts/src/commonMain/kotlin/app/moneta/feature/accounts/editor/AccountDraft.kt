@@ -9,6 +9,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
 import app.moneta.feature.accounts.logic.AccountForm
 import app.moneta.feature.accounts.logic.AccountFormError
+import app.moneta.feature.accounts.logic.PayoffChoice
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 import kotlinx.datetime.LocalDate
@@ -35,8 +36,11 @@ internal class AccountDraft {
         if (dates[field]?.readable == true) dates.remove(field)
     }
 
-    /** What the form would lose silently if written: it must not be saved. */
-    fun refusal(form: AccountForm): Refusal? {
+    /**
+     * What the form would lose silently if written: it must not be saved. [wide] — the save of a card of a wide window,
+     * which also refuses the terms of a deposit without a rate; the phone drops them.
+     */
+    fun refusal(form: AccountForm, wide: Boolean = false): Refusal? {
         val shown = buildList {
             add(AccountField.START_DATE to form.startDate)
             if (form.type == AccountType.DEPOSIT) {
@@ -51,9 +55,15 @@ internal class AccountDraft {
             form.type == AccountType.LOAN && form.manualPayment.isNotBlank() &&
                 form.loanAmount.isBlank() && form.rate.isBlank() && form.termMonths.isBlank() ->
                 Refusal(AccountField.LOAN_AMOUNT, AccountFormError.BadLoanAmount.text)
+            wide && form.type == AccountType.DEPOSIT && form.rate.isBlank() && form.hasDepositTerms() ->
+                Refusal(AccountField.RATE, AccountFormError.BadRate.text)
             else -> null
         }
     }
+
+    /** A term, or interest paid otherwise than the form starts with. */
+    private fun AccountForm.hasDepositTerms(): Boolean =
+        depositEnd != null || payoff != (baseline?.payoff ?: PayoffChoice.Monthly) || capitalize != (baseline?.capitalize ?: true)
 
     /** The form to show: what was typed over the account as it is now ([initial]). */
     fun value(initial: AccountForm): AccountForm = typed?.onto(initial) ?: initial

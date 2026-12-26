@@ -153,5 +153,5 @@ private fun saveEmptyLoan(koin: Koin) {
 }
 
 private fun loadEditor(koin: Koin, setUp: (AccountEditorViewModel) -> Unit) {
-    koin.loadModules(listOf(module { viewModel { AccountEditorViewModel(get(), get(), get(), get()).also(setUp) } }))
+    koin.loadModules(listOf(module { viewModel { AccountEditorViewModel(get(), get(), get(), get(), get()).also(setUp) } }))
 }

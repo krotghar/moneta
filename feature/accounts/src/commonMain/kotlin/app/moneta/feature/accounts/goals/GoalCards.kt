@@ -185,18 +185,21 @@ internal fun GoalFormCard(accountId: String, goalId: String?, onClose: () -> Uni
         }
         val currency = ui.account.currency
         val current = goal?.let { GoalForm.of(it, currency) } ?: GoalForm()
-        val form = input.form.value.over(input.opened.value, current)
-        fun set(next: GoalForm) {
-            input.form.value = next
+        // Read anew by every change and by «Сохранить»: both may come before the frame that follows the typing.
+        fun typed() = input.form.value.over(input.opened.value, current)
+        val form = typed()
+        fun set(change: GoalForm.() -> GoalForm) {
+            input.form.value = typed().change()
             input.opened.value = current
             input.refused.value = null
         }
         val allowed = { date: kotlinx.datetime.LocalDate -> date >= ui.today || date == current.date }
-        val dateText = input.dateText.value?.takeIf { text ->
+        fun dateTextOf(form: GoalForm) = input.dateText.value?.takeIf { text ->
             val read = parseShortDate(text, ui.today, allowed)
             read == null || read == form.date
         } ?: form.date?.let(::formatShortDate).orEmpty()
-        val unreadDate = dateText.isNotBlank() && parseShortDate(dateText, ui.today, allowed) == null
+        fun unread(form: GoalForm) = dateTextOf(form).let { it.isNotBlank() && parseShortDate(it, ui.today, allowed) == null }
+        val dateText = dateTextOf(form)
         fun error(field: String) = input.refused.value?.takeIf { it.first == field }?.second
         fun refuse(field: String, text: String) {
             input.refused.value = field to text
@@ -204,11 +207,12 @@ internal fun GoalFormCard(accountId: String, goalId: String?, onClose: () -> Uni
         }
         MtCardForm(
             title = title,
-            dirty = form != current || unreadDate,
+            dirty = form != current || unread(form),
             onSave = {
+                val form = typed()
                 when (val result = form.validate(currency)) {
                     is GoalForm.Result.Invalid -> refuse(if (form.name.isBlank()) "name" else "amount", result.text)
-                    is GoalForm.Result.Valid -> if (unreadDate) {
+                    is GoalForm.Result.Valid -> if (unread(form)) {
                         refuse("date", "Не похоже на дату, например 24.12")
                     } else {
                         viewModel.submit(if (id == null) GoalWrite.Create(result.input) else GoalWrite.Update(id, result.input))
@@ -224,7 +228,7 @@ internal fun GoalFormCard(accountId: String, goalId: String?, onClose: () -> Uni
             MtTextFormField(
                 "Название",
                 form.name,
-                { set(form.copy(name = it)) },
+                { set { copy(name = it) } },
                 Modifier.formField(formState, "name", first = true),
                 placeholder = "Например, Отпуск",
                 error = error("name"),
@@ -232,7 +236,7 @@ internal fun GoalFormCard(accountId: String, goalId: String?, onClose: () -> Uni
             MtTextFormField(
                 "Сколько нужно, ${currencySymbol(currency)}",
                 form.amount,
-                { set(form.copy(amount = it)) },
+                { set { copy(amount = it) } },
                 Modifier.formField(formState, "amount"),
                 placeholder = "0",
                 error = error("amount"),
@@ -242,7 +246,7 @@ internal fun GoalFormCard(accountId: String, goalId: String?, onClose: () -> Uni
                 "К дате",
                 dateText,
                 { text, date ->
-                    set(if (date != null || text.isBlank()) form.copy(date = date) else form)
+                    set { if (date != null || text.isBlank()) copy(date = date) else this }
                     input.dateText.value = text
                 },
                 ui.today,
@@ -276,6 +280,9 @@ internal fun GoalFormCard(accountId: String, goalId: String?, onClose: () -> Uni
 private fun fieldName(id: SavingsGoalId?) = "split:${id?.value ?: "free"}"
 
 private fun parseAll(texts: Map<SavingsGoalId?, String>, currency: CurrencyCode): Map<SavingsGoalId?, Long> =
+    texts.mapNotNull { (key, text) -> GoalForm.parseMinor(text, currency)?.let { key to it } }.toMap()
+
+private fun parseTakeBack(texts: Map<SavingsGoalId, String>, currency: CurrencyCode): Map<SavingsGoalId, Long> =
     texts.mapNotNull { (key, text) -> GoalForm.parseMinor(text, currency)?.let { key to it } }.toMap()
 
 /** The first field whose text is not an amount: such a text must not be left out of a write. */
@@ -361,6 +368,7 @@ internal fun GoalSplitCard(accountId: String, source: String?, onClose: () -> Un
             title = title,
             dirty = texts.values.any { it.isNotBlank() },
             onSave = {
+                val typed = parseAll(texts, currency)
                 val unread = unreadKey(texts, currency)
                 val rejection = GoalSplit.error(goals, from, typed, currency)
                 val moves = GoalSplit.moves(from, typed)
@@ -433,7 +441,7 @@ internal fun GoalTakeBackCard(accountId: String, onClose: () -> Unit) {
         var refused by viewModel.sheetInput.refused
         val currency = ui.account.currency
         val goals = ui.goals
-        val typed: Map<SavingsGoalId, Long> = texts.mapNotNull { (key, text) -> GoalForm.parseMinor(text, currency)?.let { key to it } }.toMap()
+        val typed = parseTakeBack(texts, currency)
         val over = GoalSplit.overMinor(goals, typed)
         fun put(key: SavingsGoalId, text: String) {
             texts[key] = text
@@ -443,6 +451,7 @@ internal fun GoalTakeBackCard(accountId: String, onClose: () -> Unit) {
             title = title,
             dirty = texts.values.any { it.isNotBlank() },
             onSave = {
+                val typed = parseTakeBack(texts, currency)
                 val unread = texts.entries.firstOrNull { it.value.isNotBlank() && GoalForm.parseMinor(it.value, currency) == null }
                 val rejection = GoalSplit.takeBackError(goals, typed, currency)
                 val moves = GoalSplit.takeBackMoves(typed)
