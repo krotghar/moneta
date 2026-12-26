@@ -97,7 +97,11 @@ internal fun LazyListScope.plannedOperations(
 
 /** The operations of [envelopes] in the month, the newest first: a few, then by hundreds. */
 @Composable
-internal fun operationsBlock(state: BudgetUiState.Ready, envelopes: List<EnvelopeUi>): LazyListScope.() -> Unit {
+internal fun operationsBlock(
+    state: BudgetUiState.Ready,
+    envelopes: List<EnvelopeUi>,
+    openTable: () -> Unit,
+): LazyListScope.() -> Unit {
     val first = if (LocalWindowLayout.current.size == WideSize.ExtraLarge) FIRST_OPERATIONS_WIDEST else FIRST_OPERATIONS
     var more by remember { mutableIntStateOf(0) }
     val lines = remember(envelopes) {
@@ -106,7 +110,14 @@ internal fun operationsBlock(state: BudgetUiState.Ready, envelopes: List<Envelop
     return {
         if (lines.isNotEmpty()) {
             val count = RuDates.plural(lines.size, "операция", "операции", "операций")
-            item { CardTitle("$count в ${RuDates.prepositional(state.month)}") }
+            item {
+                CardTitle(
+                    "$count в ${RuDates.prepositional(state.month)}",
+                    action = "Открыть таблицей",
+                    actionHint = "Все операции категории за ${RuDates.nominative(state.month)}",
+                    onAction = openTable,
+                )
+            }
             items(SpendingWindow.shown(lines, first + more)) { line ->
                 val incoming = line.amount.amountMinor > 0
                 CardOperation(
@@ -183,7 +194,7 @@ internal fun EnvelopeCard(
     onClose: () -> Unit,
     take: TakeRequest,
 ) {
-    val operations = operationsBlock(state, listOf(envelope))
+    val operations = operationsBlock(state, listOf(envelope)) { actions.openTable(envelope.categoryId) }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             MtCardHeader(

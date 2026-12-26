@@ -7,6 +7,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import app.moneta.app.home.HomeScreen
 import app.moneta.app.platformDestinations
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.navigation.HomeRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
@@ -21,20 +22,26 @@ import app.moneta.feature.operations.navigation.operationsGraph
 import app.moneta.feature.operations.table.OperationEditorCard
 import app.moneta.feature.reconcile.navigation.reconcileGraph
 import app.moneta.feature.sync.navigation.syncGraph
+import kotlinx.datetime.YearMonth
 
 @Composable
-internal fun AppNavHost(navController: NavHostController, navigator: Navigator, startDestination: Route) {
-    NavHost(navController = navController, startDestination = startDestination) { appDestinations(navigator) }
+internal fun AppNavHost(
+    navController: NavHostController,
+    navigator: Navigator,
+    startDestination: Route,
+    onOpenOperations: (CategoryId, YearMonth) -> Unit,
+) {
+    NavHost(navController = navController, startDestination = startDestination) { appDestinations(navigator, onOpenOperations) }
 }
 
-internal fun NavGraphBuilder.appDestinations(navigator: Navigator) {
+internal fun NavGraphBuilder.appDestinations(navigator: Navigator, onOpenOperations: (CategoryId, YearMonth) -> Unit) {
     composable<HomeRoute> { HomeScreen(navigator) }
     operationsGraph(navigator)
     accountsGraph(navigator)
     debtsGraph(navigator)
     categoriesGraph(navigator)
     currencyGraph(navigator)
-    budgetGraph(navigator)
+    budgetGraph(navigator, onOpenOperations)
     analyticsGraph(navigator) { operationId, onClose -> OperationEditorCard(navigator, operationId, onClose) }
     reconcileGraph(navigator)
     backupGraph(navigator)

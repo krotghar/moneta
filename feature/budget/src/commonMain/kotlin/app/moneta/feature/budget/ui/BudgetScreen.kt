@@ -163,6 +163,8 @@ internal fun BudgetScreen(
     onNewCategory: () -> Unit = {},
     onOpenUncategorized: () -> Unit = {},
     onEditCategories: () -> Unit = {},
+    /** Wide window only. */
+    onOpenOperations: (CategoryId, YearMonth) -> Unit = { _, _ -> },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val wide = isWideLayout()
@@ -307,6 +309,7 @@ internal fun BudgetScreen(
                     onOpenUncategorized = onOpenUncategorized,
                     onNewCategory = onNewCategory,
                     onEditCategories = onEditCategories,
+                    onOpenOperations = onOpenOperations,
                     initialPast = initialPast,
                     initialEditing = initialEditing,
                     initialMenu = initialMenu,
