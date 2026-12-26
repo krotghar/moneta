@@ -115,6 +115,7 @@ private const val PREFILL_DEBOUNCE_MILLIS = 400L
 private const val GRID_DEBOUNCE_MILLIS = 400L
 
 private const val ALREADY_POSTED_MESSAGE = "Уже проведена"
+private const val SAVE_FAILED_MESSAGE = "Не удалось сохранить операцию"
 
 private const val GOAL_LINK_FAILED_MESSAGE = "Операция сохранена, но цель не выбрана — цель удалили"
 
@@ -685,7 +686,9 @@ internal class EntryViewModel(
         if (goalId == null && linkedGoal.value == null) return
         try {
             repository.link(id, date, goalId)
-        } catch (_: DomainException) {
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
             messageChannel.send(GOAL_LINK_FAILED_MESSAGE)
         }
     }
@@ -718,7 +721,10 @@ internal class EntryViewModel(
             try {
                 action()
                 closedChannel.send(Unit)
-            } catch (error: DomainException) {
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                // Anything, not only [DomainException]: the editor must not stay busy for good.
                 if (error is DomainException.Conflict && post != null) {
                     // The occurrence was posted meanwhile (another screen, another device): there is nothing to enter here.
                     messageChannel.send(ALREADY_POSTED_MESSAGE)
@@ -726,7 +732,7 @@ internal class EntryViewModel(
                     return@launch
                 }
                 busy = false
-                messageChannel.send(failure(error))
+                messageChannel.send(if (error is DomainException) failure(error) else SAVE_FAILED_MESSAGE)
             }
         }
     }
@@ -735,7 +741,7 @@ internal class EntryViewModel(
         is DomainException.NotFound ->
             if (post != null) "Правило, счёт или категория были удалены — откройте заново" else "Счёт, категория или метка были удалены — выберите заново"
         is DomainException.InvalidInput -> "Проверьте суммы перевода"
-        is DomainException.Conflict -> "Не удалось сохранить операцию"
+        is DomainException.Conflict -> SAVE_FAILED_MESSAGE
     }
 
     private fun change(transform: (EntryDraft, EntryData) -> EntryDraft) {

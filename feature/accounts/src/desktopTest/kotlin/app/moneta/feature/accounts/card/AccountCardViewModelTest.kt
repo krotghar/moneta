@@ -1141,4 +1141,25 @@ class AccountCardViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the write fails not with a domain error EXPECT the save answered once and a message`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val broken = object : AccountRepository by accounts {
+            override suspend fun update(id: AccountId, input: AccountInput) = error("broken storage")
+        }
+        val viewModel = viewModel(id, repo = broken)
+        val results = mutableListOf<SaveResult>()
+        backgroundScope.launch { viewModel.saveResults.collect { results += it } }
+        val expected = listOf<SaveResult>(SaveResult.Failed()) to "Не удалось сохранить счёт"
+
+        // Do
+        viewModel.save(offBudgetForm(id))
+        advanceUntilIdle()
+        val actual = results.toList() to viewModel.messages.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

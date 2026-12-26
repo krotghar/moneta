@@ -39,6 +39,7 @@ import app.moneta.feature.accounts.logic.AccountFormResult
 import app.moneta.feature.accounts.logic.cardSubtitle
 import app.moneta.feature.accounts.logic.t13Note
 import app.moneta.feature.accounts.logic.toInput
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -294,42 +295,50 @@ class AccountCardViewModel(
             return
         }
         exclusively {
-            val account = accounts.observeAccount(accountId).first()
-            if (account == null) {
-                answer(SaveResult.Failed())
-                return@exclusively
-            }
-            // Only what was typed is written: the family may have changed the rest while the form was open.
-            val merged = form.onto(AccountForm.of(account))
-            val result = when (val checked = merged.validate()) {
-                is AccountFormResult.Invalid -> {
-                    messageChannel.send(checked.errors.first().text)
-                    answer(SaveResult.Failed(checked.errors.first().field))
+            try {
+                val account = accounts.observeAccount(accountId).first()
+                if (account == null) {
+                    answer(SaveResult.Failed())
                     return@exclusively
                 }
-                is AccountFormResult.Valid -> checked
-            }
-            val flagChanged = result.input.inBudget != account.inBudget
-            if (flagChanged && !confirmed && operations.observeOperations(operationFilter).first().isNotEmpty()) {
-                local.update { it.copy(confirm = form) }
-                return@exclusively
-            }
-            val input = result.input.copy(archived = account.archived)
-            val (bank, paymentSystem) = merged.rateSettings()
-            val failure = write {
-                accounts.update(accountId, input)
-                accounts.updateRateSettings(accountId, bank, paymentSystem)
-                val savings = merged.savingsOn()
-                if (savings != account.countInSavings) accounts.updateCountInSavings(accountId, savings)
-                if (result.goal != account.goal || result.loanPlan != account.loanPlan) {
-                    accounts.updatePlanning(accountId, result.goal, result.loanPlan)
+                // Only what was typed is written: the family may have changed the rest while the form was open.
+                val merged = form.onto(AccountForm.of(account))
+                val result = when (val checked = merged.validate()) {
+                    is AccountFormResult.Invalid -> {
+                        messageChannel.send(checked.errors.first().text)
+                        answer(SaveResult.Failed(checked.errors.first().field))
+                        return@exclusively
+                    }
+                    is AccountFormResult.Valid -> checked
                 }
-            }
-            if (failure == null) {
-                draft.clear()
-                answer(SaveResult.Saved(accountId))
-            } else {
-                answer(SaveResult.Failed(AccountField.CURRENCY.takeIf { failure is DomainException.Conflict }))
+                val flagChanged = result.input.inBudget != account.inBudget
+                if (flagChanged && !confirmed && operations.observeOperations(operationFilter).first().isNotEmpty()) {
+                    local.update { it.copy(confirm = form) }
+                    return@exclusively
+                }
+                val input = result.input.copy(archived = account.archived)
+                val (bank, paymentSystem) = merged.rateSettings()
+                val failure = write {
+                    accounts.update(accountId, input)
+                    accounts.updateRateSettings(accountId, bank, paymentSystem)
+                    val savings = merged.savingsOn()
+                    if (savings != account.countInSavings) accounts.updateCountInSavings(accountId, savings)
+                    if (result.goal != account.goal || result.loanPlan != account.loanPlan) {
+                        accounts.updatePlanning(accountId, result.goal, result.loanPlan)
+                    }
+                }
+                if (failure == null) {
+                    draft.clear()
+                    answer(SaveResult.Saved(accountId))
+                } else {
+                    answer(SaveResult.Failed(AccountField.CURRENCY.takeIf { failure is DomainException.Conflict }))
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                // [write] takes the rejections; this is for the rest, so that the save is still answered.
+                messageChannel.send(AccountErrors.SAVE_FAILED)
+                answer(SaveResult.Failed())
             }
         }
     }

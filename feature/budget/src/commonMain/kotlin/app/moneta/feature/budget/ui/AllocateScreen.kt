@@ -62,11 +62,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.withFrameNanos
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.Keypad
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
-import app.moneta.core.designsystem.component.MtLeaveQuestion
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.keypadHardwareKeys
 import app.moneta.core.designsystem.component.rememberKeypadFocus
@@ -320,8 +318,6 @@ internal fun AllocateScreen(
         onClear = onClear,
         onDismiss = onClose,
     )
-    // To the shell «Распределить» is an open editor: a digit of an amount must not switch the section.
-    MtLeaveQuestion(dirty = false, onDiscard = {})
     // Opening a breakdown takes the focus away from the amounts.
     LaunchedEffect(breakdownKey) {
         withFrameNanos {}

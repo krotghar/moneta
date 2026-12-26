@@ -153,7 +153,7 @@ fun MtAdaptiveSheet(
             dragHandle = if (showDragHandle) ({ BottomSheetDefaults.DragHandle() }) else null,
         ) {
             DialogSystemBars()
-            content()
+            MtFieldEscape { escape -> Column(escape) { content() } }
         }
         return
     }
@@ -179,24 +179,27 @@ fun MtAdaptiveSheet(
                     .width(400.dp)
                     .clip(RoundedCornerShape(topStart = Radius.xl, bottomStart = Radius.xl))
             }
-            Column(
-                modifier
-                    .then(surface)
-                    .background(colors.surfaceContainerLow)
-                    // Taps inside the sheet must not reach the scrim under it.
-                    .pointerInput(Unit) { detectTapGestures() }
-                    // The side panel's background goes under the system bars, its content stays inside them.
-                    .then(
-                        if (wideStyle == SheetWideStyle.SidePanel) {
-                            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
-                        } else {
-                            Modifier
-                        },
-                    )
-                    // In place of the drag handle's gap: content written for a sheet with a handle has no top padding.
-                    .padding(top = if (showDragHandle) Spacing.space4 else 0.dp),
-                content = content,
-            )
+            MtFieldEscape { escape ->
+                Column(
+                    modifier
+                        .then(escape)
+                        .then(surface)
+                        .background(colors.surfaceContainerLow)
+                        // Taps inside the sheet must not reach the scrim under it.
+                        .pointerInput(Unit) { detectTapGestures() }
+                        // The side panel's background goes under the system bars, its content stays inside them.
+                        .then(
+                            if (wideStyle == SheetWideStyle.SidePanel) {
+                                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
+                            } else {
+                                Modifier
+                            },
+                        )
+                        // In place of the drag handle's gap: content written for a sheet with a handle has no top padding.
+                        .padding(top = if (showDragHandle) Spacing.space4 else 0.dp),
+                    content = content,
+                )
+            }
         }
     }
 }

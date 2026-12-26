@@ -47,9 +47,7 @@ private class RecordingDeletion : OperationDeletion {
     }
 }
 
-private class Editor : MtGuardedForm {
-    override var dirty = true
-
+private class Editor(override var dirty: Boolean = true, override var writing: Boolean = false) : MtGuardedForm {
     override fun save() = Unit
 
     override fun close() = Unit
@@ -143,6 +141,42 @@ class ShellMovesTest {
 
         // Do
         guard.detach(editor)
+        answered()
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a request arrives during a write EXPECT it run after the write`() = runTest {
+        // Prepare
+        val guard = MtLeaveGuard().apply { attach(Editor(dirty = false, writing = true)) }
+        val log = mutableListOf<String>()
+        request(guard, log)
+        val expected = listOf("closed", "moved")
+
+        // Do
+        answered()
+        guard.written { log += "closed" }
+        answered()
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the write a request waits for fails EXPECT the request dropped`() = runTest {
+        // Prepare
+        val guard = MtLeaveGuard().apply { attach(Editor(writing = true)) }
+        val log = mutableListOf<String>()
+        request(guard, log)
+        val expected = listOf("dropped")
+
+        // Do
+        answered()
+        guard.stay()
         answered()
         val actual = log
 

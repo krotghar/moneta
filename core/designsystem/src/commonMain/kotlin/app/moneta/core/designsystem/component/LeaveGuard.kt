@@ -29,11 +29,17 @@ interface MtGuardedForm {
 @Stable
 class MtLeaveGuard {
     private var form by mutableStateOf<MtGuardedForm?>(null)
-    private var pending: (() -> Unit)? = null
+    private var pending by mutableStateOf<(() -> Unit)?>(null)
     private var passing = 0
+
+    /** The editor whose own write is over: it is about to close and has nothing to lose. */
+    private var done: MtGuardedForm? = null
 
     /** An editor is on screen, changed or not. */
     val formOpen: Boolean get() = form != null
+
+    /** A move is held back: by the question, a save or the editor's own write. */
+    val moveWaiting: Boolean get() = pending != null
 
     /** A move waits for the answer. */
     var asking by mutableStateOf(false)
@@ -48,6 +54,7 @@ class MtLeaveGuard {
 
     fun attach(form: MtGuardedForm) {
         this.form = form
+        done = null
         reset()
     }
 
@@ -60,11 +67,12 @@ class MtLeaveGuard {
 
     /** Runs [move] at once if nothing would be lost, otherwise after the answer. Of several moves the last one waits. */
     fun leave(move: () -> Unit) {
-        if (passing > 0) {
+        if (passing > 0 || (form != null && form === done)) {
             move()
             return
         }
-        if (form?.dirty != true) {
+        val writing = form?.writing == true
+        if (!writing && form?.dirty != true) {
             pending = null
             asking = false
             pass(move)
@@ -72,7 +80,7 @@ class MtLeaveGuard {
         }
         pending = move
         // A save under way answers for itself: the move follows it.
-        if (!saving && form?.writing != true) asking = true
+        if (!saving && !writing) asking = true
     }
 
     /** Runs [move] without asking, as do the calls of [leave] made from inside it. */
@@ -119,6 +127,7 @@ class MtLeaveGuard {
     fun written(close: () -> Unit) {
         val move = pending
         reset()
+        done = form
         pass {
             close()
             move?.invoke()

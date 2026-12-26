@@ -36,6 +36,7 @@ import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.core.model.account.DefaultAccount
 import app.moneta.core.model.common.DefaultAccountPreference
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +54,7 @@ import kotlinx.datetime.LocalDate
 private const val STOP_TIMEOUT_MILLIS = 5_000L
 
 private const val ALREADY_POSTED_MESSAGE = "Уже проведена"
+private const val SAVE_FAILED_MESSAGE = "Не удалось сохранить долг"
 
 /** Quick entry, editing and deleting of one debt operation, by [target]. */
 internal class DebtEntryViewModel(
@@ -314,14 +316,17 @@ internal class DebtEntryViewModel(
                     SaveWay.FuturePostRefused -> Unit
                 }
                 closedChannel.send(Unit)
-            } catch (error: DomainException) {
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                // Anything, not only [DomainException]: the editor must not stay busy for good.
                 if (error is DomainException.Conflict && post != null) {
                     messageChannel.send(ALREADY_POSTED_MESSAGE)
                     closedChannel.send(Unit)
                     return@launch
                 }
                 busy = false
-                messageChannel.send(saveErrorText(error))
+                messageChannel.send(if (error is DomainException) saveErrorText(error) else SAVE_FAILED_MESSAGE)
             }
         }
     }
@@ -347,7 +352,7 @@ internal class DebtEntryViewModel(
     private fun saveErrorText(error: DomainException): String = when (error) {
         is DomainException.NotFound -> "Счёт, категория или человек были удалены — выберите заново"
         is DomainException.InvalidInput -> "Проверьте данные долга"
-        is DomainException.Conflict -> "Не удалось сохранить долг"
+        is DomainException.Conflict -> SAVE_FAILED_MESSAGE
     }
 
     private fun minorDigits(current: DebtDraft): Int =

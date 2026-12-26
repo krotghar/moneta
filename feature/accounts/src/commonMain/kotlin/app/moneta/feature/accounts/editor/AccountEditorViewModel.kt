@@ -10,6 +10,7 @@ import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.accounts.logic.AccountErrors
 import app.moneta.feature.accounts.logic.AccountForm
 import app.moneta.feature.accounts.logic.AccountFormResult
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -75,9 +76,11 @@ class AccountEditorViewModel(
                         if (result.goal != null || result.loanPlan != null) accounts.updatePlanning(id, result.goal, result.loanPlan)
                         draft.clear()
                         resultChannel.send(SaveResult.Saved(id))
-                    } catch (error: DomainException) {
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Throwable) {
                         saving = false
-                        messageChannel.send(AccountErrors.forSave(error))
+                        messageChannel.send(if (error is DomainException) AccountErrors.forSave(error) else AccountErrors.SAVE_FAILED)
                         resultChannel.send(SaveResult.Failed())
                     }
                 }

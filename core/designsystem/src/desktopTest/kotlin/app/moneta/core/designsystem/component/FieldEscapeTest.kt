@@ -3,10 +3,16 @@ package app.moneta.core.designsystem.component
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -130,6 +136,75 @@ class FieldEscapeTest {
             }
         }.use { it.press(Key.Escape) }
         val actual = card.value to log.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** A dialog over a screen: its keys pass by the root, and one Esc must close the dialog alone. */
+    private fun overScreen(dialog: @Composable (close: () -> Unit, field: @Composable (Modifier) -> Unit) -> Unit) {
+        TestScreen {
+            CompositionLocalProvider(LocalFieldEscapeLost provides true) {
+                MtShortcutRoot {
+                    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None)) { log += "screen" }
+                    var open by remember { mutableStateOf(true) }
+                    val close = {
+                        open = false
+                        log += "dialog"
+                        Unit
+                    }
+                    if (open) {
+                        dialog(close) { modifier ->
+                            val field = remember { FocusRequester() }
+                            BasicTextField("", {}, modifier.focusRequester(field))
+                            LaunchedEffect(Unit) {
+                                withFrameNanos {}
+                                field.requestFocus()
+                            }
+                        }
+                    }
+                }
+            }
+        }.use { it.press(Key.Escape) }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test
+    fun `WHEN Esc is pressed in a field of a sheet EXPECT only the sheet closed`() {
+        // Prepare
+        val expected = listOf("dialog")
+
+        // Do
+        overScreen { close, field -> MtAdaptiveSheet(onDismissRequest = close) { field(Modifier) } }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc is pressed in a field of a full-screen dialog EXPECT only the dialog closed`() {
+        // Prepare
+        val expected = listOf("dialog")
+
+        // Do
+        overScreen { close, field -> MtFullScreenDialog(onDismissRequest = close) { field(Modifier) } }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc is pressed in a field of an alert dialog EXPECT only the dialog closed`() {
+        // Prepare
+        val expected = listOf("dialog")
+
+        // Do
+        overScreen { close, field ->
+            AlertDialog(onDismissRequest = close, confirmButton = {}, text = { MtFieldEscape { field(it) } })
+        }
+        val actual = log
 
         // Check
         assertEquals(expected, actual)

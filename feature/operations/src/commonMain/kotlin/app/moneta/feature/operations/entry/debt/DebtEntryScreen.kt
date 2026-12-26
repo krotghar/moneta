@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import app.moneta.core.designsystem.component.MtFieldEscape
 import app.moneta.core.designsystem.component.AmountField
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.CategoryPicker
@@ -283,7 +284,7 @@ private fun NewPersonDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Новый человек") },
-        text = { TextInputField("person", name, { name = it }, placeholder = "Имя") },
+        text = { MtFieldEscape { escape -> TextInputField("person", name, { name = it }, escape, placeholder = "Имя") } },
         confirmButton = { MtButton("Добавить", { onConfirm(name) }, variant = ButtonVariant.Text, enabled = name.isNotBlank()) },
         dismissButton = { MtButton("Отмена", onDismiss, variant = ButtonVariant.Text) },
     )

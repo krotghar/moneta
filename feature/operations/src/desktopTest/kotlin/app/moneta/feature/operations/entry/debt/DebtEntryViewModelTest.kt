@@ -9,6 +9,7 @@ import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.NewOperation
@@ -19,6 +20,7 @@ import app.moneta.core.model.recurring.OneTimePlan
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.toInput
+import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
@@ -669,6 +671,29 @@ class DebtEntryViewModelTest {
         viewModel.type(5)
         advanceUntilIdle()
         val actual = (viewModel.state.value as DebtEntryUiState.Ready).amount.value to viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the write fails not with a domain error EXPECT the editor free and a message`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val broken = object : OperationRepository by operations {
+            override suspend fun create(input: OperationInput, externalRef: ExternalRef?, originalPayee: String?, recurringOperationId: RecurringOperationId?) = error("broken storage")
+        }
+        val viewModel = DebtEntryViewModel(DebtEntryTarget.New(person, DebtEntryKind.GIVE), broken, recurring, accounts, categories, payees, { flowOf(today) }, deletion, defaultAccount)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.type(5)
+        val expected = false to "Не удалось сохранить долг"
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = viewModel.saving.value to viewModel.messages.first()
 
         // Check
         assertEquals(expected, actual)

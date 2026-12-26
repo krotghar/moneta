@@ -1,15 +1,8 @@
 package app.moneta.feature.budget.ui
 
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -27,9 +20,8 @@ import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import app.moneta.core.budget.Figure
-import app.moneta.core.designsystem.component.LocalLeaveGuard
 import app.moneta.core.designsystem.component.LocalWindowLayout
-import app.moneta.core.designsystem.component.MtLeaveGuard
+import app.moneta.core.designsystem.component.MtFullScreenDialog
 import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.MtShortcutRoot
 import app.moneta.core.designsystem.component.MtShortcuts
@@ -63,7 +55,6 @@ private val lunch = EnvelopeUi(food, "Обед", home, false, false, null, nothi
 
 @OptIn(InternalComposeUiApi::class)
 class AllocateKeysTest {
-    private val outside = FocusRequester()
     private val taken = mutableListOf<MtShortcut>()
     private val allocated = mutableListOf<Pair<CategoryId, Long>>()
     private var time = 0L
@@ -102,15 +93,13 @@ class AllocateKeysTest {
     private val scene = ImageComposeScene(1440, 900, Density(1f)) {
         CompositionLocalProvider(
             LocalWindowLayout provides WindowLayout(1440.dp, 900.dp),
-            LocalLeaveGuard provides MtLeaveGuard(),
             LocalViewModelStoreOwner provides models,
             LocalNavigationEventDispatcherOwner provides navigation,
         ) {
             MonetaTheme(darkTheme = false) {
                 MtShortcutRoot {
                     MtShortcuts { taken.add(it) }
-                    Column {
-                        Box(Modifier.size(20.dp).focusRequester(outside).focusable())
+                    MtFullScreenDialog(onDismissRequest = {}) {
                         AllocateScreen(state, budget, null, { id, amount -> allocated += id to amount }, onPin = {}, onClose = {})
                     }
                 }
@@ -124,12 +113,6 @@ class AllocateKeysTest {
     private fun frames() = repeat(12) {
         time += 16_000_000L
         scene.render(time)
-    }
-
-    private fun focusOutside() {
-        frames()
-        outside.requestFocus()
-        frames()
     }
 
     private fun digit() {
@@ -149,14 +132,14 @@ class AllocateKeysTest {
     }
 
     @Test
-    fun `WHEN the focus left the amounts EXPECT a digit not given to the shell`() {
+    fun `WHEN a digit is pressed EXPECT it in the amount and not given to the shell`() {
         // Prepare
-        focusOutside()
-        val expected = emptyList<MtShortcut>()
+        frames()
+        val expected = listOf(food to 500L) to emptyList<MtShortcut>()
 
         // Do
         digit()
-        val actual = taken.toList()
+        val actual = allocated.toList() to taken.toList()
 
         // Check
         assertEquals(expected, actual)

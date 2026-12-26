@@ -7,6 +7,7 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.account.PaymentSystem
 import app.moneta.core.model.rate.Bank
 import app.moneta.core.model.repository.AccountRepository
@@ -289,6 +290,29 @@ class AccountEditorViewModelTest {
         viewModel.save(cardForm)
         advanceUntilIdle()
         val actual = accounts.observeAccounts().first().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the write fails not with a domain error EXPECT every save answered`() = runTest(dispatcher) {
+        // Prepare
+        val broken = object : AccountRepository by accounts {
+            override suspend fun create(input: AccountInput, externalRef: ExternalRef?) = error("broken storage")
+        }
+        val viewModel = AccountEditorViewModel(broken, settings) { flowOf(yerevanToday) }
+        val results = mutableListOf<SaveResult>()
+        backgroundScope.launch { viewModel.saveResults.collect { results += it } }
+        val expected = listOf<SaveResult>(SaveResult.Failed(), SaveResult.Failed())
+
+        // Do
+        viewModel.save(cardForm)
+        advanceUntilIdle()
+        viewModel.save(cardForm)
+        advanceUntilIdle()
+        runCurrent()
+        val actual = results.toList()
 
         // Check
         assertEquals(expected, actual)

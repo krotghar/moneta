@@ -23,7 +23,7 @@ internal suspend fun MtLeaveGuard.leaveForRequest(drop: () -> Unit, move: () -> 
         move()
     }
     if (moved) return
-    snapshotFlow { asking || saving }.first { !it }
+    snapshotFlow { moveWaiting }.first { !it }
     // The editor gone without an answer (the window narrowed) is not a refusal.
     if (!moved && formOpen) drop()
 }

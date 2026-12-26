@@ -166,17 +166,7 @@ fun MtShortcutRoot(enabled: Boolean = true, content: @Composable () -> Unit) {
             }
         }
     }
-    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
-    val fieldBack = if (LocalFieldEscapeLost.current && dispatcher != null) {
-        val input = remember(dispatcher) { DirectNavigationEventInput() }
-        DisposableEffect(dispatcher, input) {
-            dispatcher.addInput(input)
-            onDispose { dispatcher.removeInput(input) }
-        }
-        input
-    } else {
-        null
-    }
+    val fieldBack = rememberFieldBack()
     LaunchedEffect(enabled, focused) {
         if (enabled && !focused) {
             // A frame for whoever closed to give the focus to its opener first.
@@ -188,7 +178,7 @@ fun MtShortcutRoot(enabled: Boolean = true, content: @Composable () -> Unit) {
         Modifier
             .onKeyEvent { event ->
                 // A menu, a dialog and a field in a table cell have taken their Esc before this.
-                if (fieldBack != null && registry.textInputs > 0 && event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                if (fieldBack != null && registry.textInputs > 0 && event.isEscapeDown) {
                     fieldBack.backCompleted()
                     return@onKeyEvent true
                 }
@@ -204,6 +194,53 @@ fun MtShortcutRoot(enabled: Boolean = true, content: @Composable () -> Unit) {
         CompositionLocalProvider(LocalShortcuts provides registry) {
             Box(keys, propagateMinConstraints = true) { content() }
         }
+    }
+}
+
+private val KeyEvent.isEscapeDown: Boolean get() = key == Key.Escape && type == KeyEventType.KeyDown
+
+/** «Back» for the Esc of a text field, or `null` where the platform does not lose it. */
+@Composable
+private fun rememberFieldBack(): DirectNavigationEventInput? {
+    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    if (!LocalFieldEscapeLost.current || dispatcher == null) return null
+    val input = remember(dispatcher) { DirectNavigationEventInput() }
+    DisposableEffect(dispatcher, input) {
+        dispatcher.addInput(input)
+        onDispose { dispatcher.removeInput(input) }
+    }
+    return input
+}
+
+/**
+ * [MtShortcutRoot] for what a dialog or a sheet shows, whose keys pass by the root: where the platform loses the Esc of
+ * a field, it is «back» from here. The modifier given to [content] goes on a parent of the fields.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun MtFieldEscape(content: @Composable (Modifier) -> Unit) {
+    val back = rememberFieldBack()
+    if (back == null) {
+        content(Modifier)
+        return
+    }
+    var textInputs by remember { mutableStateOf(0) }
+    val textInput = remember {
+        PlatformTextInputInterceptor { request, next ->
+            textInputs++
+            try {
+                next.startInputMethod(request)
+            } finally {
+                textInputs--
+            }
+        }
+    }
+    InterceptPlatformTextInput(textInput) {
+        content(
+            Modifier.onKeyEvent { event ->
+                (textInputs > 0 && event.isEscapeDown).also { if (it) back.backCompleted() }
+            },
+        )
     }
 }
 
