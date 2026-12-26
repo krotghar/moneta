@@ -121,7 +121,13 @@ internal fun WideAnalytics(nav: ReportNav, initial: WideReport = WideReport.Over
         if (guard == null) move() else guard.leave(move)
     }
     fun openOperation(id: String) {
-        if (nav.operationForm == null) nav.open(OperationEditorRoute(id)) else card.show(CardItem.Operation(id, card.shown))
+        if (nav.operationForm == null) {
+            nav.open(OperationEditorRoute(id))
+            return
+        }
+        val now = card.shown
+        // From one form to another the way back stays to what the first was opened from.
+        card.show(CardItem.Operation(id, if (now is CardItem.Operation) now.from else now))
     }
     fun setHidden(pattern: RecurringPattern, hidden: Boolean) {
         val name = ready?.let { patternTitle(pattern, it.refs) } ?: "платёж"
