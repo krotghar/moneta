@@ -52,7 +52,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.skia.EncodedImageFormat
-import org.koin.core.Koin
 import org.koin.dsl.koinApplication
 import java.io.File
 import java.util.Properties

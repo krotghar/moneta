@@ -3,7 +3,6 @@ package app.moneta.feature.reconcile.logic
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.money.CurrencyCode
-import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
