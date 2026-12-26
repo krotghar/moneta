@@ -14,3 +14,6 @@ config.files.unshift(
 );
 config.files.push({ pattern: sqlJsDist + '/sql-wasm.wasm', included: false, served: true, watched: false });
 config.proxies['/sql-wasm.wasm'] = '/absolute' + sqlJsDist + '/sql-wasm.wasm';
+// The random sequences of writes take longer than the two seconds mocha allows by default.
+config.client = Object.assign({}, config.client);
+config.client.mocha = Object.assign({}, config.client.mocha, { timeout: 60000 });

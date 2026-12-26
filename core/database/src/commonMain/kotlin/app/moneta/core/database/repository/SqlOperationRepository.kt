@@ -1,11 +1,13 @@
 package app.moneta.core.database.repository
 
+import app.cash.sqldelight.Query
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOneOrNull
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.internal.ChangeType
 import app.moneta.core.database.internal.EntityType
+import app.moneta.core.database.internal.OperationJournal
 import app.moneta.core.database.internal.RecordWriter
 import app.moneta.core.database.internal.WriteScope
 import app.moneta.core.database.internal.insertOperationRow
@@ -29,8 +31,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import app.moneta.core.database.Operation as OperationRow
 
 internal class SqlOperationRepository(
     private val database: MonetaDatabase,
@@ -38,10 +42,11 @@ internal class SqlOperationRepository(
     private val idGenerator: IdGenerator,
     private val dispatcher: CoroutineDispatcher,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
+    private val journal: OperationJournal? = null,
 ) : OperationRepository {
     private val queries get() = database.operationQueries
 
-    private fun query(filter: OperationFilter): Flow<List<Operation>> = queries.selectFiltered(
+    private fun select(filter: OperationFilter): Query<OperationRow> = queries.selectFiltered(
         accountId = filter.accountId?.value?.toString(),
         categoryId = filter.categoryId?.value?.toString(),
         onlyUncategorized = filter.onlyUncategorized.toDb(),
@@ -50,16 +55,43 @@ internal class SqlOperationRepository(
         toDate = filter.to?.toDbDate(),
         kind = filter.kind?.name,
         tagId = filter.tagId?.value?.toString(),
-    ).asFlow().map { query ->
-        withContext(dispatcher) {
-            val rows = query.executeAsList()
-            val tagsByOperation = queries.selectAllTags().executeAsList()
-                .groupBy({ it.operation_id }, { TagId(it.tag_id.toUuid()) })
-            rows.map { it.toDomain(tagsByOperation[it.id].orEmpty().toSet()) }
-        }
+    )
+
+    private fun Query<OperationRow>.readEntries(): List<OperationSnapshot.Entry> {
+        val rows = executeAsList()
+        val tagsByOperation = queries.selectAllTags().executeAsList()
+            .groupBy({ it.operation_id }, { TagId(it.tag_id.toUuid()) })
+        return rows.map { it.toEntry(tagsByOperation[it.id].orEmpty().toSet()) }
     }
 
-    private val all: Flow<List<Operation>> by lazy { query(OperationFilter()).shareLatest(scope) }
+    private fun query(filter: OperationFilter): Flow<List<Operation>> = select(filter).asFlow().map { query ->
+        withContext(dispatcher) { query.readEntries().map { it.operation } }
+    }
+
+    private val all: Flow<List<Operation>> by lazy {
+        flow {
+            var last: OperationSnapshot? = null
+            select(OperationFilter()).asFlow().collect { query ->
+                val next = withContext(dispatcher) { refresh(last, query) }
+                last = next
+                emit(next.operations)
+            }
+        }.shareLatest(scope)
+    }
+
+    /** Reads only what was written after [last]; everything, when that is unknown or writes keep coming meanwhile. */
+    private fun refresh(last: OperationSnapshot?, query: Query<OperationRow>): OperationSnapshot {
+        if (last != null && journal != null) {
+            for (attempt in 1..REFRESH_ATTEMPTS) {
+                val changes = journal.since(last.cursor)
+                val ids = changes.ids?.takeIf { it.size <= MAX_REFRESHED_ROWS } ?: break
+                val fresh = if (ids.isEmpty()) emptyList() else queries.selectWithTags(ids).executeAsList().map { it.toEntry() }
+                if (journal.stamp == changes.stamp) return last.with(ids, fresh, changes.cursor)
+            }
+        }
+        val cursor = journal?.since(null)?.cursor ?: 0
+        return OperationSnapshot(query.readEntries(), cursor)
+    }
 
     override fun observeOperations(filter: OperationFilter): Flow<List<Operation>> =
         if (filter == OperationFilter()) all else query(filter)
@@ -189,5 +221,12 @@ internal class SqlOperationRepository(
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.let { row ->
             row.toDomain(queries.selectTagsFor(row.id).executeAsList().map { TagId(it.toUuid()) }.toSet())
         }
+    }
+
+    private companion object {
+        const val REFRESH_ATTEMPTS = 3
+
+        // Also below the 999 parameters of a statement in old SQLite.
+        const val MAX_REFRESHED_ROWS = 500
     }
 }
