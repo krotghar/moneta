@@ -11,7 +11,8 @@ fun ungroupAmount(text: String): String? {
     val joined = groups.indices.drop(1).all { index ->
         val before = groups[index - 1].takeLastWhile(::isDigit)
         val first = index == 1 || before.length < groups[index - 1].length
-        groups[index].takeWhile(::isDigit).length == 3 && (if (first) before.length in 1..3 else before.length == 3)
+        val inFraction = groups[index - 1].dropLast(before.length).lastOrNull().let { it == ',' || it == '.' }
+        !inFraction && groups[index].takeWhile(::isDigit).length == 3 && (if (first) before.length in 1..3 else before.length == 3)
     }
     return if (joined && groups.none(WideGap::containsMatchIn)) groups.joinToString("").filterNot(::isAmountSpace) else null
 }
