@@ -35,6 +35,7 @@ import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
+import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
@@ -50,6 +51,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -72,7 +74,7 @@ private const val COMPACT = 1000
 private const val PHONE = 390
 private const val AWAIT_MILLIS = 20_000L
 private const val QUESTION = "Есть несохранённые правки"
-private const val NO_MATCHES = "Операций по этим фильтрам нет"
+private const val NO_MATCHES = "Ничего не нашлось"
 private val AMD = CurrencyCode("AMD")
 private val day = LocalDate(2026, 12, 1)
 
@@ -108,6 +110,7 @@ class AppShellTest {
             single<SyncTokenStore> { InMemorySyncTokenStore() }
             single<PlatformSync> { PlatformSync { } }
             single { joinLinks }
+            single<TodaySource> { TodaySource { flowOf(day) } }
         }
         application = koinApplication { modules(listOf(appModule, databaseModule(platform), ratesModule, syncModule) + featureModules + replaced) }
     }
@@ -396,7 +399,7 @@ class AppShellTest {
         // Prepare
         seed()
         show(WIDE)
-        click("кофе", part = true)
+        click("кофе", part = true, atStart = true)
         await("the card") { has("Изменить операцию") }
         press(Key.Seven, '7')
         val expected = listOf(true, false, true)
@@ -417,7 +420,7 @@ class AppShellTest {
         // Prepare
         seed()
         show(WIDE)
-        click("кофе", part = true)
+        click("кофе", part = true, atStart = true)
         await("the card") { has("Изменить операцию") }
         press(Key.Seven, '7')
         click("Регулярные операции")
@@ -441,7 +444,7 @@ class AppShellTest {
         // Prepare
         seed()
         show(WIDE)
-        click("кофе", part = true)
+        click("кофе", part = true, atStart = true)
         click("Удалить операцию")
         await("the message") { has("Операция удалена") && !has("кофе", part = true) }
         val expected = true

@@ -37,6 +37,7 @@ import app.moneta.feature.operations.table.logic.normalized
 import app.moneta.feature.operations.table.logic.postInput
 import app.moneta.feature.operations.table.logic.with
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -129,22 +130,20 @@ internal class OperationEdits(
         }
     }
 
-    private fun launchEdit(notFound: String, conflict: String = FAILED, block: suspend () -> Unit) {
-        scope.launch {
-            try {
-                mutex.withLock { block() }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                // Throwable: a failure in the browser's database is not an Exception.
-                messageChannel.send(
-                    when (error) {
-                        is DomainException.NotFound -> notFound
-                        is DomainException.Conflict -> conflict
-                        else -> FAILED
-                    },
-                )
-            }
+    private fun launchEdit(notFound: String, conflict: String = FAILED, block: suspend () -> Unit): Job = scope.launch {
+        try {
+            mutex.withLock { block() }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            // Throwable: a failure in the browser's database is not an Exception.
+            messageChannel.send(
+                when (error) {
+                    is DomainException.NotFound -> notFound
+                    is DomainException.Conflict -> conflict
+                    else -> FAILED
+                },
+            )
         }
     }
 

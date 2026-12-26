@@ -6,11 +6,18 @@ import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.operations.feed.FeedRoute
 import app.moneta.feature.operations.feed.FeedStart
 import app.moneta.feature.operations.feed.FeedDetail
-import app.moneta.core.model.recurring.RecurringPlanner
-import org.koin.core.KoinApplication
 import app.moneta.core.model.common.SyncButtonState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import app.moneta.core.designsystem.component.MtSidebar
+import app.moneta.core.designsystem.component.NavItem
+import kotlinx.datetime.LocalDate
 
 /** The rent of the canvas: 250 000 ֏ in minor units. */
 private const val RENT_MINOR = 25_000_000L
@@ -47,28 +54,39 @@ internal fun feedPreviews(): List<PreviewScreen> = listOf(
     },
 )
 
-private const val WIDE_WIDTH = 1200
-private const val WIDE_HEIGHT = 800
+private val WIDE_TODAY = LocalDate(2026, 12, 26)
 
-/** The wide window of W3.1: the feed at the left, at the right nothing, an edit, a new operation, an occurrence, a debt. */
-internal fun wideFeedPreviews(): List<PreviewScreen> = listOf(
-    widePreview("feed-wide") { null },
-    widePreview("feed-wide-edit") { app ->
-        val operations = runBlocking { app.koin.get<OperationRepository>().observeOperations().first() }
-        FeedDetail.Operation(operations.first { it.details is OperationDetails.Expense }.id)
-    },
-    widePreview("feed-wide-new") { FeedDetail.New },
-    widePreview("feed-wide-planned") { app ->
-        val view = runBlocking { app.koin.get<RecurringPlanner>().observeFeed().first() }
-        FeedDetail.Planned(view.expected.first { (it.rule.details as? OperationDetails.Expense)?.amountMinor == RENT_MINOR }.key)
-    },
-    widePreview("feed-wide-search", query = "север") { null },
-)
+private val wideWindows = listOf(1024 to 768, 1280 to 800, 1440 to 900, 1920 to 1080)
 
-private fun widePreview(name: String, query: String? = null, detail: (KoinApplication) -> FeedDetail?) =
-    PreviewScreen(name, height = WIDE_HEIGHT, width = WIDE_WIDTH) { app ->
-        FeedRoute(PreviewNavigator, FeedStart(query = query, detail = detail(app)))
+/** The table of the wide layout on every step of its width: with nothing open, its filters, its cards and the entry form. */
+internal fun wideFeedPreviews(): List<PreviewScreen> = wideWindows.flatMap { (width, height) ->
+    fun wide(name: String, query: String? = null, detail: (PreviewWideIds) -> FeedDetail? = { null }) =
+        PreviewScreen("$name-$width", height, width, WIDE_TODAY) { app ->
+            val ids = remember { runBlocking { seedWidePreviewData(app.koin, WIDE_TODAY) } }
+            PreviewShell { FeedRoute(PreviewNavigator, FeedStart(query = query, detail = detail(ids))) }
+        }
+    listOf(
+        wide("feed-wide"),
+        wide("feed-wide-operation") { FeedDetail.Operation(it.purchase) },
+        wide("feed-wide-planned") { FeedDetail.Planned(it.overdue) },
+        wide("feed-wide-new") { FeedDetail.New },
+        wide("feed-wide-search", query = "север"),
+        wide("feed-wide-empty", query = "нет такого"),
+    )
+}
+
+/** The side panel of the shell takes its room, so the columns are as wide as in the app. */
+@Composable
+private fun PreviewShell(content: @Composable () -> Unit) {
+    val sections = listOf(
+        NavItem("Операции", "receipt_long"), NavItem("Счета", "account_balance_wallet"), NavItem("Бюджет", "donut_large"),
+        NavItem("Аналитика", "bar_chart"), NavItem("Ещё", "menu"),
+    )
+    Row(Modifier.fillMaxSize()) {
+        MtSidebar(sections, selectedIndex = 0, onSelect = {}, actionText = "Новая операция", onAction = {})
+        Box(Modifier.weight(1f)) { content() }
     }
+}
 
 private fun syncPreview(name: String, button: SyncButtonState, fails: Boolean = false) = PreviewScreen(name) { app ->
     app.koin.get<PreviewSyncControl>().apply {

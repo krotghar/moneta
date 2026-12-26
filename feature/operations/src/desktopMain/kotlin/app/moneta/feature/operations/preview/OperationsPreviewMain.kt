@@ -32,7 +32,9 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.component.MtWindowLayout
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.common.AppCalendar
+import app.moneta.core.model.common.AuthorDirectory
 import app.moneta.core.model.common.SyncControl
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.navigation.Navigator
@@ -63,6 +65,7 @@ internal class PreviewScreen(
     val height: Int = 844,
     /** 390 — a phone; from 840 (with [height] from 480) — the wide layout of W3.0. */
     val width: Int = 390,
+    val today: LocalDate = PREVIEW_TODAY,
     val content: @Composable (KoinApplication) -> Unit,
 )
 
@@ -87,8 +90,9 @@ fun main(args: Array<String>) {
         "seed" -> return seedFile(File(args[1]))
     }
     val screen = allPreviews().firstOrNull { it.name == args.firstOrNull() }
-    val app = previewKoin(PREVIEW_TODAY)
-    runBlocking { seedPreviewData(app.koin, PREVIEW_TODAY) }
+    val today = screen?.today ?: PREVIEW_TODAY
+    val app = previewKoin(today)
+    runBlocking { seedPreviewData(app.koin, today) }
     application {
         val state = rememberWindowState(size = screen?.let { DpSize(it.width.dp, it.height.dp) } ?: DpSize(400.dp, 860.dp))
         Window(onCloseRequest = ::exitApplication, title = "moneta. — операции (синтетика)", state = state) {
@@ -148,6 +152,9 @@ private fun previewKoin(today: LocalDate, url: String = JdbcSqliteDriver.IN_MEMO
         single<TodaySource> { TodaySource { flowOf(today) } }
         single<Clock> { steppingClock }
         single { PreviewSyncControl() }
+        single { PreviewAuthors() }
+        single { UndoHistory() }
+        single<AuthorDirectory> { get<PreviewAuthors>() }
         single<SyncControl> { get<PreviewSyncControl>() }
         single {
             BudgetService(
@@ -167,8 +174,8 @@ private fun snapshot(dir: File, only: Set<String>) {
     listOf(false to "light", true to "dark").forEach { (dark, themeName) ->
         screens.forEach { screen ->
             // A fresh database per screen: a screen may change data (posting, skipping).
-            val app = previewKoin(PREVIEW_TODAY)
-            runBlocking { seedPreviewData(app.koin, PREVIEW_TODAY) }
+            val app = previewKoin(screen.today)
+            runBlocking { seedPreviewData(app.koin, screen.today) }
             ImageComposeScene(width = (screen.width * scale).toInt(), height = (screen.height * scale).toInt(), density = Density(scale)) {
                 PreviewFrame(app, dark) { screen.content(app) }
             }.use { scene ->

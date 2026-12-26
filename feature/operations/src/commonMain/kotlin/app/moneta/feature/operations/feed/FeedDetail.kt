@@ -58,5 +58,8 @@ internal sealed interface FeedDetail {
     }
 }
 
+/** The card holds the entry form, which is wider than the cards. */
+internal val FeedDetail?.isForm: Boolean get() = this != null && this !is FeedDetail.Planned
+
 /** What the column shows once [id] is deleted from the list: the edit of that operation closes. */
 internal fun FeedDetail?.afterDelete(id: OperationId): FeedDetail? = takeUnless { it is FeedDetail.Operation && it.id == id }

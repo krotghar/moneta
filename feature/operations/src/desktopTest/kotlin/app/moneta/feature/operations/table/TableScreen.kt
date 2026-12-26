@@ -1,0 +1,217 @@
+package app.moneta.feature.operations.table
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import app.moneta.core.designsystem.component.LocalLeaveGuard
+import app.moneta.core.designsystem.component.MtLeaveGuard
+import app.moneta.core.designsystem.component.MtShortcutRoot
+import app.moneta.core.designsystem.component.MtWindowLayout
+import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.navigation.Navigator
+import app.moneta.core.navigation.Route
+import app.moneta.feature.operations.deletion.OperationDeletion
+import app.moneta.feature.operations.feed.FeedDetail
+import app.moneta.feature.operations.feed.FeedRoute
+import app.moneta.feature.operations.feed.FeedStart
+import org.koin.compose.KoinIsolatedContext
+
+private object NoNavigator : Navigator {
+    override fun navigateTo(route: Route) = Unit
+    override fun navigateBack() = Unit
+}
+
+/** The section of [stand] offscreen, [width] dp wide (density 1), with what the shell gives it: the guard and the keys. */
+@OptIn(InternalComposeUiApi::class)
+internal class TableScreen(private val stand: TableStand, width: Int = 1440, height: Int = 800, start: FeedDetail? = null) : AutoCloseable {
+    val guard = MtLeaveGuard()
+    private var time = 0L
+    private val back = DirectNavigationEventInput()
+    private val navigation = object : NavigationEventDispatcherOwner {
+        override val navigationEventDispatcher = NavigationEventDispatcher().also { it.addInput(back) }
+    }
+    private val models = object : ViewModelStoreOwner {
+        override val viewModelStore = ViewModelStore()
+    }
+    private val life = object : LifecycleOwner {
+        val registry = LifecycleRegistry.createUnsafe(this)
+        override val lifecycle: Lifecycle get() = registry
+    }.also { it.registry.currentState = Lifecycle.State.RESUMED }
+
+    private val scene = ImageComposeScene(width, height, Density(1f), coroutineContext = stand.dispatcher) {
+        CompositionLocalProvider(
+            LocalNavigationEventDispatcherOwner provides navigation,
+            LocalViewModelStoreOwner provides models,
+            LocalLifecycleOwner provides life,
+            LocalLeaveGuard provides guard,
+        ) {
+            KoinIsolatedContext(stand.application) {
+                MonetaTheme(darkTheme = false) {
+                    MtWindowLayout {
+                        MtShortcutRoot {
+                            Deletions()
+                            Box { FeedRoute(NoNavigator, FeedStart(detail = start)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** What the shell does with a deletion on a wide window. */
+    @Composable
+    private fun Deletions() {
+        val deletion = stand.koin.get<OperationDeletion>()
+        val pending by deletion.pending.collectAsState()
+        LaunchedEffect(pending) {
+            val id = pending ?: return@LaunchedEffect
+            stand.undo.record("Операция удалена") { deletion.undo(id) }
+            deletion.settle(id)
+        }
+    }
+
+    init {
+        frames(40)
+    }
+
+    fun frames(count: Int = 24) = repeat(count) {
+        time += 16_000_000L
+        stand.dispatcher.scheduler.advanceTimeBy(16)
+        stand.dispatcher.scheduler.runCurrent()
+        scene.render(time)
+    }
+
+    private fun nodes(): List<SemanticsNode> {
+        fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
+        return scene.semanticsOwners.flatMap { walk(it.unmergedRootSemanticsNode) }
+    }
+
+    private fun SemanticsNode.strings(): List<String> =
+        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+            config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+            listOfNotNull(config.getOrNull(SemanticsProperties.EditableText)?.text)
+
+    fun texts(): List<String> = nodes().flatMap { it.strings() }
+
+    fun has(text: String): Boolean = text in texts()
+
+    fun hasPart(text: String): Boolean = texts().any { text in it }
+
+    /** What the row says that has [part] in its description, or `null`. */
+    fun row(part: String): String? = rowNode(part)?.config?.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
+
+    /** A row, unlike a button, is as wide as the table. */
+    private fun rowNode(part: String): SemanticsNode? = nodes().firstOrNull { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { part in it && ", " in it } && node.size.height in 36..44 &&
+            node.size.width > 500
+    }
+
+    fun markedRows(): Int = nodes().count { it.size.width > 500 && it.config.getOrNull(SemanticsProperties.Selected) == true }
+
+    /** The text of the open field, or `null`. */
+    fun field(description: String): String? = nodes().firstOrNull {
+        it.config.getOrNull(SemanticsProperties.EditableText) != null &&
+            it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(description) == true
+    }?.config?.getOrNull(SemanticsProperties.EditableText)?.text
+
+    fun bounds(text: String): Rect = checkNotNull(nodes().firstOrNull { text in it.strings() }) { "No «$text»: ${texts()}" }.boundsInWindow
+
+    /** The cell of the row that has [part] in its description, under the header [column]. */
+    fun cell(part: String, column: String): Offset {
+        val row = checkNotNull(rowNode(part)) { "No row «$part»: ${texts()}" }.boundsInWindow
+        val header = nodes().first { node -> node.strings().any { it.removeSuffix(" ↓").removeSuffix(" ↑") == column } }.boundsInWindow
+        return Offset(header.center.x, row.center.y)
+    }
+
+    fun click(text: String) = click(bounds(text).center)
+
+    fun click(
+        at: Offset,
+        button: PointerButton = PointerButton.Primary,
+        meta: Boolean = false,
+        ctrl: Boolean = false,
+    ) {
+        val modifiers = PointerKeyboardModifiers(isMetaPressed = meta, isCtrlPressed = ctrl)
+        scene.sendPointerEvent(PointerEventType.Move, at, timeMillis = time / 1_000_000)
+        listOf(PointerEventType.Press, PointerEventType.Release).forEach { type ->
+            scene.sendPointerEvent(
+                type, at,
+                timeMillis = time / 1_000_000,
+                buttons = PointerButtons(
+                    isPrimaryPressed = type == PointerEventType.Press && button == PointerButton.Primary,
+                    isSecondaryPressed = type == PointerEventType.Press && button == PointerButton.Secondary,
+                ),
+                keyboardModifiers = modifiers,
+                button = button,
+            )
+        }
+        frames(8)
+    }
+
+    fun doubleClick(at: Offset) {
+        click(at)
+        click(at)
+        frames()
+    }
+
+    fun longPress(at: Offset) {
+        val touch = PointerType.Touch
+        scene.sendPointerEvent(PointerEventType.Press, at, timeMillis = time / 1_000_000, type = touch, buttons = PointerButtons(isPrimaryPressed = true))
+        frames(60)
+        scene.sendPointerEvent(PointerEventType.Release, at, timeMillis = time / 1_000_000, type = touch, buttons = PointerButtons())
+        frames()
+    }
+
+    /** An Esc nothing took is the system «back». */
+    fun press(key: Key, command: Boolean = false) {
+        val taken = scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, isCtrlPressed = command))
+        if (key == Key.Escape && !taken) back.backCompleted()
+        frames(8)
+        scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp, isCtrlPressed = command))
+        frames()
+    }
+
+    fun type(text: String) {
+        text.forEach { char ->
+            val key = if (char.isDigit()) Key(java.awt.event.KeyEvent.VK_0 + (char - '0')) else Key.A
+            scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, codePoint = char.code))
+            scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp, codePoint = char.code))
+            frames(3)
+        }
+    }
+
+    override fun close() {
+        scene.close()
+        models.viewModelStore.clear()
+    }
+}
