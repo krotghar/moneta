@@ -81,4 +81,24 @@ class WideFieldsTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN chips of a multiple choice are pressed EXPECT each of them reported`() {
+        // Prepare
+        val expected = listOf("вт", "пн")
+
+        // Do
+        form {
+            MtMultiChipsFormField("Дни недели", listOf("пн", "вт"), setOf("пн"), { log += it }, { it })
+        }.use {
+            it.focus("вт")
+            it.press(Key.Spacebar)
+            it.focus("пн")
+            it.press(Key.Spacebar)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
