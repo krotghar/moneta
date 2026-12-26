@@ -104,12 +104,17 @@ internal class TestScreen(width: Int = 1000, height: Int = 600, content: @Compos
         frames()
     }
 
-    /** A key as the window gets it: an Esc nothing took is the system «back». */
-    fun press(key: Key, command: Boolean = false) {
-        val down = scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, isCtrlPressed = command))
+    /** The press alone: what the web gives from a text field. An Esc nothing took is the system «back». */
+    fun keyDown(key: Key, command: Boolean = false) {
+        val taken = scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, isCtrlPressed = command))
+        if (key == Key.Escape && !taken) back.backCompleted()
         frames()
-        val up = scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp, isCtrlPressed = command))
-        if (key == Key.Escape && !down && !up) back.backCompleted()
+    }
+
+    /** A key as the window gets it: the press and the release. */
+    fun press(key: Key, command: Boolean = false) {
+        keyDown(key, command)
+        scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp, isCtrlPressed = command))
         frames()
     }
 

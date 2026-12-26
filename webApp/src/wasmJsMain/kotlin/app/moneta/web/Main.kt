@@ -54,6 +54,9 @@ private fun WebApp(flow: WebSignInFlow?) {
     val state = flow?.state?.collectAsState()?.value ?: WebTabState.Ready
     if (state == WebTabState.Ready) App() else WebGate(state, onRetry = { flow?.retry() })
     LaunchedEffect(Unit) { hideLoadingScreen() }
+    // Compose focuses its canvas on a click only: without this the keys of a just opened page go to <body>. Again on
+    // the way from the sign-in screen to the app.
+    LaunchedEffect(state == WebTabState.Ready) { focusCanvasIfFree() }
 }
 
 // The API is on the same site as the page: Caddy proxies /v1/* to the sync server.
@@ -64,6 +67,22 @@ private fun userAgent(): String = js("window.navigator.userAgent")
 private fun hideLoadingScreen(): Unit = js("{ document.getElementById('loading')?.remove(); }")
 
 private fun showStartFailure(): Unit = js("{ monetaStartFailed(); }")
+
+/**
+ * The keys to the canvas unless a field or something else on the page has them; a canvas raises no keyboard. Later: the
+ * first composition can run before the canvas is in the page.
+ */
+private fun focusCanvasIfFree(): Unit = js(
+    """{
+    setTimeout(() => {
+        const active = document.activeElement;
+        if (active !== null && active !== document.body) return;
+        // Compose puts its canvas into the shadow root of a div of its own inside the viewport element.
+        const host = Array.from(document.body.querySelectorAll('div')).find((element) => element.shadowRoot);
+        host?.shadowRoot.querySelector('canvas')?.focus({ preventScroll: true });
+    }, 0);
+}""",
+)
 
 /**
  * A text field gives its focus away (Enter → `clearFocus()`, Esc): Compose drops its hidden `<input>`, the browser puts

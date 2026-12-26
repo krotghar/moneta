@@ -243,9 +243,10 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
             .onPreviewKeyEvent { event ->
                 val down = event.type == KeyEventType.KeyDown
                 when (event.key) {
-                    // Both halves are taken here, so neither reaches the «back» of what is under the menu.
+                    // On the press: from the input of the web search field the release does not arrive, and «back»
+                    // acts on the press too. Both are taken, so neither goes to what is under the menu.
                     Key.Escape -> {
-                        if (event.type == KeyEventType.KeyUp) onDismiss()
+                        if (down) onDismiss()
                         true
                     }
                     Key.DirectionDown, Key.DirectionUp -> {

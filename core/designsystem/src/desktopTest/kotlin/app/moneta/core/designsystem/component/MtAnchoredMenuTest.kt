@@ -78,6 +78,48 @@ class MtAnchoredMenuTest {
     }
 
     @Test
+    fun `WHEN only the press of Esc arrives EXPECT the menu closed`() {
+        // Prepare
+        val expected = listOf("dismissed")
+
+        // Do
+        screen(search = "Категория").use {
+            it.openMenu()
+            it.keyDown(Key.Escape)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc closes a menu over a card EXPECT the card left open`() {
+        // Prepare
+        val card = mutableStateOf<String?>("card")
+        val expected = "card"
+
+        // Do
+        TestScreen(width = 1400) {
+            MtCardLayout(
+                state = rememberMtCardState(card),
+                main = { Box(Modifier.fillMaxSize()) },
+                card = {
+                    if (open) MtAnchoredMenu(Rect(10f, 10f, 100f, 40f), entries, { open = false }, "Категория")
+                },
+            )
+        }.use {
+            open = true
+            it.frames()
+            it.press(Key.Escape)
+        }
+        val actual = card.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN clicked outside EXPECT the menu closed and the click not passed below`() {
         // Prepare
         val expected = listOf("dismissed")
