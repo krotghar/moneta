@@ -27,11 +27,16 @@ import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.debtAmountDiffers
 import app.moneta.feature.operations.entry.logic.debtPostDraft
 import app.moneta.feature.operations.entry.logic.postDate
+import app.moneta.feature.operations.entry.logic.recordedText
 import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.deletion.OperationDeletion
+import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.AmountSlot
+import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.core.model.account.DefaultAccount
 import app.moneta.core.model.common.DefaultAccountPreference
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +54,7 @@ import kotlinx.datetime.LocalDate
 private const val STOP_TIMEOUT_MILLIS = 5_000L
 
 private const val ALREADY_POSTED_MESSAGE = "Уже проведена"
+private const val SAVE_FAILED_MESSAGE = "Не удалось сохранить долг"
 
 /** Quick entry, editing and deleting of one debt operation, by [target]. */
 internal class DebtEntryViewModel(
@@ -85,7 +91,23 @@ internal class DebtEntryViewModel(
     private val today = MutableStateFlow<LocalDate?>(null)
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
-    private var busy = false
+    private val writing = MutableStateFlow(false)
+
+    /** A save or a deletion is under way, or done: the screen is about to close. */
+    val saving: StateFlow<Boolean> = writing
+
+    private var busy: Boolean
+        get() = writing.value
+        set(value) {
+            writing.value = value
+        }
+
+    /** The draft as loaded, defaults included: [edited] is the difference from it. */
+    private val loadedDraft = MutableStateFlow<DebtDraft?>(null)
+
+    /** Something typed or chosen would be lost on leaving. */
+    val edited: StateFlow<Boolean> = combine(draft, loadedDraft) { current, loaded -> current != null && loaded != null && current.copy(caret = null) != loaded.copy(caret = null) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val data: StateFlow<DebtEntryData?> = combine(
         accounts.observeAccounts(includeArchived = true),
@@ -115,7 +137,7 @@ internal class DebtEntryViewModel(
                     DebtEntryMapper.ready(
                         current, loaded, editId != null, editId, firstPerson, day, keypadVisible, expanded,
                         post = rule?.let { DebtPostContext(it, requireNotNull(post).occurrenceDate, remember) },
-                    )
+                    ).copy(recorded = loadedOperation?.let { recordedText(it.meta.createdAt, author = null, day) })
                 }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), DebtEntryUiState.Loading)
@@ -149,6 +171,17 @@ internal class DebtEntryViewModel(
         }
     }
 
+    private fun markReady() {
+        loadedDraft.value = draft.value
+        load.value = Load.Ready
+    }
+
+    /** «Не сохранять»: back to what was loaded. */
+    fun discard() {
+        rememberAmount.value = false
+        draft.value = loadedDraft.value ?: return
+    }
+
     private suspend fun initialize() {
         val loaded = data.filterNotNull().first()
         val day = todaySource.observeToday().first()
@@ -161,15 +194,15 @@ internal class DebtEntryViewModel(
             } else {
                 rule = posted
                 draft.value = fromRule
-                load.value = Load.Ready
+                markReady()
             }
             return
         }
         if (editId == null) {
-            val account = DefaultAccount.of(loaded.accounts, defaultAccount.observe().first())
+            val account = DefaultAccount.of(loaded.accounts, defaultAccount.observe().first(), loaded.operations, day)
             val kind = (target as DebtEntryTarget.New).kind ?: DebtEntryKind.GIVE
             draft.value = DebtDraft(kind, firstPerson, null, account?.id, AmountExpression(), day, null)
-            load.value = Load.Ready
+            markReady()
             return
         }
         val operation = operations.observeOperation(editId).first()
@@ -192,7 +225,7 @@ internal class DebtEntryViewModel(
             comment = operation.comment,
             tagIds = operation.tagIds,
         )
-        load.value = Load.Ready
+        markReady()
     }
 
     fun setSegment(index: Int) = change { it.withKind(DebtEntryKind.entries[index]) }
@@ -226,12 +259,22 @@ internal class DebtEntryViewModel(
 
     fun setDate(date: LocalDate) = change { if (it.date == date) it else it.copy(date = date) }
 
-    fun onKey(key: KeypadKey) = change { old -> old.copy(amount = old.amount.apply(key, minorDigits(old))) }
+    fun onKey(key: KeypadKey) = change { old ->
+        val edit = old.amount.edit(key, minorDigits(old), old.caret.positionIn(AmountSlot.From, old.amount))
+        old.copy(amount = edit.amount, caret = edit.caret?.let { AmountCaret(AmountSlot.From, edit.amount, it) })
+    }
 
-    fun clearAmount() = change { it.copy(amount = it.amount.cleared()) }
+    fun clearAmount() = change { it.copy(amount = it.amount.cleared(), caret = null) }
 
     fun openKeypad() {
         keypad.value = true
+        change { it.copy(caret = null) }
+    }
+
+    /** A tap at [position] of the amount [value] shown in the field. */
+    fun placeCaret(value: String, position: Int) {
+        keypad.value = true
+        change { it.copy(caret = it.amount.caretAt(AmountSlot.From, value, position)) }
     }
 
     fun closeKeypad() {
@@ -273,14 +316,17 @@ internal class DebtEntryViewModel(
                     SaveWay.FuturePostRefused -> Unit
                 }
                 closedChannel.send(Unit)
-            } catch (error: DomainException) {
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                // Anything, not only [DomainException]: the editor must not stay busy for good.
                 if (error is DomainException.Conflict && post != null) {
                     messageChannel.send(ALREADY_POSTED_MESSAGE)
                     closedChannel.send(Unit)
                     return@launch
                 }
                 busy = false
-                messageChannel.send(saveErrorText(error))
+                messageChannel.send(if (error is DomainException) saveErrorText(error) else SAVE_FAILED_MESSAGE)
             }
         }
     }
@@ -306,7 +352,7 @@ internal class DebtEntryViewModel(
     private fun saveErrorText(error: DomainException): String = when (error) {
         is DomainException.NotFound -> "Счёт, категория или человек были удалены — выберите заново"
         is DomainException.InvalidInput -> "Проверьте данные долга"
-        is DomainException.Conflict -> "Не удалось сохранить долг"
+        is DomainException.Conflict -> SAVE_FAILED_MESSAGE
     }
 
     private fun minorDigits(current: DebtDraft): Int =

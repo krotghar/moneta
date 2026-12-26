@@ -171,12 +171,25 @@ class AccountTextsTest {
     }
 
     @Test
-    fun `WHEN transfer from budget to off-budget without category EXPECT no-category envelope`() {
+    fun `WHEN transfer from budget to off-budget without category EXPECT spending of free money`() {
         // Prepare
-        val expected = "расход бюджета из конверта «Без категории»"
+        val expected = "расход бюджета из «Свободных»"
 
         // Do
         val actual = budgetMeaning(transferToOffBudgetNoCategory, accounts, categories)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN loan repayment has no category EXPECT no-category envelope`() {
+        // Prepare
+        val expected = "расход бюджета из конверта «Без категории»"
+        val loan = depositAmdOffBudget.copy(type = AccountType.LOAN)
+
+        // Do
+        val actual = budgetMeaning(transferToOffBudgetNoCategory, accounts + (loan.id to loan), categories)
 
         // Check
         assertEquals(expected, actual)

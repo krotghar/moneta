@@ -1,0 +1,435 @@
+package app.moneta.core.designsystem.component
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.designsystem.theme.MtShapes
+import app.moneta.core.designsystem.theme.withCurrencyGlyphs
+import kotlin.math.roundToInt
+
+/** A line of [MtAnchoredMenu]. */
+@Immutable
+sealed interface MtMenuEntry {
+    /**
+     * [keywords] — what else the search looks at (the group of a category). [trailing] — the text at the right (what is
+     * left in the envelope), red with [trailingError]. [avatar] — draws [icon] in a circle of this colour.
+     * [selected] — the current choice, marked by a check.
+     */
+    class Item(
+        val text: String,
+        val icon: String? = null,
+        val trailing: String? = null,
+        val keywords: String = "",
+        val danger: Boolean = false,
+        val enabled: Boolean = true,
+        val selected: Boolean = false,
+        val trailingError: Boolean = false,
+        val avatar: Color? = null,
+        val onClick: () -> Unit,
+    ) : MtMenuEntry
+
+    class Header(val text: String) : MtMenuEntry
+
+    data object Divider : MtMenuEntry
+}
+
+/** The bounds of the button that opens a menu, in window coordinates, as [MtAnchoredMenu] wants them. */
+fun Modifier.menuAnchor(onBounds: (Rect) -> Unit): Modifier = onGloballyPositioned { onBounds(it.boundsInWindow()) }
+
+/** With a [query] only the items that match it are left, without headers and dividers. */
+internal fun menuEntries(entries: List<MtMenuEntry>, query: String): List<MtMenuEntry> {
+    val asked = query.trim()
+    if (asked.isEmpty()) return entries
+    return entries.filter { it is MtMenuEntry.Item && "${it.text} ${it.keywords}".contains(asked, ignoreCase = true) }
+}
+
+/** The cursor among [count] items after [delta] steps; from nothing (−1) either arrow enters at its end. */
+internal fun menuStep(cursor: Int, delta: Int, count: Int): Int = when {
+    count == 0 -> -1
+    cursor < 0 -> if (delta > 0) 0 else count - 1
+    else -> (cursor + delta).coerceIn(0, count - 1)
+}
+
+/**
+ * The height a menu may take: [limit], but no more than the roomier side of the anchor has above the [keyboard]. With
+ * the keyboard open and less than [least] on both sides, the menu takes what is above the keyboard, over its anchor.
+ */
+internal fun menuMaxHeight(anchor: IntRect, windowHeight: Int, gap: Int, margin: Int, limit: Int, keyboard: Int = 0, least: Int = 0): Int {
+    val floor = windowHeight - keyboard
+    val below = floor - margin - anchor.bottom - gap
+    val above = minOf(anchor.top - gap, floor - margin) - margin
+    val beside = maxOf(below, above, 0)
+    val room = if (keyboard > 0 && beside < least) maxOf(floor - 2 * margin, 0) else beside
+    return minOf(limit, room)
+}
+
+internal data class MenuPlace(val offset: IntOffset, val above: Boolean)
+
+/**
+ * Under the anchor, above it when it does not fit below, never outside the window or under the [keyboard] at its
+ * bottom. [keep] — the side chosen before: a menu shortened by its search must not jump to the other side.
+ */
+internal fun menuPlace(
+    anchor: IntRect,
+    window: IntSize,
+    content: IntSize,
+    gap: Int,
+    margin: Int,
+    keep: Boolean?,
+    keyboard: Int = 0,
+): MenuPlace {
+    val floor = window.height - keyboard
+    val below = floor - margin - anchor.bottom - gap
+    val over = minOf(anchor.top - gap, floor - margin) - margin
+    val above = keep ?: (content.height > below && over > below)
+    val y = if (above) anchor.top - gap - content.height else anchor.bottom + gap
+    val x = anchor.left.coerceAtMost(window.width - margin - content.width).coerceAtLeast(margin)
+    return MenuPlace(IntOffset(x, y.coerceAtMost(floor - margin - content.height).coerceAtLeast(margin)), above)
+}
+
+private val MenuLimit = 420.dp
+private val MenuLeastOverKeyboard = 240.dp
+private val MenuGap = 4.dp
+private val MenuMargin = 8.dp
+
+/**
+ * The menu of the wide layout, at the place of the click: under [anchor] (window coordinates) or above it, up to 420
+ * high and clear of the on-screen keyboard. With [searchHint] a search field that takes what is typed at once. Arrows and Enter choose, Esc, «back» and a
+ * click outside close; [onDismiss] comes before the item's `onClick` too.
+ */
+@Composable
+fun MtAnchoredMenu(
+    anchor: Rect,
+    entries: List<MtMenuEntry>,
+    onDismiss: () -> Unit,
+    searchHint: String? = null,
+    width: Dp = 240.dp,
+) {
+    val density = LocalDensity.current
+    val window = LocalWindowInfo.current.containerSize
+    val gap = with(density) { MenuGap.roundToPx() }
+    val margin = with(density) { MenuMargin.roundToPx() }
+    val bounds = IntRect(anchor.left.roundToInt(), anchor.top.roundToInt(), anchor.right.roundToInt(), anchor.bottom.roundToInt())
+    // Read out here: on Android the popup is a window of its own, without the insets of the app's one.
+    val keyboard = WindowInsets.ime.getBottom(density)
+    val maxHeight = with(density) {
+        menuMaxHeight(bounds, window.height, gap, margin, MenuLimit.roundToPx(), keyboard, MenuLeastOverKeyboard.roundToPx()).toDp()
+    }
+    val maxWidth = with(density) { (window.width - 2 * margin).toDp() }
+    var origin by remember { mutableStateOf<Offset?>(null) }
+    val side = remember(anchor, keyboard) { mutableStateOf<Boolean?>(null) }
+    val position = remember(bounds, origin, keyboard) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+            ): IntOffset {
+                // The popup may count from another origin than the window (Android): the parent's place in both
+                // systems gives the difference.
+                val at = origin
+                val shift = if (at == null) {
+                    IntOffset.Zero
+                } else {
+                    IntOffset(anchorBounds.left - at.x.roundToInt(), anchorBounds.top - at.y.roundToInt())
+                }
+                // The popup's window may have the keyboard taken off already: only what still overlaps it counts.
+                val covered = if (keyboard == 0) 0 else (windowSize.height - (window.height - keyboard + shift.y)).coerceAtLeast(0)
+                val place = menuPlace(bounds.translate(shift), windowSize, popupContentSize, gap, margin, side.value, covered)
+                side.value = place.above
+                return place.offset
+            }
+        }
+    }
+    Box(Modifier.onGloballyPositioned { origin = it.positionInWindow() }) {
+        Popup(popupPositionProvider = position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+            MenuContent(entries, onDismiss, searchHint, Modifier.width(width.coerceAtMost(maxWidth)).heightIn(max = maxHeight))
+        }
+    }
+}
+
+@Composable
+private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searchHint: String?, modifier: Modifier) {
+    val colors = MonetaTheme.colors
+    var query by remember { mutableStateOf(TextFieldValue()) }
+    var cursor by remember { mutableIntStateOf(if (searchHint != null) 0 else -1) }
+    val shown = remember(entries, query.text) { menuEntries(entries, query.text) }
+    val items = shown.filterIsInstance<MtMenuEntry.Item>().filter { it.enabled }
+    val rootFocus = remember { FocusRequester() }
+    val fieldFocus = remember { FocusRequester() }
+    var fieldFocused by remember { mutableStateOf(false) }
+    var rootAsked by remember { mutableStateOf(false) }
+    val touch = LocalTouchInput.current
+
+    fun type(text: String) {
+        query = TextFieldValue(text, TextRange(text.length))
+        cursor = 0
+    }
+    fun choose(item: MtMenuEntry.Item) {
+        onDismiss()
+        item.onClick()
+    }
+    // Under a finger the field waits for a tap: focus would raise the keyboard over half of the menu.
+    LaunchedEffect(Unit) {
+        if (searchHint != null && !touch) {
+            withFrameNanos {}
+            fieldFocus.requestFocus()
+        }
+    }
+    Column(
+        modifier
+            .shadow(8.dp, MtShapes.md)
+            .clip(MtShapes.md)
+            .background(colors.surfaceContainer)
+            .border(1.dp, colors.outlineVariant, MtShapes.md)
+            .onPreviewKeyEvent { event ->
+                val down = event.type == KeyEventType.KeyDown
+                when (event.key) {
+                    // On the press: from the input of the web search field the release does not arrive, and «back»
+                    // acts on the press too. Both are taken, so neither goes to what is under the menu.
+                    Key.Escape -> {
+                        if (down) onDismiss()
+                        true
+                    }
+                    Key.DirectionDown, Key.DirectionUp -> {
+                        if (down) cursor = menuStep(cursor, if (event.key == Key.DirectionDown) 1 else -1, items.size)
+                        true
+                    }
+                    Key.Enter, Key.NumPadEnter -> {
+                        if (down) items.getOrNull(cursor)?.let(::choose)
+                        true
+                    }
+                    else -> false
+                }
+            }
+            // What is typed before the field has the focus.
+            .onKeyEvent { event ->
+                if (searchHint == null || fieldFocused || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val typed = typedChar(event)
+                when {
+                    event.key == Key.Backspace -> type(query.text.dropLast(1))
+                    typed != null -> type(query.text + typed)
+                    else -> return@onKeyEvent false
+                }
+                true
+            }
+            // The focus must be inside the popup from its first frame, or the keys have nowhere to go.
+            .onPlaced {
+                if (!rootAsked) {
+                    rootAsked = true
+                    rootFocus.requestFocus()
+                }
+            }
+            .focusRequester(rootFocus)
+            .focusable()
+            .padding(6.dp),
+    ) {
+        if (searchHint != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .height(denseHeight(30.dp))
+                    .clip(MtShapes.sm)
+                    .background(colors.surfaceContainerLowest)
+                    .border(if (fieldFocused) 2.dp else 1.dp, if (fieldFocused) colors.primary else colors.outlineVariant, MtShapes.sm)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                val style = MonetaTheme.typography.bodyMedium
+                if (query.text.isEmpty()) Text(searchHint, style = style, color = colors.onSurfaceVariant, maxLines = 1)
+                BasicTextField(
+                    value = query,
+                    onValueChange = {
+                        if (it.text != query.text) cursor = 0
+                        query = it
+                    },
+                    singleLine = true,
+                    textStyle = style.copy(color = colors.onSurface),
+                    cursorBrush = SolidColor(colors.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(fieldFocus)
+                        .onFocusChanged { fieldFocused = it.isFocused }
+                        .semantics { contentDescription = searchHint },
+                )
+            }
+        }
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            shown.forEach { entry ->
+                when (entry) {
+                    MtMenuEntry.Divider -> Box(Modifier.padding(vertical = 5.dp).fillMaxWidth().height(1.dp).background(colors.outlineVariant))
+                    is MtMenuEntry.Header -> MenuNote(entry.text)
+                    is MtMenuEntry.Item -> {
+                        val index = items.indexOfFirst { it === entry }
+                        MenuItem(entry, atCursor = index >= 0 && index == cursor, onHover = { if (index >= 0) cursor = index }) { choose(entry) }
+                    }
+                }
+            }
+            if (shown.isEmpty()) MenuNote("Ничего не нашлось")
+        }
+    }
+}
+
+/** The character a key types; `null` for keys and combinations that type none. */
+private fun typedChar(event: KeyEvent): Char? {
+    if (event.isCtrlPressed || event.isMetaPressed) return null
+    val code = event.utf16CodePoint
+    // Control characters, the private area macOS gives to arrows and function keys, «no character».
+    if (code < 32 || code == 127 || code in 0xE000..0xF8FF || code >= 0xFFFF) return null
+    return code.toChar()
+}
+
+@Composable
+private fun MenuNote(text: String) {
+    Text(
+        text,
+        Modifier.padding(start = 9.dp, end = 9.dp, top = 8.dp, bottom = 3.dp),
+        style = MonetaTheme.typography.bodySmall,
+        color = MonetaTheme.colors.onSurfaceVariant,
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MenuItem(item: MtMenuEntry.Item, atCursor: Boolean, onHover: () -> Unit, onClick: () -> Unit) {
+    val colors = MonetaTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val view = remember { BringIntoViewRequester() }
+    LaunchedEffect(hovered) { if (hovered) onHover() }
+    LaunchedEffect(atCursor) { if (atCursor) view.bringIntoView() }
+    val content = when {
+        !item.enabled -> colors.onSurface.copy(alpha = 0.38f)
+        item.danger -> colors.error
+        atCursor -> colors.onSecondaryContainer
+        else -> colors.onSurface
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(view)
+            .heightIn(min = denseHeight(32.dp))
+            .clip(RowShape)
+            .background(if (atCursor) colors.secondaryContainer else Color.Transparent)
+            .hoverable(interaction)
+            // The arrows move the cursor, not the focus.
+            .focusProperties { canFocus = false }
+            .clickable(enabled = item.enabled, role = Role.Button, onClick = onClick)
+            .semantics { if (item.selected) selected = true }
+            .padding(horizontal = 9.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (item.icon != null) {
+            if (item.avatar != null) {
+                Box(Modifier.size(22.dp).clip(CircleShape).background(item.avatar), contentAlignment = Alignment.Center) {
+                    MtIcon(item.icon, size = 14.dp, tint = colors.onSurface)
+                }
+            } else {
+                MtIcon(item.icon, size = 20.dp, tint = content)
+            }
+        }
+        Text(
+            withCurrencyGlyphs(item.text),
+            Modifier.weight(1f),
+            style = MonetaTheme.typography.bodyMedium.copy(fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Normal),
+            color = content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (item.trailing != null) {
+            Text(
+                withCurrencyGlyphs(item.trailing),
+                style = MonetaTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum", fontSize = 13.sp),
+                color = if (item.trailingError) colors.error else colors.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        if (item.selected) MtIcon("check", size = 18.dp, tint = content)
+    }
+}
+
+private val RowShape = androidx.compose.foundation.shape.RoundedCornerShape(7.dp)

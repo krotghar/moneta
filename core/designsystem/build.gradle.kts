@@ -14,6 +14,7 @@ kotlin {
             api(projects.core.model)
             implementation(libs.compose.components.resources)
             implementation(libs.androidx.lifecycle.viewmodel.compose)
+            implementation(libs.androidx.navigationevent.compose)
         }
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)

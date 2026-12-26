@@ -25,9 +25,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
@@ -55,7 +58,9 @@ import androidx.compose.ui.unit.dp
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetWarning
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
-import app.moneta.core.designsystem.component.MtListDetail
+import app.moneta.core.designsystem.component.MtCardCloseButton
+import app.moneta.core.designsystem.component.MtCardLayout
+import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.component.MtListDetailPlaceholder
 import app.moneta.core.designsystem.component.SheetWideStyle
 import app.moneta.core.designsystem.component.isWideLayout
@@ -112,6 +117,26 @@ internal sealed interface BudgetSheet {
     data object Overspent : BudgetSheet
 }
 
+/** Before the start of the budget there is no «Свободно»: the card then shows envelopes only. */
+internal fun cardSheet(selected: BudgetSheet?, hasFree: Boolean): BudgetSheet? =
+    selected?.takeIf { hasFree || it is BudgetSheet.Envelope }
+
+/** The chosen breakdown as the card sees it: what it cannot show in this month stays chosen for another one. */
+private class CardSheetState(
+    private val selected: MutableState<BudgetSheet?>,
+    private val hasFree: State<Boolean>,
+) : MutableState<BudgetSheet?> {
+    override var value: BudgetSheet?
+        get() = cardSheet(selected.value, hasFree.value)
+        set(value) {
+            selected.value = value
+        }
+
+    override fun component1(): BudgetSheet? = value
+
+    override fun component2(): (BudgetSheet?) -> Unit = { value = it }
+}
+
 /** Budget of a month with the amount edit and breakdown sheets on top. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -135,11 +160,13 @@ internal fun BudgetScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val wide = isWideLayout()
-    // On a wide window the breakdown opens in the detail column ([selected]); [sheet] is then only one over the edit.
+    // On a wide window the breakdown opens in the card ([selected]); [sheet] is then only one over the edit.
     var sheet by rememberSaveable(saver = BudgetSheetStateSaver) { mutableStateOf(initialSheet.takeIf { !wide }) }
-    var selected by rememberSaveable(saver = BudgetSheetStateSaver) { mutableStateOf(initialSheet.takeIf { wide }) }
+    val selected = rememberSaveable(saver = BudgetSheetStateSaver) { mutableStateOf(initialSheet.takeIf { wide }) }
+    val hasFree = rememberUpdatedState((state as? BudgetUiState.Ready)?.free != null)
+    val card = rememberMtCardState(remember(selected) { CardSheetState(selected, hasFree) })
     fun show(shown: BudgetSheet) {
-        if (wide) selected = shown else sheet = shown
+        if (wide) card.show(shown) else sheet = shown
     }
     var edit by rememberSaveable(saver = EnvelopeEditStateSaver) { mutableStateOf(initialEdit) }
     var move by rememberSaveable(saver = EnvelopeMoveStateSaver) { mutableStateOf(initialMove) }
@@ -148,7 +175,7 @@ internal fun BudgetScreen(
     LaunchedEffect(wide) {
         val open = sheet
         if (wide && open != null && edit == null && move == null) {
-            selected = open
+            card.replace(open)
             sheet = null
         }
     }
@@ -246,58 +273,63 @@ internal fun BudgetScreen(
         when (val current = state) {
             BudgetUiState.Loading -> Unit
             is BudgetUiState.NotConfigured -> NotConfiguredContent(current, currentMonth, viewModel::startBudget)
-            is BudgetUiState.Ready -> {
-                // Nothing chosen on a wide window — the breakdown of «Свободно»; before the start there is none.
-                val shown = (selected ?: BudgetSheet.Free).takeIf { current.free != null || it is BudgetSheet.Envelope }
-                MtListDetail(
-                    selected = shown?.takeIf { wide },
-                    placeholder = { MtListDetailPlaceholder("Выберите конверт") },
-                    list = {
-                        MonthContent(
-                            state = current,
-                            selection = (shown as? BudgetSheet.Envelope)?.categoryId.takeIf { wide },
-                            wide = wide,
-                            listState = listState,
-                            quietOpen = quietOpen,
-                            onToggleQuiet = { quietOpen = !quietOpen },
-                            collapsed = collapsedGroups.split(',').filter { it.isNotEmpty() }.toSet(),
-                            onToggleGroup = { id ->
-                                val key = id.value.toString()
-                                val set = collapsedGroups.split(',').filter { it.isNotEmpty() }.toMutableSet()
-                                if (!set.remove(key)) set += key
-                                collapsedGroups = set.joinToString(",")
-                            },
-                            onOpenGroup = { show(BudgetSheet.Envelope(it)) },
-                            treeNoticeShown = treeNoticeShown,
-                            onDismissTreeNotice = viewModel::dismissTreeNotice,
-                            onBack = onBack,
-                            onPrevious = viewModel::showPreviousMonth,
-                            onNext = viewModel::showNextMonth,
-                            onOpenFree = { show(BudgetSheet.Free) },
-                            onOpenExpected = { show(BudgetSheet.Expected) },
-                            onOpenOverspent = {
-                                val single = current.overspent.singleOrNull()
-                                // The parent's own money opens the group's sheet: its id is the group's.
-                                show(if (single != null) BudgetSheet.Envelope(single.categoryId) else BudgetSheet.Overspent)
-                            },
-                            onOpenUncategorized = onOpenUncategorized,
-                            onOpenEnvelope = {
-                                when {
-                                    wide -> selected = BudgetSheet.Envelope(it)
-                                    current.canEdit && current.free != null -> openEdit(it)
-                                    else -> sheet = BudgetSheet.Envelope(it)
-                                }
-                            },
-                            onAllocate = { allocate = current.month },
-                            onNewCategory = onNewCategory,
-                            onEditCategories = onEditCategories,
-                        )
-                    },
-                    detail = { detail ->
-                        DetailPane { sheetContent(current, detail, { selected = it }, { selected = null }, {}) }
-                    },
-                )
-            }
+            is BudgetUiState.Ready -> MtCardLayout(
+                state = card,
+                main = {
+                    MonthContent(
+                        state = current,
+                        selection = (card.shown as? BudgetSheet.Envelope)?.categoryId.takeIf { wide },
+                        wide = wide,
+                        listState = listState,
+                        quietOpen = quietOpen,
+                        onToggleQuiet = { quietOpen = !quietOpen },
+                        collapsed = collapsedGroups.split(',').filter { it.isNotEmpty() }.toSet(),
+                        onToggleGroup = { id ->
+                            val key = id.value.toString()
+                            val set = collapsedGroups.split(',').filter { it.isNotEmpty() }.toMutableSet()
+                            if (!set.remove(key)) set += key
+                            collapsedGroups = set.joinToString(",")
+                        },
+                        onOpenGroup = { show(BudgetSheet.Envelope(it)) },
+                        treeNoticeShown = treeNoticeShown,
+                        onDismissTreeNotice = viewModel::dismissTreeNotice,
+                        onBack = onBack,
+                        onPrevious = viewModel::showPreviousMonth,
+                        onNext = viewModel::showNextMonth,
+                        onOpenFree = { show(BudgetSheet.Free) },
+                        onOpenExpected = { show(BudgetSheet.Expected) },
+                        onOpenOverspent = {
+                            val single = current.overspent.singleOrNull()
+                            // The parent's own money opens the group's sheet: its id is the group's.
+                            show(if (single != null) BudgetSheet.Envelope(single.categoryId) else BudgetSheet.Overspent)
+                        },
+                        onOpenUncategorized = onOpenUncategorized,
+                        onOpenEnvelope = {
+                            when {
+                                wide -> card.show(BudgetSheet.Envelope(it))
+                                current.canEdit && current.free != null -> openEdit(it)
+                                else -> sheet = BudgetSheet.Envelope(it)
+                            }
+                        },
+                        onAllocate = { allocate = current.month },
+                        onNewCategory = onNewCategory,
+                        onEditCategories = onEditCategories,
+                    )
+                },
+                card = { item ->
+                    DetailPane { sheetContent(current, item, { card.show(it) }, { card.replace(null) }, {}) }
+                },
+                // Nothing chosen beside the table — the breakdown of «Свободно»; before the start there is none. Over the
+                // table (the narrowest wide window) nothing opens by itself.
+                empty = {
+                    if (current.free != null) {
+                        DetailPane { sheetContent(current, BudgetSheet.Free, { card.show(it) }, {}, {}) }
+                    } else {
+                        MtListDetailPlaceholder("Выберите конверт")
+                    }
+                },
+                minCardWidth = 360.dp,
+            )
         }
 
         val opened = edit
@@ -344,14 +376,14 @@ internal fun BudgetScreen(
     }
 
     // The expected incomes may be gone while their sheet is open: they arrived or were deleted.
-    LaunchedEffect(ready?.expected == null, sheet, selected) {
+    LaunchedEffect(ready?.expected == null, sheet, card.shown) {
         if (ready != null && ready.expected == null && sheet == BudgetSheet.Expected) sheet = null
-        if (ready != null && ready.expected == null && selected == BudgetSheet.Expected) selected = null
+        if (ready != null && ready.expected == null && card.shown == BudgetSheet.Expected) card.replace(null)
     }
     // Every envelope was covered while the list was open.
-    LaunchedEffect(ready?.overspent?.isEmpty(), sheet, selected) {
+    LaunchedEffect(ready?.overspent?.isEmpty(), sheet, card.shown) {
         if (ready != null && ready.overspent.isEmpty() && sheet == BudgetSheet.Overspent) sheet = null
-        if (ready != null && ready.overspent.isEmpty() && selected == BudgetSheet.Overspent) selected = null
+        if (ready != null && ready.overspent.isEmpty() && card.shown == BudgetSheet.Overspent) card.replace(null)
     }
     // A month restored from a previous screen of another month is not shown.
     LaunchedEffect(ready?.month, allocate, edit?.month, move?.month) {
@@ -614,11 +646,16 @@ private fun Modifier.rowSelection(selected: Boolean?): Modifier = when (selected
     false -> semantics { this.selected = false }
 }
 
-/** The detail column of a wide window: a breakdown sheet's content in a column of a readable width. */
+/** The card of a wide window: a breakdown sheet's content in a column of a readable width. */
 @Composable
 private fun DetailPane(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surfaceContainerLow), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.widthIn(max = DETAIL_MAX_WIDTH)) { content() }
+    Column(
+        Modifier.fillMaxSize().background(MonetaTheme.colors.surfaceContainerLow),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // The sheets have no header to put it in; it is there only when the card covers the table.
+        MtCardCloseButton(Modifier.align(Alignment.End).padding(top = Spacing.space2, end = Spacing.space2))
+        Box(Modifier.weight(1f).widthIn(max = DETAIL_MAX_WIDTH)) { content() }
     }
 }
 

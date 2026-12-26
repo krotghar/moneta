@@ -108,6 +108,8 @@ class OperationsFeedViewModelTest {
         application.close()
     }
 
+    private val requests = FeedRequests()
+
     private fun viewModel(day: Flow<LocalDate> = flowOf(LocalDate(2026, 11, 30))): OperationsFeedViewModel {
         val planner = RecurringPlanner(koin.get(), TodaySource { day })
         val budget = BudgetService(
@@ -136,6 +138,7 @@ class OperationsFeedViewModelTest {
         deletion = deletion,
         recurring = recurringRules,
         budget = budget,
+        requests = requests,
     )
     }
 
@@ -872,6 +875,94 @@ class OperationsFeedViewModelTest {
         // Do
         advanceUntilIdle()
         val actual = (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor to it.alert }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an account is chosen in the side panel EXPECT the feed filtered by it`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        operations.create(OperationInput(november30, OperationDetails.Expense(cash, 2_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(2_000L)
+
+        // Do
+        requests.toggleAccount(cash)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account is chosen twice in the side panel EXPECT the whole feed`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        operations.create(OperationInput(november30, OperationDetails.Expense(cash, 2_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = 2
+
+        // Do
+        requests.toggleAccount(cash)
+        advanceUntilIdle()
+        requests.toggleAccount(cash)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor }.size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the chips are reset EXPECT no account left in the side panel`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        operations.create(OperationInput(november30, OperationDetails.Expense(cash, 2_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = null to 2
+
+        // Do
+        requests.toggleAccount(cash)
+        advanceUntilIdle()
+        viewModel.resetChips()
+        advanceUntilIdle()
+        val actual = requests.account.value to (viewModel.state.value as FeedUiState.Content).operationRows.map { it.amount.amountMinor }.size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an account is chosen by the chip of the feed EXPECT the side panel told`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        operations.create(OperationInput(november30, OperationDetails.Expense(card, 1_000, null, null), null, emptySet()))
+        operations.create(OperationInput(november30, OperationDetails.Expense(cash, 2_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = card
+
+        // Do
+        viewModel.setAccount(card)
+        advanceUntilIdle()
+        val actual = requests.account.value
 
         // Check
         assertEquals(expected, actual)

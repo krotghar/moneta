@@ -40,6 +40,7 @@ import app.moneta.core.rates.RateTable
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.accounts.AMD
 import app.moneta.feature.accounts.USD
+import app.moneta.feature.accounts.editor.SaveResult
 import app.moneta.feature.accounts.logic.AccountForm
 import app.moneta.feature.accounts.logic.PaymentChoice
 import app.moneta.feature.accounts.today
@@ -52,8 +53,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.DatePeriod
@@ -849,4 +852,314 @@ class AccountCardViewModelTest {
             // Check
             assertEquals(expected, actual)
         }
+
+    private fun TestScope.answersOf(viewModel: AccountCardViewModel): List<SaveResult> {
+        val results = mutableListOf<SaveResult>()
+        backgroundScope.launch { viewModel.saveResults.collect { results += it } }
+        return results
+    }
+
+    private suspend fun formOf(id: AccountId): AccountForm = AccountForm.of(accounts.observeAccount(id).first()!!)
+
+    @Test
+    fun `WHEN edited account saved EXPECT save answered`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val viewModel = viewModel(id)
+        val results = answersOf(viewModel)
+        val expected = listOf<SaveResult>(SaveResult.Saved(id))
+
+        // Do
+        viewModel.save(formOf(id).copy(name = "Вклад 2"))
+        advanceUntilIdle()
+        runCurrent()
+        val actual = results.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN form is invalid EXPECT save answered with the field at fault`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val viewModel = viewModel(id)
+        val results = answersOf(viewModel)
+        val expected = listOf<SaveResult>(SaveResult.Failed("currency"))
+
+        // Do
+        viewModel.save(formOf(id).copy(currency = "A"))
+        advanceUntilIdle()
+        runCurrent()
+        val actual = results.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN write is rejected EXPECT save answered as failed`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        operations.create(expense(id))
+        val viewModel = viewModel(id)
+        val results = answersOf(viewModel)
+        val expected = listOf<SaveResult>(SaveResult.Failed("currency"))
+
+        // Do
+        viewModel.save(formOf(id).copy(currency = "USD"))
+        advanceUntilIdle()
+        runCurrent()
+        val actual = results.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN save comes while another one runs EXPECT both answered`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val viewModel = viewModel(id)
+        val results = answersOf(viewModel)
+        val form = formOf(id).copy(name = "Вклад 2")
+        val expected = listOf(SaveResult.Failed(), SaveResult.Saved(id))
+
+        // Do
+        viewModel.save(form)
+        viewModel.save(form)
+        advanceUntilIdle()
+        runCurrent()
+        val actual = results.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget dialog is open EXPECT save not answered yet`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        operations.create(expense(id))
+        val viewModel = viewModel(id)
+        val results = answersOf(viewModel)
+        val expected = emptyList<SaveResult>()
+
+        // Do
+        viewModel.save(offBudgetForm(id))
+        advanceUntilIdle()
+        runCurrent()
+        val actual = results.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget change dismissed EXPECT save answered as failed`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        operations.create(expense(id))
+        val viewModel = viewModel(id)
+        val results = answersOf(viewModel)
+        viewModel.save(offBudgetForm(id))
+        advanceUntilIdle()
+        val expected = listOf<SaveResult>(SaveResult.Failed())
+
+        // Do
+        viewModel.dismissBudgetChange()
+        advanceUntilIdle()
+        runCurrent()
+        val actual = results.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN budget change confirmed EXPECT save answered`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        operations.create(expense(id))
+        val viewModel = viewModel(id)
+        val results = answersOf(viewModel)
+        viewModel.save(offBudgetForm(id))
+        advanceUntilIdle()
+        val expected = listOf<SaveResult>(SaveResult.Saved(id))
+
+        // Do
+        viewModel.confirmBudgetChange()
+        advanceUntilIdle()
+        runCurrent()
+        val actual = results.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account is hidden while the form is typed EXPECT typed text kept`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val viewModel = viewModel(id)
+        val typed = formOf(id).copy(name = "Копилка")
+        viewModel.draft.edit(typed, formOf(id))
+        val expected = "Копилка" to true
+
+        // Do
+        viewModel.archive()
+        advanceUntilIdle()
+        val actual = viewModel.draft.value(formOf(id)).let { it.name to it.archived }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edit cancelled EXPECT draft dropped`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val viewModel = viewModel(id)
+        val initial = formOf(id)
+        viewModel.draft.edit(initial.copy(name = "Копилка"), initial)
+        val expected = initial
+
+        // Do
+        viewModel.cancelEdit()
+        val actual = viewModel.draft.value(initial)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edited account saved EXPECT draft dropped`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val viewModel = viewModel(id)
+        val initial = formOf(id)
+        val typed = initial.copy(name = "Копилка")
+        viewModel.draft.edit(typed, initial)
+        val expected = false
+
+        // Do
+        viewModel.save(typed)
+        advanceUntilIdle()
+        val actual = viewModel.draft.dirty(initial)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the same account is edited a second time EXPECT the second save answered and stored`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val viewModel = viewModel(id)
+        val results = answersOf(viewModel)
+        viewModel.startEdit()
+        viewModel.save(formOf(id).copy(name = "Первая"))
+        advanceUntilIdle()
+        viewModel.cancelEdit()
+        viewModel.startEdit()
+        val expected = listOf<SaveResult>(SaveResult.Saved(id), SaveResult.Saved(id)) to "Вторая"
+
+        // Do
+        viewModel.save(formOf(id).copy(name = "Вторая"))
+        advanceUntilIdle()
+        runCurrent()
+        val actual = results.toList() to accounts.observeAccount(id).first()!!.name
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private val savingsTerms = LoanTerms(FixedDecimal.parse("9"), today, null, null, true, 1, PeriodUnit.MONTH)
+
+    /** The family changes the deposit on another device. */
+    private suspend fun changeRate(id: AccountId, rate: String) {
+        val terms = savingsTerms.copy(interestRatePercent = FixedDecimal.parse(rate))
+        accounts.update(id, depositInput.copy(loanTerms = terms))
+    }
+
+    @Test
+    fun `WHEN the rate changed elsewhere while the name was typed EXPECT the new rate and the typed name`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput.copy(loanTerms = savingsTerms))
+        val viewModel = viewModel(id)
+        val typed = formOf(id).copy(name = "Копилка")
+        changeRate(id, "11")
+        val expected = "Копилка" to FixedDecimal.parse("11")
+
+        // Do
+        viewModel.save(typed)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.let { it.name to it.loanTerms?.interestRatePercent }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the typed rate was also changed elsewhere EXPECT the typed one`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput.copy(loanTerms = savingsTerms))
+        val viewModel = viewModel(id)
+        val typed = formOf(id).copy(rate = "10")
+        changeRate(id, "11")
+        val expected = FixedDecimal.parse("10")
+
+        // Do
+        viewModel.save(typed)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.loanTerms?.interestRatePercent
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the second edit meets another change EXPECT it kept too`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput.copy(loanTerms = savingsTerms))
+        val viewModel = viewModel(id)
+        viewModel.startEdit()
+        viewModel.save(formOf(id).copy(name = "Первая"))
+        advanceUntilIdle()
+        viewModel.cancelEdit()
+        viewModel.startEdit()
+        val typed = formOf(id).copy(name = "Вторая")
+        val terms = savingsTerms.copy(interestRatePercent = FixedDecimal.parse("12"))
+        accounts.update(id, depositInput.copy(name = "Первая", loanTerms = terms))
+        val expected = "Вторая" to FixedDecimal.parse("12")
+
+        // Do
+        viewModel.save(typed)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.let { it.name to it.loanTerms?.interestRatePercent }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the write fails not with a domain error EXPECT the save answered once and a message`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput)
+        val broken = object : AccountRepository by accounts {
+            override suspend fun update(id: AccountId, input: AccountInput) = error("broken storage")
+        }
+        val viewModel = viewModel(id, repo = broken)
+        val results = mutableListOf<SaveResult>()
+        backgroundScope.launch { viewModel.saveResults.collect { results += it } }
+        val expected = listOf<SaveResult>(SaveResult.Failed()) to "Не удалось сохранить счёт"
+
+        // Do
+        viewModel.save(offBudgetForm(id))
+        advanceUntilIdle()
+        val actual = results.toList() to viewModel.messages.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

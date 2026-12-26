@@ -6,7 +6,7 @@ import app.moneta.core.budget.DraftChange
 import app.moneta.core.model.common.AuthorDirectory
 import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.account.DefaultAccount
-import app.moneta.core.model.common.AuthorId
+import app.moneta.core.model.common.RecordMeta
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.designsystem.component.KeypadKey
@@ -48,7 +48,9 @@ import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.entry.debt.DebtEntryTarget
+import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.feature.operations.entry.logic.GoalChoice
 import app.moneta.feature.operations.entry.logic.GoalPick
 import app.moneta.feature.operations.entry.logic.GoalRowUi
@@ -71,6 +73,7 @@ import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.postChange
 import app.moneta.feature.operations.entry.logic.postDate
 import app.moneta.feature.operations.entry.logic.postDraft
+import app.moneta.feature.operations.entry.logic.recordedText
 import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.picker.PayeePick
 import kotlin.time.Clock
@@ -112,6 +115,7 @@ private const val PREFILL_DEBOUNCE_MILLIS = 400L
 private const val GRID_DEBOUNCE_MILLIS = 400L
 
 private const val ALREADY_POSTED_MESSAGE = "Уже проведена"
+private const val SAVE_FAILED_MESSAGE = "Не удалось сохранить операцию"
 
 private const val GOAL_LINK_FAILED_MESSAGE = "Операция сохранена, но цель не выбрана — цель удалили"
 
@@ -193,7 +197,16 @@ internal class EntryViewModel(
     /** The operation an edit was loaded from: [refreshIfChanged] compares it with the stored one. */
     private var loadedOperation: Operation? = null
     private val refreshedBanks = mutableSetOf<Bank>()
-    private var busy = false
+    private val writing = MutableStateFlow(false)
+
+    /** A save or a deletion is under way, or done: the screen is about to close. */
+    val saving: StateFlow<Boolean> = writing
+
+    private var busy: Boolean
+        get() = writing.value
+        set(value) {
+            writing.value = value
+        }
 
     private val data: StateFlow<EntryData?> = combine(
         combine(
@@ -248,9 +261,17 @@ internal class EntryViewModel(
         }
     }.catch { emit(BudgetState.Counted(null)) }
 
-    private val authorId = MutableStateFlow<AuthorId?>(null)
+    private val loadedMeta = MutableStateFlow<RecordMeta?>(null)
 
     private val goalPick = MutableStateFlow<GoalPick?>(null)
+
+    /** The draft as loaded, defaults included: [edited] is the difference from it. */
+    private val loadedDraft = MutableStateFlow<EntryDraft?>(null)
+
+    /** Something typed or chosen would be lost on leaving. */
+    val edited: StateFlow<Boolean> = combine(draft, loadedDraft, goalPick) { current, loaded, goal ->
+        current != null && loaded != null && (current.typed() != loaded.typed() || goal != null)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** The goal the edited operation was linked to when the screen opened. */
     private val linkedGoal = MutableStateFlow<SavingsGoalId?>(null)
@@ -310,8 +331,10 @@ internal class EntryViewModel(
     }.combine(budgetState) { state, budgetNow ->
         // A separate step: a counted budget fills the row without mapping the whole screen again.
         if (state is EntryUiState.Ready) state.withEnvelope(EnvelopeLine.fill(state.envelopeSpec, budgetNow)) else state
-    }.combine(combine(authorId, authors.observeNames()) { id, names -> id?.let(names::get) }) { state, author ->
-        if (state is EntryUiState.Ready && author != null) state.copy(author = author) else state
+    }.combine(
+        combine(loadedMeta, authors.observeNames()) { meta, names -> meta?.let { recordedText(it.createdAt, names[it.authorId], today()) } },
+    ) { state, recorded ->
+        if (state is EntryUiState.Ready && recorded != null) state.copy(recorded = recorded) else state
     }.combine(goalView) { state, goal ->
         if (state is EntryUiState.Ready && goal != null) state.copy(goalRow = goal.row) else state
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EntryUiState.Loading)
@@ -351,6 +374,7 @@ internal class EntryViewModel(
     /** The first ready state already has the grid ordered by the amount of the draft: no pause, no animation. */
     private fun markReady() {
         draft.value?.let { gridAmount.value = it.amount }
+        loadedDraft.value = draft.value
         load.value = Load.Ready
     }
 
@@ -386,7 +410,7 @@ internal class EntryViewModel(
         if (editId == null) {
             val wanted = (target as? EntryTarget.NewOfKind)?.accountId
             val account = loaded.accounts.firstOrNull { it.id == wanted && !it.archived }
-                ?: DefaultAccount.of(loaded.accounts, defaultAccount.observe().first())
+                ?: DefaultAccount.of(loaded.accounts, defaultAccount.observe().first(), loaded.operations, today())
             draft.value = EntryDraft.empty(today(), account?.id, null)
             (target as? EntryTarget.NewOfKind)?.let { setKind(it.kind) }
             (target as? EntryTarget.NewOfKind)?.toAccountId
@@ -405,7 +429,7 @@ internal class EntryViewModel(
             load.value = Load.Debt
             return
         }
-        authorId.value = operation.meta.authorId
+        loadedMeta.value = operation.meta
         linkedGoal.value = goals?.goalOf(editId)
         val existing = EntryDraft.fromOperation(operation, loaded.accounts)
         if (existing == null) {
@@ -433,6 +457,25 @@ internal class EntryViewModel(
         return EntryDraft.fromDetails(details, target.date, target.comment, emptySet(), loaded.accounts)
     }
 
+    /** «Не сохранять»: back to what was loaded. */
+    fun discard() {
+        goalPick.value = null
+        rememberAmount.value = false
+        draft.value = loadedDraft.value ?: return
+    }
+
+    /** Without what fills itself in: an amount counted by the rate, the focus, the order of the tiles. */
+    private fun EntryDraft.typed(): EntryDraft = copy(
+        focusedField = AmountSlot.From,
+        categoryOrder = null,
+        pristine = false,
+        conversionSource = null,
+        // Where the cursor stands is not an edit.
+        caret = null,
+        toAccountId = toAccountId.takeIf { kind == EntryKind.Transfer },
+        toAmount = if (currency != null && !accountAmountManual) AmountExpression() else toAmount,
+    )
+
     fun setKind(kind: EntryKind) = change { old, loaded ->
         if (old.kind == kind || post != null) return@change old
         var next = old.copy(kind = kind, focusedField = AmountSlot.From)
@@ -454,18 +497,24 @@ internal class EntryViewModel(
     fun onKey(key: KeypadKey) = change { old, loaded ->
         val slot = effectiveSlot(old, loaded)
         val digits = minorDigits(old, loaded, slot)
+        val edit = old.amountOf(slot).edit(key, digits, old.caret.positionIn(slot, old.amountOf(slot)))
+        val caret = edit.caret?.let { AmountCaret(slot, edit.amount, it) }
+        // A key without effect is not typing: the rate and the source of the amounts stay.
+        if (edit.amount == old.amountOf(slot)) return@change old.copy(caret = caret)
         if (slot == AmountSlot.From) {
-            old.copy(amount = old.amount.apply(key, digits), pristine = false)
+            old.copy(amount = edit.amount, caret = caret, pristine = false)
         } else {
-            old.copy(toAmount = old.toAmount.apply(key, digits)).withTypedAccountAmount(old, loaded)
+            old.copy(toAmount = edit.amount, caret = caret).withTypedAccountAmount(old, loaded)
         }
     }
 
     fun clearAmount() = change { old, loaded ->
-        if (effectiveSlot(old, loaded) == AmountSlot.From) {
-            old.copy(amount = old.amount.cleared(), pristine = false)
+        val slot = effectiveSlot(old, loaded)
+        if (old.amountOf(slot) == AmountExpression()) return@change old.copy(caret = null)
+        if (slot == AmountSlot.From) {
+            old.copy(amount = old.amount.cleared(), caret = null, pristine = false)
         } else {
-            old.copy(toAmount = old.toAmount.cleared()).withTypedAccountAmount(old, loaded)
+            old.copy(toAmount = old.toAmount.cleared(), caret = null).withTypedAccountAmount(old, loaded)
         }
     }
 
@@ -481,6 +530,7 @@ internal class EntryViewModel(
 
     fun openKeypad() {
         keypad.value = true
+        draft.update { it?.copy(caret = null) }
     }
 
     fun closeKeypad() {
@@ -489,7 +539,13 @@ internal class EntryViewModel(
 
     fun focus(slot: AmountSlot) {
         keypad.value = true
-        change { old, _ -> old.copy(focusedField = slot) }
+        change { old, _ -> old.copy(focusedField = slot, caret = null) }
+    }
+
+    /** A tap at [position] of the amount [value] shown in the field of [slot]. */
+    fun placeCaret(slot: AmountSlot, value: String, position: Int) {
+        keypad.value = true
+        change { old, _ -> old.copy(focusedField = slot, caret = old.amountOf(slot).caretAt(slot, value, position)) }
     }
 
     fun selectAccount(id: AccountId) = change { old, loaded ->
@@ -630,7 +686,9 @@ internal class EntryViewModel(
         if (goalId == null && linkedGoal.value == null) return
         try {
             repository.link(id, date, goalId)
-        } catch (_: DomainException) {
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
             messageChannel.send(GOAL_LINK_FAILED_MESSAGE)
         }
     }
@@ -663,7 +721,10 @@ internal class EntryViewModel(
             try {
                 action()
                 closedChannel.send(Unit)
-            } catch (error: DomainException) {
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                // Anything, not only [DomainException]: the editor must not stay busy for good.
                 if (error is DomainException.Conflict && post != null) {
                     // The occurrence was posted meanwhile (another screen, another device): there is nothing to enter here.
                     messageChannel.send(ALREADY_POSTED_MESSAGE)
@@ -671,7 +732,7 @@ internal class EntryViewModel(
                     return@launch
                 }
                 busy = false
-                messageChannel.send(failure(error))
+                messageChannel.send(if (error is DomainException) failure(error) else SAVE_FAILED_MESSAGE)
             }
         }
     }
@@ -680,7 +741,7 @@ internal class EntryViewModel(
         is DomainException.NotFound ->
             if (post != null) "Правило, счёт или категория были удалены — откройте заново" else "Счёт, категория или метка были удалены — выберите заново"
         is DomainException.InvalidInput -> "Проверьте суммы перевода"
-        is DomainException.Conflict -> "Не удалось сохранить операцию"
+        is DomainException.Conflict -> SAVE_FAILED_MESSAGE
     }
 
     private fun change(transform: (EntryDraft, EntryData) -> EntryDraft) {

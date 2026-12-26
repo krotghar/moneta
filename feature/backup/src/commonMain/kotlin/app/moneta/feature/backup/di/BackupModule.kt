@@ -7,6 +7,7 @@ import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.WebSignIn
 import app.moneta.core.model.common.SyncSummary
 import app.moneta.core.database.MonetaDatabase
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.feature.backup.BackupOperations
 import app.moneta.feature.backup.BackupService
 import app.moneta.feature.backup.settings.BackupViewModel
@@ -27,7 +28,10 @@ val backupModule: Module = module {
     }
     single<ThemePreference> { FileThemePreference(get()) }
     single<ColorSourcePreference> { FileColorSourcePreference(get()) }
-    viewModel { BackupViewModel(get(), getOrNull() ?: FamilyMembership.None) }
+    viewModel {
+        val undo = getOrNull<UndoHistory>()
+        BackupViewModel(get(), onRestored = { undo?.clear() }, membership = getOrNull() ?: FamilyMembership.None)
+    }
     viewModel {
         SettingsViewModel(
             get(), get(), get(), get(), get(), get(), get(), get(), get(),
@@ -41,6 +45,7 @@ val backupModule: Module = module {
             backups = get(),
             webSignIn = getOrNull() ?: WebSignIn.None,
             connectorSignIn = getOrNull() ?: ConnectorSignIn.None,
+            operations = get(),
         )
     }
 }

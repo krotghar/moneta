@@ -5,7 +5,10 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.feature.accounts.card.AccountCardScreen
 import app.moneta.feature.accounts.editor.AccountFormScreen
 
-/** The right column of «Счета» on a wide window: the card of the selected account, or the form of a new one. */
+/**
+ * The card of «Счета» on a wide window: the selected account, or the form of a new one. [onClose] is for a form that was
+ * left and an account that was deleted: the card goes without asking.
+ */
 @Composable
 internal fun AccountsDetailPane(
     navigator: Navigator,

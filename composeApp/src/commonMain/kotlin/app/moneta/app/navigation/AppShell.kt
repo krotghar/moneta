@@ -26,12 +26,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -46,10 +46,13 @@ import app.moneta.core.budget.BudgetHealth
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.designsystem.component.MtFab
 import app.moneta.core.designsystem.component.MtNavigationBar
-import app.moneta.core.designsystem.component.LocalRailAction
-import app.moneta.core.designsystem.component.MtNavigationRail
-import app.moneta.core.designsystem.component.MtRailFab
-import app.moneta.core.designsystem.component.rememberRailAction
+import app.moneta.core.designsystem.component.LocalLeaveGuard
+import app.moneta.core.designsystem.component.MtLeaveGuard
+import app.moneta.core.designsystem.component.MtShortcutRoot
+import app.moneta.core.designsystem.component.MtShortcuts
+import app.moneta.core.designsystem.component.MtSidebar
+import app.moneta.core.designsystem.component.MtUndoToast
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.designsystem.component.MtWindowLayout
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.NavBadge
@@ -68,9 +71,12 @@ import app.moneta.core.navigation.OperationsRoute
 import app.moneta.core.navigation.Route
 import app.moneta.core.navigation.SettingsRoute
 import app.moneta.core.navigation.SyncRoute
+import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.feature.operations.deletion.OperationDeletion
+import app.moneta.feature.operations.feed.FeedRequests
+import app.moneta.feature.operations.feed.SyncButtonViewModel
 import app.moneta.feature.reminders.AwaitingReminder
 import app.moneta.feature.reminders.ReminderNotificationEffect
 import app.moneta.feature.reminders.ReminderPermissionEffect
@@ -81,18 +87,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import org.koin.compose.getKoin
 import org.koin.compose.koinInject
-
-/**
- * Lives as long as the app screen, not through a rotation: when it is cleared (the activity is finishing, the window
- * is closed) the snackbar «Вернуть» is gone for good, so the pending deletion is settled and does not pop up later.
- */
-private class DeletionExitGuard(private val deletion: OperationDeletion) : ViewModel() {
-    override fun onCleared() {
-        deletion.pending.value?.let(deletion::settle)
-    }
-}
+import org.koin.compose.viewmodel.koinViewModel
 
 private class Tab(val item: NavItem, val route: Route)
 
@@ -123,16 +121,18 @@ private val fabRoutes = listOf(OperationsRoute::class)
 private val ownFabRoutes = listOf(DebtsRoute::class, DebtPersonRoute::class)
 
 /**
- * Navigation of the five sections, each with its own back stack: the bottom bar and the «new operation» FAB on the
- * «Операции» root on a narrow window, the side rail with that FAB on top on a wide one; the «Операция удалена» snackbar
- * with «Вернуть» above the content.
+ * Navigation of the five sections, each with its own back stack. A narrow window: the bottom bar, the «new operation»
+ * FAB on the «Операции» root and the «Операция удалена» snackbar with «Вернуть». A wide one: the side panel with the
+ * accounts and sync, the keyboard shortcuts, the message of the undo history, and the question before a move that would
+ * lose what was typed.
  */
 @Composable
 internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntryInbox? = null) {
     val controllers = tabs.map { rememberNavController() }
     val selected = rememberSaveable { mutableIntStateOf(FIRST_TAB) }
     val stacks = remember(controllers) { TabStacks(controllers, selected) }
-    val navigators = remember(controllers) { controllers.map(::NavControllerNavigator) }
+    val guard = remember { MtLeaveGuard() }
+    val navigators = remember(controllers) { controllers.map { GuardedNavigator(NavControllerNavigator(it), guard) } }
     val navigator = navigators[stacks.selected]
     // Every tab gets its graph and restored stack now, not when its NavHost is first composed: after the activity is
     // recreated on another tab, «Операции» would have no stack for its first frame, and so no FAB.
@@ -147,14 +147,12 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val liftSnackbar = destination?.let { current -> ownFabRoutes.any { route -> current.hierarchy.any { it.hasRoute(route) } } } == true
     val tabStates = rememberSaveableStateHolder()
     val deletion = koinInject<OperationDeletion>()
-    viewModel<DeletionExitGuard>(factory = viewModelFactory { initializer { DeletionExitGuard(deletion) } })
     val pending by deletion.pending.collectAsState()
     val shellSnackbar = remember { SnackbarHostState() }
-    LaunchedEffect(pending) {
-        val id = pending ?: return@LaunchedEffect
-        val result = shellSnackbar.showSnackbar("Операция удалена", actionLabel = "Вернуть", duration = SnackbarDuration.Short)
-        if (result == SnackbarResult.ActionPerformed) deletion.undo(id) else deletion.settle(id)
-    }
+    val undo = koinInject<UndoHistory>()
+    val feedRequests = koinInject<FeedRequests>()
+    viewModel<ScreenExitGuard>(factory = viewModelFactory { initializer { ScreenExitGuard(deletion, feedRequests) } })
+    val scope = rememberCoroutineScope()
     LaunchedEffect(deletion) { deletion.messages.collect { shellSnackbar.showSnackbar(it) } }
     val updates = koinInject<UpdateController>()
     val hasUpdate by updates.hasUpdate.collectAsState()
@@ -183,50 +181,18 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val settingsTab = tabs.indexOfFirst { it.route == SettingsRoute }
     val onSyncScreen = destination?.hasRoute(SyncRoute::class) == true
     val syncEngine = remember { koin.getOrNull<SyncEngine>() }
-    LaunchedEffect(pendingJoin, stacks.selected, onSyncScreen) {
-        if (pendingJoin == null || onSyncScreen) return@LaunchedEffect
-        // A device already in a family ignores the link: no reason to lead the user to the sync screen.
-        if (syncEngine != null && runCatching { syncEngine.isActive() }.getOrDefault(false)) {
-            joinLinks?.consume()
-            return@LaunchedEffect
-        }
-        if (stacks.selected != settingsTab) stacks.onTabTap(settingsTab) else navigator.navigateTo(SyncRoute)
-    }
-
+    val familyScope = koinInject<FamilyScope>()
+    LaunchedEffect(syncEngine) { syncEngine?.status?.collect(familyScope::onSync) }
     // An app shortcut or the «Счёт» widget opens a new operation of its kind over the «Операции» feed, whatever was open
     // before. The inbox belongs to the activity: a shortcut clears the task, and the finishing activity must not take the new one's entry.
     val pendingEntry by (quickEntries?.pending ?: remember { MutableStateFlow<QuickEntry?>(null) }).collectAsState()
-    LaunchedEffect(pendingEntry, stacks.selected) {
-        val entry = pendingEntry ?: return@LaunchedEffect
-        // Switch now, open the entry when the effect restarts on «Операции»: the editor opens over the shown feed.
-        val onFirstTab = stacks.selected == FIRST_TAB
-        stacks.onTabTap(FIRST_TAB)
-        if (!onFirstTab) return@LaunchedEffect
-        quickEntries?.consume()
-        navigators[FIRST_TAB].navigateTo(OperationEditorRoute(prefillKind = entry.kind.name, prefillAccountId = entry.accountId))
-    }
-
     // A home-screen widget opens «Темп месяца» in «Аналитика» or the budget of the current month, as a shortcut does.
     val pendingScreen by (screenEntries?.pending ?: remember { MutableStateFlow<ScreenEntry?>(null) }).collectAsState()
-    LaunchedEffect(pendingScreen, stacks.selected) {
-        val screen = pendingScreen ?: return@LaunchedEffect
-        val tab = when (screen) {
-            ScreenEntry.PACE -> tabs.indexOfFirst { it.route == AnalyticsRoute }
-            ScreenEntry.BUDGET -> tabs.indexOfFirst { it.route is BudgetRoute }
-            // A tap on the selected tab brings its stack back to the feed.
-            ScreenEntry.FEED -> FIRST_TAB
-        }
-        val onTab = stacks.selected == tab
-        stacks.onTabTap(tab)
-        if (!onTab) return@LaunchedEffect
-        screenEntries?.consume()
-        if (screen == ScreenEntry.PACE) navigators[tab].navigateTo(AnalyticsPaceRoute())
-    }
 
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = stacks.backLeavesTab(screens),
-        onBackCompleted = stacks::onBackAtTabRoot,
+        onBackCompleted = { guard.leave(stacks::onBackAtTabRoot) },
     )
     val navItems = tabs.map {
         when {
@@ -237,57 +203,145 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
         }
     }
     val showsNavigation = screens.showsNavigationBar()
-    val railAction = rememberRailAction()
+    val showsSidebar = screens.showsSidebar()
+    // Every way out of an editor asks first. «Новая операция» and an account of the panel lead to the feed.
+    fun openSection(index: Int) = guard.leave { stacks.onTabTap(index) }
+    fun newOperation() = guard.leave {
+        stacks.showFeed()
+        feedRequests.newOperation()
+    }
+    // The feed is what the user sees: its section is open and nothing lies over it.
+    val onFeed = stacks.selected == FIRST_TAB && screens.size <= 1
+    fun openAccount(id: AccountId) = guard.leave {
+        // The second click takes the filter off; from elsewhere it only leads to the account.
+        stacks.showFeed()
+        if (onFeed) feedRequests.toggleAccount(id) else feedRequests.selectAccount(id)
+    }
     MtWindowLayout {
         val wide = isWideLayout()
-        Row(Modifier.fillMaxSize()) {
-            if (wide && showsNavigation) {
-                MtNavigationRail(
-                    items = navItems,
-                    selectedIndex = stacks.selected,
-                    onSelect = stacks::onTabTap,
-                    // On a wide window the new operation is at hand from every section, in the stack of the open one.
-                    header = {
-                        MtRailFab("Новая операция", onClick = { railAction.override?.invoke() ?: navigator.navigateTo(OperationEditorRoute()) })
-                    },
-                )
+        val sidebar = wide && showsSidebar
+        LaunchedEffect(pending, wide) {
+            val id = pending ?: return@LaunchedEffect
+            if (wide) {
+                recordDeletion(id, deletion, undo)
+                return@LaunchedEffect
             }
-            Scaffold(
-                modifier = Modifier.weight(1f).then(
-                    if (wide && showsNavigation) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)) else Modifier,
-                ),
-                bottomBar = {
-                    if (!wide && showsNavigation) {
-                        MtNavigationBar(items = navItems, selectedIndex = stacks.selected, onSelect = stacks::onTabTap)
+            val result = shellSnackbar.showSnackbar("Операция удалена", actionLabel = "Вернуть", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) deletion.undo(id) else deletion.settle(id)
+        }
+        // The window narrowed while the message of the history was up: it goes on as the snackbar.
+        LaunchedEffect(wide) {
+            if (wide) return@LaunchedEffect
+            val notice = undo.notice.value ?: return@LaunchedEffect
+            undo.dismiss(notice)
+            val action = if (notice.canUndo) "Вернуть" else null
+            val result = shellSnackbar.showSnackbar(notice.text, actionLabel = action, duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) undo.undo(notice)
+        }
+        LaunchedEffect(pendingJoin, stacks.selected, onSyncScreen, wide) {
+            if (pendingJoin == null || onSyncScreen) return@LaunchedEffect
+            // A device already in a family ignores the link: no reason to lead the user to the sync screen.
+            if (syncEngine != null && runCatching { syncEngine.isActive() }.getOrDefault(false)) {
+                joinLinks?.consume()
+                return@LaunchedEffect
+            }
+            guard.leaveForRequest(drop = { joinLinks?.consume() }) {
+                if (stacks.selected != settingsTab) stacks.onTabTap(settingsTab) else navigator.navigateTo(SyncRoute)
+            }
+        }
+
+        LaunchedEffect(pendingEntry, stacks.selected, wide) {
+            val entry = pendingEntry ?: return@LaunchedEffect
+            // Switch now, open the entry when the effect restarts on «Операции»: the editor opens over the shown feed.
+            val onFirstTab = stacks.selected == FIRST_TAB
+            guard.leaveForRequest(drop = { quickEntries?.consume() }) {
+                stacks.onTabTap(FIRST_TAB)
+                if (onFirstTab) {
+                    quickEntries?.consume()
+                    navigators[FIRST_TAB].navigateTo(OperationEditorRoute(prefillKind = entry.kind.name, prefillAccountId = entry.accountId))
+                }
+            }
+        }
+
+        LaunchedEffect(pendingScreen, stacks.selected, wide) {
+            val screen = pendingScreen ?: return@LaunchedEffect
+            val tab = when (screen) {
+                ScreenEntry.PACE -> tabs.indexOfFirst { it.route == AnalyticsRoute }
+                ScreenEntry.BUDGET -> tabs.indexOfFirst { it.route is BudgetRoute }
+                // A tap on the selected tab brings its stack back to the feed.
+                ScreenEntry.FEED -> FIRST_TAB
+            }
+            val onTab = stacks.selected == tab
+            guard.leaveForRequest(drop = { screenEntries?.consume() }) {
+                stacks.onTabTap(tab)
+                if (onTab) {
+                    screenEntries?.consume()
+                    if (screen == ScreenEntry.PACE) navigators[tab].navigateTo(AnalyticsPaceRoute())
+                }
+            }
+        }
+        CompositionLocalProvider(LocalLeaveGuard provides guard.takeIf { wide }) {
+            MtShortcutRoot(enabled = wide) {
+                MtShortcuts(enabled = wide) { shortcut ->
+                    when (val key = shellKey(shortcut, sidebar)) {
+                        null -> return@MtShortcuts false
+                        ShellKey.NewOperation -> newOperation()
+                        ShellKey.Undo -> scope.launch { undo.undoLast() }
+                        is ShellKey.Section -> openSection(key.index)
                     }
-                },
-                containerColor = MonetaTheme.colors.surface,
-                contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-            ) { padding ->
-                Box(Modifier.padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.safeDrawing)) {
-                    tabStates.SaveableStateProvider(stacks.selected) {
-                        CompositionLocalProvider(LocalRailAction provides railAction) {
-                            AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route)
-                        }
+                    true
+                }
+                Row(Modifier.fillMaxSize()) {
+                    if (sidebar) {
+                        val sync by koinViewModel<SyncButtonViewModel>().state.collectAsState()
+                        val account by feedRequests.account.collectAsState()
+                        MtSidebar(
+                            items = navItems,
+                            selectedIndex = stacks.selected,
+                            onSelect = ::openSection,
+                            actionText = "Новая операция",
+                            onAction = ::newOperation,
+                            groups = sidebarAccounts(account.takeIf { onFeed }, ::openAccount),
+                            sync = rememberSidebarSync(sync, navigator),
+                        )
                     }
-                    // The FAB stands above the snackbar, as on the canvas (the M3 Scaffold slots put the snackbar above the FAB).
-                    Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                        if (showFab && !wide) {
-                            MtFab(
-                                onClick = { navigator.navigateTo(OperationEditorRoute()) },
-                                contentDescription = "Новая операция",
-                                modifier = Modifier.padding(end = 16.dp, bottom = 16.dp),
-                            )
-                        }
-                        SnackbarHost(shellSnackbar) {
-                            Snackbar(
-                                it,
-                                Modifier.padding(start = 12.dp, end = 12.dp, bottom = if (liftSnackbar) 88.dp else 16.dp),
-                                shape = MtShapes.xs,
-                                containerColor = MonetaTheme.colors.inverseSurface,
-                                contentColor = MonetaTheme.colors.inverseOnSurface,
-                                actionColor = MonetaTheme.colors.inversePrimary,
-                            )
+                    Scaffold(
+                        modifier = Modifier.weight(1f).then(
+                            if (sidebar) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)) else Modifier,
+                        ),
+                        bottomBar = {
+                            if (!wide && showsNavigation) {
+                                MtNavigationBar(items = navItems, selectedIndex = stacks.selected, onSelect = stacks::onTabTap)
+                            }
+                        },
+                        containerColor = MonetaTheme.colors.surface,
+                        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                    ) { padding ->
+                        Box(Modifier.padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.safeDrawing)) {
+                            tabStates.SaveableStateProvider(stacks.selected) {
+                                AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route)
+                            }
+                            // The FAB stands above the snackbar, as on the canvas (the M3 Scaffold slots put the snackbar above the FAB).
+                            Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                                if (showFab && !wide) {
+                                    MtFab(
+                                        onClick = { navigator.navigateTo(OperationEditorRoute()) },
+                                        contentDescription = "Новая операция",
+                                        modifier = Modifier.padding(end = 16.dp, bottom = 16.dp),
+                                    )
+                                }
+                                SnackbarHost(shellSnackbar) {
+                                    Snackbar(
+                                        it,
+                                        Modifier.padding(start = 12.dp, end = 12.dp, bottom = if (liftSnackbar) 88.dp else 16.dp),
+                                        shape = MtShapes.xs,
+                                        containerColor = MonetaTheme.colors.inverseSurface,
+                                        contentColor = MonetaTheme.colors.inverseOnSurface,
+                                        actionColor = MonetaTheme.colors.inversePrimary,
+                                    )
+                                }
+                            }
+                            if (wide) MtUndoToast(undo, Modifier.align(Alignment.BottomEnd).padding(20.dp))
                         }
                     }
                 }

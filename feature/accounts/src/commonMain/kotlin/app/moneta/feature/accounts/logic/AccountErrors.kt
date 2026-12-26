@@ -5,6 +5,7 @@ import app.moneta.core.model.common.DomainException
 /** User-facing texts of repository errors, chosen by the action and the exception type, not by its text. */
 internal object AccountErrors {
     const val NOT_FOUND = "Счёт не найден"
+    const val SAVE_FAILED = "Не удалось сохранить счёт"
 
     fun forSave(error: DomainException): String = when (error) {
         is DomainException.Conflict -> "Валюту нельзя сменить: у счёта есть операции. Заведите новый счёт в нужной валюте."

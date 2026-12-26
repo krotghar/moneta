@@ -9,8 +9,10 @@ import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.NewOperation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.recurring.OccurrenceKey
@@ -18,6 +20,7 @@ import app.moneta.core.model.recurring.OneTimePlan
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.toInput
+import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
@@ -46,6 +49,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Instant
 
 private val AMD = CurrencyCode("AMD")
 private val today = LocalDate(2026, 11, 30)
@@ -133,6 +137,43 @@ class DebtEntryViewModelTest {
         viewModel.save()
         advanceUntilIdle()
         val actual = debts().single { it.amountMinor == 2_000L }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN most expenses were on another account EXPECT new debt starts from it`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val wallet = accounts.create(cardInput.copy(name = "Wallet"))
+        operations.create(OperationInput(today, OperationDetails.Expense(wallet, 5_000, null, null), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.New())
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = wallet
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtEntryUiState.Ready).accounts.single { it.selected }.id
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN existing debt opened EXPECT the moment it was recorded`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val input = OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), null, emptySet())
+        val id = operations.createAll(listOf(NewOperation(input, null, null, null, createdAt = Instant.parse("2025-11-29T21:05:00Z")))).single()
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = "Записано 30 ноября 2025, 01:05"
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtEntryUiState.Ready).recorded
 
         // Check
         assertEquals(expected, actual)
@@ -444,6 +485,215 @@ class DebtEntryViewModelTest {
         viewModel.save()
         advanceUntilIdle()
         val actual = viewModel.messages.first() to debts().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tapped inside the amount and digit typed EXPECT it inserted at the tap`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.GIVE))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.type(1, 2)
+        advanceUntilIdle()
+        val expected = 15_200L
+
+        // Do
+        viewModel.placeCaret((viewModel.state.value as DebtEntryUiState.Ready).amount.value, 1)
+        viewModel.type(5)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single().amountMinor
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN field tapped besides the amount EXPECT typing at the end again`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.GIVE))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.type(1, 2)
+        advanceUntilIdle()
+        viewModel.placeCaret((viewModel.state.value as DebtEntryUiState.Ready).amount.value, 1)
+        val expected = 12_500L
+
+        // Do
+        viewModel.openKeypad()
+        viewModel.type(5)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single().amountMinor
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new debt of a person is opened EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.openKeypad()
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an amount of a debt is typed EXPECT it would be lost`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = true
+
+        // Do
+        viewModel.type(5)
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN typed debt is discarded EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.type(5)
+        viewModel.discard()
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a debt is opened for edit EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.openKeypad()
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the direction of an edited debt changes EXPECT it would be lost`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = true
+
+        // Do
+        viewModel.setSegment(DebtEntryKind.TAKE.ordinal)
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only the cursor is moved inside a debt amount EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 2_300, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.placeCaret((viewModel.state.value as DebtEntryUiState.Ready).amount.value, 1)
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a digit is typed in the middle of a debt amount EXPECT it would be lost`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 2_300, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = "253" to true
+
+        // Do
+        viewModel.placeCaret((viewModel.state.value as DebtEntryUiState.Ready).amount.value, 1)
+        viewModel.type(5)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtEntryUiState.Ready).amount.value to viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the write fails not with a domain error EXPECT the editor free and a message`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val broken = object : OperationRepository by operations {
+            override suspend fun create(input: OperationInput, externalRef: ExternalRef?, originalPayee: String?, recurringOperationId: RecurringOperationId?) = error("broken storage")
+        }
+        val viewModel = DebtEntryViewModel(DebtEntryTarget.New(person, DebtEntryKind.GIVE), broken, recurring, accounts, categories, payees, { flowOf(today) }, deletion, defaultAccount)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.type(5)
+        val expected = false to "Не удалось сохранить долг"
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = viewModel.saving.value to viewModel.messages.first()
 
         // Check
         assertEquals(expected, actual)

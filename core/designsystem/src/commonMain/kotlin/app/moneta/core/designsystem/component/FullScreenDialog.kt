@@ -21,8 +21,10 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 fun MtFullScreenDialog(onDismissRequest: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     Dialog(onDismissRequest = onDismissRequest, properties = fullScreenDialogProperties()) {
         DialogSystemBars()
-        Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
-            content()
+        MtFieldEscape { escape ->
+            Box(escape.fillMaxSize().background(MonetaTheme.colors.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
+                content()
+            }
         }
     }
 }

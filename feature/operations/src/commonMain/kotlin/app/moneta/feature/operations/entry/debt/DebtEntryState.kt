@@ -68,5 +68,7 @@ internal sealed interface DebtEntryUiState {
         val futureNote: String? = null,
         /** «Провести» mode; `null` otherwise. The person, the direction and the account are the rule's own. */
         val post: DebtPostUi? = null,
+        /** When the edited debt was recorded. */
+        val recorded: String? = null,
     ) : DebtEntryUiState
 }

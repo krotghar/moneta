@@ -9,6 +9,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import app.moneta.core.designsystem.component.KeypadFocus
+import app.moneta.core.designsystem.component.LocalLeaveGuard
+import app.moneta.core.designsystem.component.MtLeaveQuestion
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.keypadHardwareKeys
 import app.moneta.core.designsystem.component.rememberKeypadFocus
@@ -44,6 +46,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
@@ -100,8 +103,10 @@ import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.GoalRowUi
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
+import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
 import app.moneta.feature.operations.picker.PayeePickerPage
 import app.moneta.feature.operations.picker.TagPickerPage
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -148,11 +153,14 @@ internal fun EntryScreen(navigator: Navigator, target: EntryTarget, onClose: (()
         DebtEntryScreen(navigator, debt.target, onClose)
         return
     }
+    val edited by viewModel.edited.collectAsState()
+    LeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null }, viewModel.saving)
+    val done = rememberDone(close)
     var page by rememberSaveable { mutableStateOf(EntryPage.Main) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-        launch { viewModel.closed.collect { close() } }
+        launch { viewModel.closed.collect { done() } }
         // The right column outlives other screens: the operation may have changed or gone while it was out of sight.
         if (onClose != null) viewModel.refreshIfChanged()
     }
@@ -177,6 +185,7 @@ internal fun EntryScreen(navigator: Navigator, target: EntryTarget, onClose: (()
                 else -> CategoryPickMode.Expense
             },
             selected = ready.selectedCategoryId,
+            noneTitle = ready.categoryItems.firstOrNull { it.key == EntryUiMapper.NO_CATEGORY_KEY }?.name ?: NO_CATEGORY_TITLE,
             onPick = { id: CategoryId? ->
                 viewModel.selectCategory(id)
                 page = EntryPage.Main
@@ -251,6 +260,37 @@ private fun EntryMain(
         }
         if (state !is EntryUiState.Ready) SnackbarHost(snackbar)
     }
+}
+
+/**
+ * The leave question of an editor on a wide window. [onBack] — the editor is a screen of its own: the system «back»
+ * with something typed goes through it (and so asks) instead of popping the screen silently.
+ */
+@Composable
+internal fun LeaveEditor(edited: Boolean, onDiscard: () -> Unit, onBack: (() -> Unit)?, saving: StateFlow<Boolean>) {
+    MtLeaveQuestion(edited, writing = { saving.value }, onDiscard = onDiscard)
+    val guard = LocalLeaveGuard.current
+    // A failed write: the user stays with the error, the move that waited is dropped.
+    LaunchedEffect(guard, saving) {
+        var was = saving.value
+        saving.collect { now ->
+            if (was && !now) guard?.stay()
+            was = now
+        }
+    }
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = guard != null && edited && onBack != null,
+        onBackCompleted = { onBack?.invoke() },
+    )
+}
+
+/** [close] after a save or a deletion: there is nothing left to ask about. */
+@Composable
+internal fun rememberDone(close: () -> Unit): () -> Unit {
+    val guard by rememberUpdatedState(LocalLeaveGuard.current)
+    val current by rememberUpdatedState(close)
+    return remember { { guard?.written(current) ?: current() } }
 }
 
 /**
@@ -462,6 +502,12 @@ private fun EntryForm(
                     kind = state.from.kind,
                     hint = state.from.hint,
                     showCaret = state.keypadVisible,
+                    caret = state.from.caret,
+                    onCaret = { position ->
+                        focusManager.clearFocus()
+                        keysFocus.requestFocus()
+                        viewModel.placeCaret(AmountSlot.From, state.from.value, position)
+                    },
                     modifier = Modifier.clickable {
                         focusManager.clearFocus()
                         keysFocus.requestFocus()
@@ -499,7 +545,7 @@ private fun EntryForm(
         if (state.categoryMode != CategoryMode.None) {
             if (state.categoryMode == CategoryMode.TransferOptional) {
                 Text(
-                    "Категория расхода бюджета",
+                    "Из какого конверта",
                     style = MonetaTheme.typography.labelMedium,
                     color = MonetaTheme.colors.onSurfaceVariant,
                 )
@@ -532,7 +578,8 @@ private fun EntryForm(
                     // Esc in the comment leaves the field, as a text field does elsewhere; the next one closes the screen.
                     .onPreviewKeyEvent { event ->
                         if (!keysFocus.enabled || event.key != Key.Escape) return@onPreviewKeyEvent false
-                        if (event.type == KeyEventType.KeyUp) leaveComment()
+                        // On the press: from the input of a web field the release does not arrive.
+                        if (event.type == KeyEventType.KeyDown) leaveComment()
                         true
                     },
                 placeholder = "Комментарий",
@@ -540,12 +587,7 @@ private fun EntryForm(
                 keyboardActions = KeyboardActions(onDone = { leaveComment() }),
             )
         }
-        if (state.author != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
-                MtIcon("person", size = 16.dp, tint = MonetaTheme.colors.onSurfaceVariant)
-                Text("Добавил(а): ${state.author}", style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
-            }
-        }
+        state.recorded?.let { RecordedLine(it) }
         if (showDelete) DeleteOperationButton(viewModel::delete, Modifier.offset(x = (-12).dp))
     }
     if (currencySheet) CurrencySheet(state.currencySheet, onPick = viewModel::selectCurrency, onDismiss = { currencySheet = false })
@@ -632,6 +674,15 @@ private fun AccountRowLabel(label: String, balance: BalanceUi?) {
                 softWrap = false,
             )
         }
+    }
+}
+
+/** Who recorded the operation and when; shared with the debt entry. */
+@Composable
+internal fun RecordedLine(text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
+        MtIcon("person", size = 16.dp, tint = MonetaTheme.colors.onSurfaceVariant)
+        Text(text, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
     }
 }
 
