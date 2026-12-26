@@ -17,6 +17,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -244,6 +245,102 @@ class MtAnchoredMenuTest {
             it.frames()
             "спорт".forEach { char -> it.type(char, Key.T) }
             it.press(Key.Enter)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @AfterTest
+    fun forgetPage() {
+        keyPage = platformKeyPage()
+    }
+
+    @Test
+    fun `WHEN the pointer rests over the menu EXPECT Enter to take the best match`() {
+        // Prepare
+        val ofGroups = listOf(
+            MtMenuEntry.Item("Такси", keywords = "Транспорт") { log += "taxi" },
+            MtMenuEntry.Item("Бензин", keywords = "Транспорт") { log += "fuel" },
+            MtMenuEntry.Item("Спорт") { log += "sport" },
+        )
+        val expected = listOf("sport")
+
+        // Do
+        TestScreen {
+            CompositionLocalProvider(LocalTouchInput provides true) {
+                if (open) MtAnchoredMenu(Rect(10f, 10f, 100f, 40f), ofGroups, { open = false }, "Категория")
+            }
+        }.use {
+            // Where the first item is going to be.
+            it.move(60f, 110f)
+            open = true
+            it.frames()
+            it.move(60f, 110f)
+            "спорт".forEach { char ->
+                it.type(char, Key.T)
+                it.move(60f, 110f)
+            }
+            it.press(Key.Enter)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the pointer moves to an item EXPECT Enter to take it`() {
+        // Prepare
+        val expected = listOf("dismissed", "taxi")
+
+        // Do
+        screen().use {
+            it.openMenu()
+            it.move(60f, 60f)
+            it.moveTo("Такси")
+            it.press(Key.Enter)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter is pressed twice in one frame EXPECT one choice`() {
+        // Prepare
+        val expected = listOf("dismissed", "cafe")
+
+        // Do
+        screen(search = "Категория").use {
+            it.openMenu()
+            it.keyDownAtOnce(Key.Enter)
+            it.keyDownAtOnce(Key.Enter)
+            it.keyDownAtOnce(Key.Escape)
+            it.frames()
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a character comes to the input before the last keys of the page EXPECT all in the search`() {
+        // Prepare
+        val page = FakePage().also { keyPage = it }
+        val expected = listOf("dismissed", "food")
+
+        // Do
+        screen(search = "Категория").use {
+            it.openMenu()
+            page.press("п", "р")
+            // The input is still empty.
+            it.insert("Категория", "о")
+            page.press("Enter")
+            it.frames()
         }
         val actual = log
 

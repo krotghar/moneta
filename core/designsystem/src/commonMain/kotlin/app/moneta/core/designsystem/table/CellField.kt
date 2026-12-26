@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.EarlyKey
+import app.moneta.core.designsystem.component.edited
 import app.moneta.core.designsystem.component.erased
 import app.moneta.core.designsystem.component.typed
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -184,6 +185,7 @@ fun MtCellField(
             when (key) {
                 is EarlyKey.Text -> press(over().typed(key.text))
                 EarlyKey.Backspace -> press(over().erased())
+                is EarlyKey.Edit -> value.edited(key).let { if (it.text == value.text) change(it) else press(it) }.also { host.edit.touched = true }
                 is EarlyKey.Enter -> finish(if (key.shift) CellMove.Up else CellMove.Down)
                 is EarlyKey.Tab -> finish(if (key.shift) CellMove.Previous else CellMove.Next)
                 EarlyKey.Up -> if (arrowsMove) finish(CellMove.Up)

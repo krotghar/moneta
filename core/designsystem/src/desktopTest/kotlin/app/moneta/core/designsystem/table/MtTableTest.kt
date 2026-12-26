@@ -36,7 +36,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import app.moneta.core.designsystem.component.EarlyKey
+import app.moneta.core.designsystem.component.FakeElement
+import app.moneta.core.designsystem.component.FakePage
 import app.moneta.core.designsystem.component.LocalTouchInput
+import app.moneta.core.designsystem.component.PageKey
+import app.moneta.core.designsystem.component.keyPage
+import app.moneta.core.designsystem.component.platformKeyPage
 import app.moneta.core.designsystem.theme.MonetaTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -115,6 +120,17 @@ class MtTableTest {
     @AfterTest
     fun close() {
         scene?.close()
+        keyPage = platformKeyPage()
+    }
+
+    /** The keys come from a page, as in a browser. */
+    private fun paged(): FakePage = FakePage().also { keyPage = it }
+
+    /** The input of the open field gets the focus of the [page]. */
+    private fun FakePage.enterField() {
+        frames()
+        active = FakeElement(table.session!!.input.text, table.session!!.input.selection)
+        frame()
     }
 
     private fun write(column: String, item: Item, text: String): Boolean {
@@ -1753,6 +1769,199 @@ class MtTableTest {
         field.config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString("9"))
         field.config[SemanticsActions.OnImeAction].action!!()
         frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the pasted text goes on from the old one EXPECT it written whole and once`() {
+        // Prepare
+        val pasted = listOf("1500" to "15000", "1500" to "15005", "150" to "1500", "Кофе" to "Кофей", "1500" to "45 000", "1500" to "+5000")
+        rows = pasted.mapIndexed { index, (old, _) -> Item("r$index", "name", old) }
+        show()
+        click(at(0))
+        val expected = pasted.mapIndexed { index, (_, new) -> "sum r$index $new" }
+
+        // Do
+        pasted.forEachIndexed { index, (_, new) ->
+            edit("r$index", "sum")
+            sumInput()(new)
+            frames()
+            press(Key.Enter)
+        }
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a text is pasted right after Enter EXPECT it whole in the next cell and written once`() {
+        // Prepare
+        rows = List(8) { Item("r$it", "name", "1500") }
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val pasted = listOf("15000", "45 000", "+5000")
+        val expected = listOf("sum r0 7") + pasted.mapIndexed { index, text -> "sum r${index + 1} $text" }
+
+        // Do
+        page.press("7", "Enter")
+        pasted.forEach {
+            page.paste(it)
+            page.press("Enter")
+        }
+        repeat(6) { frames() }
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a text is pasted over a part and into the middle EXPECT it there and the rest kept`() {
+        // Prepare
+        rows = List(3) { Item("r$it", "name", "1500") }
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 1770", "sum r1 157700")
+
+        // Do
+        // 1[50]0, then 15|00.
+        page.press("Home", "ArrowRight")
+        page.press(PageKey("ArrowRight", shift = true))
+        page.press(PageKey("ArrowRight", shift = true))
+        page.paste("77")
+        page.press("Enter")
+        page.enterField()
+        page.press("End", "ArrowLeft", "ArrowLeft")
+        page.paste("77")
+        page.press("Enter")
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a word is being composed in an empty cell EXPECT it kept as the input method has it`() {
+        // Prepare
+        rows = rows.map { it.copy(name = "") }
+        show()
+        click(at(0))
+        edit("r0", "name")
+        val composing = TextFieldValue("п", TextRange(1), TextRange(0, 1))
+        val expected = composing
+
+        // Do
+        val actual = table.hear(table.session!!, composing)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a cell is opened without its table EXPECT the page listened to only when the table comes`() {
+        // Prepare
+        val page = paged()
+        show()
+        shown = false
+        frames()
+        val expected = Triple(0, 1, 0)
+
+        // Do
+        table.edit("r0", "sum")
+        val without = page.listening
+        shown = true
+        frames()
+        val with = page.listening
+        shown = false
+        frames()
+        val actual = Triple(without, with, page.listening)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the focus goes away with keys waiting EXPECT them in the text written`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 156")
+
+        // Do
+        page.press("1")
+        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press("5", "6")
+        outside.requestFocus()
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table goes away with keys waiting EXPECT them in the text written`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 15")
+
+        // Do
+        page.press("1")
+        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press("5")
+        shown = false
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc is among the waiting keys EXPECT nothing written`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = emptyList<String>() to null
+
+        // Do
+        page.press("1")
+        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press("5", "Escape")
+        outside.requestFocus()
+        frames()
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN arrows alternate with digits and Enter follows in one frame EXPECT every digit in its place`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 1652")
+
+        // Do
+        page.press("1", "2", "ArrowLeft", "5", "ArrowLeft", "6", "Enter")
         val actual = writes
 
         // Check

@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.input.TextFieldValue
 import app.moneta.core.designsystem.component.EarlyKey
+import app.moneta.core.designsystem.component.PageCapture
 import app.moneta.core.designsystem.component.capturePageKeys
 import app.moneta.core.designsystem.component.changeOf
 import app.moneta.core.designsystem.component.keyBetween
@@ -55,8 +56,13 @@ internal enum class CellMove { None, Down, Up, Next, Previous }
 
 /** What the table is showing now: set after every composition and layout. */
 internal class TableView<K : Any> {
-    /** The body is on screen: before and after that there is nothing to give the focus to. */
+    /** The body is on screen: before and after that there is nothing to give the focus to, and no field to take keys for. */
     var attached = false
+        set(value) {
+            field = value
+            if (value) onAttached()
+        }
+    var onAttached: () -> Unit = {}
     var rows: TableRows<K> = TableRows(0, { error("No rows") })
     var columns: List<String> = emptyList()
     var editable: List<Int> = emptyList()
@@ -100,12 +106,28 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
     /** Closes the field, dropping what was typed in it. */
     fun closeEditor() = open(null)
 
-    private var stopCapture: () -> Unit = {}
+    private var pageKeys: PageCapture = PageCapture.None
+
+    init {
+        view.onAttached = ::capture
+    }
 
     private fun open(edit: CellEdit<K>?) {
-        stopCapture()
+        pageKeys.stop()
+        pageKeys = PageCapture.None
         session = edit
-        stopCapture = if (edit == null) ({}) else capturePageKeys({ edit.early.isEmpty() && it == edit.shown().text }, ::press)
+        if (view.attached) capture()
+    }
+
+    private fun capture() {
+        val edit = session ?: return
+        pageKeys.stop()
+        pageKeys = capturePageKeys(
+            // The input shows what the field was last composed with: the keys taken since come to it with the next frame.
+            isReady = { edit.reached && (it == edit.input.text || it == edit.shown().text) },
+            shown = { edit.shown() },
+            onKey = ::press,
+        )
     }
 
     /** A key for the open field. Without one there is nobody to take it. */
@@ -140,17 +162,14 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
         if (key != null) edit.changed = true
         if (edit.touched || key == null) return change
         edit.touched = true
+        // An empty field takes the text as it is, with the word an input method is still composing.
+        if (before.text.isEmpty()) return change
         return when {
             key !is EarlyKey.Text -> TextFieldValue()
-            // The text was not selected: a character may come sooner than the selection.
-            before.selection.collapsed || isOneMore(before.text, next) -> TextFieldValue().typed(key.text)
+            // The old text was not selected, and the new one stands next to it.
+            before.selection.collapsed -> TextFieldValue().typed(key.text)
             else -> next
         }
-    }
-
-    private fun isOneMore(before: String, next: TextFieldValue): Boolean {
-        val caret = next.selection.end
-        return before.isNotEmpty() && caret > 0 && next.text.removeRange(caret - 1, caret) == before
     }
 
     /** Makes the row current and scrolls to it, if it is in the list. The caller knows the row: `onCurrent` is not called. */
@@ -166,8 +185,10 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
      */
     internal fun leave() {
         val edit = session ?: return
+        pageKeys.flush()
+        val stays = session === edit
         closeEditor()
-        if (!edit.holdsFocus) return
+        if (!stays || !edit.holdsFocus) return
         edit.holdsFocus = false
         if (canEdit(edit.cell) || lostColumn(edit.cell)) edit.write()
     }
@@ -239,6 +260,8 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
      * to, found before the commit: it may reorder the rows.
      */
     internal fun finish(edit: CellEdit<K>, move: CellMove, commit: () -> Boolean) {
+        if (session !== edit) return
+        pageKeys.flush()
         if (session !== edit) return
         val rows = view.rows
         val row = rows.indexOf(edit.cell.key) ?: return
