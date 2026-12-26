@@ -210,4 +210,17 @@ class MenuTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the query is the name of a group with money of its own EXPECT it, above a longer name that comes first`() {
+        // Prepare
+        val items = listOf("Еда в поездке", "Еда, без подкатегории").map { MtMenuEntry.Item(it, keywords = "Еда") {} }
+        val expected = "Еда, без подкатегории"
+
+        // Do
+        val actual = items[menuBest(items, "еда")].text
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

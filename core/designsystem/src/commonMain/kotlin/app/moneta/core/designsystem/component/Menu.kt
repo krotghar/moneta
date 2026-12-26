@@ -124,7 +124,7 @@ internal fun menuEntries(entries: List<MtMenuEntry>, query: String): List<MtMenu
 }
 
 /**
- * The item Enter takes for [query]: the one named exactly so, then the first whose text starts with it, then one with a
+ * The item Enter takes for [query]: the one named exactly so, alone or before a comma («Еда, без подкатегории»), then the first whose text starts with it, then one with a
  * word that does, then one that contains it, and only then one found by its keywords, as every category of a group is by the name of the group.
  */
 internal fun menuBest(items: List<MtMenuEntry.Item>, query: String): Int {
@@ -133,7 +133,8 @@ internal fun menuBest(items: List<MtMenuEntry.Item>, query: String): Int {
     return items.indices.minBy { index ->
         val text = items[index].text
         when {
-            text.equals(asked, ignoreCase = true) -> -1
+            text.equals(asked, ignoreCase = true) -> -2
+            text.startsWith("$asked,", ignoreCase = true) -> -1
             text.startsWith(asked, ignoreCase = true) -> 0
             text.indices.any { (it == 0 || !text[it - 1].isLetterOrDigit()) && text.startsWith(asked, it, ignoreCase = true) } -> 1
             text.contains(asked, ignoreCase = true) -> 2
