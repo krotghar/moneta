@@ -185,6 +185,41 @@ internal class SqlOperationRepository(
         }
     }
 
+    override suspend fun deleteAll(ids: Set<OperationId>, accept: (Operation) -> Boolean): List<Operation> {
+        if (ids.isEmpty()) return emptyList()
+        return writer.write {
+            ids.mapNotNull { id ->
+                val key = id.value.toString()
+                if (stored(key)?.takeIf { it.meta.deletedAt == null && accept(it) } == null) return@mapNotNull null
+                queries.softDelete(now, now, key)
+                logChange(EntityType.OPERATION, key, ChangeType.DELETE)
+                stored(key)
+            }
+        }
+    }
+
+    override suspend fun restoreAll(deleted: List<Operation>): Set<OperationId> {
+        if (deleted.isEmpty()) return emptySet()
+        return writer.write {
+            deleted.mapNotNullTo(mutableSetOf()) { left ->
+                val key = left.id.value.toString()
+                if (left.meta.deletedAt == null || stored(key) != left) return@mapNotNullTo null
+                try {
+                    database.validateDetails(left.details, left.tagIds)
+                } catch (_: DomainException) {
+                    return@mapNotNullTo null
+                }
+                queries.restore(now, key)
+                logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
+                left.id
+            }
+        }
+    }
+
+    /** The row with its tags, a soft-deleted one too. */
+    private fun stored(key: String): Operation? = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+        ?.toDomain(queries.selectTagsFor(key).executeAsList().map { TagId(it.toUuid()) }.toSet())
+
     override suspend fun findByExternalRef(ref: ExternalRef): Operation? = withContext(dispatcher) {
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.let { row ->
             row.toDomain(queries.selectTagsFor(row.id).executeAsList().map { TagId(it.toUuid()) }.toSet())

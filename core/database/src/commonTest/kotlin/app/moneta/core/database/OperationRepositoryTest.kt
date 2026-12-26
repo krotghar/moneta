@@ -903,4 +903,59 @@ class OperationRepositoryTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN deleting several fails on the second EXPECT both left alive and nothing logged`() = runTest(dispatcher) {
+        // Prepare
+        val first = repository.create(expenseInput)
+        val second = repository.create(incomeInput)
+        val expected = mapOf(first to expenseInput, second to incomeInput) to listOf("CREATE", "CREATE")
+
+        // Do
+        assertFailsWith<IllegalStateException> {
+            repository.deleteAll(linkedSetOf(first, second)) { if (it.id == first) true else error("refused") }
+        }
+        val actual = observedInputs() to operationLog()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN several are deleted EXPECT the accepted live ones deleted and returned as left`() = runTest(dispatcher) {
+        // Prepare
+        val taken = repository.create(expenseInput)
+        val refused = repository.create(incomeInput)
+        val gone = repository.create(transferInput)
+        repository.delete(gone)
+
+        // Do
+        val deleted = repository.deleteAll(setOf(taken, refused, gone)) { it.id != refused }
+
+        // Check
+        val expected = Triple(
+            listOf(taken to NOW),
+            mapOf(refused to incomeInput),
+            listOf("CREATE", "CREATE", "CREATE", "DELETE", "DELETE"),
+        )
+        val actual = Triple(deleted.map { it.id to it.meta.deletedAt }, observedInputs(), operationLog())
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the tag of one deleted operation is gone EXPECT the others restored`() = runTest(dispatcher) {
+        // Prepare
+        val tagged = repository.create(expenseInput)
+        val plain = repository.create(incomeInput)
+        val deleted = repository.deleteAll(linkedSetOf(tagged, plain))
+        tags.delete(tag1)
+
+        // Do
+        val restored = repository.restoreAll(deleted)
+
+        // Check
+        val expected = Triple(setOf(plain), mapOf(plain to incomeInput), listOf("CREATE", "CREATE", "DELETE", "DELETE", "UPDATE"))
+        val actual = Triple(restored, observedInputs(), operationLog())
+        assertEquals(expected, actual)
+    }
 }

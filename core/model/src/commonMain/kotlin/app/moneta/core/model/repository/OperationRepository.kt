@@ -40,6 +40,20 @@ interface OperationRepository {
      * is. Throws NotFound for an unknown id and for an account, category, payee or tag deleted since.
      */
     suspend fun restore(id: OperationId)
+
+    /**
+     * Soft-deletes the live operations of [ids] that [accept] takes, in a single transaction. Returns them as the
+     * deletion left them: what [restoreAll] tells its own deletion by.
+     */
+    suspend fun deleteAll(ids: Set<OperationId>, accept: (Operation) -> Boolean = { true }): List<Operation>
+
+    /**
+     * Brings back the operations of [deleted] that are still as [deleteAll] left them, in a single transaction: one
+     * changed, deleted or restored since (by the family too) is left alone, and so is one whose account, category,
+     * payee or tag is gone. Returns the ids brought back.
+     */
+    suspend fun restoreAll(deleted: List<Operation>): Set<OperationId>
+
     /**
      * Marks live operations as reconciled with a bank statement in a single transaction. Already reconciled and deleted
      * ones are skipped; every changed one gets a new `updatedAt` and a change log entry. [update] clears the mark when the

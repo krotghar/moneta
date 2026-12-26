@@ -740,6 +740,8 @@ class SettingsViewModelTest {
             override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?) = error("unexpected")
             override suspend fun delete(id: OperationId) = error("unexpected")
             override suspend fun restore(id: OperationId) = error("unexpected")
+            override suspend fun deleteAll(ids: Set<OperationId>, accept: (Operation) -> Boolean) = error("unexpected")
+            override suspend fun restoreAll(deleted: List<Operation>) = error("unexpected")
             override suspend fun markReconciled(ids: Set<OperationId>) = error("unexpected")
             override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")
         }
