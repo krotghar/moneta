@@ -578,7 +578,8 @@ private fun EntryForm(
                     // Esc in the comment leaves the field, as a text field does elsewhere; the next one closes the screen.
                     .onPreviewKeyEvent { event ->
                         if (!keysFocus.enabled || event.key != Key.Escape) return@onPreviewKeyEvent false
-                        if (event.type == KeyEventType.KeyUp) leaveComment()
+                        // On the press: from the input of a web field the release does not arrive.
+                        if (event.type == KeyEventType.KeyDown) leaveComment()
                         true
                     },
                 placeholder = "Комментарий",

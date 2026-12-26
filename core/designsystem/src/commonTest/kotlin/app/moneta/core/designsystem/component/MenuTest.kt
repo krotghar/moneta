@@ -125,4 +125,40 @@ class MenuTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the keyboard leaves no room below the anchor EXPECT the menu above it`() {
+        // Prepare
+        val expected = MenuPlace(IntOffset(100, 22), above = true)
+
+        // Do
+        val actual = menuPlace(IntRect(100, 226, 200, 256), Window, IntSize(240, 200), gap = 4, margin = 8, keep = null, keyboard = 300)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the anchor is under the keyboard EXPECT the menu just above the keyboard`() {
+        // Prepare
+        val expected = MenuPlace(IntOffset(100, 92), above = true)
+
+        // Do
+        val actual = menuPlace(IntRect(100, 500, 200, 530), Window, IntSize(240, 200), gap = 4, margin = 8, keep = null, keyboard = 300)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the keyboard leaves little on both sides EXPECT all the height above the keyboard`() {
+        // Prepare
+        val expected = 284
+
+        // Do
+        val actual = menuMaxHeight(IntRect(0, 130, 10, 160), windowHeight = 600, gap = 4, margin = 8, limit = 420, keyboard = 300, least = 240)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

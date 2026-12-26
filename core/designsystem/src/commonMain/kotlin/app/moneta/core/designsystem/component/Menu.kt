@@ -11,6 +11,8 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -129,35 +131,51 @@ internal fun menuStep(cursor: Int, delta: Int, count: Int): Int = when {
     else -> (cursor + delta).coerceIn(0, count - 1)
 }
 
-/** The height a menu may take: [limit], but no more than the roomier side of the anchor has. */
-internal fun menuMaxHeight(anchor: IntRect, windowHeight: Int, gap: Int, margin: Int, limit: Int): Int {
-    val below = windowHeight - margin - anchor.bottom - gap
-    val above = anchor.top - gap - margin
-    return minOf(limit, maxOf(below, above, 0))
+/**
+ * The height a menu may take: [limit], but no more than the roomier side of the anchor has above the [keyboard]. With
+ * the keyboard open and less than [least] on both sides, the menu takes what is above the keyboard, over its anchor.
+ */
+internal fun menuMaxHeight(anchor: IntRect, windowHeight: Int, gap: Int, margin: Int, limit: Int, keyboard: Int = 0, least: Int = 0): Int {
+    val floor = windowHeight - keyboard
+    val below = floor - margin - anchor.bottom - gap
+    val above = minOf(anchor.top - gap, floor - margin) - margin
+    val beside = maxOf(below, above, 0)
+    val room = if (keyboard > 0 && beside < least) maxOf(floor - 2 * margin, 0) else beside
+    return minOf(limit, room)
 }
 
 internal data class MenuPlace(val offset: IntOffset, val above: Boolean)
 
 /**
- * Under the anchor, above it when it does not fit below, never outside the window. [keep] — the side chosen before:
- * a menu shortened by its search must not jump to the other side.
+ * Under the anchor, above it when it does not fit below, never outside the window or under the [keyboard] at its
+ * bottom. [keep] — the side chosen before: a menu shortened by its search must not jump to the other side.
  */
-internal fun menuPlace(anchor: IntRect, window: IntSize, content: IntSize, gap: Int, margin: Int, keep: Boolean?): MenuPlace {
-    val below = window.height - margin - anchor.bottom - gap
-    val over = anchor.top - gap - margin
+internal fun menuPlace(
+    anchor: IntRect,
+    window: IntSize,
+    content: IntSize,
+    gap: Int,
+    margin: Int,
+    keep: Boolean?,
+    keyboard: Int = 0,
+): MenuPlace {
+    val floor = window.height - keyboard
+    val below = floor - margin - anchor.bottom - gap
+    val over = minOf(anchor.top - gap, floor - margin) - margin
     val above = keep ?: (content.height > below && over > below)
     val y = if (above) anchor.top - gap - content.height else anchor.bottom + gap
     val x = anchor.left.coerceAtMost(window.width - margin - content.width).coerceAtLeast(margin)
-    return MenuPlace(IntOffset(x, y.coerceAtMost(window.height - margin - content.height).coerceAtLeast(margin)), above)
+    return MenuPlace(IntOffset(x, y.coerceAtMost(floor - margin - content.height).coerceAtLeast(margin)), above)
 }
 
 private val MenuLimit = 420.dp
+private val MenuLeastOverKeyboard = 240.dp
 private val MenuGap = 4.dp
 private val MenuMargin = 8.dp
 
 /**
  * The menu of the wide layout, at the place of the click: under [anchor] (window coordinates) or above it, up to 420
- * high. With [searchHint] a search field that takes what is typed at once. Arrows and Enter choose, Esc, «back» and a
+ * high and clear of the on-screen keyboard. With [searchHint] a search field that takes what is typed at once. Arrows and Enter choose, Esc, «back» and a
  * click outside close; [onDismiss] comes before the item's `onClick` too.
  */
 @Composable
@@ -173,11 +191,15 @@ fun MtAnchoredMenu(
     val gap = with(density) { MenuGap.roundToPx() }
     val margin = with(density) { MenuMargin.roundToPx() }
     val bounds = IntRect(anchor.left.roundToInt(), anchor.top.roundToInt(), anchor.right.roundToInt(), anchor.bottom.roundToInt())
-    val maxHeight = with(density) { menuMaxHeight(bounds, window.height, gap, margin, MenuLimit.roundToPx()).toDp() }
+    // Read out here: on Android the popup is a window of its own, without the insets of the app's one.
+    val keyboard = WindowInsets.ime.getBottom(density)
+    val maxHeight = with(density) {
+        menuMaxHeight(bounds, window.height, gap, margin, MenuLimit.roundToPx(), keyboard, MenuLeastOverKeyboard.roundToPx()).toDp()
+    }
     val maxWidth = with(density) { (window.width - 2 * margin).toDp() }
     var origin by remember { mutableStateOf<Offset?>(null) }
-    val side = remember(anchor) { mutableStateOf<Boolean?>(null) }
-    val position = remember(bounds, origin) {
+    val side = remember(anchor, keyboard) { mutableStateOf<Boolean?>(null) }
+    val position = remember(bounds, origin, keyboard) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -193,7 +215,9 @@ fun MtAnchoredMenu(
                 } else {
                     IntOffset(anchorBounds.left - at.x.roundToInt(), anchorBounds.top - at.y.roundToInt())
                 }
-                val place = menuPlace(bounds.translate(shift), windowSize, popupContentSize, gap, margin, side.value)
+                // The popup's window may have the keyboard taken off already: only what still overlaps it counts.
+                val covered = if (keyboard == 0) 0 else (windowSize.height - (window.height - keyboard + shift.y)).coerceAtLeast(0)
+                val place = menuPlace(bounds.translate(shift), windowSize, popupContentSize, gap, margin, side.value, covered)
                 side.value = place.above
                 return place.offset
             }

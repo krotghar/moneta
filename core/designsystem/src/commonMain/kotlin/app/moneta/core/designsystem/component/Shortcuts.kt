@@ -32,6 +32,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 
 /** A pressed key. [key] is the physical one, whatever the layout; [command] — Ctrl or Cmd. */
 @Immutable
@@ -134,9 +136,18 @@ internal class ShortcutRegistry {
 private val LocalShortcuts = staticCompositionLocalOf<ShortcutRegistry?> { null }
 
 /**
+ * An Esc pressed in a text field does not become «back» by itself. So in the browser: keys of its hidden `<input>` go to
+ * Compose only, the window turns into «back» what is pressed on the canvas. Tests may provide the other value.
+ */
+internal val LocalFieldEscapeLost = staticCompositionLocalOf { platformFieldEscapeLost }
+
+internal expect val platformFieldEscapeLost: Boolean
+
+/**
  * Root of the shell's keyboard: holds the focus while nothing else does and gives the keys no field, table or menu took
  * to the [MtShortcuts] below. Silent: everything without Ctrl/Cmd while a text field is open, letters and digits while
- * an editor is attached to [LocalLeaveGuard]. Not [enabled] — takes no focus and no keys.
+ * an editor is attached to [LocalLeaveGuard]. Where the platform loses the Esc of a field, one nobody took is «back»
+ * from here. Not [enabled] — takes no focus and no keys.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -155,6 +166,17 @@ fun MtShortcutRoot(enabled: Boolean = true, content: @Composable () -> Unit) {
             }
         }
     }
+    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    val fieldBack = if (LocalFieldEscapeLost.current && dispatcher != null) {
+        val input = remember(dispatcher) { DirectNavigationEventInput() }
+        DisposableEffect(dispatcher, input) {
+            dispatcher.addInput(input)
+            onDispose { dispatcher.removeInput(input) }
+        }
+        input
+    } else {
+        null
+    }
     LaunchedEffect(enabled, focused) {
         if (enabled && !focused) {
             // A frame for whoever closed to give the focus to its opener first.
@@ -164,7 +186,14 @@ fun MtShortcutRoot(enabled: Boolean = true, content: @Composable () -> Unit) {
     }
     val keys = if (enabled) {
         Modifier
-            .onKeyEvent { event -> shortcutOf(event)?.let { registry.dispatch(it, guard?.formOpen == true) } == true }
+            .onKeyEvent { event ->
+                // A menu, a dialog and a field in a table cell have taken their Esc before this.
+                if (fieldBack != null && registry.textInputs > 0 && event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                    fieldBack.backCompleted()
+                    return@onKeyEvent true
+                }
+                shortcutOf(event)?.let { registry.dispatch(it, guard?.formOpen == true) } == true
+            }
             .onFocusChanged { focused = it.hasFocus }
             .focusRequester(requester)
             .focusable()
