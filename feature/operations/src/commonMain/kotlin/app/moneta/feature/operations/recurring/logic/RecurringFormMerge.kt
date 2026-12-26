@@ -43,9 +43,9 @@ internal fun mergedInput(
     val transfer = mine.kind == RuleKind.Transfer
     val accountChanged = kindChanged || mine.accountId != opened.accountId
     val toAccountChanged = kindChanged || transfer && mine.toAccountId != opened.toAccountId
-    val amountChanged = kindChanged || from(mine) != from(opened)
-    val toAmountChanged = kindChanged || transfer && to(mine) != to(opened)
-    val moneyChanged = accountChanged || toAccountChanged || amountChanged || toAmountChanged
+    // The two sums of a transfer are one pair: a half from each side is a rate nobody typed.
+    val amountsChanged = kindChanged || from(mine) != from(opened) || transfer && to(mine) != to(opened)
+    val moneyChanged = accountChanged || toAccountChanged || amountsChanged
     val categoryChanged = kindChanged || mine.categoryId != opened.categoryId
     val payeeChanged = kindChanged || mine.payeeId != opened.payeeId
     val detailsChanged = moneyChanged || categoryChanged || payeeChanged
@@ -72,26 +72,32 @@ internal fun mergedInput(
         if (otherUnit || otherEnding) conflict()
     }
 
+    // Another unit or ending is shown with its own fields: those are written too, changed or not.
+    val unitChanged = mine.interval != opened.interval
+    val endingChanged = mine.ending != opened.ending
+    fun <T> ofUnit(field: RecurringFormState.() -> T): T = pick(unitChanged || mine.field() != opened.field(), field)
+    fun <T> ofEnding(field: RecurringFormState.() -> T): T = pick(endingChanged || mine.field() != opened.field(), field)
+
     val merged = theirs.copy(
         kind = if (kindChanged) mine.kind else theirs.kind,
         debt = if (kindChanged) mine.debt else theirs.debt,
         accountId = pick(accountChanged) { accountId },
         toAccountId = pick(toAccountChanged) { toAccountId },
-        amount = pick(amountChanged) { amount },
-        toAmount = pick(toAmountChanged) { toAmount },
+        amount = pick(amountsChanged) { amount },
+        toAmount = pick(amountsChanged) { toAmount },
         categoryId = pick(categoryChanged) { categoryId },
         payeeId = pick(payeeChanged) { payeeId },
         comment = pick(commentChanged) { comment },
         interval = pick { interval },
-        step = pick { step },
-        calendarMonth = pick { calendarMonth },
-        dayStep = pick { dayStep },
-        weekdays = pick { weekdays },
-        monthDay = pick { monthDay },
+        step = ofUnit { step },
+        calendarMonth = ofUnit { calendarMonth },
+        dayStep = ofUnit { dayStep },
+        weekdays = ofUnit { weekdays },
+        monthDay = ofUnit { monthDay },
         startDate = pick { startDate },
         ending = pick { ending },
-        endDate = pick { endDate },
-        count = pick { count },
+        endDate = ofEnding { endDate },
+        count = ofEnding { count },
     )
     if (scheduleChanged && merged.rule() == null) conflict()
     val result = merged.toInput(accounts, current, hasHandled, today)

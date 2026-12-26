@@ -47,6 +47,8 @@ import app.moneta.feature.operations.recurring.logic.RuleEnding
 import app.moneta.feature.operations.recurring.logic.RuleKind
 import app.moneta.feature.operations.recurring.logic.RuleResult
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +61,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlin.uuid.Uuid
 
@@ -79,7 +82,7 @@ internal data class RuleFormData(
 }
 
 /** The fields of the form a failed save can point at; those with a typed text also keep it. */
-internal enum class RuleField { Amount, Account, ToAccount, ToAmount, Payee, Step, MonthDay, StartDate, EndDate, Count }
+internal enum class RuleField { Amount, Account, ToAccount, ToAmount, Payee, Comment, Step, MonthDay, StartDate, EndDate, Count }
 
 internal sealed interface RuleOutcome {
     data class Saved(val id: RecurringOperationId) : RuleOutcome
@@ -111,6 +114,7 @@ internal sealed interface RecurringFormUiState {
             RuleField.Amount -> form.amount.asText()
             RuleField.ToAmount -> form.toAmount.asText()
             RuleField.Payee -> data.payees.firstOrNull { it.id == form.payeeId }?.name.orEmpty()
+            RuleField.Comment -> form.comment
             RuleField.Step -> form.shownStep.toString()
             RuleField.MonthDay -> form.monthDay.toString()
             RuleField.Count -> form.count.toString()
@@ -237,7 +241,7 @@ internal class RecurringFormViewModel(
         texts: Map<RuleField, TypedText>,
     ): Boolean = current.meaning() != initial.meaning() ||
         texts.any { (field, text) -> !text.valid && current.shows(field, loaded) } ||
-        newPayee(current, loaded, texts) != null
+        newPayee(current, texts) != null
 
     /**
      * For the card, which stays open for days: while nothing is typed, the form follows the stored rule — the family's
@@ -258,11 +262,11 @@ internal class RecurringFormViewModel(
         val loaded = data.value ?: return
         val ready = load.value as? Load.Ready ?: return
         val current = form.value ?: return
-        if (isDirty(current, loaded, ready.initial, typed.value)) return
+        // A half-typed text may equal the old value on its way to another one.
+        if (typed.value.isNotEmpty() || isDirty(current, loaded, ready.initial, typed.value)) return
         val fresh = RecurringFormState.fromRule(rule, loaded.accounts)
         original = rule
         weekdaysChosen = false
-        typed.value = emptyMap()
         load.value = Load.Ready(true, RecurringListMapper.title(rule, loaded.refs), ready.today, fresh)
         form.value = fresh
     }
@@ -369,13 +373,16 @@ internal class RecurringFormViewModel(
     private fun payeeNamed(name: String, loaded: RuleFormData): Payee? =
         loaded.payees.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
 
-    /** The typed name that no payee has; `null` — nothing to create. */
-    private fun newPayee(current: RecurringFormState, loaded: RuleFormData, texts: Map<RuleField, TypedText>): String? {
+    /** The typed name the form holds no payee for: the family may have added one by now. */
+    private fun newPayee(current: RecurringFormState, texts: Map<RuleField, TypedText>): String? {
         if (current.kind != RuleKind.Expense || current.payeeId != null) return null
-        return texts[RuleField.Payee]?.text?.trim()?.takeIf { it.isNotEmpty() && payeeNamed(it, loaded) == null }
+        return texts[RuleField.Payee]?.text?.trim()?.takeIf { it.isNotEmpty() }
     }
 
-    fun setComment(comment: String) = change { old, _ -> old.withComment(comment) }
+    fun setComment(comment: String) = change { old, _ ->
+        typed.update { it + (RuleField.Comment to TypedText(comment, true)) }
+        old.withComment(comment)
+    }
 
     fun setInterval(unit: PeriodUnit) = change { old, _ -> old.withInterval(unit) }
 
@@ -544,7 +551,7 @@ internal class RecurringFormViewModel(
                     // The card lays the edit over the rule as it is now; the phone writes its form whole.
                     val merging = checkDates && rule != null
                     val before = if (merging) recurring.observeRecurringOperation(rule.id).first() else null
-                    val name = newPayee(current, loaded, texts)
+                    val name = newPayee(current, texts)
                     // Asked before the payee is created: a refused save leaves nothing behind.
                     if (merging) {
                         if (before == null || before.meta.deletedAt != null) throw Refused(DELETED_ELSEWHERE)
@@ -673,18 +680,21 @@ internal class RecurringFormViewModel(
         val rule = original ?: return onResult(NOT_DELETED)
         if (busy) return onResult(NOT_DELETED)
         busy = true
-        viewModelScope.launch {
-            var deleted = false
-            attempt {
-                recurring.delete(rule.id)
-                deleted = true
+        // Closing the card must not leave a deleted rule without its step of undo.
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) {
+                var deleted = false
+                attempt {
+                    recurring.delete(rule.id)
+                    deleted = true
+                }
+                if (deleted) {
+                    attempt { edits.deleted(rule.id) }
+                } else {
+                    busy = false
+                }
+                onResult(if (deleted) null else NOT_DELETED)
             }
-            if (deleted) {
-                attempt { edits.deleted(rule.id) }
-            } else {
-                busy = false
-            }
-            onResult(if (deleted) null else NOT_DELETED)
         }
     }
 
@@ -745,7 +755,7 @@ internal class RecurringFormViewModel(
         RuleField.EndDate -> ending == RuleEnding.Date
         RuleField.Count -> ending == RuleEnding.Count
         RuleField.Payee -> kind == RuleKind.Expense
-        RuleField.Amount, RuleField.Account, RuleField.ToAccount, RuleField.Step, RuleField.StartDate -> true
+        RuleField.Amount, RuleField.Account, RuleField.ToAccount, RuleField.Comment, RuleField.Step, RuleField.StartDate -> true
     }
 
     private fun accountOf(id: AccountId?, loaded: RuleFormData): Account? = loaded.accounts.firstOrNull { it.id == id }
