@@ -42,7 +42,7 @@ import kotlin.test.assertEquals
 
 private const val TABLE_HEIGHT = 300
 
-private data class Item(val id: String, val name: String, val sum: String, val group: Boolean = false)
+private data class Item(val id: String, val name: String, val sum: String, val group: Boolean = false, val closed: Boolean = false)
 
 @OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class MtTableTest {
@@ -54,9 +54,12 @@ class MtTableTest {
     private val writes = mutableListOf<String>()
     private val keys = mutableListOf<Key>()
     private var accepts = true
+    private var onWrite: () -> Unit = {}
     private var shown by mutableStateOf(true)
     private var tableHeight by mutableStateOf(TABLE_HEIGHT)
     private var arrows = false
+    /** «column row» of the cells that cannot be edited. */
+    private var locked by mutableStateOf(emptySet<String>())
     private var apple = false
     private lateinit var table: MtTableState<String>
     private val outside = FocusRequester()
@@ -74,11 +77,11 @@ class MtTableTest {
                         mtCheckColumn<Item>(MonetaTheme.colors.primary),
                         MtTableColumn<Item>("name", "Название", 200.dp, editor = { item ->
                             MtCellField(item.name, "Название", { write("name", item, it) })
-                        }) { text(it.name) },
+                        }, editable = { !it.closed && "name ${it.id}" !in locked }) { text(it.name) },
                         if (withSum) {
                             MtTableColumn<Item>("sum", "Сумма", 100.dp, end = true, sortable = true, hint = { "hint ${it.id}" }, editor = { item ->
                                 MtCellField(item.sum, "Сумма", { write("sum", item, it) }, end = true, arrowsMove = arrows)
-                            }) { text("${it.sum} ֏") }
+                            }, editable = { !it.closed && "sum ${it.id}" !in locked }) { text("${it.sum} ֏") }
                         } else {
                             null
                         },
@@ -112,6 +115,7 @@ class MtTableTest {
 
     private fun write(column: String, item: Item, text: String): Boolean {
         writes += "$column ${item.id} $text"
+        onWrite()
         return accepts
     }
 
@@ -709,6 +713,205 @@ class MtTableTest {
         val editing = table.editing
         press(Key.DirectionUp)
         val actual = editing to table.current
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter is pressed above a row that cannot be edited EXPECT the next editable one opened`() {
+        // Prepare
+        locked = setOf("sum r1", "sum r2")
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(listOf("sum r0 42"), MtCell("r3", "sum"), "r3")
+
+        // Do
+        press(Key.Enter)
+        val actual = Triple(writes.toList(), table.editing, table.current)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Shift+Enter is pressed below a row that cannot be edited EXPECT the editable one above it opened`() {
+        // Prepare
+        locked = setOf("sum r1", "sum r2")
+        show()
+        click(at(3))
+        edit("r3", "sum", typed = "42")
+        val expected = listOf("sum r3 42") to MtCell("r0", "sum")
+
+        // Do
+        press(Key.Enter, shift = true)
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN arrows move the fields past a cell that cannot be edited EXPECT it skipped both ways`() {
+        // Prepare
+        arrows = true
+        locked = setOf("sum r1")
+        show()
+        click(at(0))
+        edit("r0", "sum")
+        val expected = MtCell("r2", "sum") to MtCell("r0", "sum")
+
+        // Do
+        press(Key.DirectionDown)
+        val below = table.editing
+        press(Key.DirectionUp)
+        val actual = below to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN no row below can be edited EXPECT the field closed after writing`() {
+        // Prepare
+        locked = (1..29).map { "sum r$it" }.toSet()
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(listOf("sum r0 42"), null, "r1")
+
+        // Do
+        press(Key.Enter)
+        val editing = table.editing
+        press(Key.DirectionDown)
+        val actual = Triple(writes.toList(), editing, table.current)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Tab passes a cell that cannot be edited EXPECT it skipped`() {
+        // Prepare
+        locked = setOf("sum r0", "name r1")
+        show()
+        click(at(0))
+        edit("r0", "name", typed = "a")
+        val expected = listOf("name r0 a") to MtCell("r1", "sum")
+
+        // Do
+        press(Key.Tab)
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Shift+Tab passes a cell that cannot be edited EXPECT it skipped`() {
+        // Prepare
+        locked = setOf("sum r0", "name r1")
+        show()
+        click(at(1))
+        edit("r1", "sum", typed = "42")
+        val expected = listOf("sum r1 42") to MtCell("r0", "name")
+
+        // Do
+        press(Key.Tab, shift = true)
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edit is asked for a cell that cannot be edited EXPECT nothing opened`() {
+        // Prepare
+        locked = setOf("sum r1")
+        show()
+        click(at(0))
+        val expected = Triple(null, null, "r0")
+
+        // Do
+        table.edit("r1", "sum")
+        val plain = table.editing
+        table.edit("r1", "sum", typed = "4")
+        val typed = table.editing
+        frames()
+        val actual = Triple(plain, typed, table.current)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN every row is closed to edits EXPECT nothing opened and arrows to work`() {
+        // Prepare
+        rows = List(5_000) { Item("r$it", "name $it", "$it", closed = true) }
+        show()
+        click(at(0))
+        val expected = null to "r1"
+
+        // Do
+        edit("r0", "sum", typed = "4")
+        val editing = table.editing
+        press(Key.DirectionDown)
+        val actual = editing to table.current
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a cell stops being editable while typing EXPECT the field dropped without writing`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(emptyList<String>(), null, "r1")
+
+        // Do
+        rows = rows.map { if (it.id == "r0") it.copy(closed = true) else it }
+        frames()
+        val editing = table.editing
+        press(Key.DirectionDown)
+        val actual = Triple(writes.toList(), editing, table.current)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter comes before the table has seen the cell closed EXPECT the field dropped without writing`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = emptyList<String>() to null
+
+        // Do
+        locked = setOf("sum r0")
+        send(Key.Enter)
+        frames()
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the write closes the cell Enter leads to EXPECT the field closed`() {
+        // Prepare
+        onWrite = { locked = setOf("sum r1") }
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = listOf("sum r0 42") to null
+
+        // Do
+        press(Key.Enter)
+        val actual = writes.toList() to table.editing
 
         // Check
         assertEquals(expected, actual)

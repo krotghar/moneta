@@ -40,6 +40,7 @@ internal class TableView<K : Any> {
     var rows: TableRows<K> = TableRows(0, { error("No rows") })
     var columns: List<String> = emptyList()
     var editable: List<Int> = emptyList()
+    var editableCell: (row: Int, column: Int) -> Boolean = { _, _ -> false }
     var slots: List<ColumnSlot> = emptyList()
     var rowPx = 1f
     var gap = 0f
@@ -70,6 +71,7 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
     fun edit(key: K, column: String, typed: String = "") {
         val index = view.columns.indexOf(column)
         if (view.columns.isNotEmpty() && index !in view.editable) return
+        if (view.rows.indexOf(key)?.let { view.editableCell(it, index) } == false) return
         session = CellEdit(MtCell(key, column), typed)
         select(selection.focus(view.rows, key))
         reveal(key)
@@ -84,10 +86,14 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
     internal fun leave() {
         val edit = session ?: return
         session = null
-        val alive = view.rows.indexOf(edit.cell.key) != null && view.columns.indexOf(edit.cell.column) in view.editable
-        if (!edit.holdsFocus || !alive) return
+        if (!edit.holdsFocus || !canEdit(edit.cell)) return
         edit.holdsFocus = false
         edit.write()
+    }
+
+    private fun canEdit(cell: MtCell<K>): Boolean {
+        val row = view.rows.indexOf(cell.key) ?: return false
+        return view.editableCell(row, view.columns.indexOf(cell.column))
     }
 
     /** Scrolls the list as little as needed to have the row fully in view. */
@@ -125,11 +131,11 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
         if (after != null && after != before) view.onCurrent(after)
     }
 
-    /** The rows changed: marks of the gone ones are dropped, and so is a field whose cell is gone. */
+    /** The rows changed: marks of the gone ones are dropped, and so is a field whose cell is gone or closed to edits. */
     internal fun rowsChanged() {
         selection = selection.retain(view.rows)
         val cell = editing ?: return
-        if (view.rows.indexOf(cell.key) == null || view.columns.indexOf(cell.column) !in view.editable) closeEditor()
+        if (!canEdit(cell)) closeEditor()
     }
 
     internal fun scrollPx(): Float = list.firstVisibleItemIndex * view.rowPx + list.firstVisibleItemScrollOffset
@@ -150,18 +156,23 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
         val rows = view.rows
         val row = rows.indexOf(edit.cell.key) ?: return
         val column = view.columns.indexOf(edit.cell.column)
+        if (!view.editableCell(row, column)) {
+            closeEditor()
+            return
+        }
         val from = CellPosition(row, column)
         val target = when (move) {
             CellMove.None -> null
-            CellMove.Down -> CellPosition(row + 1, column)
-            CellMove.Up -> CellPosition(row - 1, column)
-            CellMove.Next -> nextEditable(from, 1, rows.size, view.editable)
-            CellMove.Previous -> nextEditable(from, -1, rows.size, view.editable)
+            CellMove.Down -> nextEditable(from, 1, rows.size, listOf(column), view.editableCell)
+            CellMove.Up -> nextEditable(from, -1, rows.size, listOf(column), view.editableCell)
+            CellMove.Next -> nextEditable(from, 1, rows.size, view.editable, view.editableCell)
+            CellMove.Previous -> nextEditable(from, -1, rows.size, view.editable, view.editableCell)
         }
         val targetKey = target?.let { rows.keyAt(it.row) }
         val targetColumn = target?.let { view.columns.getOrNull(it.column) }
         if (!commit() || session !== edit) return
-        if (targetKey != null && targetColumn != null) edit(targetKey, targetColumn) else closeEditor()
+        closeEditor()
+        if (targetKey != null && targetColumn != null) edit(targetKey, targetColumn)
     }
 }
 
