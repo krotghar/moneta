@@ -231,6 +231,7 @@ private fun ColumnScope.DebtEntryContent(
         if (state.hint != null) {
             Text(state.hint, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
         }
+        state.otherCurrencyNote?.let { Text(it, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant) }
         if (state.post?.switchVisible == true) {
             SwitchRow(
                 title = "Новая сумма для следующих",
