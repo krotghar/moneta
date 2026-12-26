@@ -57,6 +57,11 @@ import kotlinx.coroutines.delay
 
 private const val SKELETON_ROWS = 18
 
+// How long the server keeps a code (`CodeLogins.TTL_MILLIS`), and how far a browser clock may lag for the countdown to
+// be shown still: with more left than that the clock is wrong.
+private const val CODE_LIFETIME_MILLIS = 10 * 60_000L
+private const val CLOCK_SLACK_MILLIS = 30_000L
+
 private val loadingSections = listOf(
     "receipt_long" to "Операции",
     "account_balance_wallet" to "Счета",
@@ -178,7 +183,7 @@ private fun ForeignComputerNote(expiresAt: Long?) {
             left = millisLeft(expiresAt)
         }
     }
-    val countdown = if (left > 0) "Код действует ещё ${countdownText(left)}. " else ""
+    val countdown = if (left in 1..CODE_LIFETIME_MILLIS + CLOCK_SLACK_MILLIS) "Код действует ещё ${countdownText(left)}. " else ""
     Body("${countdown}На чужом компьютере после работы нажмите «Выйти».")
 }
 

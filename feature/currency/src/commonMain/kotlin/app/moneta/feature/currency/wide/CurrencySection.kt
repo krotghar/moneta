@@ -3,6 +3,7 @@ package app.moneta.feature.currency.wide
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -114,22 +115,31 @@ internal fun CurrencyWideContent(
     val typed by calculator.typed.collectAsStateWithLifecycle()
     val card = rememberMtCardState(CurrencySaver, start)
     if (start != null) LaunchedEffect(card.shown) { if (card.shown == null) onStartClosed() }
-    Column(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
-        header {}
-        when {
-            !ratesState.loaded -> Unit
-            ratesState.rows.isEmpty() && card.shown == null -> MtSectionEmpty(
-                icon = "currency_exchange",
-                title = "Курсы не нужны",
-                text = "Они появятся, когда будет счёт в другой валюте.",
-            )
-            else -> MtCardLayout(
+    Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
+        if (ratesState.loaded && ratesState.rows.isEmpty() && card.shown == null) {
+            // Nothing to open a card for: no column for it either.
+            Column(Modifier.fillMaxSize()) {
+                header {}
+                MtSectionEmpty(
+                    icon = "currency_exchange",
+                    title = "Курсы не нужны",
+                    text = "Они появятся, когда будет счёт в другой валюте.",
+                )
+            }
+        } else {
+            // The header is over the list only: the card takes the whole height and stays put between the tabs.
+            MtCardLayout(
                 state = card,
                 main = {
-                    Overview(
-                        calculator = { Converter(calculatorState, typed, calculator) },
-                        rates = { Rates(ratesState, card, onRefresh) },
-                    )
+                    Column(Modifier.fillMaxSize()) {
+                        header {}
+                        if (ratesState.loaded) {
+                            Overview(
+                                calculator = { Converter(calculatorState, typed, calculator) },
+                                rates = { Rates(ratesState, card, onRefresh) },
+                            )
+                        }
+                    }
                 },
                 card = { RateCard(cardModel(it), card) },
                 empty = {
@@ -198,7 +208,7 @@ private fun Converter(state: CalculatorState, typed: String, calculator: Currenc
     val colors = MonetaTheme.colors
     val expression = CalcExpression.parse(typed)
     val error = when {
-        expression == null -> "Не разобрать: цифры и + − × ÷"
+        expression == null -> "Не разобрать выражение"
         expression.evaluate() == CalcResult.DivisionByZero -> "На ноль не делится"
         else -> null
     }

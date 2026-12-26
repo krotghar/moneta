@@ -30,6 +30,7 @@ import app.moneta.core.model.account.PaymentSystem
 import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.RecordMeta
+import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.FixedDecimal
 import app.moneta.core.model.rate.Bank
@@ -165,7 +166,7 @@ private class Screen(rates: Rates, val undo: UndoHistory, currencies: Set<Curren
                     header = { MtSectionHeader("Валюты", actions = it) },
                     rates = list,
                     calculator = calculator,
-                    cardModel = { remember(it) { CurrencyCardViewModel(it, rates, rates, undo, noon) } },
+                    cardModel = { remember(it) { CurrencyCardViewModel(it, rates, rates, undo, TodaySource { flowOf(today) }) } },
                     onRefresh = null,
                 )
             }
@@ -251,7 +252,7 @@ class CurrencySectionTest {
         val actual = Screen(Rates(listOf(cba)), UndoHistory()).use {
             it.type("Сумма", "7")
             it.type("Сумма", "7x")
-            listOf(it.has("Не разобрать: цифры и + − × ÷"), it.has("2 800 ֏"))
+            listOf(it.has("Не разобрать выражение"), it.has("2 800 ֏"))
         }
 
         // Check
