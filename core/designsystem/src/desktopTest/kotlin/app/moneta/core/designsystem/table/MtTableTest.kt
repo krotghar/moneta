@@ -3216,4 +3216,71 @@ class MtTableTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    private fun tap(position: Offset) {
+        pointer(PointerEventType.Press, position, pointer = PointerType.Touch)
+        pointer(PointerEventType.Release, position, pointer = PointerType.Touch)
+        frames()
+    }
+
+    @Test
+    fun `WHEN a finger taps within 44 dp around a check box EXPECT the row marked and beyond them a click`() {
+        // Prepare
+        show()
+        val expected = setOf("r0", "r1") to listOf("Click r3 name")
+
+        // Do
+        tap(at(0).copy(x = 1f))
+        tap(at(1).copy(x = 43f))
+        tap(at(3).copy(x = 45f))
+        val actual = table.marked to hits.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the mouse clicks next to the column of check boxes EXPECT a click and no mark`() {
+        // Prepare
+        show()
+        val expected = emptySet<String>() to listOf("Click r1 name")
+
+        // Do
+        click(at(1).copy(x = 43f))
+        val actual = table.marked to hits.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a finger taps within 44 dp around the check box of the header EXPECT every row marked and unmarked`() {
+        // Prepare
+        rows = rows.take(2)
+        show()
+        val expected = listOf(setOf("r0", "r1"), emptySet())
+
+        // Do
+        val actual = listOf(1f, 43f).map {
+            tap(Offset(it, 15f))
+            table.marked
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the mouse clicks next to the check box of the header EXPECT nothing marked`() {
+        // Prepare
+        show()
+        val expected = emptySet<String>()
+
+        // Do
+        click(Offset(38f, 15f))
+        val actual = table.marked
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
