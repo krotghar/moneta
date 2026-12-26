@@ -19,6 +19,7 @@ import app.moneta.core.designsystem.component.LocalLeaveGuard
 import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.MtCardState
 import app.moneta.core.designsystem.component.MtLeaveGuard
+import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.table.MtTableGesture
 import app.moneta.core.designsystem.table.MtTableHit
 import app.moneta.core.designsystem.table.MtTableState
@@ -60,6 +61,12 @@ internal class TableHost(
     /** The card lies over the table: only a click opens it. */
     var cardOverlays: Boolean = false
 
+    /** The comment has a column of its own; without it the comment is typed in the card. */
+    var commentColumn: Boolean = false
+
+    /** The operation whose comment the card should open for typing. */
+    var commentAsked by mutableStateOf<String?>(null)
+
     val searchFocus = FocusRequester()
 
     /** Occurrences being posted: their card waits for the operation instead of closing. */
@@ -86,7 +93,7 @@ internal class TableHost(
                 val marks = hit.shift || hit.command
                 if (hit.column == TableColumn.CATEGORY && !marks && !asking) openCategory(row, hit.cell)
             }
-            MtTableGesture.DoubleClick -> Unit
+            MtTableGesture.DoubleClick -> fieldOf(hit.column)?.let { if (!asking) change(row, it) }
         }
     }
 
@@ -108,7 +115,72 @@ internal class TableHost(
         if (access(row, EditField.Category) == EditAccess.Allowed) menu = TableMenu.Category(row.key, anchor)
     }
 
-    fun openForm(id: OperationId) = card.show(FeedDetail.Operation(id).encode())
+    /** Opens the field of the cell, or the form where only it changes the field. */
+    fun change(row: TableRow, field: EditField) {
+        val id = row.operation?.id ?: return
+        when (access(row, field)) {
+            EditAccess.Allowed -> when (field) {
+                EditField.Payee, EditField.Amount -> editCell(row.key, field)
+                EditField.Comment -> if (commentColumn) editCell(row.key, field) else askComment(row.key)
+                EditField.Category, EditField.Date, EditField.Account, EditField.Tags -> Unit
+            }
+            is EditAccess.InForm -> openForm(id)
+            is EditAccess.None -> Unit
+        }
+    }
+
+    private fun editCell(key: String, field: EditField) {
+        if (!isListed(key)) return
+        if (cardOverlays && card.shown != null) {
+            // The card lies over the amounts. The focus leaves it first, or it would be taken back from the field.
+            table.focus()
+            card.close()
+        }
+        table.edit(key, columnOf(field))
+    }
+
+    private fun askComment(key: String) {
+        card.show(key)
+        if (card.shown == key) commentAsked = key
+    }
+
+    private fun isListed(key: String): Boolean = (model.state.value as? TableUiState.Content)?.rows?.any { it.key == key } == true
+
+    fun openForm(id: OperationId) = card.show(FeedDetail.Edit(id).encode())
+
+    /** What the keys act on: what the card shows, without a card — the current row while it is in the list. */
+    private fun target(): TableRow? = when (val shown = FeedDetail.decode(card.shown)) {
+        null -> table.current?.takeIf(::isListed)?.let(::row)
+        is FeedDetail.Operation, is FeedDetail.Planned -> row(shown.encode())
+        is FeedDetail.Edit, FeedDetail.New, is FeedDetail.Post -> null
+    }
+
+    fun onShortcut(shortcut: MtShortcut): Boolean {
+        // Backspace meant for a digit of the form must not delete the operation; `target` has none for a form either.
+        if (guard?.formOpen == true) return false
+        if (menu != null || table.editing != null || shortcut.shift) return false
+        if (shortcut.command) return (shortcut.key == Key.F).also { if (it) searchFocus.requestFocus() }
+        when (shortcut.key) {
+            Key.Slash -> searchFocus.requestFocus()
+            Key.LeftBracket -> model.step(-1)
+            Key.RightBracket -> model.step(1)
+            Key.Enter -> target()?.let { change(it, EditField.Amount) } ?: return false
+            Key.C -> target()?.let { openCategory(it, categoryAnchor(it.key)) } ?: return false
+            Key.Delete, Key.Backspace -> target()?.operation?.let { delete(it.id) } ?: return false
+            else -> return false
+        }
+        return true
+    }
+
+    /** The cell of the row while it is on screen, otherwise the field of the card. */
+    private fun categoryAnchor(key: String): Rect {
+        val cell = table.boundsOf(key, TableColumn.CATEGORY)?.takeIf { it.top >= tableArea.top && it.bottom <= tableArea.bottom }
+        return cell?.takeUnless { cardOverlays && card.shown != null } ?: cardCategory ?: tableArea.topLeft.let { Rect(it, it) }
+    }
+
+    /** The table and the category field of the card, in window pixels. */
+    var tableArea: Rect = Rect.Zero
+    var cardCategory: Rect? = null
 
     fun delete(id: OperationId) {
         if (FeedDetail.decode(card.shown).let { it != null && it.afterDelete(id) == null }) card.replace(null)
@@ -144,6 +216,24 @@ internal class TableHost(
 
     /** A move to another card waits for the answer about unsaved text: nothing else may open meanwhile. */
     private val asking: Boolean get() = guard?.asking == true
+}
+
+private fun fieldOf(column: String): EditField? = when (column) {
+    TableColumn.DATE -> EditField.Date
+    TableColumn.PAYEE -> EditField.Payee
+    TableColumn.ACCOUNT -> EditField.Account
+    TableColumn.COMMENT -> EditField.Comment
+    TableColumn.AMOUNT -> EditField.Amount
+    else -> null
+}
+
+private fun columnOf(field: EditField): String = when (field) {
+    EditField.Date -> TableColumn.DATE
+    EditField.Payee -> TableColumn.PAYEE
+    EditField.Category -> TableColumn.CATEGORY
+    EditField.Account -> TableColumn.ACCOUNT
+    EditField.Comment, EditField.Tags -> TableColumn.COMMENT
+    EditField.Amount -> TableColumn.AMOUNT
 }
 
 internal fun TableBase.access(row: TableRow, field: EditField): EditAccess =

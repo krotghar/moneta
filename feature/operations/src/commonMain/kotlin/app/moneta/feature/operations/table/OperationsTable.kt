@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -109,11 +112,13 @@ internal fun OperationsTable(host: TableHost, state: TableUiState, onRecurring: 
 @Composable
 private fun Rows(host: TableHost, content: TableUiState.Content) {
     val window = LocalWindowLayout.current
+    val widths = remember(window) { TableWidths.of(window) }
+    SideEffect { host.commentColumn = widths.comment != null }
     val extended = MonetaTheme.extendedColors
     val shown by rememberUpdatedState(content)
     val showAuthor = content.base.refs.authors.isNotEmpty()
-    val columns = remember(window, extended, showAuthor) {
-        tableColumns(TableLook(TableWidths.of(window), extended, showAuthor) { shown })
+    val columns = remember(widths, extended, showAuthor, host) {
+        tableColumns(TableLook(widths, extended, showAuthor) { shown }, host.edits)
     }
     // Marking rows has nothing to act on yet.
     LaunchedEffect(host.table) { snapshotFlow { host.table.marked }.collect { if (it.isNotEmpty()) host.table.clearMarks() } }
@@ -124,6 +129,7 @@ private fun Rows(host: TableHost, content: TableUiState.Content) {
         columns = columns,
         state = host.table,
         rowDescription = { it.description(today) },
+        modifier = Modifier.onGloballyPositioned { host.tableArea = it.boundsInWindow() },
         onCurrent = { host.onCurrent(it) },
         onHit = { host.onHit(it) },
         onKey = { host.onTableKey(it) },

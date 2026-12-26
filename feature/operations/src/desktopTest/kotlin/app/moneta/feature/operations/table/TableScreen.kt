@@ -18,9 +18,11 @@ import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -201,13 +203,13 @@ internal class TableScreen(private val stand: TableStand, width: Int = 1440, hei
         frames()
     }
 
+    /** Replaces the text of the focused field: typed characters do not reach a field of an offscreen scene. */
     fun type(text: String) {
-        text.forEach { char ->
-            val key = if (char.isDigit()) Key(java.awt.event.KeyEvent.VK_0 + (char - '0')) else Key.A
-            scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, codePoint = char.code))
-            scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp, codePoint = char.code))
-            frames(3)
+        val field = nodes().first {
+            it.config.getOrNull(SemanticsProperties.Focused) == true && it.config.getOrNull(SemanticsActions.SetText) != null
         }
+        field.config[SemanticsActions.SetText].action?.invoke(AnnotatedString(text))
+        frames()
     }
 
     override fun close() {

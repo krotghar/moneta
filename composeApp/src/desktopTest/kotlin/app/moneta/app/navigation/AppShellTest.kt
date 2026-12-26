@@ -215,6 +215,13 @@ class AppShellTest {
             .flatMap(::labels).firstOrNull { it in sections }
     }
 
+    private fun openForm() {
+        click("кофе", part = true, atStart = true)
+        click("Ещё действия")
+        click("Открыть форму")
+        await("the form") { has("Изменить операцию") }
+    }
+
     private fun typedNewOperation() {
         press(Key.N, 'n')
         await("the card") { has("Сумма расхода") }
@@ -399,8 +406,7 @@ class AppShellTest {
         // Prepare
         seed()
         show(WIDE)
-        click("кофе", part = true, atStart = true)
-        await("the card") { has("Изменить операцию") }
+        openForm()
         press(Key.Seven, '7')
         val expected = listOf(true, false, true)
 
@@ -420,8 +426,7 @@ class AppShellTest {
         // Prepare
         seed()
         show(WIDE)
-        click("кофе", part = true, atStart = true)
-        await("the card") { has("Изменить операцию") }
+        openForm()
         press(Key.Seven, '7')
         click("Регулярные операции")
         await("the rules") { !has("Изменить операцию") }
@@ -440,19 +445,21 @@ class AppShellTest {
     }
 
     @Test
-    fun `WHEN a deletion is undone by the keyboard EXPECT the operation back`() {
+    fun `WHEN an operation is deleted and brought back by the keyboard EXPECT one step for it`() {
         // Prepare
         seed()
         show(WIDE)
         click("кофе", part = true, atStart = true)
-        click("Удалить операцию")
+        press(Key.Delete)
         await("the message") { has("Операция удалена") && !has("кофе", part = true) }
-        val expected = true
+        val expected = listOf(true, true)
 
         // Do
-        press(Key.Z, command = true)
-        await("the operation") { has("кофе", part = true) }
-        val actual = has("кофе", part = true)
+        val actual = List(2) {
+            press(Key.Z, command = true)
+            await("the operation") { has("кофе", part = true) }
+            has("кофе", part = true) && !has("Не удалось вернуть")
+        }
 
         // Check
         assertEquals(expected, actual)

@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtFilterChip
+import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.component.PlannedOperationRow
 import app.moneta.core.designsystem.component.PlannedSheetContent
@@ -179,6 +180,7 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
                 if (host != null && table != null) {
                     OperationsTable(host, table, onRecurring = { navigator.navigateTo(RecurringRoute) })
                     TableMenus(host, table as? TableUiState.Content)
+                    MtShortcuts { host.onShortcut(it) }
                 } else {
                     PhoneFeed(navigator, start, syncViewModel, snackbar, card, FeedDetail.decode(detailText.value))
                 }

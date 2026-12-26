@@ -30,7 +30,9 @@ internal fun TableCard(detail: FeedDetail?, host: TableHost, content: TableUiSta
     val close = host.card::close
     when (detail) {
         null -> Unit
-        is FeedDetail.Operation -> EntryScreen(navigator, EntryTarget.Edit(detail.id), onClose = close)
+        is FeedDetail.Operation -> if (content != null) OperationCard(detail.id, host, content.base)
+        // Back to the card of the operation, which closes by itself if the form has deleted it.
+        is FeedDetail.Edit -> EntryScreen(navigator, EntryTarget.Edit(detail.id), onClose = { host.card.show(FeedDetail.Operation(detail.id).encode()) })
         FeedDetail.New -> EntryScreen(navigator, EntryTarget.New, onClose = close)
         is FeedDetail.Post -> EntryScreen(
             navigator,

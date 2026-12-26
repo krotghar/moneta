@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.table
 
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.AmountKind
@@ -11,14 +12,20 @@ import app.moneta.core.designsystem.component.iconName
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.table.MtCellField
 import app.moneta.core.designsystem.table.MtCellScope
 import app.moneta.core.designsystem.table.MtTableColumn
 import app.moneta.core.designsystem.theme.ExtendedColors
+import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.categoryId
 import app.moneta.feature.operations.table.logic.EditAccess
+import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.table.logic.EditField
+import app.moneta.feature.operations.table.logic.FieldEdit
 import app.moneta.feature.operations.table.logic.TableRow
 import kotlinx.datetime.LocalDate
 
@@ -75,7 +82,7 @@ internal class TableLook(
 )
 
 /** The columns by [look]; they hold no row of their own, so they are kept while the window and the theme are the same. */
-internal fun tableColumns(look: TableLook): List<MtTableColumn<TableRow>> {
+internal fun tableColumns(look: TableLook, edits: OperationEdits): List<MtTableColumn<TableRow>> {
     val widths = look.widths
     val colors = look.colors
 
@@ -115,6 +122,9 @@ internal fun tableColumns(look: TableLook): List<MtTableColumn<TableRow>> {
         },
         MtTableColumn(
             TableColumn.PAYEE, "Получатель", widths.payee, widths.payeeWeight,
+            framed = { access(it, EditField.Payee) == EditAccess.Allowed },
+            editor = { row -> MtCellField(row.payee, "Получатель", { text -> row.edit { edits.setPayee(it, text) } }) },
+            editable = { access(it, EditField.Payee) == EditAccess.Allowed },
             hint = { hint(it.title, it.plannedNote(look.content()?.base?.refs?.today), reason(it, EditField.Payee)) },
         ) { row ->
             val color = if (row.planned) colors.planned else content
@@ -157,6 +167,9 @@ internal fun tableColumns(look: TableLook): List<MtTableColumn<TableRow>> {
         widths.comment?.let { min ->
             MtTableColumn(
                 TableColumn.COMMENT, "Комментарий", min, widths.commentWeight,
+                framed = { access(it, EditField.Comment) == EditAccess.Allowed },
+                editor = { row -> MtCellField(row.comment, "Комментарий", { text -> row.edit { edits.apply(it, FieldEdit.SetComment(text)) } }) },
+                editable = { access(it, EditField.Comment) == EditAccess.Allowed },
                 hint = { hint(it.plannedNote(look.content()?.base?.refs?.today), it.comment) },
             ) { row ->
                 val note = row.plannedNote(look.content()?.base?.refs?.today)
@@ -170,6 +183,16 @@ internal fun tableColumns(look: TableLook): List<MtTableColumn<TableRow>> {
         },
         MtTableColumn(
             TableColumn.AMOUNT, "Сумма", widths.amount, end = true, sortable = true,
+            framed = { access(it, EditField.Amount) == EditAccess.Allowed },
+            editor = { row ->
+                MtCellField(
+                    row.amountInput(), "Сумма",
+                    { text -> row.amountOf(text)?.let { minor -> row.edit { edits.apply(it, FieldEdit.SetAmount(minor)) } } ?: false },
+                    keyboardType = KeyboardType.Decimal,
+                    end = true,
+                )
+            },
+            editable = { access(it, EditField.Amount) == EditAccess.Allowed },
             hint = { row -> hint(row.secondaryText(), look.content()?.base?.let { row.mainText(it) }, reason(row, EditField.Amount)) },
         ) { row ->
             val color = when {
@@ -181,6 +204,19 @@ internal fun tableColumns(look: TableLook): List<MtTableColumn<TableRow>> {
             text(row.amountText, color, highlight = highlight(row.amountText))
         },
     )
+}
+
+private fun TableRow.edit(write: (OperationId) -> Unit): Boolean {
+    write(operation?.id ?: return false)
+    return true
+}
+
+private fun TableRow.amountInput(): String = AmountExpression.ofMinor(amount.amountMinor, CurrencyMinorUnits.of(amount.currency)).operands.single()
+
+/** What is typed, in minor units of the account; `null` — not a positive amount. */
+private fun TableRow.amountOf(text: String): Long? {
+    val digits = CurrencyMinorUnits.of(amount.currency)
+    return (AmountExpression.parse(text, digits, amount.currency)?.evaluate(digits) as? AmountResult.Value)?.minor
 }
 
 private const val WAITS = "ждёт"

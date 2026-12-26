@@ -53,10 +53,15 @@ private fun rowEntries(host: TableHost, row: TableRow, menu: TableMenu.Row): Lis
         )
     }
     val id = row.operation?.id ?: return emptyList()
+    fun change(text: String, icon: String, field: EditField) =
+        MtMenuEntry.Item(text, icon = icon, enabled = host.access(row, field) == EditAccess.Allowed) { host.change(row, field) }
     return listOf(
         MtMenuEntry.Item("Категория…", icon = "category", enabled = host.access(row, EditField.Category) == EditAccess.Allowed) {
             host.openCategory(row, menu.anchor)
         },
+        change("Изменить сумму", "payments", EditField.Amount),
+        change("Изменить получателя", "storefront", EditField.Payee),
+        change("Изменить комментарий", "notes", EditField.Comment),
         MtMenuEntry.Item("Открыть форму", icon = "edit_note") { host.openForm(id) },
         MtMenuEntry.Divider,
         MtMenuEntry.Item("Удалить", icon = "delete", danger = true) { host.delete(id) },
