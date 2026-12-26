@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.entry.debt
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ImageComposeScene
@@ -29,26 +30,38 @@ import app.moneta.core.designsystem.component.MtLeaveGuard
 import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.MtShortcutRoot
 import app.moneta.core.designsystem.component.MtShortcuts
+import app.moneta.core.designsystem.component.MtWindowLayout
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.feature.operations.table.OperationEdits
 import app.moneta.feature.operations.table.TableStand
 import app.moneta.feature.operations.table.standToday
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import org.koin.compose.KoinIsolatedContext
+import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.math.sign
 import kotlin.test.assertEquals
 
 private const val GIVE_LABEL = "Даёте в долг"
@@ -57,7 +70,13 @@ private const val I_RETURN_LABEL = "Вы возвращаете"
 
 /** The card over the real repositories, with the guard and the keys the shell gives it. */
 @OptIn(InternalComposeUiApi::class)
-private class CardScreen(private val stand: TableStand, payeeId: PayeeId?, kind: String?) : AutoCloseable {
+private class CardScreen(
+    private val stand: TableStand,
+    payeeId: PayeeId?,
+    kind: String?,
+    width: Int = 360,
+    content: (@Composable () -> Unit)? = null,
+) : AutoCloseable {
     val saved = mutableListOf<String?>()
     var closed = 0
     private var time = 0L
@@ -73,7 +92,7 @@ private class CardScreen(private val stand: TableStand, payeeId: PayeeId?, kind:
         override val navigationEventDispatcher = NavigationEventDispatcher()
     }
 
-    private val scene = ImageComposeScene(360, 1000, Density(1f), coroutineContext = stand.dispatcher) {
+    private val scene = ImageComposeScene(width, 1000, Density(1f), coroutineContext = stand.dispatcher) {
         CompositionLocalProvider(
             LocalNavigationEventDispatcherOwner provides navigation,
             LocalViewModelStoreOwner provides models,
@@ -89,7 +108,11 @@ private class CardScreen(private val stand: TableStand, payeeId: PayeeId?, kind:
                         MtShortcuts { shortcut ->
                             (shortcut == MtShortcut(Key.Z, command = true)).also { if (it) scope.launch { stand.undo.undoLast() } }
                         }
-                        DebtEntryCard(payeeId?.value?.toString(), kind, onClose = { closed++ }, onSaved = { saved += it })
+                        if (content != null) {
+                            MtWindowLayout { content() }
+                        } else {
+                            DebtEntryCard(payeeId?.value?.toString(), kind, onClose = { closed++ }, onSaved = { saved += it })
+                        }
                     }
                 }
             }
@@ -117,6 +140,10 @@ private class CardScreen(private val stand: TableStand, payeeId: PayeeId?, kind:
             config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
 
     fun has(text: String): Boolean = nodes().any { text in it.strings() }
+
+    fun selected(text: String): Boolean = nodes().any {
+        it.config.getOrNull(SemanticsProperties.Selected) == true && (text in it.strings() || it.children.any { child -> text in child.strings() })
+    }
 
     private fun field(label: String): SemanticsNode = checkNotNull(
         nodes().firstOrNull {
@@ -482,6 +509,170 @@ class DebtEntryCardTest {
         // Do
         screen.click("Закрыть")
         val actual = screen.closed
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun dollars(archived: Boolean = false): AccountId = stand.run {
+        stand.koin.get<AccountRepository>()
+            .create(AccountInput("Доллары", AccountType.CARD, CurrencyCode("USD"), true, archived, 0, LocalDate(2026, 1, 1), null))
+    }
+
+    private fun balance(account: AccountId): Long = stand.run {
+        stand.koin.get<AccountRepository>().observeBalances(null).first().first { it.accountId == account }.balance.amountMinor
+    }
+
+    /** What [act] has written: the direction, the account and the way its balance has moved. */
+    private fun written(accounts: List<AccountId>, act: () -> Unit): List<Triple<DebtDirection, AccountId, Int>> {
+        val before = accounts.associateWith(::balance)
+        val known = stand.all().map { it.id }.toSet()
+        act()
+        return stand.all().filter { it.id !in known }.map {
+            val debt = it.details as OperationDetails.Debt
+            Triple(debt.direction, debt.accountId, (balance(debt.accountId) - before.getValue(debt.accountId)).sign)
+        }
+    }
+
+    private fun CardScreen.choose(account: String) {
+        click("Счёт")
+        click(account)
+    }
+
+    private fun CardScreen.save() {
+        click("Сохранить")
+        frames(60)
+    }
+
+    @Test
+    fun `WHEN the user returns dollars from a dram account EXPECT money going out`() {
+        // Prepare
+        val drams = card()
+        val dollars = dollars()
+        val person = person()
+        debt(dollars, person, 10_000, DebtDirection.RECEIVED)
+        val screen = show(person, DebtEntryKind.RETURN)
+        val expected = listOf(Triple(DebtDirection.GIVEN, drams, -1))
+
+        // Do
+        val actual = written(listOf(drams, dollars)) {
+            screen.choose("Карта")
+            screen.type(GIVE_LABEL, "40000")
+            screen.save()
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN they return dollars to a dram account EXPECT money coming in`() {
+        // Prepare
+        val drams = card()
+        val dollars = dollars()
+        val person = person()
+        debt(dollars, person, 10_000, DebtDirection.GIVEN)
+        val screen = show(person, DebtEntryKind.RETURN)
+        val expected = listOf(Triple(DebtDirection.RECEIVED, drams, 1))
+
+        // Do
+        val actual = written(listOf(drams, dollars)) {
+            screen.choose("Карта")
+            screen.type("Берёте в долг", "40000")
+            screen.save()
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account of the debt currency is chosen again EXPECT the return again`() {
+        // Prepare
+        card()
+        val dollars = dollars()
+        val person = person()
+        debt(dollars, person, 10_000, DebtDirection.RECEIVED)
+        val screen = show(person, DebtEntryKind.RETURN)
+        screen.choose("Карта")
+        val expected = true
+
+        // Do
+        screen.choose("Доллары")
+        val actual = screen.selected("Вернул")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN no account is in the currency of the debt EXPECT the money going the same way`() {
+        // Prepare
+        val drams = card()
+        val dollars = dollars(archived = true)
+        val person = person()
+        debt(dollars, person, 10_000, DebtDirection.RECEIVED)
+        val screen = show(person, DebtEntryKind.RETURN)
+        val expected = listOf(Triple(DebtDirection.GIVEN, drams, -1))
+
+        // Do
+        val actual = written(listOf(drams)) {
+            screen.type(GIVE_LABEL, "40000")
+            screen.save()
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN they owe dollars and the user owes drams EXPECT their return coming in dollars`() {
+        // Prepare
+        val drams = card()
+        val dollars = dollars()
+        val person = person()
+        debt(dollars, person, 10_000, DebtDirection.GIVEN)
+        debt(drams, person, 50_000, DebtDirection.RECEIVED)
+        val screen = show(person, DebtEntryKind.RETURN)
+        val expected = listOf(Triple(DebtDirection.RECEIVED, dollars, 1))
+
+        // Do
+        val actual = written(listOf(drams, dollars)) {
+            screen.type(THEY_RETURN_LABEL, "20")
+            screen.save()
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the amount is typed before the account is picked EXPECT the money going the way of the button`() {
+        // Prepare
+        val drams = card()
+        val dollars = dollars()
+        val person = person()
+        debt(drams, person, 50_000, DebtDirection.RECEIVED)
+        stand.run { stand.koin.get<DefaultAccountPreference>().set(dollars) }
+        val gate = CompletableDeferred<Unit>()
+        val real = stand.koin.get<OperationRepository>()
+        val gated = object : OperationRepository by real {
+            override fun observeOperations(filter: OperationFilter) =
+                if (filter.kind == OperationKind.DEBT) flow { gate.await(); emitAll(real.observeOperations(filter)) } else real.observeOperations(filter)
+        }
+        stand.koin.loadModules(listOf(module { single<OperationRepository> { gated } }), allowOverride = true)
+        val screen = show(person, DebtEntryKind.RETURN)
+        val expected = listOf(Triple(DebtDirection.GIVEN, dollars, -1))
+
+        // Do
+        val actual = written(listOf(drams, dollars)) {
+            // Before the debt is read the form cannot know the side yet.
+            screen.type(THEY_RETURN_LABEL, "20")
+            screen.enter()
+            gate.complete(Unit)
+            screen.frames(60)
+            screen.save()
+        }
 
         // Check
         assertEquals(expected, actual)
