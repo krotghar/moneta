@@ -134,7 +134,7 @@ internal val summarizeOperations: ConnectorTool = readTool(
                 "${leftOut(count)}: это расходы и возвраты покупок, их итог — с flow=expense"
             }
         },
-        summary.setAside.takeIf { it > 0 && !byMonth && flow == Flow.EXPENSE }
+        summary.setAside.takeIf { it > 0 && !byMonth }
             ?.let { "${leftOut(it)}: перевод в накопления из «Свободно» — не расход, он виден с group_by=month" },
         summary.savingsBack.takeIf { it > 0 && !byMonth }
             ?.let { "${leftOut(it)}: возврат из накоплений — не доход и не расход, он виден с group_by=month" },
