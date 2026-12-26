@@ -172,7 +172,8 @@ internal class DebtEntryViewModel(
         if (editId == null) {
             val account = DefaultAccount.of(loaded.accounts, defaultAccount.observe().first(), loaded.operations, day)
             val kind = (target as DebtEntryTarget.New).kind ?: DebtEntryKind.GIVE
-            draft.value = DebtDraft(kind, firstPerson, null, account?.id, AmountExpression(), day, null)
+            val created = DebtDraft(kind, firstPerson, null, account?.id, AmountExpression(), day, null)
+            draft.value = if (kind == DebtEntryKind.RETURN) created.openedAsReturn(loaded, day) else created
             load.value = Load.Ready
             return
         }
@@ -199,16 +200,42 @@ internal class DebtEntryViewModel(
         load.value = Load.Ready
     }
 
-    fun setSegment(index: Int) = change { it.withKind(DebtEntryKind.entries[index]) }
+    /** The side of the button «Вернул» or «Вернули» of the person, on an account in the currency of such a debt. */
+    private fun DebtDraft.openedAsReturn(loaded: DebtEntryData, day: LocalDate): DebtDraft {
+        val open = DebtEntryMapper.openDebts(loaded, personId, day, except = null)
+        val iReturn = DebtEntryMapper.iOwe(open, currency = null)
+        val currencies = open.filterValues { if (iReturn) it < 0 else it > 0 }.keys
+        val fitting = loaded.accounts.filter { !it.archived && it.currency in currencies }
+        val account = fitting.firstOrNull { it.id == accountId } ?: fitting.firstOrNull { it.inBudget } ?: fitting.firstOrNull()
+        return copy(iReturn = iReturn, accountId = account?.id ?: accountId)
+    }
 
-    fun selectPerson(id: PayeeId) = change { it.copy(personId = id, newPersonName = null) }
+    private fun DebtDraft.withReturnSide(): DebtDraft {
+        val loaded = data.value
+        val day = today.value
+        if (kind != DebtEntryKind.RETURN || loaded == null || day == null) return this
+        val currency = loaded.accounts.firstOrNull { it.id == accountId }?.currency
+        return copy(iReturn = DebtEntryMapper.iOwe(DebtEntryMapper.openDebts(loaded, personId, day, editId), currency))
+    }
+
+    fun setSegment(index: Int) = change { old ->
+        val next = old.withKind(DebtEntryKind.entries[index])
+        if (next == old) old else next.withReturnSide()
+    }
+
+    fun selectPerson(id: PayeeId) = change { it.withPerson(id, null) }
+
+    private fun DebtDraft.withPerson(id: PayeeId?, newName: String?): DebtDraft {
+        val next = copy(personId = id, newPersonName = newName)
+        return if (id == personId) next else next.withReturnSide()
+    }
 
     /** The name from the «Новый» dialog: the person is created on save, or an existing one with this name is taken. */
     fun addPerson(name: String) {
         val trimmed = name.trim()
         viewModelScope.launch {
             val existing = payees.findByName(trimmed)
-            change { if (existing != null) it.copy(personId = existing, newPersonName = null) else it.copy(personId = null, newPersonName = trimmed) }
+            change { it.withPerson(existing, trimmed.takeIf { existing == null }) }
         }
     }
 
@@ -272,9 +299,7 @@ internal class DebtEntryViewModel(
         viewModelScope.launch {
             try {
                 val person = current.personId ?: resolvePerson(requireNotNull(current.newPersonName))
-                val currency = loaded.accounts.first { it.id == current.accountId }.currency
-                val iOwe = DebtEntryMapper.saldo(loaded, person, currency, day, editId) < 0
-                val input = current.toInput(loaded.accounts, person, iOwe)
+                val input = current.toInput(loaded.accounts, person, current.iReturn)
                 when (way) {
                     SaveWay.Create -> operations.create(input)
                     SaveWay.Plan -> recurring.create(OneTimePlan.input(input))

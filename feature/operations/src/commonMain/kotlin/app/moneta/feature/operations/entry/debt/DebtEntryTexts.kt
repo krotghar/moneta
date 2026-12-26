@@ -29,14 +29,20 @@ internal object DebtEntryTexts {
     }
 
     /** What the saldo becomes with [amountMinor]; `null` until an amount is typed. */
-    fun hint(kind: DebtEntryKind, saldoMinor: Long, amountMinor: Long, currency: CurrencyCode): String? {
+    fun hint(
+        kind: DebtEntryKind,
+        saldoMinor: Long,
+        amountMinor: Long,
+        currency: CurrencyCode,
+        iOwe: Boolean = saldoMinor < 0,
+    ): String? {
         if (amountMinor <= 0) return null
-        val direction = kind.direction(saldoMinor < 0)
+        val direction = kind.direction(iOwe)
         val next = saldoMinor + if (direction == DebtDirection.GIVEN) amountMinor else -amountMinor
         val sameSide = saldoMinor != 0L && (saldoMinor > 0) == (next > 0)
         return when {
             next == 0L -> "Рассчитаетесь"
-            kind == DebtEntryKind.RETURN && sameSide -> "Останется ${money(next, currency)}"
+            kind == DebtEntryKind.RETURN && sameSide && abs(next) < abs(saldoMinor) -> "Останется ${money(next, currency)}"
             kind != DebtEntryKind.RETURN && saldoMinor != 0L && !sameSide -> "Взаимозачёт: станет ${standing(next, currency)}"
             kind != DebtEntryKind.RETURN && saldoMinor != 0L && abs(next) < abs(saldoMinor) -> "Взаимозачёт: станет ${standing(next, currency)}"
             else -> "Станет: ${standing(next, currency)}"
