@@ -2,6 +2,14 @@ package app.moneta.core.designsystem.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -60,6 +68,7 @@ fun MtSmallFab(
 /**
  * Template 2: FAB `+` that opens a column of [items] with «×» below; no scrim, a touch outside closes the menu.
  * The «back» press is handled by the screen, not here. Place it in the screen `Box`.
+ * On a wide window it is the «Добавить» button at the top right, with [items] in [MtAnchoredMenu].
  */
 @Composable
 fun BoxScope.MtFabMenu(
@@ -70,6 +79,21 @@ fun BoxScope.MtFabMenu(
     icon: String = "add",
     contentDescription: String = "Добавить",
 ) {
+    if (isWideLayout()) {
+        var anchor by remember { mutableStateOf(Rect.Zero) }
+        // In the middle of the 64 high header of the screen.
+        WideButton(
+            contentDescription,
+            onClick = { onExpandedChange(!expanded) },
+            modifier = modifier
+                .align(Alignment.TopEnd)
+                .padding(top = (64.dp - denseHeight(34.dp)) / 2, end = 18.dp)
+                .menuAnchor { anchor = it },
+            icon = icon,
+        )
+        if (expanded) MtAnchoredMenu(anchor, items.asMenu(), { onExpandedChange(false) })
+        return
+    }
     if (expanded) DismissLayer { onExpandedChange(false) }
     Column(
         modifier.align(Alignment.BottomEnd).padding(16.dp),
@@ -87,6 +111,7 @@ fun BoxScope.MtFabMenu(
 /**
  * Template 3: extended main FAB [mainText] with the small «⋮» FAB above it, which opens the menu of [items]
  * (without items there is no small FAB). The main action also collapses the menu. Place it in the screen `Box`.
+ * On a wide window it is a bar at the bottom: the main button and «⋮».
  */
 @Composable
 fun BoxScope.MtFabStack(
@@ -99,6 +124,35 @@ fun BoxScope.MtFabStack(
     modifier: Modifier = Modifier,
 ) {
     val open = expanded && items.isNotEmpty()
+    if (isWideLayout()) {
+        val colors = MonetaTheme.colors
+        Column(
+            modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(colors.surfaceContainerLow)
+                // What scrolls under the bar must not take its clicks.
+                .pointerInput(Unit) { detectTapGestures() },
+        ) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                WideButton(
+                    mainText,
+                    onClick = {
+                        if (open) onExpandedChange(false)
+                        onMain()
+                    },
+                    icon = mainIcon,
+                )
+                if (items.isNotEmpty()) MoreButton(items, open, onExpandedChange)
+            }
+        }
+        return
+    }
     if (open) DismissLayer { onExpandedChange(false) }
     Column(
         modifier.align(Alignment.BottomEnd).padding(16.dp),

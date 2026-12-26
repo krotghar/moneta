@@ -40,6 +40,9 @@ class MtLeaveGuard {
     var saving by mutableStateOf(false)
         private set
 
+    /** The waiting question is [form]'s to show: it is the editor attached now. */
+    fun asksAbout(form: MtGuardedForm): Boolean = asking && this.form === form
+
     fun attach(form: MtGuardedForm) {
         this.form = form
         reset()

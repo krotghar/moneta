@@ -260,7 +260,7 @@ fun <T : Any> MtListDetail(
  * (or none) is selected, and all when the list screen goes. Kept in the list screen's store, so a rotation does not
  * lose them.
  */
-private class DetailStores : ViewModel() {
+internal class DetailStores : ViewModel() {
     private val owners = mutableMapOf<Any, ViewModelStoreOwner>()
 
     fun ownerFor(item: Any): ViewModelStoreOwner = owners.getOrPut(item) {

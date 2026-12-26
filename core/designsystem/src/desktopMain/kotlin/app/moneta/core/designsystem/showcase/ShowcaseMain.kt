@@ -62,5 +62,6 @@ private fun snapshot(dir: File) {
             }
         }
     }
+    snapshotShell(dir)
     println("Snapshots: ${dir.absolutePath}")
 }

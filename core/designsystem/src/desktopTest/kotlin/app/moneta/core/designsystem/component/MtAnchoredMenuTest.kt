@@ -1,0 +1,147 @@
+package app.moneta.core.designsystem.component
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class MtAnchoredMenuTest {
+
+    private val log = mutableListOf<String>()
+    private var open by mutableStateOf(false)
+
+    private val entries = listOf(
+        MtMenuEntry.Header("Еда"),
+        MtMenuEntry.Item("Кафе") { log += "cafe" },
+        MtMenuEntry.Item("Продукты") { log += "food" },
+        MtMenuEntry.Item("Такси", keywords = "Транспорт") { log += "taxi" },
+    )
+
+    private fun screen(search: String? = null, touch: Boolean = false) = TestScreen {
+        val requester = remember { FocusRequester() }
+        Box(
+            Modifier.fillMaxSize()
+                .onKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.K) log += "under"
+                    false
+                }
+                .focusRequester(requester)
+                .clickable {
+                    requester.requestFocus()
+                    log += "click under"
+                },
+        )
+        if (open) {
+            CompositionLocalProvider(LocalTouchInput provides touch) {
+                MtAnchoredMenu(Rect(10f, 10f, 100f, 40f), entries, { open = false; log += "dismissed" }, search)
+            }
+        }
+    }
+
+    private fun TestScreen.openMenu() {
+        click(500f, 500f)
+        log.clear()
+        open = true
+        frames()
+    }
+
+    @Test
+    fun `WHEN the menu is closed by Esc EXPECT the focus back where it was`() {
+        // Prepare
+        val expected = listOf("dismissed", "under")
+
+        // Do
+        screen(search = "Категория").use {
+            it.openMenu()
+            it.press(Key.Escape)
+            it.type('k', Key.K)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN clicked outside EXPECT the menu closed and the click not passed below`() {
+        // Prepare
+        val expected = listOf("dismissed")
+
+        // Do
+        screen().use {
+            it.openMenu()
+            it.click(700f, 500f)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN arrows and Enter are used EXPECT dismissal before the action of the chosen item`() {
+        // Prepare
+        val expected = listOf("dismissed", "food")
+
+        // Do
+        screen().use {
+            it.openMenu()
+            it.press(Key.DirectionDown)
+            it.press(Key.DirectionDown)
+            it.press(Key.Enter)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN keys are typed before the field has the focus EXPECT them searched for`() {
+        // Prepare
+        val expected = listOf("dismissed", "taxi")
+
+        // Do
+        // Under a finger the field has no focus, as in the first frame elsewhere.
+        screen(search = "Категория", touch = true).use {
+            it.openMenu()
+            "такс".forEach { char -> it.type(char, Key.T) }
+            it.press(Key.Enter)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing matches the search EXPECT it said so`() {
+        // Prepare
+        val expected = true
+
+        // Do
+        val actual = screen(search = "Категория", touch = true).use {
+            it.openMenu()
+            it.type('ъ', Key.RightBracket)
+            it.has("Ничего не нашлось")
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

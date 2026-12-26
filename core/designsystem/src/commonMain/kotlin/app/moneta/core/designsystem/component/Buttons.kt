@@ -99,6 +99,8 @@ fun MtButton(
  *
  * Built like the M3 `IconButton` of the screen headers: one `Modifier.clickable(role = Button)` node with the
  * described icon inside, not on the M3 `FloatingActionButton`, whose click did not reach the macOS accessibility tree.
+ *
+ * On a wide window there are no floating buttons: the same place gets a flat button with [contentDescription] as its text.
  */
 @Composable
 fun MtFab(
@@ -107,6 +109,10 @@ fun MtFab(
     modifier: Modifier = Modifier,
     icon: String = "add",
 ) {
+    if (isWideLayout()) {
+        WideButton(contentDescription, onClick, modifier, icon = icon)
+        return
+    }
     Box(
         modifier
             .size(56.dp)
@@ -128,6 +134,10 @@ fun MtExtendedFab(
     modifier: Modifier = Modifier,
     icon: String = "add",
 ) {
+    if (isWideLayout()) {
+        WideButton(text, onClick, modifier, icon = icon)
+        return
+    }
     Row(
         modifier
             .height(56.dp)
