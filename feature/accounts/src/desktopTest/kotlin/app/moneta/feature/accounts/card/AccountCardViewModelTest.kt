@@ -1004,12 +1004,12 @@ class AccountCardViewModelTest {
         val viewModel = viewModel(id)
         val typed = formOf(id).copy(name = "Копилка")
         viewModel.draft.edit(typed, formOf(id))
-        val expected = typed
+        val expected = "Копилка" to true
 
         // Do
         viewModel.archive()
         advanceUntilIdle()
-        val actual = viewModel.draft.value(formOf(id))
+        val actual = viewModel.draft.value(formOf(id)).let { it.name to it.archived }
 
         // Check
         assertEquals(expected, actual)
@@ -1069,6 +1069,74 @@ class AccountCardViewModelTest {
         advanceUntilIdle()
         runCurrent()
         val actual = results.toList() to accounts.observeAccount(id).first()!!.name
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private val savingsTerms = LoanTerms(FixedDecimal.parse("9"), today, null, null, true, 1, PeriodUnit.MONTH)
+
+    /** The family changes the deposit on another device. */
+    private suspend fun changeRate(id: AccountId, rate: String) {
+        val terms = savingsTerms.copy(interestRatePercent = FixedDecimal.parse(rate))
+        accounts.update(id, depositInput.copy(loanTerms = terms))
+    }
+
+    @Test
+    fun `WHEN the rate changed elsewhere while the name was typed EXPECT the new rate and the typed name`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput.copy(loanTerms = savingsTerms))
+        val viewModel = viewModel(id)
+        val typed = formOf(id).copy(name = "Копилка")
+        changeRate(id, "11")
+        val expected = "Копилка" to FixedDecimal.parse("11")
+
+        // Do
+        viewModel.save(typed)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.let { it.name to it.loanTerms?.interestRatePercent }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the typed rate was also changed elsewhere EXPECT the typed one`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput.copy(loanTerms = savingsTerms))
+        val viewModel = viewModel(id)
+        val typed = formOf(id).copy(rate = "10")
+        changeRate(id, "11")
+        val expected = FixedDecimal.parse("10")
+
+        // Do
+        viewModel.save(typed)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.loanTerms?.interestRatePercent
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the second edit meets another change EXPECT it kept too`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(depositInput.copy(loanTerms = savingsTerms))
+        val viewModel = viewModel(id)
+        viewModel.startEdit()
+        viewModel.save(formOf(id).copy(name = "Первая"))
+        advanceUntilIdle()
+        viewModel.cancelEdit()
+        viewModel.startEdit()
+        val typed = formOf(id).copy(name = "Вторая")
+        val terms = savingsTerms.copy(interestRatePercent = FixedDecimal.parse("12"))
+        accounts.update(id, depositInput.copy(name = "Первая", loanTerms = terms))
+        val expected = "Вторая" to FixedDecimal.parse("12")
+
+        // Do
+        viewModel.save(typed)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.let { it.name to it.loanTerms?.interestRatePercent }
 
         // Check
         assertEquals(expected, actual)

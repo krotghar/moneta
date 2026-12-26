@@ -17,6 +17,8 @@ private val opened = AccountForm(
     loanTerms = null,
 )
 private val typed = opened.copy(name = "Копилка")
+private val account = opened.copy(baseline = opened)
+private val deposit = opened.copy(type = AccountType.DEPOSIT, rate = "9").let { it.copy(baseline = it) }
 private val renamedElsewhere = opened.copy(name = "Семейная карта")
 
 class AccountDraftTest {
@@ -87,6 +89,66 @@ class AccountDraftTest {
         // Do
         draft.clear()
         val actual = draft.value(opened)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an untouched field changed elsewhere EXPECT it shown with the typed one`() {
+        // Prepare
+        val draft = AccountDraft()
+        draft.edit(account.copy(name = "Копилка"), account)
+        val changed = opened.copy(startBalance = "2000").let { it.copy(baseline = it) }
+        val expected = "Копилка" to "2000"
+
+        // Do
+        val actual = draft.value(changed).let { it.name to it.startBalance }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the typed field changed elsewhere EXPECT the typed text`() {
+        // Prepare
+        val draft = AccountDraft()
+        draft.edit(account.copy(name = "Копилка"), account)
+        val changed = renamedElsewhere.copy(baseline = renamedElsewhere)
+        val expected = "Копилка"
+
+        // Do
+        val actual = draft.value(changed).name
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN terms typed and type changed elsewhere EXPECT type and terms of the typed form`() {
+        // Prepare
+        val draft = AccountDraft()
+        draft.edit(deposit.copy(rate = "10"), deposit)
+        val turnedIntoCard = opened.copy(type = AccountType.CARD).let { it.copy(baseline = it) }
+        val expected = AccountType.DEPOSIT to "10"
+
+        // Do
+        val actual = draft.value(turnedIntoCard).let { it.type to it.rate }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the same change came from elsewhere EXPECT nothing to lose`() {
+        // Prepare
+        val draft = AccountDraft()
+        draft.edit(account.copy(name = "Семейная карта"), account)
+        val changed = renamedElsewhere.copy(baseline = renamedElsewhere)
+        val expected = false
+
+        // Do
+        val actual = draft.dirty(changed)
 
         // Check
         assertEquals(expected, actual)
