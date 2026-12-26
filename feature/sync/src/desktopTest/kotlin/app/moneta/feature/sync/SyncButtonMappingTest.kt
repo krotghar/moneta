@@ -493,4 +493,146 @@ class SyncButtonMappingTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN edits are refused and a tab has no queue EXPECT them named and the tab kept`() {
+        // Prepare
+        val status = idle.copy(problem = null, pending = 0, rejected = 2)
+        val expected = listOf(
+            "Сервер не принял правок: 2. Не закрывайте вкладку",
+            "Сервер не принял правок: 2. Не закрывайте вкладку",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = true) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edits are refused and a tab has a queue EXPECT both counts`() {
+        // Prepare
+        val status = idle.copy(problem = null, pending = 3, rejected = 2)
+        val expected = listOf(
+            "В очереди: 3. Сервер не принял правок: 2. Не закрывайте вкладку",
+            "В очереди: 3. Сервер не принял правок: 2. Не закрывайте вкладку",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = true) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edits are refused and an app has no queue EXPECT them named instead of saved`() {
+        // Prepare
+        val status = idle.copy(problem = null, pending = 0, rejected = 2)
+        val expected = listOf(
+            "Сервер не принял правок: 2",
+            "Сервер не принял правок: 2",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = false) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edits are refused and an app has a queue EXPECT both counts`() {
+        // Prepare
+        val status = idle.copy(problem = null, pending = 3, rejected = 2)
+        val expected = listOf(
+            "В очереди: 3. Сервер не принял правок: 2",
+            "В очереди: 3. Сервер не принял правок: 2",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = false) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edits are refused without network in a tab with a queue EXPECT all of it`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Network("timeout"), pending = 3, rejected = 2)
+        val expected = listOf(
+            "Нет связи. Не отправлено правок: 3. Сервер не принял правок: 2. Не закрывайте вкладку",
+            "Нет связи. Не отправлено правок: 3. Сервер не принял правок: 2. Не закрывайте вкладку",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = true) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edits are refused without network in a tab with no queue EXPECT both and the tab kept`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Network("timeout"), pending = 0, rejected = 2)
+        val expected = listOf(
+            "Нет связи с сервером. Сервер не принял правок: 2. Не закрывайте вкладку",
+            "Нет связи с сервером. Сервер не принял правок: 2. Не закрывайте вкладку",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = true) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edits are refused without network in an app with a queue EXPECT all of it`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Network("timeout"), pending = 3, rejected = 2)
+        val expected = listOf(
+            "Нет связи с сервером. В очереди: 3. Сервер не принял правок: 2",
+            "Нет связи с сервером. В очереди: 3. Сервер не принял правок: 2",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = false) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edits are refused without network in an app with no queue EXPECT both`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Network("timeout"), pending = 0, rejected = 2)
+        val expected = listOf(
+            "Нет связи с сервером. Сервер не принял правок: 2",
+            "Нет связи с сервером. Сервер не принял правок: 2",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = false) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edits are refused EXPECT the panel red and the button of the phone as before`() {
+        // Prepare
+        val status = idle.copy(rejected = 2)
+        val expected = Triple(true, toolbarButton(idle, buttonNow, buttonZone)?.kind, toolbarButton(idle, buttonNow, buttonZone)?.description)
+
+        // Do
+        val button = syncButtonState(status, buttonNow, buttonZone)
+        val actual = Triple(button?.offline, button?.kind, button?.description)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

@@ -293,23 +293,24 @@ internal fun syncButtonState(status: SyncStatus, now: Instant, timeZone: TimeZon
     toolbarButton(status, now, timeZone)?.let { button ->
         button.copy(
             panelText = panelText(status, now, timeZone) ?: button.description,
-            offline = (status as? SyncStatus.Connected)?.problem != null,
+            // The panel turns red by this flag; the button of the phone does not read it.
+            offline = status is SyncStatus.Connected && (status.problem != null || status.rejected > 0),
         )
     }
 
 /**
  * What the side panel of a wide window says about the same [status]; `null` outside a family, as the button. Unlike the
- * button, a problem stays on screen while a retry is running.
+ * button, [syncAlert] comes before the retry.
  */
 internal fun panelText(status: SyncStatus, now: Instant, timeZone: TimeZone, tab: Boolean = isWebTab): String? = when (status) {
     SyncStatus.NotConnected -> null
     SyncStatus.Revoked -> "Устройство отключено от семьи"
     SyncStatus.Outdated -> "Обновите приложение"
     is SyncStatus.Connected -> {
-        val problem = status.problem
         val last = status.lastSyncAt
+        val alert = syncAlert(status.problem, status.pending, status.rejected, tab)
         when {
-            problem != null -> panelProblemText(problem, status.pending, tab)
+            alert != null -> alert
             status.running -> "Синхронизация…"
             status.pending > 0 -> "В очереди: ${status.pending}"
             last != null -> "Сохранено ${savedMoment(last, now, timeZone)}"
@@ -318,17 +319,41 @@ internal fun panelText(status: SyncStatus, now: Instant, timeZone: TimeZone, tab
     }
 }
 
-/** A closed [tab] loses what was not sent, so it counts the edits and asks to stay open. */
-private fun panelProblemText(problem: SyncProblem, pending: Long, tab: Boolean): String {
+/**
+ * What must not be missed: a problem or edits the server refused; `null` — neither. It stays while a retry is running.
+ * A closed [tab] loses both the unsent and the refused edits, so it asks to stay open.
+ */
+internal fun syncAlert(problem: SyncProblem?, pending: Long, rejected: Long, tab: Boolean): String? {
+    if (problem == null && rejected <= 0) return null
+    val queued = pending > 0
     val network = problem is SyncProblem.Network
-    val text = if (network) "Нет связи с сервером" else problemText(problem)
-    return when {
-        pending <= 0 -> text
-        tab -> "${if (network) "Нет связи" else text}. Не отправлено правок: $pending. Не закрывайте вкладку"
-        network -> "$text. В очереди: $pending"
-        else -> text
-    }
+    return buildList {
+        if (problem != null) {
+            add(
+                when {
+                    !network -> problemText(problem)
+                    tab && queued -> "Нет связи"
+                    else -> "Нет связи с сервером"
+                },
+            )
+        }
+        when {
+            !queued -> Unit
+            tab && problem != null -> add("Не отправлено правок: $pending")
+            network || problem == null -> add("В очереди: $pending")
+        }
+        if (rejected > 0) add("Сервер не принял правок: $rejected")
+        if (tab && (queued || rejected > 0)) add("Не закрывайте вкладку")
+    }.joinToString(". ")
 }
+
+/** The «Синхронизация» line of a wide window; [alert] — it is shown red. */
+internal data class SyncLine(val text: String, val alert: Boolean)
+
+/** Says the same as the panel when something is wrong; the error of an action is shown apart and never replaces it. */
+internal fun familySyncLine(screen: SyncScreenState.Connected, now: Instant, timeZone: TimeZone): SyncLine =
+    screen.alert?.let { SyncLine(it, alert = true) }
+        ?: SyncLine(statusLine(screen.running, screen.lastSyncAt, screen.pending, now, timeZone), alert = false)
 
 /** «в 22:04» today, with the day before it otherwise: a line that stays on screen must not say «5 мин назад». */
 private fun savedMoment(epochMillis: Long, now: Instant, timeZone: TimeZone): String {

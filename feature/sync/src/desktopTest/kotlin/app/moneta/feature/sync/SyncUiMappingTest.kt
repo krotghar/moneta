@@ -181,6 +181,52 @@ class SyncUiMappingTest {
     }
 
     @Test
+    fun `WHEN an action failed and the network is back EXPECT the line to tell the real status`() {
+        // Prepare
+        val screen = screenState(connected(Role.OWNER), family, tab = false) as SyncScreenState.Connected
+        val state = SyncUiState(screen = screen, error = NO_CONNECTION)
+
+        // Do
+        val actual = familySyncLine(state.screen as SyncScreenState.Connected, now, zone)
+
+        // Check
+        val expected = SyncLine("Ещё не синхронизировалось", alert = false)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a retry runs after a lost connection EXPECT the line to keep the problem and the count`() {
+        // Prepare
+        val status = connected(Role.OWNER, problem = SyncProblem.Network(null)).copy(pending = 3)
+
+        // Do
+        val actual = listOf(true, false).flatMap { tab ->
+            listOf(false, true).map { running ->
+                familySyncLine(screenState(status.copy(running = running), family, tab) as SyncScreenState.Connected, now, zone)
+            }
+        }
+
+        // Check
+        val inTab = SyncLine("Нет связи. Не отправлено правок: 3. Не закрывайте вкладку", alert = true)
+        val inApp = SyncLine("Нет связи с сервером. В очереди: 3", alert = true)
+        val expected = listOf(inTab, inTab, inApp, inApp)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edits are refused EXPECT the line red with their count`() {
+        // Prepare
+        val status = connected(Role.OWNER, rejected = 2)
+
+        // Do
+        val actual = familySyncLine(screenState(status, family, tab = false) as SyncScreenState.Connected, now, zone)
+
+        // Check
+        val expected = SyncLine("Сервер не принял правок: 2", alert = true)
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a web tab has not synced yet EXPECT the subtitle says it is the web version`() {
         // Prepare
         val device = DeviceUi("d4", "Chrome · macOS", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, isWeb = true)

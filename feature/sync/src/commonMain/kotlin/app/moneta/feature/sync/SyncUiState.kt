@@ -31,6 +31,8 @@ internal sealed interface SyncScreenState {
         val pending: Long,
         val problem: String?,
         val members: List<MemberUi>,
+        /** [syncAlert] of the status, for the wide window. */
+        val alert: String? = null,
     ) : SyncScreenState
 
     data object Revoked : SyncScreenState
@@ -77,6 +79,7 @@ internal fun screenState(status: SyncStatus, family: FamilyResponse?, tab: Boole
             lastSyncAt = status.lastSyncAt,
             pending = status.pending,
             problem = problems.joinToString("\n").ifEmpty { null },
+            alert = syncAlert(status.problem, status.pending, status.rejected, tab),
             members = family?.let { members(it, currentDeviceId = status.deviceId, viewerIsOwner = isOwner, tab = tab) }.orEmpty(),
         )
     }

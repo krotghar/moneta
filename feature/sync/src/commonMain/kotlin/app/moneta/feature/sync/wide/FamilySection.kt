@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +21,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.component.ButtonVariant
+import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtSettingLine
 import app.moneta.core.designsystem.component.WideButton
 import app.moneta.core.designsystem.component.WideButtonStyle
@@ -45,10 +48,10 @@ import app.moneta.feature.sync.SyncViewModel
 import app.moneta.feature.sync.assistantNote
 import app.moneta.feature.sync.assistantOperationCount
 import app.moneta.feature.sync.deviceSubtitle
+import app.moneta.feature.sync.familySyncLine
 import app.moneta.feature.sync.di.FAMILY_SECTION
 import app.moneta.feature.sync.isWebTab
 import app.moneta.feature.sync.ownDeviceLine
-import app.moneta.feature.sync.statusLine
 import app.moneta.feature.sync.ui.SyncActions
 import app.moneta.feature.sync.ui.SyncDialogsHost
 import app.moneta.feature.sync.ui.SyncDialogsState
@@ -93,6 +96,7 @@ fun FamilySection() {
             onRevoke = viewModel::revoke,
             onLeave = viewModel::leave,
             onAcknowledgeRevoked = viewModel::acknowledgeRevoked,
+            onErrorShown = viewModel::clearError,
         )
     }
     FamilyContent(state, count, now, timeZone, isWebTab, dialogs, actions)
@@ -110,8 +114,6 @@ private fun FamilyContent(
     actions: SyncActions,
 ) {
     val colors = MonetaTheme.colors
-    // An open form shows the error itself.
-    val error = state.error.takeIf { state.form == null }
     Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
         when (val screen = state.screen) {
             SyncScreenState.NotConnected -> {
@@ -121,20 +123,19 @@ private fun FamilyContent(
                 MtSettingLine(JOIN_FAMILY_TITLE, JOIN_FAMILY_TEXT) {
                     WideButton("Вступить", { actions.onOpenForm(SyncForm.Join) }, style = WideButtonStyle.Outlined)
                 }
-                error?.let { Note(it, isError = true) }
             }
             SyncScreenState.Revoked -> {
-                MtSettingLine(REVOKED_TITLE, error ?: REVOKED_TEXT, subtitleColor = colors.error) {
+                MtSettingLine(REVOKED_TITLE, REVOKED_TEXT, subtitleColor = colors.error) {
                     WideButton("Понятно", actions.onAcknowledgeRevoked, style = WideButtonStyle.Outlined, enabled = !state.busy)
                 }
             }
             SyncScreenState.Outdated -> MtSettingLine(OUTDATED_TITLE, OUTDATED_TEXT, subtitleColor = colors.error)
             is SyncScreenState.Connected -> {
-                val problem = error ?: screen.problem
+                val line = familySyncLine(screen, now, timeZone)
                 MtSettingLine(
                     title = "Синхронизация",
-                    subtitle = problem ?: statusLine(screen.running, screen.lastSyncAt, screen.pending, now, timeZone),
-                    subtitleColor = if (problem != null) colors.error else null,
+                    subtitle = line.text,
+                    subtitleColor = if (line.alert) colors.error else null,
                 ) {
                     WideButton(
                         "Синхронизировать",
@@ -165,17 +166,28 @@ private fun FamilyContent(
             }
         }
     }
+    // A dialog, not a line: the button that failed may be far down the scroll. An open form shows the error itself.
+    state.error?.takeIf { state.form == null }?.let { ActionError(it, actions.onErrorShown) }
+}
+
+@Composable
+private fun ActionError(text: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { Text(text) },
+        confirmButton = { MtButton("Понятно", onDismiss, variant = ButtonVariant.Text) },
+    )
 }
 
 private fun YearMonth.Companion.of(now: Instant, timeZone: TimeZone): YearMonth =
     now.toLocalDateTime(timeZone).date.let { YearMonth(it.year, it.month) }
 
 @Composable
-private fun Note(text: String, isError: Boolean = false) {
+private fun Note(text: String) {
     Text(
         text,
         style = MonetaTheme.typography.bodySmall,
-        color = if (isError) MonetaTheme.colors.error else MonetaTheme.colors.onSurfaceVariant,
+        color = MonetaTheme.colors.onSurfaceVariant,
         modifier = Modifier.padding(vertical = 10.dp),
     )
 }
