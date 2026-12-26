@@ -46,12 +46,16 @@ import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.debt.DebtLedger
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountOperator
@@ -105,7 +109,7 @@ fun DebtEntryCard(payeeId: String?, kind: String?, onClose: () -> Unit, onSaved:
         MtCardHeader("Долг", onClose)
         return
     }
-    DebtForm(viewModel, input, edits, ready, currency, currencies, day, onClose, onSaved)
+    DebtForm(viewModel, input, edits, ready, target.payeeId, currency, currencies, day, onClose, onSaved)
 }
 
 @Composable
@@ -114,6 +118,7 @@ private fun DebtForm(
     input: DebtCardInput,
     edits: OperationEdits,
     state: DebtEntryUiState.Ready,
+    firstPerson: PayeeId?,
     currency: CurrencyCode?,
     currencies: Map<AccountId, CurrencyCode>,
     today: LocalDate,
@@ -123,9 +128,9 @@ private fun DebtForm(
     val payees = koinInject<PayeeRepository>()
     val categoryRepository = koinInject<CategoryRepository>()
     val categories by remember(categoryRepository) { categoryRepository.observeCategories(includeArchived = true) }.collectAsState(emptyList())
+    val operationRepository = koinInject<OperationRepository>()
+    val accountRepository = koinInject<AccountRepository>()
     val form = rememberMtFormState()
-    val edited by viewModel.edited.collectAsState()
-    val writing by viewModel.saving.collectAsState()
     val latestSaved by rememberUpdatedState(onSaved)
     val latest by rememberUpdatedState(state)
 
@@ -134,9 +139,25 @@ private fun DebtForm(
     val dateText = input.dateText ?: formatShortDate(state.date)
     val badDate = parseShortDate(dateText, today) == null
     val newPerson = input.newName != null || state.people.isEmpty()
-    val saving = input.saving || writing
 
     LaunchedEffect(viewModel) { viewModel.expandAccounts() }
+    // Opened from a person: an account in the currency of their debt, so that a return does not start a second debt
+    // in another one (the mockup does the same).
+    LaunchedEffect(viewModel) {
+        if (firstPerson == null || input.accountChosen) return@LaunchedEffect
+        val accounts = accountRepository.observeAccounts(includeArchived = true).first()
+        val byId = accounts.associate { it.id to it.currency }
+        val operations = operationRepository.observeOperations(OperationFilter(kind = OperationKind.DEBT)).first()
+        val open = DebtLedger.people(operations, byId, payees.observePayees().first(), today)
+            .firstOrNull { it.payeeId == firstPerson }?.balances.orEmpty()
+            .filter { it.saldoMinor != 0L }.map { it.currency }
+        val selected = latest.accounts.firstOrNull { it.selected }?.id
+        // Typed already: the currency must not change under the amount.
+        if (byId[selected] in open || input.accountChosen || input.amount.isNotEmpty()) return@LaunchedEffect
+        input.accountChosen = true
+        val fitting = accounts.filter { !it.archived && it.currency in open }
+        (fitting.firstOrNull { it.inBudget } ?: fitting.firstOrNull())?.let { viewModel.selectAccount(it.id) }
+    }
     // The account may change under a typed amount: the draft is filled from the text again.
     LaunchedEffect(currency) { currency?.let { input.apply(viewModel, it) } }
     LaunchedEffect(viewModel) {
@@ -163,37 +184,43 @@ private fun DebtForm(
         form.failed(field)
     }
 
+    // Everything is read anew: Enter may come in the same frame as the last change, before the recomposition.
     fun save() {
-        val date = parseShortDate(dateText, today)
+        val now = viewModel.state.value as? DebtEntryUiState.Ready ?: state
+        val account = now.accounts.firstOrNull { it.selected }?.let { currencies[it.id] }
+        val date = parseShortDate(input.dateText ?: formatShortDate(now.date), today)
         val name = input.newName.orEmpty().trim()
+        val typed = input.newName != null || now.people.isEmpty()
         when {
             date == null -> refuse(DATE_FIELD, NO_DATE)
-            badAmount -> refuse(AMOUNT_FIELD, BAD_AMOUNT)
-            newPerson && name.isEmpty() -> refuse(PERSON_FIELD, DebtError.NoPerson.text)
+            account != null && input.parse(account) == null -> refuse(AMOUNT_FIELD, BAD_AMOUNT)
+            typed && name.isEmpty() -> refuse(PERSON_FIELD, DebtError.NoPerson.text)
             else -> {
                 input.fail(null, null)
                 // The text on the screen is the source of what is written.
-                currency?.let { input.apply(viewModel, it) }
+                account?.let { input.apply(viewModel, it) }
                 viewModel.setDate(date)
-                input.save(viewModel, payees, state, name.takeIf { newPerson })
+                input.save(viewModel, payees, now, name.takeIf { typed })
             }
         }
     }
 
     // Ctrl/Cmd+Z right after «Сохранить» means this debt: it waits for the write, or is dropped while nothing is being
     // written yet, and never reaches the edit before.
-    fun undoWhileSaving(): Boolean = edits.undoAfterWrites() || input.saving || viewModel.saving.value
+    fun saving(): Boolean = input.saving || viewModel.saving.value
+    fun undoWhileSaving(): Boolean = edits.undoAfterWrites() || saving()
     MtShortcuts { it == MtShortcut(Key.Z, command = true) && undoWhileSaving() }
 
     Box(
         // Before the text field, which keeps Ctrl/Cmd+Z for itself.
         Modifier.onPreviewKeyEvent { event ->
-            (saving && event.isUndo).also { if (it && event.type == KeyEventType.KeyDown) undoWhileSaving() }
+            (event.isUndo && saving()).also { if (it && event.type == KeyEventType.KeyDown) undoWhileSaving() }
         },
     ) {
         MtCardForm(
             title = "Долг",
-            dirty = edited || (badAmount && input.amount.isNotBlank()) || !input.newName.isNullOrBlank() || badDate,
+            // Not `viewModel.edited`: the account picked for the person above is not something the user would lose.
+            dirty = input.touched || input.amount.isNotBlank() || !input.newName.isNullOrBlank() || input.dateText != null,
             onSave = ::save,
             onClose = {
                 viewModel.discard()
@@ -205,7 +232,10 @@ private fun DebtForm(
                 label = "Что происходит",
                 options = DebtEntryKind.entries,
                 selected = DebtEntryKind.entries[state.segmentIndex],
-                onSelect = { viewModel.setSegment(it.ordinal) },
+                onSelect = {
+                    if (it.ordinal != state.segmentIndex) input.touched = true
+                    viewModel.setSegment(it.ordinal)
+                },
                 optionText = { state.segments[it.ordinal] },
             )
             val people = state.people.associateBy { it.id.value.toString() }
@@ -217,6 +247,7 @@ private fun DebtForm(
                     input.fail(null, null)
                     val person = people[key]
                     if (person != null) {
+                        if (!person.selected) input.touched = true
                         input.newName = null
                         viewModel.selectPerson(person.id)
                     } else if (input.newName == null) {
@@ -289,6 +320,8 @@ private fun DebtForm(
                         selected = chip.selected,
                         onClick = {
                             input.fail(null, null)
+                            if (!chip.selected) input.touched = true
+                            input.accountChosen = true
                             viewModel.selectAccount(chip.id)
                             // At once: the draft has just been cut to the digits of the new currency.
                             currencies[chip.id]?.let { input.apply(viewModel, it) }
@@ -313,7 +346,10 @@ private fun DebtForm(
                         envelopes = emptyMap(),
                         colorOf = { colors.category(it) },
                         noneTitle = NO_CATEGORY,
-                        onPick = viewModel::selectCategory,
+                        onPick = {
+                            if (it != envelope.selectedId) input.touched = true
+                            viewModel.selectCategory(it)
+                        },
                     ),
                     searchHint = "Категория",
                 )
@@ -346,6 +382,12 @@ private fun total(amount: AmountExpression?, currency: CurrencyCode): String? {
 /** What the form holds as typed: the draft of [DebtEntryViewModel] has only what could be read from it. */
 internal class DebtCardInput : ViewModel() {
     var amount by mutableStateOf("")
+
+    /** A chip or a menu has changed something. */
+    var touched by mutableStateOf(false)
+
+    /** By the user or for the person the card was opened from: it is not picked again. */
+    var accountChosen = false
 
     /** `null` — the date of the draft, not typed over. */
     var dateText by mutableStateOf<String?>(null)
