@@ -90,13 +90,13 @@ internal object EditRules {
     private fun reconciled(operation: Operation): EditAccess? =
         if (operation.reconciled) EditAccess.InForm("Операция сверена: сумма, дата и счёт — в форме") else null
 
-    private val OperationDetails.isForeign: Boolean
-        get() = when (this) {
-            is OperationDetails.Expense -> original != null
-            is OperationDetails.Income -> original != null
-            is OperationDetails.Transfer, is OperationDetails.Debt -> false
-        }
-
     private const val DEBT = "Долг меняется в форме"
     private const val FOREIGN = "Операция в чужой валюте: сумма, дата и счёт — в форме"
 }
+
+internal val OperationDetails.isForeign: Boolean
+    get() = when (this) {
+        is OperationDetails.Expense -> original != null
+        is OperationDetails.Income -> original != null
+        is OperationDetails.Transfer, is OperationDetails.Debt -> false
+    }

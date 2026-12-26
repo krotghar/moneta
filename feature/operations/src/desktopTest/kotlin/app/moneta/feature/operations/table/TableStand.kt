@@ -73,7 +73,7 @@ internal class TableStand : AutoCloseable {
     var writeGate: CompletableDeferred<Unit>? = null
 
     private val fixed = module {
-        single { OperationEdits(Failing(get()), get(), get(), get(), get(), get(), get(), get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
+        single { OperationEdits(Failing(get()), get(), get(), get(), get(), get(), get(), get(), get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
         single<TodaySource> { TodaySource { day } }
         single { UndoHistory() }
         single {

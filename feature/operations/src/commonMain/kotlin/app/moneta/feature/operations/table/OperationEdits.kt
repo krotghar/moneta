@@ -5,10 +5,10 @@ import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.table.cellTextInMessage
 import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.designsystem.undo.UndoRefused
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.Category
-import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.Money
@@ -25,14 +25,15 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
-import app.moneta.feature.operations.entry.logic.CategoryMode
-import app.moneta.feature.operations.entry.logic.CategoryRule
+import app.moneta.core.model.repository.TagRepository
 import app.moneta.feature.operations.entry.logic.postDate
 import app.moneta.feature.operations.table.logic.EditAccess
 import app.moneta.feature.operations.table.logic.EditField
 import app.moneta.feature.operations.table.logic.EditRules
 import app.moneta.feature.operations.table.logic.FieldEdit
 import app.moneta.feature.operations.table.logic.PostWay
+import app.moneta.feature.operations.table.logic.TargetProblem
+import app.moneta.feature.operations.table.logic.Targets
 import app.moneta.feature.operations.table.logic.current
 import app.moneta.feature.operations.table.logic.noCategoryTitle
 import app.moneta.feature.operations.table.logic.normalized
@@ -59,6 +60,7 @@ internal class OperationEdits(
     private val goals: SavingsGoalRepository,
     private val recurring: RecurringOperationRepository,
     private val today: TodaySource,
+    tags: TagRepository,
     undo: UndoHistory,
     scope: CoroutineScope,
 ) {
@@ -73,6 +75,8 @@ internal class OperationEdits(
     private fun tell(message: String) {
         messageChannel.trySend(message)
     }
+
+    val bulk: BulkEdits = BulkEdits(operations, accounts, categories, tags, goals, recurring, today, turns, ::tell)
 
     /** Why an edit was not written. */
     val messages: Flow<String> = messageChannel.receiveAsFlow()
@@ -211,40 +215,27 @@ internal class OperationEdits(
     }
 
     private fun refusalOf(fresh: Operation, edit: FieldEdit, references: References): String? = when (edit) {
-        is FieldEdit.SetCategory -> edit.id?.let { id ->
-            val category = references.categories.firstOrNull { it.id == id }
-            when {
-                category == null -> EDIT_NOT_FOUND
-                category.archived || category.isSystem || !suits(category, EditRules.categoryMode(fresh.details, references.accounts)) ->
-                    "Эта категория операции не подходит"
-                else -> null
-            }
+        is FieldEdit.SetCategory -> when (Targets.category(fresh, edit.id, references.categories, references.accounts)) {
+            null -> null
+            TargetProblem.Gone -> EDIT_NOT_FOUND
+            TargetProblem.Archived, TargetProblem.Unsuitable -> CATEGORY_UNSUITABLE
         }
-        is FieldEdit.SetAccount -> {
-            val target = references.accounts[edit.id]
-            when {
-                target == null -> EDIT_NOT_FOUND
-                target.archived || target.currency != references.accounts[fresh.details.primaryAccountId()]?.currency ->
-                    "Этот счёт операции не подходит"
-                else -> null
-            }
+        is FieldEdit.SetAccount -> when (Targets.account(fresh, edit.id, references.accounts)) {
+            null -> null
+            TargetProblem.Gone -> EDIT_NOT_FOUND
+            TargetProblem.Archived, TargetProblem.Unsuitable -> ACCOUNT_UNSUITABLE
         }
-        is FieldEdit.SetDate -> if (edit.date > references.today) "Дату позже сегодняшней ставят в форме" else null
+        is FieldEdit.SetDate -> if (edit.date > references.today) FUTURE_DATE else null
         is FieldEdit.SetAmount, is FieldEdit.SetComment, is FieldEdit.SetPayee, is FieldEdit.SetTag -> null
     }
-
-    /** An income may also take an expense category: a refund. */
-    private fun suits(category: Category, mode: CategoryMode): Boolean =
-        CategoryRule.allows(mode, category) || (mode == CategoryMode.Income && category.kind == CategoryKind.EXPENSE)
 
     /** Only the field of [edit], and only while it still holds what we wrote: a later edit matters more. */
     private suspend fun takeBack(id: OperationId, edit: FieldEdit, previous: Operation) {
         val references = references(id, edit)
         val written = operations.change(setOf(id)) { fresh ->
-            check(fresh.current(edit) == edit && references.access(fresh, edit) == EditAccess.Allowed) { "The field was changed since" }
-            fresh.with(previous.current(edit))
+            if (fresh.current(edit) == edit && references.access(fresh, edit) == EditAccess.Allowed) fresh.with(previous.current(edit)) else null
         }
-        check(written.isNotEmpty()) { "The operation is gone" }
+        if (written.isEmpty()) throw UndoRefused("Не вернуть: операцию с тех пор изменили")
     }
 
     private suspend fun deleteUnused(id: PayeeId) {
@@ -268,9 +259,13 @@ internal class OperationEdits(
 
     private companion object {
         const val GONE = "Операции больше нет"
-        const val FAILED = "Не удалось сохранить"
-        const val EDIT_NOT_FOUND = "Счёт, категория или метка были удалены"
-        const val POST_NOT_FOUND = "Правило, счёт или категория были удалены"
         const val ALREADY_POSTED = "Уже проведена"
     }
 }
+
+internal const val FAILED = "Не удалось сохранить"
+internal const val EDIT_NOT_FOUND = "Счёт, категория или метка были удалены"
+internal const val POST_NOT_FOUND = "Правило, счёт или категория были удалены"
+internal const val CATEGORY_UNSUITABLE = "Эта категория операции не подходит"
+internal const val ACCOUNT_UNSUITABLE = "Этот счёт операции не подходит"
+internal const val FUTURE_DATE = "Дату позже сегодняшней ставят в форме"

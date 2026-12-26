@@ -11,7 +11,7 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 internal val tableModule: Module = module {
-    single { OperationEdits(get(), get(), get(), get(), get(), get(), get(), get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
+    single { OperationEdits(get(), get(), get(), get(), get(), get(), get(), get(), get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
     viewModel {
         OperationsTableViewModel(
             get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
