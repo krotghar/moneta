@@ -45,6 +45,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -94,7 +98,8 @@ enum class AmountFieldKind { Expense, Income, Neutral }
  * [labelContent] replaces the [label] text, e.g. with an account chooser chip. [currencyContent] replaces the currency
  * text at the right of the value, e.g. with a currency chooser chip. [labelEndNegative] paints [labelEnd] `error`, like a
  * negative balance. [footer] and [footerEnd] — a last row under the value, e.g. the envelope after saving;
- * [footerNegative] paints it `error`.
+ * [footerNegative] paints it `error`. [caret] — the position of the caret in [value], `null` — after the last character;
+ * [onCaret] — a tap on the amount, with the nearest position in [value] (it may fall next to a thousands separator).
  */
 @Composable
 fun AmountField(
@@ -115,6 +120,8 @@ fun AmountField(
     footerNegative: Boolean = false,
     labelContent: (@Composable RowScope.() -> Unit)? = null,
     currencyContent: (@Composable () -> Unit)? = null,
+    caret: Int? = null,
+    onCaret: ((Int) -> Unit)? = null,
 ) {
     val colors = MonetaTheme.colors
     val extended = MonetaTheme.extendedColors
@@ -159,10 +166,41 @@ fun AmountField(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = if (currencyContent != null) Alignment.CenterVertically else Alignment.Top) {
-            AmountText(toInputAmountText(value), valueStyle, valueColor, if (currencyContent != null) Modifier else Modifier.alignByBaseline())
+            val caretHeight = with(LocalDensity.current) { (valueStyle.fontSize * 0.9f).toDp() }
+            // A caret inside the value is drawn over the text; the box after it stays, unpainted, so nothing shifts.
+            val inner = caret?.takeIf { it >= 0 && it < value.length }?.let { toShownPosition(value, it) }
+            var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+            val currentValue by rememberUpdatedState(value)
+            val currentOnCaret by rememberUpdatedState(onCaret)
+            val tap = if (onCaret == null) {
+                Modifier
+            } else {
+                Modifier.pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        layout?.let { currentOnCaret?.invoke(toValuePosition(currentValue, it.getOffsetForPosition(offset))) }
+                    }
+                }
+            }
+            val innerCaret = if (!showCaret || inner == null) {
+                Modifier
+            } else {
+                Modifier.drawWithContent {
+                    drawContent()
+                    val measured = layout ?: return@drawWithContent
+                    val x = measured.getHorizontalPosition(inner.coerceAtMost(measured.layoutInput.text.length), usePrimaryDirection = true)
+                    val height = caretHeight.toPx()
+                    drawRect(colors.primary, Offset(x - 1.dp.toPx(), (size.height - height) / 2), Size(2.dp.toPx(), height))
+                }
+            }
+            AmountText(
+                toInputAmountText(value),
+                valueStyle,
+                valueColor,
+                (if (currencyContent != null) Modifier else Modifier.alignByBaseline()).then(tap).then(innerCaret),
+                onTextLayout = { layout = it },
+            )
             if (showCaret) {
-                val caretHeight = with(LocalDensity.current) { (valueStyle.fontSize * 0.9f).toDp() }
-                Box(Modifier.align(Alignment.CenterVertically).width(2.dp).height(caretHeight).background(colors.primary))
+                Box(Modifier.align(Alignment.CenterVertically).width(2.dp).height(caretHeight).background(if (inner == null) colors.primary else Color.Transparent))
             }
             Spacer(Modifier.weight(1f))
             if (currencyContent != null) {
@@ -196,6 +234,13 @@ fun AmountField(
         }
     }
 }
+
+/** Position in the text on the screen of the position [position] in the value of [AmountField]. */
+internal fun toShownPosition(value: String, position: Int): Int = toInputAmountText(value.substring(0, position)).length
+
+/** Position in the value of [AmountField] of the position [shown] in the text on the screen. */
+internal fun toValuePosition(value: String, shown: Int): Int =
+    (0..value.length).firstOrNull { toShownPosition(value, it) >= shown } ?: value.length
 
 /** Rate between the two fields of a transfer between currencies; the button swaps the accounts. */
 @Composable

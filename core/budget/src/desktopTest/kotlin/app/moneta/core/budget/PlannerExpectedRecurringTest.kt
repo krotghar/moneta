@@ -108,15 +108,50 @@ class PlannerExpectedRecurringTest {
     @Test
     fun `WHEN rule transfers from a budget account to a tracking one EXPECT it is expected`() = runTest(dispatcher) {
         // Prepare
+        val rent = categories.create(rentInput)
         val card = accounts.create(accountInput(inBudget = true))
         val deposit = accounts.create(accountInput(inBudget = false))
         recurring.create(
-            RecurringOperationInput(OperationDetails.Transfer(card, 50_000, deposit, 50_000, null), null, monthlyFrom25.rule()),
+            RecurringOperationInput(OperationDetails.Transfer(card, 50_000, deposit, 50_000, rent), null, monthlyFrom25.rule()),
         )
         val expected = listOf(Money(50_000, AMD))
 
         // Do
         val actual = source.observeExpected(november).first().map { it.amount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule transfers to a tracking account without category EXPECT nothing is expected`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(accountInput(inBudget = true))
+        val deposit = accounts.create(accountInput(inBudget = false))
+        recurring.create(
+            RecurringOperationInput(OperationDetails.Transfer(card, 50_000, deposit, 50_000, null), null, monthlyFrom25.rule()),
+        )
+        val expected = emptyList<ExpectedRecurring>()
+
+        // Do
+        val actual = source.observeExpected(november).first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule repays a loan without category EXPECT it is expected as uncategorized`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(accountInput(inBudget = true))
+        val loan = accounts.create(accountInput(inBudget = false).copy(type = AccountType.LOAN))
+        recurring.create(
+            RecurringOperationInput(OperationDetails.Transfer(card, 50_000, loan, 50_000, null), null, monthlyFrom25.rule()),
+        )
+        val expected = listOf(CategoryId.UNCATEGORIZED)
+
+        // Do
+        val actual = source.observeExpected(november).first().map { it.categoryId }
 
         // Check
         assertEquals(expected, actual)

@@ -61,7 +61,7 @@ internal fun FreeSheet(state: BudgetUiState.Ready) {
             }
         }
 
-        val incomes = lines.filterIsInstance<BreakdownLine.OperationLine>()
+        val (incomes, transfersOut) = splitFreeOperations(lines)
         if (incomes.isNotEmpty()) {
             BreakdownGroup("Доходы ${RuDates.genitive(state.month)}", incomes.map { it.amount }.sum(main))
             incomes.forEach { line ->
@@ -75,6 +75,18 @@ internal fun FreeSheet(state: BudgetUiState.Ready) {
                     amount = line.amount,
                     caption = operationCaption(line, names),
                     amountColor = MonetaTheme.extendedColors.amountIncome,
+                )
+            }
+        }
+
+        if (transfersOut.isNotEmpty()) {
+            BreakdownGroup("Переводы вне бюджета", transfersOut.map { it.amount }.sum(main))
+            transfersOut.forEach { line ->
+                BreakdownRow(
+                    icon = MtIcons.TRANSFER,
+                    title = operationTitle(line, names, incoming = false),
+                    amount = line.amount,
+                    caption = operationCaption(line, names),
                 )
             }
         }

@@ -71,6 +71,12 @@ internal fun ColumnScope.EntryCurrencyContent(
         compact = true,
         focused = state.keypadVisible && state.focused == AmountSlot.From,
         showCaret = state.keypadVisible && state.focused == AmountSlot.From,
+        caret = original.caret,
+        onCaret = { position ->
+            focusManager.clearFocus()
+            keysFocus.requestFocus()
+            viewModel.placeCaret(AmountSlot.From, original.value, position)
+        },
         modifier = Modifier.clickable {
             focusManager.clearFocus()
             keysFocus.requestFocus()
@@ -95,6 +101,12 @@ internal fun ColumnScope.EntryCurrencyContent(
         compact = true,
         focused = state.keypadVisible && state.focused == AmountSlot.To,
         showCaret = state.keypadVisible && state.focused == AmountSlot.To,
+        caret = account.caret,
+        onCaret = { position ->
+            focusManager.clearFocus()
+            keysFocus.requestFocus()
+            viewModel.placeCaret(AmountSlot.To, account.value, position)
+        },
         modifier = Modifier.clickable {
             focusManager.clearFocus()
             keysFocus.requestFocus()

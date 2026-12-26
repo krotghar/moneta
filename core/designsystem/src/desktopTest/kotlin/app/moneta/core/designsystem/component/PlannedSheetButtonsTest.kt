@@ -1,0 +1,41 @@
+package app.moneta.core.designsystem.component
+
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.use
+import app.moneta.core.designsystem.theme.MonetaTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class PlannedSheetButtonsTest {
+
+    @Test
+    fun `WHEN buttons of a repeating rule shown EXPECT both of the same height`() {
+        // Prepare
+        var post = Color.Unspecified
+        var skip = Color.Unspecified
+        val scene = ImageComposeScene(width = 412, height = 120, density = Density(1f)) {
+            MonetaTheme(darkTheme = false) {
+                post = MonetaTheme.colors.tertiary
+                skip = MonetaTheme.colors.outline
+                PlannedSheetButtons(oneTime = false, onPost = {}, onSkip = {}, onEdit = {})
+            }
+        }
+        val expected = 40 to 40
+
+        // Do
+        val pixels = scene.use { it.render().toComposeImageBitmap().toPixelMap() }
+        fun heightOf(color: Color): Int {
+            val rows = (0 until pixels.height).filter { y -> (0 until pixels.width).any { x -> pixels[x, y].toArgb() == color.toArgb() } }
+            return rows.last() - rows.first() + 1
+        }
+        val actual = heightOf(post) to heightOf(skip)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

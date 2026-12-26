@@ -5,6 +5,7 @@ import app.moneta.core.model.money.Money
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minus
 import kotlin.math.abs
@@ -92,6 +93,12 @@ object RuDates {
     /** `5 дек`; with [today] given also `5 дек 2027` for another year. */
     fun dayMonthShort(date: LocalDate, today: LocalDate? = null): String =
         if (today == null) "${date.day} ${monthsShort[date.month.ordinal]}" else shortDay(date, today)
+
+    /** `26 декабря, 14:15`, `26 декабря 2025, 14:15` (other year). */
+    fun dayTime(moment: LocalDateTime, today: LocalDate): String {
+        val year = if (moment.year == today.year) "" else " ${moment.year}"
+        return "${dayMonth(moment.date)}$year, ${moment.hour.toString().padStart(2, '0')}:${moment.minute.toString().padStart(2, '0')}"
+    }
 
     private fun shortDay(date: LocalDate, today: LocalDate): String {
         val day = "${date.day} ${monthsShort[date.month.ordinal]}"

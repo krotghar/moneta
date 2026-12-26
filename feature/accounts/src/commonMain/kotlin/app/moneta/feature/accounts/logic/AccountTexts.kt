@@ -1,5 +1,6 @@
 package app.moneta.feature.accounts.logic
 
+import app.moneta.core.budget.takesTransferFromFreeMoney
 import app.moneta.core.designsystem.mapping.categoryPath
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
@@ -93,6 +94,7 @@ internal fun budgetMeaning(
         when {
             from == null || to == null -> "перевод"
             from.inBudget && to.inBudget -> "перевод между бюджетными счетами"
+            from.inBudget && details.categoryId == null && to.takesTransferFromFreeMoney -> "расход бюджета из «Свободных»"
             from.inBudget -> {
                 val category = details.categoryId?.let(categoriesById::get)?.let { categoryPath(it, categoriesById) }
                 "расход бюджета из конверта «${category ?: NO_CATEGORY}»"

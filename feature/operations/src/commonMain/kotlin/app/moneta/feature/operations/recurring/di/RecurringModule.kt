@@ -9,5 +9,5 @@ import org.koin.dsl.module
 
 val recurringModule: Module = module {
     viewModel { RecurringListViewModel(get(), get(), get(), get(), get()) }
-    viewModel { (route: RecurringFormRoute) -> RecurringFormViewModel(route, get(), get(), get(), get(), get(), get()) }
+    viewModel { (route: RecurringFormRoute) -> RecurringFormViewModel(route, get(), get(), get(), get(), get(), get(), get()) }
 }

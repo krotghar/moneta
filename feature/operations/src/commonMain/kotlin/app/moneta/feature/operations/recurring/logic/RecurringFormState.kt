@@ -14,7 +14,9 @@ import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.firstDates
+import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryMode
@@ -67,7 +69,14 @@ internal data class RecurringFormState(
     val ending: RuleEnding,
     val endDate: LocalDate,
     val count: Int,
+    /** `null` — the keypad types at the end of the amount. */
+    val caret: AmountCaret? = null,
 ) {
+    fun amountOf(slot: AmountSlot): AmountExpression = if (slot == AmountSlot.From) amount else toAmount
+
+    /** Position of the caret in the shown amount of [slot]; `null` — at its end. */
+    fun caretIn(slot: AmountSlot): Int? = amountOf(slot).let { it.fieldPosition(it.display, caret.positionIn(slot, it)) }
+
     val byDays: Boolean get() = interval == PeriodUnit.MONTH && !calendarMonth
 
     val shownStep: Int get() = if (byDays) dayStep else step

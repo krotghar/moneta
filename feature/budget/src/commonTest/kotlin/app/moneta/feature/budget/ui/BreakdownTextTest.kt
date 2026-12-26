@@ -55,6 +55,9 @@ private val income = BreakdownLine.OperationLine(
     incomeId, date, OperationKind.INCOME, card, salary, Money(85_000_000, AMD), null, Money(85_000_000, AMD),
 )
 private val refund = income.copy(categoryId = cafe)
+private val transferOut = BreakdownLine.OperationLine(
+    transferId, date, OperationKind.TRANSFER, card, null, Money(5_000_000, AMD), null, Money(-5_000_000, AMD),
+)
 private val transferIn = BreakdownLine.OperationLine(
     transferId, date, OperationKind.TRANSFER, card, null, Money(5_000_000, AMD), null, Money(5_000_000, AMD),
 )
@@ -197,6 +200,18 @@ class BreakdownTextTest {
         // Do
         val saved = with(EnvelopeMoveStateSaver) { scope.save(mutableStateOf<EnvelopeMove?>(expected)) }
         val actual = EnvelopeMoveStateSaver.restore(saved!!)?.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN free money has a transfer without envelope EXPECT it apart from incomes`() {
+        // Prepare
+        val expected = listOf(income) to listOf(transferOut)
+
+        // Do
+        val actual = splitFreeOperations(listOf(income, transferOut))
 
         // Check
         assertEquals(expected, actual)
