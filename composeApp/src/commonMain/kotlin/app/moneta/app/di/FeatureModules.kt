@@ -1,5 +1,6 @@
 package app.moneta.app.di
 
+import app.moneta.app.more.moreModule
 import app.moneta.feature.accounts.di.accountsModule
 import app.moneta.feature.analytics.di.analyticsFeatureModule
 import app.moneta.feature.backup.di.backupModule
@@ -25,4 +26,5 @@ internal val featureModules: List<Module> = listOf(
     backupModule,
     syncFeatureModule,
     updateModule,
+    moreModule,
 )
