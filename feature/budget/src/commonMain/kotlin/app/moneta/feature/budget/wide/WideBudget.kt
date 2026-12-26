@@ -29,6 +29,7 @@ import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.MtCardLayout
 import app.moneta.core.designsystem.component.MtCardState
 import app.moneta.core.designsystem.component.MtListDetailPlaceholder
+import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.WideSize
 import app.moneta.core.designsystem.component.denseHeight
@@ -107,12 +108,17 @@ internal fun WideBudget(
     var pending by remember { mutableStateOf<PendingEntry?>(null) }
     // The press of Esc dropped what was waiting: its release must not go on as «back».
     var escapeTaken by remember { mutableStateOf(false) }
-    // Empty own money of a group opens under its row once that row is current, or for its own field, and then stays for
+    // Empty own money of a group opens under its row once that row is current, or for its own cursor or field, and stays for
     // the month: a row that came and went with the cursor would move the one under the pointer.
     var openedBefore by remember(state.month) { mutableStateOf(emptySet<CategoryId>()) }
     fun ownOf(key: BudgetRowKey?) = (key as? BudgetRowKey.Envelope)?.id
     val openedOwn = openedBefore +
-        listOfNotNull((table.current as? BudgetRowKey.Group)?.id, ownOf(table.editing?.key), ownOf(pending?.key))
+        listOfNotNull(
+            (table.current as? BudgetRowKey.Group)?.id,
+            ownOf(table.current),
+            ownOf(table.editing?.key),
+            ownOf(pending?.key),
+        )
     SideEffect { openedBefore = openedOwn }
     val rows = remember(state, collapsed, currentMonth, openedOwn, past) { budgetRows(state, collapsed, currentMonth, openedOwn, past) }
     val latestRows by rememberUpdatedState(rows)
@@ -127,7 +133,9 @@ internal fun WideBudget(
             digits = digits,
         )
     }
-    fun nameOf(id: CategoryId): String = latestState.envelopes.firstOrNull { it.categoryId == id }?.let(::overspentName).orEmpty()
+    // A category can have no envelope in the month.
+    fun nameOf(id: CategoryId): String = latestState.envelopes.firstOrNull { it.categoryId == id }?.let(::overspentName)
+        ?: latestState.names.categories[id].orEmpty()
 
     fun write(row: BudgetRow, month: YearMonth, input: AllocationInput) {
         val id = (row.key as? BudgetRowKey.Envelope)?.id ?: return
@@ -197,11 +205,17 @@ internal fun WideBudget(
 
     fun currentRow(): BudgetRow? = latestRows.firstOrNull { it.key == table.current }
 
+    fun actionOf(shortcut: MtShortcut, typed: Char?): BudgetKeyAction? {
+        val row = currentRow()
+        return budgetKey(shortcut, typed, row, gone = row == null && table.current != null)
+    }
+
     fun perform(action: BudgetKeyAction?): Boolean {
         when (action) {
             null -> return false
             is BudgetKeyAction.Edit -> currentRow()?.let { edit(it.key, action.typed) }
             BudgetKeyAction.StartEdit -> startEdit()
+            BudgetKeyAction.SelectStart -> startKey(latestRows)?.let(table::select)
             BudgetKeyAction.ToggleFold -> toggle(table.current)
             BudgetKeyAction.OpenUncategorized -> onOpenUncategorized()
             BudgetKeyAction.PreviousMonth -> if (pending == null) leaving(onPrevious)
@@ -228,10 +242,10 @@ internal fun WideBudget(
                 escapeTaken = held != null
                 return escapeTaken
             }
-            shortcut?.command == true -> return perform(budgetKey(shortcut, null, currentRow()))
+            shortcut?.command == true -> return perform(actionOf(shortcut, null))
             held != null -> held.press(event.key, char, event.isShiftPressed)
             else -> pending = (if (hasField) PendingEntry.start(selectedMonth.value, table.current, event.key, char) else null)
-                ?: return perform(shortcut?.let { budgetKey(it, char, currentRow()) })
+                ?: return perform(shortcut?.let { actionOf(it, char) })
         }
         return true
     }
@@ -244,9 +258,11 @@ internal fun WideBudget(
     }
 
     fun tellUnwritten(unwritten: List<Unwritten>) {
-        if (unwritten.isEmpty()) return
-        val names = unwritten.map { (row, text) ->
-            val id = (row?.key as? BudgetRowKey.Envelope)?.id
+        // A text erased to nothing is not an amount to miss.
+        val typed = unwritten.filter { it.text.isNotEmpty() }
+        if (typed.isEmpty()) return
+        val names = typed.map { (row, text, key) ->
+            val id = (key as? BudgetRowKey.Envelope)?.id
             (if (id != null) nameOf(id) else row?.name) to text
         }
         tableViewModel.notWritten(notWrittenText(names))
@@ -281,7 +297,7 @@ internal fun WideBudget(
             table.focus()
             true
         } else {
-            perform(budgetKey(shortcut, null, currentRow()))
+            perform(actionOf(shortcut, null))
         }
     }
     LaunchedEffect(tableViewModel) { tableViewModel.messages.collect { snackbar.showSnackbar(it) } }
@@ -422,8 +438,8 @@ internal fun WideBudget(
                         val row = latestRows.firstOrNull { it.key == hit.key }
                         when {
                             row == null -> Unit
-                            // While the month is on its way a click only moves the typing to the row.
-                            pending != null && hit.gesture != MtTableGesture.Menu -> pending?.click(row.key)
+                            // While the month is on its way a click, a menu one too, only moves the typing to the row.
+                            pending != null -> pending?.click(row.key)
                             hit.gesture == MtTableGesture.Menu -> {
                                 val id = (row.key as? BudgetRowKey.Envelope)?.id
                                 if (id != null && !awaiting()) {
@@ -443,7 +459,7 @@ internal fun WideBudget(
                     },
                     onKey = { event ->
                         val typed = event.utf16CodePoint.takeIf { it in 32..0xFFFE }?.toChar()
-                        shortcutOf(event)?.let { perform(budgetKey(it, typed, currentRow())) } == true
+                        shortcutOf(event)?.let { perform(actionOf(it, typed)) } == true
                     },
                 )
             }

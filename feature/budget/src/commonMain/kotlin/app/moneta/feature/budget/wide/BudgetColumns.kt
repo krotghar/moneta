@@ -62,6 +62,9 @@ internal data class ColumnsState(
 
 private fun monthShort(month: YearMonth): String = RuDates.nominative(month).take(3)
 
+/** An amount for the hint: the cell may cut it. */
+private fun inFull(value: Money?): String? = value?.takeUnless { it.isZero }?.let(AllocateEditor::plain)
+
 @Composable
 internal fun budgetColumns(
     size: WideSize,
@@ -133,6 +136,7 @@ internal fun budgetColumns(
                 AllocatedField(row, state.digits, { r, month, input -> write(r, month, input) }, { r, text -> rejected(r, text) })
             },
             editable = { it.editable },
+            hint = { inFull(it.allocated) },
         ) { row -> amount(row.allocated, zero = "0") }
 
         val spent = MtTableColumn<BudgetRow>(
@@ -142,7 +146,7 @@ internal fun budgetColumns(
             end = true,
             hint = { row ->
                 if (row.refunds.isZero) {
-                    null
+                    inFull(row.spent)
                 } else {
                     "Расход ${AllocateEditor.plain(row.expense)} \u00B7 возвраты ${AllocateEditor.plain(row.refunds)}"
                 }
@@ -154,7 +158,7 @@ internal fun budgetColumns(
             "Доступно",
             if (past) 104.dp else width(104, 108, 108),
             end = true,
-            hint = { it.note },
+            hint = { it.note ?: inFull(it.available) },
         ) { row ->
             val value = row.available ?: return@MtTableColumn
             if (row.key is BudgetRowKey.Envelope || row.key == BudgetRowKey.Uncategorized) {
@@ -216,17 +220,29 @@ internal fun budgetColumns(
         fun pastColumns(): List<MtTableColumn<BudgetRow>> = state.past.flatMapIndexed { i, month ->
             val short = monthShort(month)
             if (medium) {
-                listOf(MtTableColumn<BudgetRow>("past$i-spent", "$short, ушло", 78.dp, end = true) { amount(it.past[i]?.spent) })
+                listOf(
+                    MtTableColumn<BudgetRow>("past$i-spent", "$short, ушло", 78.dp, end = true, hint = { inFull(it.past[i]?.spent) }) {
+                        amount(it.past[i]?.spent)
+                    },
+                )
             } else {
                 listOfNotNull(
-                    MtTableColumn<BudgetRow>("past$i-given", "$short: дали", if (extraLarge) 76.dp else 80.dp, end = true) {
+                    MtTableColumn<BudgetRow>(
+                        "past$i-given", "$short: дали", if (extraLarge) 76.dp else 80.dp, end = true,
+                        hint = { inFull(it.past[i]?.allocated) },
+                    ) {
                         amount(it.past[i]?.allocated, color = muted)
                     },
-                    MtTableColumn<BudgetRow>("past$i-spent", if (extraLarge) "потратили" else "ушло", 84.dp, end = true) {
+                    MtTableColumn<BudgetRow>(
+                        "past$i-spent", if (extraLarge) "потратили" else "ушло", 84.dp, end = true,
+                        hint = { inFull(it.past[i]?.spent) },
+                    ) {
                         amount(it.past[i]?.spent)
                     },
                     if (extraLarge) {
-                        MtTableColumn<BudgetRow>("past$i-left", "осталось", 84.dp, end = true) {
+                        MtTableColumn<BudgetRow>(
+                            "past$i-left", "осталось", 84.dp, end = true, hint = { inFull(it.past[i]?.available) },
+                        ) {
                             val left = it.past[i]?.available
                             amount(left, color = if (left != null && left.amountMinor < 0) error else muted)
                         }
@@ -244,6 +260,7 @@ internal fun budgetColumns(
                 name,
                 MtTableColumn<BudgetRow>(
                     "carry", "С ${RuDates.genitive(state.month.minusMonth())}", width(84, 88, 100), end = true,
+                    hint = { inFull(it.carryover) },
                 ) { amount(it.carryover, color = muted) },
                 allocated,
                 spent,

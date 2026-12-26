@@ -1316,18 +1316,35 @@ class MtTableTest {
     }
 
     @Test
-    fun `WHEN there is no room for a pill or a part EXPECT neither drawn`() {
+    fun `WHEN there is no room for a part EXPECT it not drawn`() {
         // Prepare
         var drawn = false
-        parts = {
-            pill("a very long amount that does not fit", Color.Red, Color.White)
-            part(200.dp) { drawn = true }
-        }
+        parts = { part(200.dp) { drawn = true } }
         show()
         val expected = false
 
         // Do
         val actual = drawn
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no room for a pill EXPECT its text without the capsule`() {
+        // Prepare
+        parts = { pill("a very long amount that does not fit", Color.Red, Color.Green) }
+        val scene = show()
+        val slot = table.view.slots.last()
+        val top = (table.view.origin.y + 36).toInt()
+        val expected = false to true
+
+        // Do
+        val image = scene.render(time).toComposeImageBitmap().toPixelMap()
+        val pixels = (slot.x.toInt() until (slot.x + slot.width).toInt()).flatMap { x -> (top until top + 36).map { image[x, it] } }
+        val capsule = pixels.any { it.red > 0.8f && it.green < 0.2f && it.blue < 0.2f }
+        val text = pixels.any { it.green > 0.7f && it.red < 0.5f && it.blue < 0.5f }
+        val actual = capsule to text
 
         // Check
         assertEquals(expected, actual)

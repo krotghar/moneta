@@ -7,7 +7,7 @@ import app.moneta.feature.budget.state.BudgetRowKey
 import kotlinx.datetime.YearMonth
 
 /** What was typed for a row and was not written: [row] is `null` where no row could be told. */
-internal data class Unwritten(val row: BudgetRow?, val text: String)
+internal data class Unwritten(val row: BudgetRow?, val text: String, val key: BudgetRowKey? = row?.key)
 
 /** What to do with a [PendingEntry]: the amounts to write, the field to open and what is left out. */
 internal data class PendingOutcome(
@@ -104,7 +104,7 @@ internal class PendingEntry(val month: YearMonth, val key: BudgetRowKey?) {
         for (field in finished) {
             val row = rowsFor(field.row).firstOrNull { it.key == field.row }
             if (abandoned || stopped || row?.editable != true) {
-                unwritten += Unwritten(row, field.text)
+                unwritten += Unwritten(row, field.text, field.row)
                 continue
             }
             val input = AllocationInput.parse(field.text, digits)
@@ -121,7 +121,7 @@ internal class PendingEntry(val month: YearMonth, val key: BudgetRowKey?) {
             open = standing
             openText = text.orEmpty()
         } else {
-            text?.let { unwritten += Unwritten(standing, it) }
+            text?.let { unwritten += Unwritten(standing, it, cursor) }
         }
         return PendingOutcome(writes, open, openText, unwritten)
     }

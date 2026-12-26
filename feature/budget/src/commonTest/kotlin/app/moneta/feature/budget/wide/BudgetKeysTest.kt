@@ -67,6 +67,22 @@ class BudgetKeysTest {
     }
 
     @Test
+    fun `WHEN the current row is gone EXPECT Enter only moving the cursor and an amount character swallowed`() {
+        // Prepare
+        val expected = listOf(BudgetKeyAction.SelectStart, BudgetKeyAction.SelectStart, BudgetKeyAction.Swallow)
+
+        // Do
+        val actual = listOf(
+            budgetKey(enter, null, null, gone = true),
+            budgetKey(MtShortcut(Key.F2), null, null, gone = true),
+            budgetKey(MtShortcut(Key.Five), '5', null, gone = true),
+        )
+
+        // Check
+        assertEquals<List<BudgetKeyAction?>>(expected, actual)
+    }
+
+    @Test
     fun `WHEN arrows left and right pressed EXPECT only a group folded or unfolded`() {
         // Prepare
         val expected = listOf(BudgetKeyAction.ToggleFold, null, null, BudgetKeyAction.ToggleFold, null)

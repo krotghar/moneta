@@ -214,12 +214,15 @@ class MtCellScope internal constructor(
         painter.icon(draw, icon, Offset(center.x - glyph / 2, center.y - glyph / 2), glyph, if (dashed) color else content)
     }
 
-    /** A filled capsule 22 high with [text] in the number style of the cell, 9 dp inside at both sides. */
+    /**
+     * A filled capsule 22 high with [text] in the number style of the cell, 9 dp inside at both sides. With no room for
+     * it, [text] alone in [contentColor], which therefore has to read on the row as well.
+     */
     fun pill(text: String, container: Color, contentColor: Color) {
         val draw = draw ?: return
         val layout = painter.layout(text, CellStyle.StrongNumber)
         val pill = layout.size.width + 18.dp.toPx()
-        if (room < pill) return
+        if (room < pill) return text(text, contentColor)
         val left = take(pill)
         val height = 22.dp.toPx()
         draw.drawRoundRect(container, Offset(left, (draw.size.height - height) / 2), Size(pill, height), CornerRadius(height / 2))

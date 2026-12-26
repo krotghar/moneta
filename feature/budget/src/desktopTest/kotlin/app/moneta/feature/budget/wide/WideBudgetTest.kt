@@ -61,6 +61,7 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SettingsRepository
+import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.AllocateViewModel
 import app.moneta.feature.budget.state.BudgetTableViewModel
 import app.moneta.feature.budget.state.BudgetViewModel
@@ -1503,5 +1504,143 @@ class WideBudgetTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the pointer rests on an amount EXPECT it in full in the hint`() {
+        // Prepare
+        seed()
+        allocate(december, rent, 1_234_500)
+        show()
+        val shownAmount = AllocateEditor.plain(Money(1_234_500, AMD))
+        val expected = false to true
+
+        // Do
+        val before = shownAmount in texts()
+        scene!!.sendPointerEvent(PointerEventType.Move, cell("Rent").center)
+        frames()
+        dispatcher.scheduler.advanceTimeBy(1_000)
+        frames()
+        val actual = before to (shownAmount in texts())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the month turns under the cursor on empty own money EXPECT the amount typed into that own money`() {
+        // Prepare
+        seed()
+        show()
+        repeat(4) { press(Key.DirectionDown) }
+        press(Key.RightBracket, ']')
+        shell.clear()
+        val expected = mapOf(home to 500L) to emptyList<MtShortcut>()
+
+        // Do
+        hit(Key.Five, '5')
+        press(Key.Enter)
+        val actual = allocations(january) to shell.toList()
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, List<MtShortcut>>>(expected, actual)
+    }
+
+    /** «Food», archived and spent to the last dram in December: January has no row for it. */
+    private fun goneInJanuary() {
+        seed()
+        allocate(december, food, 500)
+        spend(money(), LocalDate(2026, 12, 5), 500)
+        await { categories.update(food, foodInput.copy(archived = true)) }
+    }
+
+    @Test
+    fun `WHEN the current row is gone EXPECT a digit dropped and Enter only moving to the first row`() {
+        // Prepare
+        goneInJanuary()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        press(Key.RightBracket, ']')
+        shell.clear()
+        val expected = listOf(null, null, "Rent") to emptyList<MtShortcut>()
+
+        // Do
+        hit(Key.Five, '5')
+        val afterDigit = edited()
+        press(Key.Enter)
+        val afterEnter = edited()
+        press(Key.Enter)
+        val actual = listOf(afterDigit, afterEnter, edited()) to shell.toList()
+
+        // Check
+        assertEquals<Pair<List<String?>, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the row typed into is gone in the month that came EXPECT it told with its name and nothing written`() {
+        // Prepare
+        goneInJanuary()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = emptyMap<CategoryId, Long>() to true
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tapDigits("5000")
+        tap(Key.Enter)
+        frames()
+        val actual = allocations(january) to ("Не записано: 5000 \u2014 Food" in texts())
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Boolean>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN what was typed for a gone row is erased EXPECT nothing told`() {
+        // Prepare
+        goneInJanuary()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = false
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tap(Key.Five, '5')
+        tap(Key.Backspace)
+        frames()
+        val actual = texts().any { it.startsWith("Не записано") }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a row menu asked before the month came EXPECT the typing moved to that row`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val at = described("Rent")!!.boundsInWindow.center
+        val expected = mapOf(food to 500L, rent to 700L)
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tapDigits("5")
+        scene!!.sendPointerEvent(PointerEventType.Move, at)
+        scene!!.sendPointerEvent(
+            PointerEventType.Press, at, buttons = PointerButtons(isSecondaryPressed = true), button = PointerButton.Secondary,
+        )
+        scene!!.sendPointerEvent(PointerEventType.Release, at, buttons = PointerButtons(), button = PointerButton.Secondary)
+        tapDigits("7")
+        tap(Key.Enter)
+        frames()
+        val actual = allocations(january)
+
+        // Check
+        assertEquals<Map<CategoryId, Long>>(expected, actual)
     }
 }
