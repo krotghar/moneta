@@ -43,6 +43,14 @@ class MtCellEdit(
 /** [Cancelled] — by Esc or by the caller. [NotWritten] — typed, but not accepted or left without its row. */
 enum class MtCellOutcome { Written, Unchanged, Cancelled, NotWritten }
 
+private const val MESSAGE_LENGTH = 40
+
+/** The last text of a cell for a message: in one line and not too long. */
+fun cellTextInMessage(text: String): String {
+    val line = text.trim { it in LINE_BREAKS }.inOneLine()
+    return if (line.length <= MESSAGE_LENGTH) line else line.take(MESSAGE_LENGTH) + "\u2026"
+}
+
 internal enum class CellMove { None, Down, Up, Next, Previous }
 
 /** The cell in edit. [edit] is one for every opening. */

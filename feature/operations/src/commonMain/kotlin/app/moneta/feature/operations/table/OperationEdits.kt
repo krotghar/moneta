@@ -3,6 +3,7 @@ package app.moneta.feature.operations.table
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.table.cellTextInMessage
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
@@ -65,14 +66,20 @@ internal class OperationEdits(
 
     /** The same for the entry form in the card, which writes a whole operation. */
     val forms: FormJournal = FormJournal(operations, recurring, goals, turns, ::delete)
-    private val messageChannel = Channel<String>(Channel.BUFFERED)
+
+    /** A message taken by a table that is just leaving waits for the next one. */
+    private val messageChannel: Channel<String> = Channel(Channel.BUFFERED) { tell(it) }
+
+    private fun tell(message: String) {
+        messageChannel.trySend(message)
+    }
 
     /** Why an edit was not written. */
     val messages: Flow<String> = messageChannel.receiveAsFlow()
 
     /** What was typed in a cell of [title] and did not get to its operation. */
     fun notWritten(text: String, title: String) {
-        messageChannel.trySend("Не записано: ${text.lines().joinToString(" ").replace('\t', ' ')} \u2014 $title")
+        tell("Не записано: ${cellTextInMessage(text)} \u2014 $title")
     }
 
     fun apply(id: OperationId, edit: FieldEdit) = launchEdit(EDIT_NOT_FOUND) {

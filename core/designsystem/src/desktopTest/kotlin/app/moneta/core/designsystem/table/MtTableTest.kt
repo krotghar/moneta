@@ -90,6 +90,7 @@ class MtTableTest {
     private var apple = false
     private val cancels = mutableListOf<String>()
     private val closes = mutableListOf<String>()
+    private val refusals = mutableListOf<String?>()
     /** Under a root of the shell's keyboard, whose handler keeps what reaches it in [passed]. */
     private var rooted = false
     private val passed = mutableListOf<MtShortcut>()
@@ -134,6 +135,7 @@ class MtTableTest {
                             MtTableColumn<Item>("sum", "Сумма", 100.dp, end = true, sortable = true, hint = { "hint ${it.id}" }, edit = { item ->
                                 MtCellEdit(
                                     item.sum, "Сумма", { write("sum", item, it) }, end = true, arrowsMove = arrows,
+                                    onRefused = { refusals += it },
                                     onClose = { outcome, text ->
                                         if (outcome == MtCellOutcome.Cancelled) cancels += item.id
                                         closes += "${item.id} $outcome $text"
@@ -2291,6 +2293,48 @@ class MtTableTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a paste is refused and the text changed after it EXPECT the refusal told and taken back`() {
+        // Prepare
+        show()
+        edit("r0", "sum")
+        val expected = listOf("500\n300", null)
+
+        // Do
+        pasteInto("Сумма", "500\n300\n")
+        val field = nodes().first { SemanticsActions.InsertTextAtCursor in it.config }
+        field.config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString("7"))
+        frames()
+        val actual = refusals.toList()
+
+        // Check
+        assertEquals<List<String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows a refused paste EXPECT the refusal alone taken back and the next one passed on`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum")
+        val expected = Triple(
+            listOf(MtCell("r0", "sum") to emptyList(), null to listOf(undo)),
+            listOf("500\n300", null),
+            listOf("r0 Unchanged 0"),
+        )
+
+        // Do
+        pasteInto("Сумма", "500\n300")
+        val presses = List(2) {
+            sendUndo()
+            frames()
+            table.editing to passed.toList()
+        }
+        val actual = Triple(presses, refusals.toList(), closes.toList())
+
+        // Check
+        assertEquals<Triple<List<Pair<MtCell<String>?, List<MtShortcut>>>, List<String?>, List<String>>>(expected, actual)
     }
 
     @Test

@@ -27,6 +27,7 @@ import app.moneta.core.designsystem.table.MtCellEdit
 import app.moneta.core.designsystem.table.MtCellOutcome
 import app.moneta.core.designsystem.table.MtCellScope
 import app.moneta.core.designsystem.table.MtTableColumn
+import app.moneta.core.designsystem.table.cellTextInMessage
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.money.Money
@@ -279,7 +280,7 @@ private fun allocatedEdit(
         onCommit = { typed -> AllocationInput.parse(typed, digits)?.also { onWrite(row, month, it) } != null },
         end = true,
         arrowsMove = true,
-        onClose = { outcome, text -> if (outcome == MtCellOutcome.NotWritten) onRejected(row, text.lines().joinToString(" ").replace('\t', ' ')) },
+        onClose = { outcome, text -> if (outcome == MtCellOutcome.NotWritten) onRejected(row, cellTextInMessage(text)) },
     )
 }
 

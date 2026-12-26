@@ -1069,4 +1069,45 @@ class OperationsTableEditTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    /** The messages without the names of the operations. */
+    private fun told() = screen.texts().filter { it.startsWith("Не записано") }.map { it.substringBefore(" \u2014") }
+
+    @Test
+    fun `WHEN the user leaves with a refused paste and comes back EXPECT nothing written and the paste told once`() {
+        // Prepare
+        val seed = seed()
+        show()
+        screen.doubleClick(screen.cell("first", AMOUNT))
+        val expected = Triple(150_000L, emptyList<String>(), listOf("Не записано: 11000 12000"))
+
+        // Do
+        screen.type("11000\n12000")
+        screen.leave()
+        val away = told()
+        screen.comeBack()
+        val actual = Triple(amount(seed.first), away, told())
+
+        // Check
+        assertEquals<Triple<Long, List<String>, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows a refused paste EXPECT the amount written before it kept`() {
+        // Prepare
+        val seed = seed()
+        show()
+        screen.doubleClick(screen.cell("first", AMOUNT))
+        screen.type("700")
+        screen.press(Key.Enter)
+        val expected = Triple(70_000L, "2500", emptyList<String>())
+
+        // Do
+        screen.type("11000\n12000")
+        screen.press(Key.Z, command = true)
+        val actual = Triple(amount(seed.first), screen.field(AMOUNT), told())
+
+        // Check
+        assertEquals<Triple<Long, String?, List<String>>>(expected, actual)
+    }
 }

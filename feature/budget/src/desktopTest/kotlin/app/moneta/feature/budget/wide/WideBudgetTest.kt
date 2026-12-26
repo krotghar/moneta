@@ -277,9 +277,9 @@ class WideBudgetTest {
     }
 
     /** Keys that arrive before the chosen month does: nothing runs between them. */
-    private fun tap(key: Key, char: Char? = null, ctrl: Boolean = false) {
+    private fun tap(key: Key, char: Char? = null, ctrl: Boolean = false, shift: Boolean = false) {
         listOf(KeyEventType.KeyDown, KeyEventType.KeyUp).forEach { type ->
-            scene!!.sendKeyEvent(KeyEvent(key, type, codePoint = char?.code ?: 0, isCtrlPressed = ctrl))
+            scene!!.sendKeyEvent(KeyEvent(key, type, codePoint = char?.code ?: 0, isCtrlPressed = ctrl, isShiftPressed = shift))
         }
     }
 
@@ -1955,20 +1955,179 @@ class WideBudgetTest {
         assertEquals<Triple<Map<CategoryId, Long>, Boolean, String?>>(expected, actual)
     }
 
+    /** «Food» in edit refused [pasted] and was left by a click on «Rent»: what got to the budget and what was told. */
+    private fun leftAfterPaste(pasted: String, then: () -> Unit = {}): Pair<Map<CategoryId, Long>, List<String>> {
+        seed()
+        show()
+        press(Key.Enter)
+        type("78")
+        type(pasted)
+        then()
+        click(cell("Rent"))
+        return allocations(december) to texts().filter { it.startsWith("Не записано") }
+    }
+
     @Test
-    fun `WHEN a field with a refused paste left by a click on another cell EXPECT nothing written and no message`() {
+    fun `WHEN a field with a refused paste left by a click on another cell EXPECT the paste told as not written`() {
+        // Prepare
+        val expected = emptyMap<CategoryId, Long>() to listOf("Не записано: 11000 12000 \u2014 Food")
+
+        // Do
+        val actual = leftAfterPaste("11000\r\n12000\n")
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a long refused paste left EXPECT it cut in the message`() {
+        // Prepare
+        val expected = emptyMap<CategoryId, Long>() to
+            listOf("Не записано: 11000 12000 13000 14000 15000 16000 1700\u2026 \u2014 Food")
+
+        // Do
+        val actual = leftAfterPaste("11000\t12000\t13000\t14000\t15000\t16000\t17000\t18000")
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a refused paste cancelled with Esc EXPECT no message`() {
+        // Prepare
+        val expected = emptyMap<CategoryId, Long>() to emptyList<String>()
+
+        // Do
+        val actual = leftAfterPaste("11000\t12000") { press(Key.Escape) }
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the text is corrected after a refused paste EXPECT the number written and no message`() {
+        // Prepare
+        val silent = emptyList<String>()
+
+        // Do
+        val (written, told) = leftAfterPaste("11000\t12000") {
+            field()!!.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("9"))
+            frames()
+            press(Key.Enter)
+        }
+
+        // Check
+        assertEquals(mapOf(food to 900L) to silent, written to told)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows a refused paste EXPECT the write before it kept and no message`() {
         // Prepare
         seed()
         show()
         press(Key.Enter)
-        type("11000\t12000")
-        val expected = emptyMap<CategoryId, Long>() to false
+        type("9")
+        press(Key.Enter)
+        val expected = Triple(mapOf(food to 900L), emptyList<String>(), "Rent")
 
         // Do
-        click(cell("Rent"))
-        val actual = allocations(december) to texts().any { it.startsWith("Не записано") }
+        type("11000\t12000")
+        press(Key.Z, 'z', ctrl = true)
+        val actual = Triple(allocations(december), texts().filter { it.startsWith("Не записано") }, edited())
 
         // Check
-        assertEquals<Pair<Map<CategoryId, Long>, Boolean>>(expected, actual)
+        assertEquals<Triple<Map<CategoryId, Long>, List<String>, String?>>(expected, actual)
+    }
+
+    /** What an on-screen keyboard or a browser types into the open cell, with no frame after it. */
+    private fun typeAtOnce(text: String) {
+        field()!!.config[SemanticsActions.InsertTextAtCursor].action!!.invoke(AnnotatedString(text))
+    }
+
+    @Test
+    fun `WHEN the next month is clicked right after Enter and an amount typed on EXPECT each in its month`() {
+        // Prepare
+        seed()
+        show()
+        val next = described("Следующий месяц")!!.boundsInWindow.center
+        press(Key.Enter)
+        val expected = mapOf(food to 4_500_000L) to mapOf(rent to 300_000L)
+
+        // Do
+        typeAtOnce("45000")
+        tap(Key.Enter)
+        tapAt(next)
+        tapDigits("3000")
+        tap(Key.Enter)
+        frames()
+        val actual = allocations(december) to allocations(january)
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Map<CategoryId, Long>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Shift+Enter leads back before the write has come EXPECT an addition over the new amount`() {
+        // Prepare
+        seed()
+        allocate(december, food, 100_000)
+        show()
+        press(Key.Enter)
+        val expected = mapOf(food to 80_000L, rent to 30_000L)
+
+        // Do
+        typeAtOnce("500")
+        tap(Key.Enter)
+        typeAtOnce("300")
+        tap(Key.Enter, shift = true)
+        typeAtOnce("+300")
+        tap(Key.Enter)
+        frames()
+        val actual = allocations(december)
+
+        // Check
+        assertEquals<Map<CategoryId, Long>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Shift+Enter leads back before the write has come and nothing is typed EXPECT the write kept`() {
+        // Prepare
+        seed()
+        allocate(december, food, 100_000)
+        show()
+        press(Key.Enter)
+        val expected = mapOf(food to 50_000L, rent to 30_000L)
+
+        // Do
+        typeAtOnce("500")
+        tap(Key.Enter)
+        typeAtOnce("300")
+        tap(Key.Enter, shift = true)
+        tap(Key.Enter)
+        frames()
+        val actual = allocations(december)
+
+        // Check
+        assertEquals<Map<CategoryId, Long>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table goes away with a refused paste EXPECT it told once on the way back`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.Enter)
+        type("11000\n12000")
+        val expected = listOf("Не записано: 11000 12000 \u2014 Food")
+
+        // Do
+        width = 400
+        frames()
+        width = 1440
+        frames()
+        val actual = texts().filter { it.startsWith("Не записано") }
+
+        // Check
+        assertEquals<List<String>>(expected, actual)
     }
 }
