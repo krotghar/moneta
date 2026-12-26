@@ -25,8 +25,10 @@ class MtTableColumn<T> private constructor(
     val framed: ((T) -> Boolean)?,
     /** Text of the tooltip of the cell. */
     val hint: ((T) -> String?)?,
-    /** The field of the cell, normally an [MtCellField]; opened by [MtTableState.edit]. */
-    val editor: (@Composable (T) -> Unit)?,
+    /** How the cell is edited, once [MtTableState.edit] or a move opens it. */
+    val edit: ((T) -> MtCellEdit)?,
+    /** Over the field while the cell is open, as big as it: gets the latest row and the text typed so far. */
+    val below: (@Composable (T, String) -> Unit)?,
     /** Whether the cell of this row can be edited: Enter, Tab and arrows go past the ones that cannot. */
     val editable: (T) -> Boolean,
     val draw: MtCellScope.(T) -> Unit,
@@ -42,14 +44,15 @@ class MtTableColumn<T> private constructor(
         sortable: Boolean = false,
         framed: ((T) -> Boolean)? = null,
         hint: ((T) -> String?)? = null,
-        editor: (@Composable (T) -> Unit)? = null,
+        edit: ((T) -> MtCellEdit)? = null,
+        below: (@Composable (T, String) -> Unit)? = null,
         editable: (T) -> Boolean = { true },
         draw: MtCellScope.(T) -> Unit,
-    ) : this(key, title, min, weight, end, sortable, framed, hint, editor, editable, draw, null)
+    ) : this(key, title, min, weight, end, sortable, framed, hint, edit, below, editable, draw, null)
 
     internal companion object {
         fun <T> check(color: Color) = MtTableColumn<T>(
-            "check", "", 28.dp, 0f, false, false, null, null, null, { true }, {}, color,
+            "check", "", 28.dp, 0f, false, false, null, null, null, null, { true }, {}, color,
         )
     }
 }

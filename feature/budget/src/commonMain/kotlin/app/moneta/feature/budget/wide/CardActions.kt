@@ -1,0 +1,21 @@
+package app.moneta.feature.budget.wide
+
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.feature.budget.state.AllocationInput
+import app.moneta.feature.budget.state.EnvelopeUi
+import app.moneta.feature.budget.state.MoveEndUi
+import app.moneta.feature.budget.ui.BudgetSheet
+import kotlinx.datetime.LocalDate
+
+/** What a card can do; everything that touches money goes through the table's model, one step of «Вернуть» each. */
+internal class CardActions(
+    val write: (EnvelopeUi, AllocationInput) -> Unit,
+    val move: (from: MoveEndUi, to: MoveEndUi, amount: Money) -> Unit,
+    val release: (EnvelopeUi) -> Unit,
+    val coverAll: () -> Unit,
+    val show: (BudgetSheet) -> Unit,
+    val openOperation: (OperationId) -> Unit,
+    val postRecurring: (RecurringOperationId, LocalDate) -> Unit,
+)

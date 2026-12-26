@@ -136,7 +136,7 @@ class ShortcutsTest {
     @Test
     fun `WHEN a text field is open EXPECT only commands the field does not need`() {
         // Prepare
-        registry.textInputs = 1
+        registry.inputStarted()
         registry.connect { true }
         val shortcuts = listOf(
             MtShortcut(Key.N), MtShortcut(Key.One), MtShortcut(Key.Enter), MtShortcut(Key.Delete),
