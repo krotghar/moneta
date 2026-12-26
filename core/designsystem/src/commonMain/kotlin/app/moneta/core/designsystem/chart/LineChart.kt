@@ -90,7 +90,7 @@ private val TooltipAnchorGap = 6.dp
  * (the line is left out when [todayIndex] is the last point: there is no future to separate). Series are drawn from
  * the last to the first, so the first one is on top.
  *
- * While a finger (or the pressed mouse) is on the plot, a vertical marker and dots follow it, snapped to the nearest
+ * While a finger or the mouse (pressed or not) is on the plot, a vertical marker and dots follow it, snapped to the nearest
  * index, and [tooltip] content is shown in a [ScrubTooltip] beside the marker; releasing hides both. No single tap.
  *
  * [pointSpacing] `null` fits all points into the width; a value makes the plot wider than the screen, scrollable
@@ -174,6 +174,10 @@ fun LineChart(
                         Modifier.width(contentWidth).fillMaxHeight().scrubGestures(
                             key = geometry,
                             holdToStart = scrollable,
+                            onMove = { x -> if (pointCount > 0) scrubIndex = nearestPointIndex(x, geometry.insetPx, geometry.spacingPx.coerceAtLeast(1f), pointCount) },
+                            onEnd = { scrubIndex = null },
+                        ).hoverGestures(
+                            key = geometry,
                             onMove = { x -> if (pointCount > 0) scrubIndex = nearestPointIndex(x, geometry.insetPx, geometry.spacingPx.coerceAtLeast(1f), pointCount) },
                             onEnd = { scrubIndex = null },
                         ),
@@ -263,7 +267,7 @@ fun ScrubTooltip(title: String, lines: List<String>, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun ScrubOverlay(markerX: Float, anchorY: Float, plotBottom: Float, content: @Composable () -> Unit) {
+internal fun ScrubOverlay(markerX: Float, anchorY: Float, plotBottom: Float, content: @Composable () -> Unit) {
     Layout(content = content, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
         val placeable = measurables.firstOrNull()?.measure(constraints.copy(minWidth = 0, minHeight = 0))
         layout(constraints.maxWidth, constraints.maxHeight) {
