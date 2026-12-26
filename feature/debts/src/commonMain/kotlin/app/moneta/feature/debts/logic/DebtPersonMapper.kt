@@ -53,7 +53,6 @@ object DebtPersonMapper {
     const val KIND_RETURN = "RETURN"
 
     fun ui(person: DebtPerson, history: List<DebtHistoryRow>, accountNames: Map<AccountId, String>, today: LocalDate): DebtPersonUi {
-        val owes = person.balances.any { it.saldoMinor < 0 }
         val open = person.balances.filter { it.saldoMinor != 0L }
         val lastReturn = history.firstOrNull { it.saldoAfterMinor == 0L }?.date
         return DebtPersonUi(
@@ -65,7 +64,7 @@ object DebtPersonMapper {
             balances = open.map(::balance),
             settledTitle = SETTLED_TITLE,
             settledNote = lastReturn?.takeIf { person.settled }?.let { "последний возврат — ${DebtsMapper.date(it, today)}" },
-            returnLabel = if (owes && open.all { it.saldoMinor < 0 }) "Вернул" else "Вернули",
+            returnLabel = if (person.userReturns) "Вернул" else "Вернули",
             returnKind = KIND_RETURN,
             defaultKind = if (person.settled) KIND_GIVE else KIND_RETURN,
             history = rows(history, accountNames, today),
