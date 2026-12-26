@@ -5,7 +5,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 
-/** An element of the page with the focus; equal to another one when it is the same element. */
+/** An element of the page with the focus. */
 internal interface PageElement {
     /** `null` — not an input. */
     val text: String?

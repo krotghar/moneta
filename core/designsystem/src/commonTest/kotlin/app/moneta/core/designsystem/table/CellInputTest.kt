@@ -199,6 +199,63 @@ class CellInputTest {
         assertEquals(expected, actual)
     }
 
+    /** Compose drops the selection of a field as the focus leaves it. */
+    @Test
+    fun `WHEN the selection of a one digit amount is dropped and another amount has come EXPECT nothing written`() {
+        // Prepare
+        table.sums[0] = 5
+        table.frame()
+        input.open(cell(0))
+        table.sums[0] = 200
+        table.frame()
+        val expected = listOf("close 0 Unchanged 5")
+
+        // Do
+        input.hear(TextFieldValue("5", TextRange(0, 1)), TextFieldValue("5", TextRange(1)))
+        input.finish(CellMove.None)
+        val actual = table.log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the word of the closed cell is finished late EXPECT nothing of it in the open one`() {
+        // Prepare
+        input.open(cell(0, "name"))
+        type("обе", enter)
+        val expected = "name 1"
+
+        // Do
+        listOf("обед", "обе ").forEach {
+            input.hear(TextFieldValue("обе", TextRange(3), TextRange(0, 3)), TextFieldValue(it, TextRange(it.length)), late = true)
+        }
+        val actual = input.open?.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a write that asked for another cell fails EXPECT the next write to go on as usual`() {
+        // Prepare
+        input.open(cell(0))
+        table.onWrite = {
+            input.open(cell(5))
+            error("no database")
+        }
+        val expected = cell(1)
+
+        // Do
+        runCatching { type("7", enter) }
+        table.onWrite = {}
+        type(enter)
+        val actual = input.open?.cell
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     @Test
     fun `WHEN another amount has come to the row and the old one is typed EXPECT it written`() {
         // Prepare
@@ -454,7 +511,7 @@ private class Field(private val input: CellInput<Int>) {
     private fun isUnclear(event: TableEvent.Own, open: OpenCell<Int>, late: Boolean): Boolean {
         val inStep = given == open.value
         return when (event) {
-            is TableEvent.Types -> !late && !inStep && after(event).text == given.text
+            is TableEvent.Types -> !late && after(event).text == given.text
             TableEvent.Erases -> false
             is TableEvent.Places -> !late && !inStep || given.text.length == 1 && given.selection == TextRange(0, 1)
             is TableEvent.Corrects -> !late && (!inStep || !open.touched && given.selection.collapsed || keyBetween(given, after(event)) !is EarlyKey.Text)

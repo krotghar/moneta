@@ -32,9 +32,6 @@ private class BrowserElement(private val element: JsAny) : PageElement {
             val start = selectionEdge(element, true)
             return if (start < 0) null else TextRange(start, selectionEdge(element, false))
         }
-
-    override fun equals(other: Any?): Boolean = other is BrowserElement && isSame(element, other.element)
-    override fun hashCode(): Int = 0
 }
 
 /** On `window`, in the capture phase: before the listeners of Compose. */
@@ -103,8 +100,6 @@ private fun sendKey(key: String, code: String, keyCode: Int, shift: Boolean, ctr
 private fun requestFrame(action: () -> Unit): Unit = js("{ requestAnimationFrame(() => action()); }")
 
 private fun isApplePlatform(): Boolean = js("/Mac|iPhone|iPad/.test(navigator.platform)")
-
-private fun isSame(one: JsAny, other: JsAny): Boolean = js("one === other")
 
 /** Through the shadow root Compose keeps its canvas and its hidden input in. */
 private fun activeElement(): JsAny? = js(

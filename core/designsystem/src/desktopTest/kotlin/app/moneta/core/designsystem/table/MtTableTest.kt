@@ -3020,6 +3020,23 @@ class MtTableTest {
     }
 
     @Test
+    fun `WHEN the text of the closed cell is corrected before a frame EXPECT the next cell left as it is`() {
+        // Prepare
+        show()
+        edit("r0", "name", typed = "обд")
+        val expected = listOf("name r0 обд") to "name 1"
+
+        // Do
+        send(Key.Enter)
+        table.hear(TextFieldValue("обед", TextRange(4)))
+        frames()
+        val actual = writes.toList() to fieldText()
+
+        // Check
+        assertEquals<Pair<List<String>, String?>>(expected, actual)
+    }
+
+    @Test
     fun `WHEN sixteen amounts come without a frame EXPECT each written once to its own row`() {
         // Prepare
         val page = paged()

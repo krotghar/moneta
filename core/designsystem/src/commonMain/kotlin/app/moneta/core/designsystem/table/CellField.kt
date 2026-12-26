@@ -102,7 +102,7 @@ internal fun <K : Any> MtTableState<K>.typed(event: KeyEvent): Boolean {
     return true
 }
 
-private val cursorKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd)
+private val cursorKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd, Key.DirectionUp, Key.DirectionDown)
 
 /** The keys the field does not hear of: they are the cell's. The rest it turns into a text itself. */
 private fun <K : Any> MtTableState<K>.takes(event: KeyEvent): Boolean {

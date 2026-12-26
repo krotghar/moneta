@@ -142,15 +142,17 @@ internal class CellInput<K : Any>(private val table: CellTable<K>) {
     fun hear(before: TextFieldValue, next: TextFieldValue, late: Boolean = false) {
         val now = open ?: return
         if (late) {
-            insertedBetween(before, next)?.let(::insert)
+            // The end of a word that was being composed is the word's, however little it adds.
+            if (before.composition == null || next.composition != null) insertedBetween(before, next)?.let(::insert)
             return
         }
         breaksBetween(before, next)?.let { return insert(it) }
         val key = keyBetween(before, next)
         val inStep = now.value.text == before.text && now.value.selection == before.selection
         when {
-            // The same character over the only one there was.
-            key == null && inStep && !now.touched && isTypedOver(before, next) -> put(next, CellStep.Typing)
+            // The same character over the only one there was, or the field dropping its selection as the focus goes: the
+            // next character goes after it, and nothing has been changed yet.
+            key == null && inStep && !now.touched && isTypedOver(before, next) -> moveCursor(next)
             key == null -> if (inStep || next.selection != before.selection) {
                 open = now.copy(value = changeOf(now.value, before, next), step = null)
             }
@@ -237,10 +239,12 @@ internal class CellInput<K : Any>(private val table: CellTable<K>) {
         if (now.refused != null) return MtCellOutcome.NotWritten
         if (!isChanged(now)) return MtCellOutcome.Unchanged
         writing = true
+        var returned = false
         val accepted = try {
-            now.edit.onCommit(now.value.text)
+            now.edit.onCommit(now.value.text).also { returned = true }
         } finally {
             writing = false
+            if (!returned) asked = null
         }
         if (accepted) {
             written[now.cell] = now.edit.initial
