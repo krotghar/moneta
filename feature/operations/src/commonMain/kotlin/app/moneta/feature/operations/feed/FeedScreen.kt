@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -185,9 +184,7 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
         minCardWidth = MIN_CARD_WIDTH,
         modifier = Modifier.background(MonetaTheme.colors.surface),
         main = {
-            // Focusable on a wide window: the focus coming back from the card must not fall into the search field,
-            // where the shortcuts of the shell are silent.
-            Box(Modifier.fillMaxSize().then(if (wide) Modifier.focusable() else Modifier)) {
+            Box(Modifier.fillMaxSize()) {
                 FeedScreen(
                     state = state,
                     start = start,

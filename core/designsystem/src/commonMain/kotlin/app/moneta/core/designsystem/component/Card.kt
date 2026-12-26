@@ -1,7 +1,6 @@
 package app.moneta.core.designsystem.component
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -142,7 +142,12 @@ fun <T : Any> MtCardLayout(
             focus.inCard = false
             // A frame for the card to leave.
             withFrameNanos {}
-            mainFocus.requestFocus()
+            if (!focus.savedInMain || !mainFocus.restoreFocusedChild()) {
+                // Nothing to give it back to: the container itself, never the first field of the table's screen.
+                focus.containerTakes = true
+                mainFocus.requestFocus()
+            }
+            focus.savedInMain = false
         }
     }
     val beside = size != null && !size.cardOverlays
@@ -153,10 +158,17 @@ fun <T : Any> MtCardLayout(
             Modifier
                 .fillMaxSize()
                 .padding(end = if (beside) width else 0.dp)
-                .onFocusChanged { if (it.hasFocus) focus.inCard = false }
+                .onFocusChanged {
+                    if (it.hasFocus) focus.inCard = false
+                    if (!it.isFocused) focus.containerTakes = false
+                }
                 .focusRequester(mainFocus)
-                .focusRestorer()
-                .focusGroup(),
+                // A focus group that can also hold the focus itself, only when put there by the code above.
+                .focusProperties {
+                    canFocus = focus.containerTakes
+                    onExit = { focus.savedInMain = mainFocus.saveFocusedChild() }
+                }
+                .focusTarget(),
             propagateMinConstraints = true,
         ) { main() }
         if (size != null && (shown != null || beside)) {
@@ -192,6 +204,8 @@ fun <T : Any> MtCardLayout(
 
 private class CardFocus {
     var inCard = false
+    var savedInMain = false
+    var containerTakes = false
 }
 
 /** Title of a card: [actions] and «×» at its right. */
