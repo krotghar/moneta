@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.minusMonth
 import org.jetbrains.skia.EncodedImageFormat
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
@@ -133,13 +134,16 @@ private fun snapshot(dir: File) {
         PreviewScenario.entries.forEach { scenario ->
             val koin = previewKoin()
             val categories = runBlocking { seedPreviewData(koin, scenario) }
-            screensOf(scenario, categories, previewAllocateViewModel(koin)).forEach { (name, month, content, wide) ->
+            screensOf(scenario, categories, previewAllocateViewModel(koin)).forEach { (name, month, content, window) ->
                 val viewModel = koin.get<BudgetViewModel> { parametersOf(month) }
                 val keepAlive = kotlinx.coroutines.MainScope()
                 keepAlive.launch { viewModel.state.collect {} }
                 runBlocking { withTimeout(10_000) { viewModel.state.first { it is BudgetUiState.Ready } } }
-                val size = if (wide) WIDE_SIZE else NARROW_SIZE
-                ImageComposeScene(width = (size.width.value * scale).toInt(), height = (size.height.value * scale).toInt(), density = Density(scale)) {
+                val size = window ?: NARROW_SIZE
+                // A wide screen is drawn in the area beside the side panel of its window.
+                val sidebar = WindowLayout(size.width, size.height).size?.sidebarWidth ?: 0.dp
+                val area = size.width - sidebar
+                ImageComposeScene(width = (area.value * scale).toInt(), height = (size.height.value * scale).toInt(), density = Density(scale)) {
                     CompositionLocalProvider(LocalWindowLayout provides WindowLayout(size.width, size.height)) {
                         MonetaTheme(darkTheme = dark) { content(viewModel) }
                     }
@@ -160,12 +164,12 @@ private fun snapshot(dir: File) {
     println("Snapshots: ${dir.absolutePath}")
 }
 
-/** A screen of the snapshot: the [month] its model shows, what is drawn on it, and whether in a wide window. */
+/** A screen of the snapshot: the [month] its model shows, what is drawn on it, and the size of a wide window. */
 private data class PreviewScreen(
     val name: String,
     val month: YearMonth,
     val content: @Composable (BudgetViewModel) -> Unit,
-    val wide: Boolean = false,
+    val window: DpSize? = null,
 )
 
 private fun screen(name: String, month: YearMonth = PREVIEW_MONTH, content: @Composable (BudgetViewModel) -> Unit) =
@@ -173,10 +177,16 @@ private fun screen(name: String, month: YearMonth = PREVIEW_MONTH, content: @Com
 
 /** A screen of the wide layout, named `wide-<name>`. */
 private fun wideScreen(name: String, content: @Composable (BudgetViewModel) -> Unit) =
-    PreviewScreen("wide-$name", PREVIEW_MONTH, content, wide = true)
+    PreviewScreen("wide-$name", PREVIEW_MONTH, content, WIDE_SIZE)
+
+/** The card layout at the four widths of a wide window, named `shell-<width>-<name>`. */
+private fun shellScreens(name: String, month: YearMonth = PREVIEW_MONTH, content: @Composable (BudgetViewModel) -> Unit) =
+    SHELL_SIZES.map { PreviewScreen("shell-${it.width.value.toInt()}-$name", month, content, it) }
 
 private val NARROW_SIZE = DpSize(390.dp, 844.dp)
 private val WIDE_SIZE = DpSize(1200.dp, 800.dp)
+private val SHELL_SIZES =
+    listOf(DpSize(1024.dp, 800.dp), DpSize(1280.dp, 800.dp), DpSize(1440.dp, 800.dp), DpSize(1920.dp, 1080.dp))
 
 /** The screens of the snapshot taken on the data of [scenario]; the first ones keep their names. */
 private fun screensOf(
@@ -225,7 +235,11 @@ private fun screensOf(
             wideScreen("allocate-cafe") { vm ->
                 BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)
             },
-        )
+        ) + shellScreens("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) } +
+            shellScreens("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(cafe)) } +
+            shellScreens("before-start", PREVIEW_MONTH.minusMonth().minusMonth().minusMonth()) { vm ->
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Free)
+            }
         PreviewScenario.Covers -> listOf(
             screen("budget-covers") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
             screen("expected-covers") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },

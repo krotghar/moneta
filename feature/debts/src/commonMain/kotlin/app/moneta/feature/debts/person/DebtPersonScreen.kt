@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -38,6 +39,8 @@ import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.FabMenuItem
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtButton
+import app.moneta.core.designsystem.component.MtCardCloseButton
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.MtFabMenu
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.component.TextInputField
@@ -90,7 +93,8 @@ fun DebtPersonScreen(navigator: Navigator, payeeId: String, onClose: (() -> Unit
             DebtPersonUiState.Loading -> Unit
             DebtPersonUiState.NotFound -> Row(Modifier.fillMaxWidth().height(64.dp).padding(start = Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
                 back?.let { HeaderIconButton("arrow_back", "Назад", it) }
-                Text("Человек не найден", style = MonetaTheme.typography.titleLarge, color = MonetaTheme.colors.onSurface)
+                Text("Человек не найден", style = MonetaTheme.typography.titleLarge, color = MonetaTheme.colors.onSurface, modifier = Modifier.weight(1f))
+                MtCardCloseButton()
             }
             is DebtPersonUiState.Content -> {
                 val person = current.person
@@ -120,6 +124,8 @@ fun DebtPersonScreen(navigator: Navigator, payeeId: String, onClose: (() -> Unit
     }
 }
 
+private val ADD_BUTTON_ROOM = 120.dp
+
 @Composable
 private fun PersonContent(
     person: DebtPersonUi,
@@ -136,7 +142,20 @@ private fun PersonContent(
         ) {
             if (onBack != null) HeaderIconButton("arrow_back", "Назад", onBack) else Spacer(Modifier.width(Spacing.space3))
             PersonAvatar(person.initial, person.color, size = 32.dp)
-            Text(person.name, style = MonetaTheme.typography.titleLarge, color = colors.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
+            val wide = isWideLayout()
+            Text(
+                person.name,
+                style = MonetaTheme.typography.titleLarge,
+                color = colors.onSurface,
+                maxLines = 1,
+                // A card leaves a long name little room next to «Добавить»: say that it is cut.
+                softWrap = !wide,
+                overflow = if (wide) TextOverflow.Ellipsis else TextOverflow.Clip,
+                modifier = Modifier.weight(1f),
+            )
+            MtCardCloseButton()
+            // On a wide window «Добавить» stands over the right end of the header.
+            if (wide) Spacer(Modifier.width(ADD_BUTTON_ROOM))
         }
         LazyColumn(Modifier.weight(1f)) {
             item {
