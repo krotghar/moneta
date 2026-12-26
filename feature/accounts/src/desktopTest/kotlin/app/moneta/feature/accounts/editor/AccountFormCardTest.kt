@@ -280,6 +280,82 @@ class AccountFormCardTest {
         assertEquals(expected, actual)
     }
 
+    /** «Сохранить» of the question asked on the way elsewhere. */
+    private fun saveOnLeaving(): Boolean {
+        var moved = false
+        guard.leave { moved = true }
+        frames()
+        guard.save()
+        frames(60)
+        return moved
+    }
+
+    @Test
+    fun `WHEN a new account is saved on leaving EXPECT it created once, the form closed and the move made`() {
+        // Prepare
+        open(AccountsDetail.New())
+        type("Название", "Копилка")
+        val expected = Triple(true, false, listOf("Копилка"))
+
+        // Do
+        val moved = saveOnLeaving()
+        val actual = Triple(moved, guard.formOpen, names())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an edited account is saved on leaving EXPECT the form closed and the move made`() {
+        // Prepare
+        val account = deposit()
+        open(AccountsDetail.Edit(account))
+        type("Название", "Вклад на ремонт")
+        val expected = Triple(true, false, listOf("Вклад на ремонт"))
+
+        // Do
+        val moved = saveOnLeaving()
+        val actual = Triple(moved, guard.formOpen, names())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new goal is saved on leaving EXPECT it created once, the form closed and the move made`() {
+        // Prepare
+        val account = deposit()
+        open(AccountsDetail.GoalForm(account))
+        type("Название", "Отпуск")
+        type("Сколько нужно, ֏", "5000")
+        val expected = Triple(true, false, 1)
+
+        // Do
+        val moved = saveOnLeaving()
+        val goals = read { application.koin.get<SavingsGoalRepository>().observeGoals().first().size }
+        val actual = Triple(moved, guard.formOpen, goals)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN «Разложить» is saved on leaving EXPECT one move, the form closed and the move made`() {
+        // Prepare
+        val account = deposit()
+        goal(account, "Отпуск")
+        open(AccountsDetail.Split(account))
+        type("Отпуск", "15000")
+        val expected = Triple(true, false, listOf<Long?>(15_000_00))
+
+        // Do
+        val moved = saveOnLeaving()
+        val actual = Triple(moved, guard.formOpen, moves())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     @Test
     fun `WHEN the window narrowed and widened again EXPECT the typed text kept`() {
         // Prepare
