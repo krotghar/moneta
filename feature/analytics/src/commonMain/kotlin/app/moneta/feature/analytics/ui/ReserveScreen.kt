@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,7 +65,7 @@ internal fun ReserveScreen(nav: ReportNav) {
         val report = data.report
         item(key = "head") { ReserveHead(report.current, report, data.today) }
         if (data.book.warnings.isNotEmpty()) item { MissingRatePlate(data.book.warnings.size) }
-        item(key = "formula") { Formula(report.current) }
+        item(key = "formula") { ReserveFormula(report.current) }
         if (report.points.count { it.months != null } >= 2) item(key = "chart") { ReserveChart(report.points) }
         item(key = "accounts-head") {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -94,7 +95,7 @@ internal fun ReserveScreen(nav: ReportNav) {
 }
 
 @Composable
-private fun ReserveHead(current: ReservePoint, report: ReserveReport, today: LocalDate) {
+internal fun ReserveHead(current: ReservePoint, report: ReserveReport, today: LocalDate) {
     val colors = MonetaTheme.colors
     val typography = MonetaTheme.typography
     val months = current.months
@@ -137,7 +138,7 @@ private fun roughNote(current: ReservePoint, today: LocalDate): String {
 }
 
 @Composable
-private fun Formula(current: ReservePoint) {
+internal fun ReserveFormula(current: ReservePoint) {
     val average = current.averageExpense
     MoneyCard {
         MoneyLine("Накопления вне бюджета", current.savings.text(AmountSign.Auto))
@@ -168,7 +169,7 @@ private fun windowText(current: ReservePoint): String {
 private fun ruPluralFull(n: Int): String = if (n == 1) "полный месяц" else "полных месяцев"
 
 @Composable
-private fun ReserveChart(all: List<ReservePoint>) {
+internal fun ReserveChart(all: List<ReservePoint>, height: Dp = 124.dp) {
     val points = all.dropWhile { it.months == null }
     if (points.size < 2) return
     val values = points.map { point -> point.months?.let { (it * CHART_SCALE).roundToLong() } }
@@ -184,7 +185,7 @@ private fun ReserveChart(all: List<ReservePoint>) {
             series = listOf(LineSeries(values, MonetaTheme.colors.primary)),
             contentDescription = "Запас в месяцах с ${RuMonths.lowerNominative(first)} ${first.year} по ${RuMonths.lowerNominative(last)} ${last.year}",
             xLabels = listOf(AxisLabel(0, "${RuMonths.short(first)} ${first.year}"), AxisLabel(points.lastIndex, RuMonths.short(last))),
-            height = 124.dp,
+            height = height,
             todayIndex = points.lastIndex.takeIf { values.last() != null },
             yMin = range.first,
             yMax = range.last,
@@ -206,7 +207,7 @@ private fun chartMonthsLabel(value: Long): String {
 }
 
 @Composable
-private fun AccountSwitchRow(account: SavingsAccount, data: ReportData<ReserveReport>, onChange: (Boolean) -> Unit) {
+internal fun AccountSwitchRow(account: SavingsAccount, data: ReportData<ReserveReport>, onChange: (Boolean) -> Unit) {
     val colors = MonetaTheme.colors
     val typography = MonetaTheme.typography
     val name = data.refs.accountName(account.accountId) ?: "Счёт"
