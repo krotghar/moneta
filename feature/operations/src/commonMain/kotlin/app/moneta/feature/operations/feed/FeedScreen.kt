@@ -97,6 +97,7 @@ import app.moneta.core.navigation.RecurringRoute
 import app.moneta.core.navigation.SyncRoute
 import kotlinx.coroutines.launch
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
+import app.moneta.core.designsystem.component.LocalLeaveGuard
 import app.moneta.core.designsystem.component.MtCardLayout
 import app.moneta.core.designsystem.component.MtCardState
 import app.moneta.core.designsystem.component.rememberMtCardState
@@ -174,7 +175,8 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
             launch { requests.account.collect { host.leaveField() } }
             host.edits.messages.collect { launch { snackbar.showSnackbar(it) } }
         }
-        LaunchedEffect(host, card.shown) { host.follow(card.shown) }
+        val asking = LocalLeaveGuard.current?.asking == true
+        LaunchedEffect(host, card.shown, asking) { host.follow(card.shown) }
     }
     MtCardLayout(
         state = card,

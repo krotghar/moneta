@@ -565,7 +565,7 @@ class OperationsTableEditTest {
     fun `WHEN Del follows a click over the card of another row EXPECT the clicked one deleted and nothing by the next press`() {
         // Prepare
         val seed = clickOverCard()
-        val expected = setOf(seed.first, seed.third) to "first"
+        val expected = setOf(seed.first, seed.third) to ""
 
         // Do
         screen.press(Key.Delete)
@@ -830,6 +830,170 @@ class OperationsTableEditTest {
         gate.complete(Unit)
         screen.frames(40)
         val actual = amount(seed.first) to amount(seed.third)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** Five rows of a compact window, «row0» on top with its card open. */
+    private fun openRows(width: Int = 1000): List<OperationId> {
+        val ids = stand.run {
+            val card = stand.account("Карта")
+            List(5) { stand.add(december(20 - it), OperationDetails.Expense(card, 100_000L * (it + 1), null, null), "row$it") }
+        }
+        show(width)
+        screen.click(screen.cell("row0", "Дата"))
+        screen.frames(30)
+        return ids
+    }
+
+    private fun category(id: OperationId) = (stand.stored(id)!!.details as OperationDetails.Expense).categoryId
+
+    @Test
+    fun `WHEN the arrow moves over an open card EXPECT the card and the keys to follow the marked row`() {
+        // Prepare
+        val food = stand.run { stand.category("Еда") }
+        val expected = List(2) { Triple("row1", listOf(null, food), true) }
+
+        // Do
+        val actual = listOf(1000, 1440).map { width ->
+            if (::screen.isInitialized) screen.close()
+            val ids = openRows(width)
+            screen.press(Key.DirectionDown)
+            val shown = screen.cardComment()
+            screen.press(Key.C)
+            screen.type("еда")
+            screen.press(Key.Enter)
+            val result = Triple(shown.orEmpty(), ids.take(2).map(::category), screen.isCurrent("row1"))
+            ids.forEach { stand.run { stand.operations.delete(it) } }
+            result
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN keys follow the arrows without a frame EXPECT them to act on the row the arrows came to`() {
+        // Prepare
+        val food = stand.run { stand.category("Еда") }
+        val ids = openRows()
+        val expected = listOf(null, null, food, null, null)
+
+        // Do
+        screen.down(Key.DirectionDown)
+        screen.down(Key.DirectionDown)
+        screen.down(Key.C)
+        screen.frames()
+        screen.type("еда")
+        screen.press(Key.Enter)
+        val actual = ids.map(::category)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Del and Enter follow the arrow over an open card EXPECT the marked row deleted and edited`() {
+        // Prepare
+        val ids = openRows()
+        val expected = Triple(ids - ids[1], "3000", ids[0])
+
+        // Do
+        screen.press(Key.DirectionDown)
+        screen.press(Key.Delete)
+        val left = stand.all().map { it.id }
+        screen.click(screen.cell("row0", "Дата"))
+        screen.frames(30)
+        screen.press(Key.DirectionDown)
+        screen.press(Key.Enter)
+        val actual = Triple(left, screen.field(AMOUNT), stand.all().first().id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rows are sorted out one after another over an open card EXPECT each its own category`() {
+        // Prepare
+        val names = listOf("Аптека", "Бассейн", "Такси", "Одежда")
+        val categories = stand.run { names.map { stand.category(it) } }
+        val ids = openRows()
+        val expected = listOf(null) + categories
+
+        // Do
+        names.forEach { name ->
+            screen.press(Key.DirectionDown)
+            screen.press(Key.C)
+            screen.type(name)
+            screen.press(Key.Enter)
+        }
+        val actual = ids.map(::category)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the arrows move with the card closed EXPECT it closed and the keys on the marked row`() {
+        // Prepare
+        val ids = openRows()
+        screen.press(Key.Escape)
+        val expected = false to ids - ids[1]
+
+        // Do
+        screen.press(Key.DirectionDown)
+        val opened = screen.has("Закрыть")
+        screen.press(Key.Delete)
+        val actual = opened to stand.all().map { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another row is marked over an edited form and the user stays EXPECT the mark back and the keys silent`() {
+        // Prepare
+        val expected = List(2) { Triple(true, true, 5) }
+
+        // Do
+        val actual = listOf(1000, 1440).map { width ->
+            if (::screen.isInitialized) screen.close()
+            val ids = openRows(width)
+            screen.close()
+            screen = TableScreen(stand, width, start = FeedDetail.Edit(ids[0]))
+            screen.press(Key.Seven)
+            screen.click(screen.cell("row1", "Дата"))
+            screen.click("Остаться")
+            screen.frames()
+            screen.press(Key.Delete)
+            screen.press(Key.C)
+            val result = Triple(screen.isCurrent("row0"), screen.has(FORM), stand.all().size)
+            ids.forEach { stand.run { stand.operations.delete(it) } }
+            result
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a key follows a click on another operation of the payee without a frame EXPECT nothing until its row is marked`() {
+        // Prepare
+        val seed = seedOfOnePayee()
+        show(1000)
+        screen.click(screen.cell("first", "Дата"))
+        screen.frames(30)
+        val expected = true to setOf(seed.first, seed.third)
+
+        // Do
+        screen.clickAtOnce(screen.cardLine("19 дек"))
+        screen.down(Key.Delete)
+        screen.up(Key.Delete)
+        screen.frames()
+        val unhurt = stand.all().size == 3
+        screen.press(Key.Delete)
+        val actual = unhurt to stand.all().map { it.id }.toSet()
 
         // Check
         assertEquals(expected, actual)

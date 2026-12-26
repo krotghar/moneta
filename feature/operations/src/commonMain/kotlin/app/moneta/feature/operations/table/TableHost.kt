@@ -132,13 +132,17 @@ internal class TableHost(
 
     fun access(row: TableRow, field: EditField): EditAccess = base?.access(row, field) ?: EditAccess.None(null)
 
+    /** The card and the marked row are always about one operation. Over the table a closed card stays closed. */
     fun onCurrent(key: String) {
         nothingChosen = false
         cancelOpening()
-        if (!cardOverlays) card.show(key)
+        if (!cardOverlays || card.shown != null) card.show(key)
     }
 
-    /** The row of the shown card becomes the current one, wherever the card was opened from. */
+    /**
+     * The row of the shown card becomes the current one, wherever the card was opened from; also when an edited
+     * form keeps the card after another row was marked.
+     */
     suspend fun follow(shown: String?) {
         nothingChosen = nothingChosen && shown == null
         val key = when (val detail = FeedDetail.decode(shown)) {
@@ -287,15 +291,19 @@ internal class TableHost(
     }
 
     /**
-     * What the keys act on: the row just clicked, then what the card shows, without a card — the current row while it is
-     * in the list.
+     * What the keys act on, always the marked row: the one just clicked, what the card shows, without a card the current
+     * one. A card opened from another card may show an operation the list does not have; while it has it, but another row
+     * is still marked, the keys wait.
      */
     private fun target(): TableRow? {
         if (nothingChosen) return null
         awaited?.let { return row(it) }
         return when (val shown = FeedDetail.decode(card.shown)) {
             null -> table.current?.takeIf(::isListed)?.let(::row)
-            is FeedDetail.Operation, is FeedDetail.Planned -> row(shown.encode())
+            is FeedDetail.Operation, is FeedDetail.Planned -> {
+                val key = shown.encode()
+                if (table.current == key || !isListed(key)) row(key) else null
+            }
             is FeedDetail.Edit, FeedDetail.New, is FeedDetail.Post -> null
         }
     }
