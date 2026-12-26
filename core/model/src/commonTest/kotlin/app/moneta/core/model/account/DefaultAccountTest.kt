@@ -4,6 +4,9 @@ import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationId
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,6 +30,11 @@ private val cash = account(2, "Cash")
 private val deposit = account(3, "Deposit", inBudget = false)
 private val old = account(4, "Old", archived = true)
 private val accounts = listOf(old, deposit, card, cash)
+private val today = LocalDate(2026, 12, 26)
+
+private fun expense(n: Int, from: Account, day: LocalDate) = Operation(
+    OperationId(Uuid.fromLongs(1, n.toLong())), day, OperationDetails.Expense(from.id, 1_000, null, null), null, emptySet(), null, null, null, meta,
+)
 
 class DefaultAccountTest {
 
@@ -99,5 +107,121 @@ class DefaultAccountTest {
 
         // Check
         assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN nothing chosen EXPECT budget account with the most recent expenses`() {
+        // Prepare
+        val operations = listOf(
+            expense(1, cash, LocalDate(2026, 12, 1)),
+            expense(2, cash, LocalDate(2026, 12, 2)),
+            expense(3, card, LocalDate(2026, 12, 20)),
+        )
+        val expected = cash
+
+        // Do
+        val actual = DefaultAccount.of(accounts, null, operations, today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an account is chosen and another is spent from more EXPECT the chosen one`() {
+        // Prepare
+        val operations = listOf(
+            expense(1, cash, LocalDate(2026, 12, 1)),
+        )
+        val expected = card
+
+        // Do
+        val actual = DefaultAccount.of(accounts, card.id, operations, today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expenses are equal in number EXPECT the account spent from later`() {
+        // Prepare
+        val operations = listOf(
+            expense(1, card, LocalDate(2026, 12, 1)),
+            expense(2, cash, LocalDate(2026, 12, 2)),
+        )
+        val expected = cash
+
+        // Do
+        val actual = DefaultAccount.of(accounts, null, operations, today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN more expenses are older than 90 days EXPECT them not counted`() {
+        // Prepare
+        val operations = listOf(
+            expense(1, card, LocalDate(2026, 9, 26)),
+            expense(2, card, LocalDate(2026, 9, 25)),
+            expense(3, cash, LocalDate(2026, 9, 27)),
+        )
+        val expected = cash
+
+        // Do
+        val actual = DefaultAccount.of(accounts, null, operations, today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN more expenses are dated after today EXPECT them not counted`() {
+        // Prepare
+        val operations = listOf(
+            expense(1, card, LocalDate(2026, 12, 27)),
+            expense(2, card, LocalDate(2026, 12, 28)),
+            expense(3, cash, LocalDate(2026, 12, 26)),
+        )
+        val expected = cash
+
+        // Do
+        val actual = DefaultAccount.of(accounts, null, operations, today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN most expenses are from archived and off-budget accounts EXPECT budget account`() {
+        // Prepare
+        val operations = listOf(
+            expense(1, old, LocalDate(2026, 12, 1)),
+            expense(2, old, LocalDate(2026, 12, 2)),
+            expense(3, deposit, LocalDate(2026, 12, 1)),
+            expense(4, deposit, LocalDate(2026, 12, 2)),
+            expense(5, cash, LocalDate(2026, 12, 1)),
+        )
+        val expected = cash
+
+        // Do
+        val actual = DefaultAccount.of(accounts, null, operations, today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN no recent expenses EXPECT first budget account by name`() {
+        // Prepare
+        val operations = listOf(
+            expense(1, cash, LocalDate(2026, 5, 1)),
+        )
+        val expected = card
+
+        // Do
+        val actual = DefaultAccount.of(accounts, null, operations, today)
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

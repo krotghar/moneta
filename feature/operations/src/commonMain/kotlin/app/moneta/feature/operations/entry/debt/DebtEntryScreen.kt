@@ -64,6 +64,7 @@ import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.feature.operations.entry.EntryMessage
 import app.moneta.feature.operations.entry.EntryUiMapper
 import app.moneta.feature.operations.entry.FutureNote
+import app.moneta.feature.operations.entry.RecordedLine
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
 import kotlinx.coroutines.launch
@@ -235,6 +236,7 @@ private fun ColumnScope.DebtEntryContent(
             }
         }
         state.futureNote?.let { FutureNote(it) }
+        state.recorded?.let { RecordedLine(it) }
     }
     SnackbarHost(snackbar)
     if (!state.keypadVisible) {

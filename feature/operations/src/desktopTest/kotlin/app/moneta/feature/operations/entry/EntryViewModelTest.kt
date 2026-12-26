@@ -24,6 +24,7 @@ import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.ConversionSource
+import app.moneta.core.model.operation.NewOperation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
@@ -240,18 +241,36 @@ class EntryViewModelTest {
     }
 
     @Test
-    fun `WHEN last operation was on another account EXPECT new entry from the default account`() = runTest(dispatcher) {
+    fun `WHEN most expenses were on another account EXPECT new entry from it`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         val cash = accounts.create(cashInput)
-        operations.create(OperationInput(today, OperationDetails.Expense(cash, 100_000, null, null), null, emptySet()))
+        listOf(cash, cash, card).forEach { operations.create(OperationInput(today, OperationDetails.Expense(it, 100_000, null, null), null, emptySet())) }
         val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
         backgroundScope.launch { viewModel.state.collect {} }
-        val expected = card
+        val expected = cash
 
         // Do
         advanceUntilIdle()
         val actual = (viewModel.state.value as EntryUiState.Ready).fromAccounts.single { it.selected }.id
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN existing operation opened EXPECT the moment it was recorded and not its date`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val input = OperationInput(planDate, OperationDetails.Expense(card, 1_000, null, null), null, emptySet())
+        val id = operations.createAll(listOf(NewOperation(input, null, null, null, createdAt = Instant.parse("2026-11-29T21:05:00Z")))).single()
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = "Записано 30 ноября, 01:05"
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).recorded
 
         // Check
         assertEquals(expected, actual)

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -36,7 +37,6 @@ import app.moneta.core.designsystem.theme.withCurrencyGlyphs
  * occurrence, the link to the rule, the note that nothing changes until it is posted, «Провести сейчас» and
  * «Пропустить этот раз». A one-time rule (`ruleText == null`) has no rule link but «Изменить» ([onEdit]).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlannedSheetContent(
     ui: PlannedSheetUi,
@@ -98,18 +98,24 @@ fun PlannedSheetContent(
             MtIcon("info", size = 18.dp, tint = colors.onSurfaceVariant)
             Text(withCurrencyGlyphs(ui.hint), style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
-        FlowRow(
-            Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
-            verticalArrangement = Arrangement.spacedBy(Spacing.space2),
-        ) {
-            MtButton("Провести сейчас", onPost, variant = ButtonVariant.Planned, icon = "check")
-            if (ui.ruleText == null) {
-                MtButton("Изменить", onEdit, variant = ButtonVariant.Outlined, icon = "edit")
-                MtButton("Пропустить", onSkip, variant = ButtonVariant.Outlined)
-            } else {
-                MtButton("Пропустить этот раз", onSkip, variant = ButtonVariant.Outlined)
-            }
+        PlannedSheetButtons(oneTime = ui.ruleText == null, onPost, onSkip, onEdit)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PlannedSheetButtons(oneTime: Boolean, onPost: () -> Unit, onSkip: () -> Unit, onEdit: () -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
+        verticalArrangement = Arrangement.spacedBy(Spacing.space2),
+    ) {
+        MtButton("Провести сейчас", onPost, Modifier.height(ButtonHeight), variant = ButtonVariant.Planned, icon = "check")
+        if (oneTime) {
+            MtButton("Изменить", onEdit, variant = ButtonVariant.Outlined, icon = "edit")
+            MtButton("Пропустить", onSkip, variant = ButtonVariant.Outlined)
+        } else {
+            MtButton("Пропустить этот раз", onSkip, variant = ButtonVariant.Outlined)
         }
     }
 }

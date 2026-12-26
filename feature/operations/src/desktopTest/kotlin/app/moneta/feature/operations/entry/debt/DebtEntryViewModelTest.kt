@@ -11,6 +11,7 @@ import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.NewOperation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.recurring.OccurrenceKey
@@ -46,6 +47,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Instant
 
 private val AMD = CurrencyCode("AMD")
 private val today = LocalDate(2026, 11, 30)
@@ -133,6 +135,43 @@ class DebtEntryViewModelTest {
         viewModel.save()
         advanceUntilIdle()
         val actual = debts().single { it.amountMinor == 2_000L }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN most expenses were on another account EXPECT new debt starts from it`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val wallet = accounts.create(cardInput.copy(name = "Wallet"))
+        operations.create(OperationInput(today, OperationDetails.Expense(wallet, 5_000, null, null), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.New())
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = wallet
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtEntryUiState.Ready).accounts.single { it.selected }.id
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN existing debt opened EXPECT the moment it was recorded`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val input = OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), null, emptySet())
+        val id = operations.createAll(listOf(NewOperation(input, null, null, null, createdAt = Instant.parse("2025-11-29T21:05:00Z")))).single()
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = "Записано 30 ноября 2025, 01:05"
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtEntryUiState.Ready).recorded
 
         // Check
         assertEquals(expected, actual)

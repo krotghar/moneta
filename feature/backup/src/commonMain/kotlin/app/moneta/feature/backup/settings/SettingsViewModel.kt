@@ -23,6 +23,7 @@ import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.feature.backup.BackupOperations
 import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.repository.TagRepository
@@ -72,6 +73,7 @@ class SettingsViewModel(
     private val backups: BackupOperations? = null,
     private val webSignIn: WebSignIn = WebSignIn.None,
     private val connectorSignIn: ConnectorSignIn = ConnectorSignIn.None,
+    operations: OperationRepository? = null,
 ) : ViewModel() {
 
     private val lastExportState = MutableStateFlow<LastExport>(LastExport.Loading)
@@ -132,11 +134,15 @@ class SettingsViewModel(
 
     val state: StateFlow<SettingsUiState> = combine(
         combine(settings.observeBudgetSettings(), settings.observeLastImportAt(), ratesUpdatedAt, ::Triple),
-        combine(accounts.observeAccounts(includeArchived = false), defaultAccountPreference.observe(), ::Pair),
+        combine(
+            accounts.observeAccounts(includeArchived = false),
+            defaultAccountPreference.observe(),
+            operations?.observeOperations() ?: flowOf(emptyList()),
+        ) { active, chosen, operationList -> active to DefaultAccount.of(active, chosen, operationList, RatesCalendar.today(clock)) },
         categories.observeCategories(includeArchived = false),
         tags.observeTags(includeArchived = false),
         combine(themePreference.observe(), colorSourcePreference.observe(), ::Pair),
-    ) { (budgetSettings, lastImportAt, ratesUpdatedAt), (activeAccounts, chosenAccount), activeCategories, activeTags, (themeMode, colorSource) ->
+    ) { (budgetSettings, lastImportAt, ratesUpdatedAt), (activeAccounts, defaultAccount), activeCategories, activeTags, (themeMode, colorSource) ->
         val main = budgetSettings.mainCurrency
         val options = (ALWAYS_OFFERED + activeAccounts.map { it.currency } + listOfNotNull(main))
             .toSet()
@@ -151,7 +157,7 @@ class SettingsViewModel(
             themeMode = themeMode,
             colorSource = colorSource,
             dynamicColorAvailable = dynamicColorAvailable,
-            defaultAccount = DefaultAccount.of(activeAccounts, chosenAccount),
+            defaultAccount = defaultAccount,
             accountOptions = activeAccounts.sortedByDescending { it.inBudget },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SettingsUiState.Loading)

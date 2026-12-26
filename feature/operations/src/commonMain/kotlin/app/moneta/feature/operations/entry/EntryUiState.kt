@@ -118,8 +118,8 @@ internal sealed interface EntryUiState {
         val currencySheet: List<CurrencySheetRow> = emptyList(),
         /** «Провести» mode; `null` for a new operation and for an edit. */
         val post: PostUi? = null,
-        /** Family member who created the operation; only with sync. */
-        val author: String? = null,
+        /** When the operation was recorded and, with sync, by which family member. */
+        val recorded: String? = null,
         /** The envelope row before the budget is counted; [withEnvelope] puts the counted row on its field. */
         val envelopeSpec: EnvelopeSpec? = null,
         /** «В цель» / «Из цели» when the account of the operation has goals (8.7). */
