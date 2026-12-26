@@ -1,5 +1,6 @@
 package app.moneta.feature.budget.wide
 
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1854,5 +1855,120 @@ class WideBudgetTest {
 
         // Check
         assertEquals<Map<CategoryId, Long>>(expected, actual)
+    }
+
+    /** Two clicks of [pointer] in one spot of the allocated cell of «Food», [pause] ms apart. */
+    private fun clickTwice(pause: Long, pointer: PointerType = PointerType.Mouse) {
+        val at = cell("Food").center
+        repeat(2) { click ->
+            val millis = 1_000 + click * pause
+            if (click > 0) clock += pause.milliseconds
+            scene!!.sendPointerEvent(PointerEventType.Move, at, timeMillis = millis, type = pointer)
+            scene!!.sendPointerEvent(PointerEventType.Press, at, timeMillis = millis, type = pointer)
+            scene!!.sendPointerEvent(PointerEventType.Release, at, timeMillis = millis + 1, type = pointer)
+            frames()
+        }
+    }
+
+    private fun typedOverAfterTwoClicks(pause: Long, pointer: PointerType): Long? {
+        seed()
+        allocate(december, food, 11_500_000)
+        show()
+        clickTwice(pause, pointer)
+        type("770")
+        press(Key.Enter)
+        return allocations(december)[food]
+    }
+
+    @Test
+    fun `WHEN a cell clicked twice in one spot at once EXPECT the amount typed over the old one`() {
+        // Prepare
+        val expected = 77_000L
+
+        // Do
+        val actual = typedOverAfterTwoClicks(150, PointerType.Mouse)
+
+        // Check
+        assertEquals<Long?>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a cell tapped twice in one spot at once EXPECT the amount typed over the old one`() {
+        // Prepare
+        val expected = 77_000L
+
+        // Do
+        val actual = typedOverAfterTwoClicks(150, PointerType.Touch)
+
+        // Check
+        assertEquals<Long?>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the open cell clicked again later EXPECT the cursor placed in the amount`() {
+        // Prepare
+        seed()
+        allocate(december, food, 10_000)
+        show()
+        val expected = false
+
+        // Do
+        clickTwice(600)
+        type("7")
+        val actual = field()!!.config[SemanticsProperties.EditableText].text == "7"
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the open cell tapped again later EXPECT the cursor placed in the amount`() {
+        // Prepare
+        seed()
+        allocate(december, food, 10_000)
+        show()
+        val expected = false
+
+        // Do
+        clickTwice(600, PointerType.Touch)
+        type("7")
+        val actual = field()!!.config[SemanticsProperties.EditableText].text == "7"
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two cells of a sheet pasted into a field EXPECT nothing written, no message and the field kept`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.Enter)
+        val expected = Triple(emptyMap<CategoryId, Long>(), false, "Food")
+
+        // Do
+        type("11000\t12000")
+        press(Key.Enter)
+        val actual = Triple(allocations(december), texts().any { it.startsWith("Не записано") }, edited())
+
+        // Check
+        assertEquals<Triple<Map<CategoryId, Long>, Boolean, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a field with a refused paste left by a click on another cell EXPECT nothing written and no message`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.Enter)
+        type("11000\t12000")
+        val expected = emptyMap<CategoryId, Long>() to false
+
+        // Do
+        click(cell("Rent"))
+        val actual = allocations(december) to texts().any { it.startsWith("Не записано") }
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Boolean>>(expected, actual)
     }
 }

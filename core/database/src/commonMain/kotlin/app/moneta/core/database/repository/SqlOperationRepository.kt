@@ -7,6 +7,7 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.internal.ChangeType
 import app.moneta.core.database.internal.EntityType
 import app.moneta.core.database.internal.RecordWriter
+import app.moneta.core.database.internal.WriteScope
 import app.moneta.core.database.internal.insertOperationRow
 import app.moneta.core.database.internal.toDb
 import app.moneta.core.database.internal.toDbDate
@@ -94,37 +95,59 @@ internal class SqlOperationRepository(
     }
 
     override suspend fun update(id: OperationId, input: OperationInput) {
-        val key = id.value.toString()
-        writer.write {
-            val existing = queries.selectById(key).executeAsOneOrNull() ?: throw DomainException.NotFound("Operation", key)
-            database.validateDetails(input.details, input.tagIds)
-            val columns = input.details.toColumns()
-            val keepsReconciled = existing.reconciled == 1L && existing.date == input.date.toDbDate() &&
-                existing.outcome_account_id == columns.outcomeAccountId &&
-                existing.outcome_amount == columns.outcomeAmount &&
-                existing.income_account_id == columns.incomeAccountId &&
-                existing.income_amount == columns.incomeAmount
-            queries.update(
-                kind = columns.kind,
-                date = input.date.toDbDate(),
-                outcomeAccountId = columns.outcomeAccountId,
-                outcomeAmount = columns.outcomeAmount,
-                incomeAccountId = columns.incomeAccountId,
-                incomeAmount = columns.incomeAmount,
-                categoryId = columns.categoryId,
-                payeeId = columns.payeeId,
-                comment = input.comment,
-                originalAmount = columns.originalAmount,
-                originalCurrency = columns.originalCurrency,
-                conversionSource = columns.conversionSource,
-                reconciled = if (keepsReconciled) 1L else 0L,
-                updatedAt = now,
-                id = key,
-            )
-            queries.deleteTagsFor(key)
-            input.tagIds.forEach { queries.insertTag(key, it.value.toString()) }
-            logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
+        writer.write { updateRow(id, input) }
+    }
+
+    override suspend fun updateAll(items: Map<OperationId, OperationInput>) {
+        if (items.isEmpty()) return
+        writer.write { items.forEach { (id, input) -> updateRow(id, input) } }
+    }
+
+    override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
+        if (ids.isEmpty()) return emptyList()
+        return writer.write {
+            ids.mapNotNull { id ->
+                val key = id.value.toString()
+                val row = queries.selectById(key).executeAsOneOrNull() ?: return@mapNotNull null
+                val current = row.toDomain(queries.selectTagsFor(key).executeAsList().map { TagId(it.toUuid()) }.toSet())
+                change(current)?.let { input ->
+                    updateRow(id, input)
+                    current
+                }
+            }
         }
+    }
+
+    private fun WriteScope.updateRow(id: OperationId, input: OperationInput) {
+        val key = id.value.toString()
+        val existing = queries.selectById(key).executeAsOneOrNull() ?: throw DomainException.NotFound("Operation", key)
+        database.validateDetails(input.details, input.tagIds)
+        val columns = input.details.toColumns()
+        val keepsReconciled = existing.reconciled == 1L && existing.date == input.date.toDbDate() &&
+            existing.outcome_account_id == columns.outcomeAccountId &&
+            existing.outcome_amount == columns.outcomeAmount &&
+            existing.income_account_id == columns.incomeAccountId &&
+            existing.income_amount == columns.incomeAmount
+        queries.update(
+            kind = columns.kind,
+            date = input.date.toDbDate(),
+            outcomeAccountId = columns.outcomeAccountId,
+            outcomeAmount = columns.outcomeAmount,
+            incomeAccountId = columns.incomeAccountId,
+            incomeAmount = columns.incomeAmount,
+            categoryId = columns.categoryId,
+            payeeId = columns.payeeId,
+            comment = input.comment,
+            originalAmount = columns.originalAmount,
+            originalCurrency = columns.originalCurrency,
+            conversionSource = columns.conversionSource,
+            reconciled = if (keepsReconciled) 1L else 0L,
+            updatedAt = now,
+            id = key,
+        )
+        queries.deleteTagsFor(key)
+        input.tagIds.forEach { queries.insertTag(key, it.value.toString()) }
+        logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
     }
 
     override suspend fun markReconciled(ids: Set<OperationId>) {

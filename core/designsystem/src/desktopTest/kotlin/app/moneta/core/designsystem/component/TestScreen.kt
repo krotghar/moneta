@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -88,6 +89,22 @@ internal class TestScreen(width: Int = 1000, height: Int = 600, content: @Compos
         scene.sendPointerEvent(PointerEventType.Press, at)
         scene.sendPointerEvent(PointerEventType.Release, at)
         frames()
+    }
+
+    fun move(x: Float, y: Float) {
+        scene.sendPointerEvent(PointerEventType.Move, Offset(x, y))
+        frames()
+    }
+
+    fun moveTo(text: String) {
+        val at = checkNotNull(nodes().firstOrNull { it.says(text) }) { "No «$text»" }.boundsInWindow.center
+        move(at.x, at.y)
+    }
+
+    /** [text] comes to the input of the field [description] with no key event. */
+    fun insert(description: String, text: String) {
+        val field = nodes().first { it.says(description) && it.config.getOrNull(SemanticsActions.InsertTextAtCursor) != null }
+        field.config[SemanticsActions.InsertTextAtCursor].action?.invoke(AnnotatedString(text))
     }
 
     /** Gives the keyboard focus to the button that says [text], as Tab would. */

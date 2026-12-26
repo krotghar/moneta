@@ -1,5 +1,11 @@
 package app.moneta.core.designsystem.table
 
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.NativeClipboard
+import java.awt.datatransfer.StringSelection
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,13 +52,20 @@ import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.MtShortcutRoot
 import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.EarlyKey
+import app.moneta.core.designsystem.component.FakeElement
+import app.moneta.core.designsystem.component.FakePage
 import app.moneta.core.designsystem.component.LocalTouchInput
+import app.moneta.core.designsystem.component.PageKey
+import app.moneta.core.designsystem.component.keyPage
+import app.moneta.core.designsystem.component.platformKeyPage
 import app.moneta.core.designsystem.theme.MonetaTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 private const val TABLE_HEIGHT = 300
 
@@ -89,9 +102,26 @@ class MtTableTest {
     private val dispatcher = StandardTestDispatcher()
     private var time = 0L
 
+    /** A clipboard of the test, not of the machine. */
+    private var copied = ""
+    @OptIn(ExperimentalComposeUiApi::class)
+    private val clipboard = object : Clipboard {
+        override val nativeClipboard: NativeClipboard get() = error("not for tests")
+        override suspend fun getClipEntry(): ClipEntry = ClipEntry(StringSelection(copied))
+        override suspend fun setClipEntry(clipEntry: ClipEntry?) = Unit
+    }
+
+    /** The paste of the field itself, as on Android and the desktop. */
+    private fun pasteInto(description: String, text: String) {
+        copied = text
+        val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(description) }
+        field.config[SemanticsActions.PasteText].action!!.invoke()
+        frames()
+    }
+
     private fun show(): ImageComposeScene {
         val scene = ImageComposeScene(600, TABLE_HEIGHT + 60, Density(1f), dispatcher) {
-            CompositionLocalProvider(LocalApplePlatform provides apple, LocalTouchInput provides false) {
+            CompositionLocalProvider(LocalApplePlatform provides apple, LocalTouchInput provides false, LocalClipboard provides clipboard) {
                 MonetaTheme { Root {
                     table = rememberMtTableState()
                     val columns = listOfNotNull(
@@ -151,6 +181,17 @@ class MtTableTest {
     @AfterTest
     fun close() {
         scene?.close()
+        keyPage = platformKeyPage()
+    }
+
+    /** The keys come from a page, as in a browser. */
+    private fun paged(): FakePage = FakePage().also { keyPage = it }
+
+    /** The input of the open field gets the focus of the [page]. */
+    private fun FakePage.enterField() {
+        frames()
+        active = FakeElement(table.session!!.input.text, table.session!!.input.selection)
+        frame()
     }
 
     private fun write(column: String, item: Item, text: String): Boolean {
@@ -2088,5 +2129,390 @@ class MtTableTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the pasted text goes on from the old one EXPECT it written whole and once`() {
+        // Prepare
+        val pasted = listOf("1500" to "15000", "1500" to "15005", "150" to "1500", "Кофе" to "Кофей", "1500" to "45 000", "1500" to "+5000")
+        rows = pasted.mapIndexed { index, (old, _) -> Item("r$index", "name", old) }
+        show()
+        click(at(0))
+        val expected = pasted.mapIndexed { index, (_, new) -> "sum r$index $new" }
+
+        // Do
+        pasted.forEachIndexed { index, (_, new) ->
+            edit("r$index", "sum")
+            sumInput()(new)
+            frames()
+            press(Key.Enter)
+        }
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a text is pasted right after Enter EXPECT it whole in the next cell and written once`() {
+        // Prepare
+        rows = List(8) { Item("r$it", "name", "1500") }
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val pasted = listOf("15000", "45 000", "+5000")
+        val expected = listOf("sum r0 7") + pasted.mapIndexed { index, text -> "sum r${index + 1} $text" }
+
+        // Do
+        page.press("7", "Enter")
+        pasted.forEach {
+            page.paste(it)
+            page.press("Enter")
+        }
+        repeat(6) { frames() }
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a text is pasted over a part and into the middle EXPECT it there and the rest kept`() {
+        // Prepare
+        rows = List(3) { Item("r$it", "name", "1500") }
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 1770", "sum r1 157700")
+
+        // Do
+        // 1[50]0, then 15|00.
+        page.press("Home", "ArrowRight")
+        page.press(PageKey("ArrowRight", shift = true))
+        page.press(PageKey("ArrowRight", shift = true))
+        page.paste("77")
+        page.press("Enter")
+        page.enterField()
+        page.press("End", "ArrowLeft", "ArrowLeft")
+        page.paste("77")
+        page.press("Enter")
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private val severalAmounts = listOf("11000\t12000", "11000\n12000", "500\n300", "500\t300", "11 000\n120 000", "500\n+300", "500\r\n300")
+
+    @Test
+    fun `WHEN several amounts are pasted at once in a browser EXPECT the text kept and nothing written`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val kept = table.session!!.shown().text
+        val expected = severalAmounts.map { kept } to emptyList<String>()
+
+        // Do
+        val texts = severalAmounts.map {
+            page.paste(it)
+            page.press("Enter")
+            frames()
+            table.session?.shown()?.text
+        }
+        val actual = texts to writes.toList()
+
+        // Check
+        assertEquals<Pair<List<String?>, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN several amounts are pasted by the field itself EXPECT the text kept and nothing written`() {
+        // Prepare
+        show()
+        edit("r0", "sum")
+        val kept = table.session!!.shown().text
+        val expected = severalAmounts.map { kept } to emptyList<String>()
+
+        // Do
+        val texts = severalAmounts.map {
+            pasteInto("Сумма", it)
+            press(Key.Enter)
+            table.session?.shown()?.text
+        }
+        val actual = texts to writes.toList()
+
+        // Check
+        assertEquals<Pair<List<String?>, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one amount is pasted with the end of its line EXPECT it written without that`() {
+        // Prepare
+        show()
+        click(at(0))
+        val expected = listOf("sum r0 11000", "sum r1 11 000", "sum r2 1 234 567")
+
+        // Do
+        listOf("11000\n", "11 000\t", "1 234 567").forEachIndexed { index, text ->
+            edit("r$index", "sum")
+            pasteInto("Сумма", text)
+            press(Key.Enter)
+        }
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an amount is typed after a refused paste EXPECT it written`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 7")
+
+        // Do
+        page.paste("500\n300")
+        page.press("Enter", "7", "Enter")
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN lines are pasted into a cell of words EXPECT a space between them`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "name")
+        page.enterField()
+        val expected = listOf("name r0 до зарплаты", "name r1 до зарплаты")
+
+        // Do
+        page.paste("до\r\nзарплаты\n")
+        page.press("Enter")
+        frames()
+        pasteInto("Название", "до\nзарплаты\n")
+        press(Key.Enter)
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a word is being composed in an empty cell EXPECT it kept as the input method has it`() {
+        // Prepare
+        rows = rows.map { it.copy(name = "") }
+        show()
+        click(at(0))
+        edit("r0", "name")
+        val composing = TextFieldValue("п", TextRange(1), TextRange(0, 1))
+        val expected = composing
+
+        // Do
+        val actual = table.hear(table.session!!, composing)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a cell is opened without its table EXPECT the page listened to only when the table comes`() {
+        // Prepare
+        val page = paged()
+        show()
+        shown = false
+        frames()
+        val expected = Triple(0, 1, 0)
+
+        // Do
+        table.edit("r0", "sum")
+        val without = page.listening
+        shown = true
+        frames()
+        val with = page.listening
+        shown = false
+        frames()
+        val actual = Triple(without, with, page.listening)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the focus goes away with keys waiting EXPECT them in the text written`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 156")
+
+        // Do
+        page.press("1")
+        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press("5", "6")
+        outside.requestFocus()
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table goes away with keys waiting EXPECT them in the text written`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 15")
+
+        // Do
+        page.press("1")
+        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press("5")
+        shown = false
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the column goes away with keys waiting EXPECT them in the text written`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 15")
+
+        // Do
+        page.press("1")
+        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press("5")
+        withSum = false
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc is among the waiting keys EXPECT nothing written`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = emptyList<String>() to null
+
+        // Do
+        page.press("1")
+        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press("5", "Escape")
+        outside.requestFocus()
+        frames()
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN arrows alternate with digits and Enter follows in one frame EXPECT every digit in its place`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 1652")
+
+        // Do
+        page.press("1", "2", "ArrowLeft", "5", "ArrowLeft", "6", "Enter")
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** Clicks open the cell of 115000, one more click comes in its field after [millis], then an amount is typed. */
+    private fun writtenAfterExtraClick(millis: Long, pointer: PointerType = PointerType.Mouse): List<String> {
+        rows = rows.map { if (it.id == "r1") it.copy(sum = "115000") else it }
+        writes.clear()
+        frames()
+        val inside = at(1, "sum") + Offset(25f, 0f)
+        fun tap() {
+            pointer(PointerEventType.Press, inside, pointer = pointer)
+            pointer(PointerEventType.Release, inside, pointer = pointer)
+        }
+        tap()
+        val clicked = time
+        table.edit("r1", "sum")
+        frames()
+        time = maxOf(time, clicked + millis * 1_000_000)
+        scene!!.render(time)
+        tap()
+        frames()
+        pageKeys(EarlyKey.Text("7"), EarlyKey.Text("7"), EarlyKey.Text("0"))
+        frames()
+        press(Key.Enter)
+        table.closeEditor()
+        time += 2_000_000_000
+        frames()
+        return writes.toList()
+    }
+
+    @Test
+    fun `WHEN an extra click comes in the field that a click has opened EXPECT the amount typed over whole`() {
+        // Prepare
+        show()
+        val expected = List(4) { listOf("sum r1 770") }
+
+        // Do
+        val actual = listOf(130L, 250L, 400L).map { writtenAfterExtraClick(it) } + listOf(writtenAfterExtraClick(200, PointerType.Touch))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the field is clicked later EXPECT the cursor placed inside the amount`() {
+        // Prepare
+        show()
+        val whole = listOf("sum r1 770")
+
+        // Do
+        val actual = writtenAfterExtraClick(600)
+
+        // Check
+        assertTrue(actual.size == 1 && actual != whole && "770" in actual.single(), "$actual")
+    }
+
+    @Test
+    fun `WHEN a closed field reports a text EXPECT it not taken`() {
+        // Prepare
+        show()
+        edit("r0", "sum")
+        val closed = table.session!!
+        table.closeEditor()
+
+        // Do
+        val actual = table.hear(closed, TextFieldValue("16", TextRange(2)))
+
+        // Check
+        assertNull(actual)
     }
 }

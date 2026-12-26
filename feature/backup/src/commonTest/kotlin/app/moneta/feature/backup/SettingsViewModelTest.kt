@@ -736,6 +736,8 @@ class SettingsViewModelTest {
             ) = error("unexpected")
             override suspend fun createAll(items: List<NewOperation>) = error("unexpected")
             override suspend fun update(id: OperationId, input: OperationInput) = error("unexpected")
+            override suspend fun updateAll(items: Map<OperationId, OperationInput>) = error("unexpected")
+            override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?) = error("unexpected")
             override suspend fun delete(id: OperationId) = error("unexpected")
             override suspend fun restore(id: OperationId) = error("unexpected")
             override suspend fun markReconciled(ids: Set<OperationId>) = error("unexpected")

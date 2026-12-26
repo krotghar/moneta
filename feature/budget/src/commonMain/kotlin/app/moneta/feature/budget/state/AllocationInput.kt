@@ -1,6 +1,7 @@
 package app.moneta.feature.budget.state
 
 import app.moneta.core.designsystem.format.groupThousands
+import app.moneta.core.designsystem.format.ungroupAmount
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.CurrencyMinorUnits
@@ -19,8 +20,8 @@ internal sealed interface AllocationInput {
          * zero. A space inside a number only parts its thousands. `null` — not an amount: nothing is to be written.
          */
         fun parse(text: String, minorDigits: Int): AllocationInput? {
-            if (text.length > MAX_LENGTH || !spacesPartThousands(text)) return null
-            val clean = normalize(text)
+            if (text.length > MAX_LENGTH) return null
+            val clean = normalize(text) ?: return null
             if (clean.isEmpty()) return Set(0)
             val adds = clean.first() == '+' || clean.first() == '-'
             val value = Expression(clean, minorDigits).value() ?: return null
@@ -49,7 +50,7 @@ internal fun AllocationInput.over(current: Money?, currency: CurrencyCode): Mone
  */
 internal fun allocationPreview(text: String, current: Money, digits: Int): String? {
     val input = AllocationInput.parse(text, digits) ?: return null
-    val clean = normalize(text)
+    val clean = normalize(text) ?: return null
     val adds = input is AllocationInput.Add
     if (!adds && clean.none { it in OPERATORS }) return null
     val result = try {
@@ -87,9 +88,6 @@ private const val MAX_LENGTH = 64
 private const val MAX_INTEGER_DIGITS = 12
 private const val MAX_WHOLE = 999_999_999_999L
 private const val OPERATORS = "+-*/"
-/** As typed, before [normalize]. */
-private val OPERATOR_SPELLINGS = charArrayOf('+', '-', '*', '/', '\u2212', '\u2013', '\u00D7', '\u00F7')
-private val GROUPED = Regex("[0-9]{1,3}( [0-9]{3})+([,.][0-9]*)?")
 
 private fun scaleOf(minorDigits: Int): Long {
     var scale = 1L
@@ -99,32 +97,25 @@ private fun scaleOf(minorDigits: Int): Long {
 
 private fun limitOf(minorDigits: Int): Long = MAX_WHOLE * scaleOf(minorDigits)
 
-/** Several cells pasted at once must not be read as one number. */
-private fun spacesPartThousands(text: String): Boolean =
-    text.replace("\u2060", "").split(*OPERATOR_SPELLINGS).all { operand ->
-        val number = operand.trim { it.isSpaceOrSign() }
-        if (number.none { it.isSpaceOrSign() }) return@all true
-        // Every kind of space counts as one, a line break and a tab do not.
-        GROUPED.matches(number.map { if (it.category == CharCategory.SPACE_SEPARATOR) ' ' else it }.joinToString(""))
-    }
-
-private fun Char.isSpaceOrSign(): Boolean =
-    isWhitespace() || category == CharCategory.SPACE_SEPARATOR || category == CharCategory.CURRENCY_SYMBOL
-
-/** Without spaces of any kind and currency signs; one spelling of every operator and of the decimal separator. */
-private fun normalize(text: String): String = buildString {
-    for (char in text) {
-        if (char.isWhitespace() || char.category == CharCategory.SPACE_SEPARATOR || char == '\u2060') continue
-        if (char.category == CharCategory.CURRENCY_SYMBOL) continue
-        append(
-            when (char) {
-                '\u2212', '\u2013' -> '-'
-                '\u00D7' -> '*'
-                '\u00F7' -> '/'
-                '.' -> ','
-                else -> char
-            },
-        )
+/**
+ * Without spaces of any kind and the currency sign around the amount; one spelling of every operator and of the decimal
+ * separator. `null` — several numbers pasted at once: they must not be read as one.
+ */
+private fun normalize(text: String): String? {
+    // A sign left between the digits keeps them apart, and no expression takes it.
+    val amount = ungroupAmount(text)?.trim { it.category == CharCategory.CURRENCY_SYMBOL } ?: return null
+    return buildString {
+        for (char in amount) {
+            append(
+                when (char) {
+                    '\u2212', '\u2013' -> '-'
+                    '\u00D7' -> '*'
+                    '\u00F7' -> '/'
+                    '.' -> ','
+                    else -> char
+                },
+            )
+        }
     }
 }
 

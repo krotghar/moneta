@@ -22,6 +22,7 @@ class FeedDetailTest {
         // Prepare
         val expected = listOf(
             FeedDetail.Operation(opened),
+            FeedDetail.Edit(opened),
             FeedDetail.New,
             FeedDetail.Planned(occurrence),
             FeedDetail.Post(occurrence, editPlanned = false),
@@ -38,7 +39,7 @@ class FeedDetailTest {
     @Test
     fun `WHEN the text is null, unknown or broken EXPECT no detail`() {
         // Prepare
-        val texts = listOf(null, "", "op", "op:not-a-uuid", "planned:${occurrence.recurringOperationId.value}", "post:x:2026-12-10", "new:1", "other:1")
+        val texts = listOf(null, "", "op", "form", "form:1", "op:not-a-uuid", "planned:${occurrence.recurringOperationId.value}", "post:x:2026-12-10", "new:1", "other:1")
         val expected = List(texts.size) { null }
 
         // Do
@@ -52,10 +53,25 @@ class FeedDetailTest {
     fun `WHEN the open operation or another one is deleted EXPECT only the open one closed`() {
         // Prepare
         val detail = FeedDetail.Operation(opened)
-        val expected = listOf(null, detail, FeedDetail.New)
+        val form = FeedDetail.Edit(opened)
+        val expected = listOf(null, detail, null, form, FeedDetail.New)
 
         // Do
-        val actual = listOf(detail.afterDelete(opened), detail.afterDelete(other), FeedDetail.New.afterDelete(opened))
+        val actual = listOf(
+            detail.afterDelete(opened), detail.afterDelete(other), form.afterDelete(opened), form.afterDelete(other), FeedDetail.New.afterDelete(opened),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a card saved by the version before is read EXPECT the same operation`() {
+        // Prepare
+        val expected = FeedDetail.Operation(opened)
+
+        // Do
+        val actual = FeedDetail.decode("op:${opened.value}")
 
         // Check
         assertEquals(expected, actual)

@@ -148,10 +148,11 @@ class AllocationInputTest {
     @Test
     fun `WHEN numbers would be glued across a space or a line EXPECT not an amount`() {
         // Prepare
-        val texts = listOf("11000 12000", "45 00", "4500 000", "0045 000", "45  000", "45 000,5 0", "45 000 ,5")
+        val texts = listOf("11000 12000", "45 00", "4500 000", "0045 000", "45  000", "45 000,5 0")
             .flatMap(::withEverySpace) + listOf(
             "11000\n12000", "11000\r\n12000", "11000\t12000", "11 000\n120 000", "11 000\t120 000", "45\n000", "45\t000",
             "11 000 \u058F 120 000 \u058F", "11 000\u00A0\u058F\n120 000\u00A0\u058F", "45\u058F000", "+5 000\n3 000",
+            "11000\n+5000",
         )
         val expected = texts.map { null }
 

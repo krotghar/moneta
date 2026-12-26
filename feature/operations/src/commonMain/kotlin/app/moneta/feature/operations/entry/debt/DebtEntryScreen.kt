@@ -71,6 +71,7 @@ import app.moneta.feature.operations.entry.RecordedLine
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
 import kotlinx.coroutines.launch
+import app.moneta.feature.operations.table.FormJournal
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
@@ -98,8 +99,8 @@ internal fun DebtEntryHost(navigator: Navigator, payeeId: String?, kind: String?
  * [onClose] — as in `EntryScreen`: the screen is the right column of the feed.
  */
 @Composable
-internal fun DebtEntryScreen(navigator: Navigator, target: DebtEntryTarget, onClose: (() -> Unit)? = null) {
-    val viewModel = koinViewModel<DebtEntryViewModel> { parametersOf(target) }
+internal fun DebtEntryScreen(navigator: Navigator, target: DebtEntryTarget, onClose: (() -> Unit)? = null, journal: FormJournal? = null) {
+    val viewModel = koinViewModel<DebtEntryViewModel> { parametersOf(target, journal) }
     val close = onClose ?: navigator::navigateBack
     val state by viewModel.state.collectAsState()
     val edited by viewModel.edited.collectAsState()
