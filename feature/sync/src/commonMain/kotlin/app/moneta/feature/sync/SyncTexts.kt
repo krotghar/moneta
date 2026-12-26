@@ -16,6 +16,7 @@ import app.moneta.sync.client.engine.SyncResult
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.protocol.api.ApiErrors
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
@@ -43,6 +44,44 @@ internal fun leaveDialogTexts(tab: Boolean, pending: Long, assistants: List<Stri
             },
         confirm = "Выйти",
     )
+}
+
+internal const val REVOKED_TITLE = "Устройство отключено"
+internal const val REVOKED_TEXT = "Владелец семьи отключил это устройство, или оно вышло из семьи. Данные остаются здесь: " +
+    "их можно смотреть и сохранить в резервную копию, но изменения больше не отправляются."
+internal const val OUTDATED_TITLE = "Обновите приложение"
+internal const val OUTDATED_TEXT = "Сервер говорит на другой версии протокола. Синхронизация продолжится после обновления."
+internal const val CREATE_FAMILY_TITLE = "Создать семью"
+internal const val CREATE_FAMILY_TEXT = "Данные этого устройства станут общими"
+internal const val JOIN_FAMILY_TITLE = "Вступить по коду"
+internal const val JOIN_FAMILY_TEXT = "Код даст владелец; данные здесь заменятся данными семьи"
+internal const val NO_MEMBERS = "Список участников появится после синхронизации"
+
+/** The line of a wide window about the device it is on: a browser tab says when it signed in and may only leave. */
+internal data class OwnDeviceLine(val title: String, val subtitle: String?, val invite: Boolean, val leave: String)
+
+internal fun ownDeviceLine(screen: SyncScreenState.Connected, tab: Boolean, now: Instant, timeZone: TimeZone): OwnDeviceLine {
+    val own = screen.members.flatMap { it.devices }.firstOrNull { it.isCurrent }
+    if (!tab) return OwnDeviceLine("Это устройство", own?.name, invite = screen.isOwner, leave = "Выйти из семьи")
+    val signedIn = own?.let {
+        val date = Instant.fromEpochMilliseconds(it.createdAt).toLocalDateTime(timeZone).date
+        val year = if (date.year == now.toLocalDateTime(timeZone).year) "" else " ${date.year}"
+        "Вход выполнен ${RuDates.dayMonth(date)}$year кодом с телефона"
+    }
+    return OwnDeviceLine("Этот браузер", signedIn ?: "Вход выполнен кодом с телефона", invite = false, leave = "Выйти")
+}
+
+/** What the assistants may do, under the members; [count] is their operations of [month]. */
+internal fun assistantNote(count: Int, month: YearMonth, tab: Boolean): String {
+    val counted = if (count == 0) {
+        ""
+    } else {
+        ": $count ${ruPlural(count, "операция", "операции", "операций")} ${RuDates.inMonth(month, month.year)}"
+    }
+    val note = "Claude и Gemini видят и меняют данные семьи. Операции, которые они записали, помечены «ai»$counted."
+    if (!tab) return note
+    return "$note Подключить помощника или отозвать доступ можно только с телефона: " +
+        "«Ещё» → «Подключить Claude или Gemini» и «Синхронизация»."
 }
 
 internal const val NO_CONNECTION = "Нет связи с сервером. Проверьте адрес и интернет"
@@ -248,6 +287,15 @@ internal fun toolbarButton(status: SyncStatus, now: Instant, timeZone: TimeZone)
         }
     }
 }
+
+/** The button of the feed with what the side panel of a wide window adds to it. */
+internal fun syncButtonState(status: SyncStatus, now: Instant, timeZone: TimeZone): SyncButtonState? =
+    toolbarButton(status, now, timeZone)?.let { button ->
+        button.copy(
+            panelText = panelText(status, now, timeZone) ?: button.description,
+            offline = (status as? SyncStatus.Connected)?.problem != null,
+        )
+    }
 
 /**
  * What the side panel of a wide window says about the same [status]; `null` outside a family, as the button. Unlike the

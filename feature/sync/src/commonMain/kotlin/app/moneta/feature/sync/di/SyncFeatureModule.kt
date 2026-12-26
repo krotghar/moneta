@@ -10,13 +10,18 @@ import app.moneta.sync.client.engine.SyncEngine
 import kotlinx.datetime.TimeZone
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.map
 
+internal const val FAMILY_SECTION = "familySection"
+
 /** Needs `syncModule` of `sync:client` for `SyncEngine`. */
 val syncFeatureModule: Module = module {
     viewModel { SyncViewModel(get(), getOrNull() ?: UpdateServerAddress.None, getOrNull()) }
+    // The block of «Настройки» of a wide window leaves invitation links to the sync screen: it has no inbox.
+    viewModel(named(FAMILY_SECTION)) { SyncViewModel(get(), getOrNull() ?: UpdateServerAddress.None) }
     single<SyncSummary> {
         val engine = get<SyncEngine>()
         SyncSummary { engine.status.map { settingsLine(it, Clock.System.now(), TimeZone.currentSystemDefault()) } }

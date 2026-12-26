@@ -46,6 +46,15 @@ import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
+import app.moneta.feature.sync.CREATE_FAMILY_TEXT
+import app.moneta.feature.sync.CREATE_FAMILY_TITLE
+import app.moneta.feature.sync.JOIN_FAMILY_TEXT
+import app.moneta.feature.sync.JOIN_FAMILY_TITLE
+import app.moneta.feature.sync.NO_MEMBERS
+import app.moneta.feature.sync.OUTDATED_TEXT
+import app.moneta.feature.sync.OUTDATED_TITLE
+import app.moneta.feature.sync.REVOKED_TEXT
+import app.moneta.feature.sync.REVOKED_TITLE
 import app.moneta.feature.sync.CreateFamilyInput
 import app.moneta.feature.sync.DeviceUi
 import app.moneta.feature.sync.JoinInput
@@ -148,16 +157,15 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
                         ConnectedContent(screen, now, timeZone, onRevoke = { dialogs.revokeTarget = it })
                     SyncScreenState.Revoked -> MessageContent(
                         icon = "link_off",
-                        title = "Устройство отключено",
-                        text = "Владелец семьи отключил это устройство, или оно вышло из семьи. Данные остаются здесь: " +
-                            "их можно смотреть и сохранить в резервную копию, но изменения больше не отправляются.",
+                        title = REVOKED_TITLE,
+                        text = REVOKED_TEXT,
                         button = "Понятно",
                         onButton = actions.onAcknowledgeRevoked,
                     )
                     SyncScreenState.Outdated -> MessageContent(
                         icon = "system_update",
-                        title = "Обновите приложение",
-                        text = "Сервер говорит на другой версии протокола. Синхронизация продолжится после обновления.",
+                        title = OUTDATED_TITLE,
+                        text = OUTDATED_TEXT,
                     )
                 }
             }
@@ -221,14 +229,14 @@ private fun NotConnectedContent(onOpenForm: (SyncForm) -> Unit) {
         SectionCaption("Подключение")
         OptionRow(
             icon = "group_add",
-            title = "Создать семью",
-            subtitle = "Данные этого устройства станут общими",
+            title = CREATE_FAMILY_TITLE,
+            subtitle = CREATE_FAMILY_TEXT,
             onClick = { onOpenForm(SyncForm.Create) },
         )
         OptionRow(
             icon = "login",
-            title = "Вступить по коду",
-            subtitle = "Код даст владелец; данные здесь заменятся данными семьи",
+            title = JOIN_FAMILY_TITLE,
+            subtitle = JOIN_FAMILY_TEXT,
             onClick = { onOpenForm(SyncForm.Join) },
         )
     }
@@ -325,7 +333,7 @@ private fun ConnectedContent(
         SectionCaption("Участники")
         if (screen.members.isEmpty()) {
             Text(
-                "Список участников появится после синхронизации",
+                NO_MEMBERS,
                 style = typography.bodyMedium,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space2),

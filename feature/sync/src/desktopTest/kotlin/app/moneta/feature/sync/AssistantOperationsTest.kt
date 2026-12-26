@@ -17,15 +17,24 @@ import app.moneta.core.model.tag.Tag
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.model.tag.TagInput
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 private val aiTag = TagId(Uuid.fromLongs(0, 1))
+
+private val aiTagRecord = Tag(
+    aiTag, "ai", false, null,
+    RecordMeta(Instant.fromEpochMilliseconds(0), Instant.fromEpochMilliseconds(0), null, AuthorId(Uuid.fromLongs(0, 4))),
+)
 
 private val operation = Operation(
     id = OperationId(Uuid.fromLongs(0, 2)),
@@ -41,16 +50,13 @@ private val operation = Operation(
 
 class AssistantOperationsTest {
 
-    private var requestedName: String? = null
     private var requestedFilter: OperationFilter? = null
+    private val found = MutableStateFlow(listOf(operation, operation))
+    private val known = MutableStateFlow(emptyList<Tag>())
 
-    private fun tags(found: TagId?) = object : TagRepository {
-        override suspend fun findByName(name: String): TagId? {
-            requestedName = name
-            return found
-        }
-
-        override fun observeTags(includeArchived: Boolean): Flow<List<Tag>> = error("unused")
+    private val tags = object : TagRepository {
+        override fun observeTags(includeArchived: Boolean): Flow<List<Tag>> = known
+        override suspend fun findByName(name: String): TagId? = error("unused")
         override suspend fun create(input: TagInput, externalRef: ExternalRef?): TagId = error("unused")
         override suspend fun update(id: TagId, input: TagInput) = error("unused")
         override suspend fun delete(id: TagId) = error("unused")
@@ -61,7 +67,7 @@ class AssistantOperationsTest {
     private val operations = object : OperationRepository {
         override fun observeOperations(filter: OperationFilter): Flow<List<Operation>> {
             requestedFilter = filter
-            return flowOf(listOf(operation, operation))
+            return found
         }
 
         override fun observeOperation(id: OperationId): Flow<Operation?> = error("unused")
@@ -85,31 +91,36 @@ class AssistantOperationsTest {
     }
 
     @Test
-    fun `WHEN the assistant tag exists EXPECT the live operations of that month with it counted`() = runBlocking {
+    fun `WHEN the assistant tag exists EXPECT the operations of that month with it counted`() = runBlocking {
         // Prepare
-        val date = LocalDate(2026, 12, 26)
+        known.value = listOf(aiTagRecord)
+        val month = YearMonth(2026, 12)
 
         // Do
-        val actual = assistantOperationCount(date, tags(aiTag), operations)
+        val actual = assistantOperationCount(month, tags, operations).first()
 
         // Check
         val expected = 2
         assertEquals(expected, actual)
-        assertEquals("ai", requestedName)
         assertEquals(OperationFilter(tagId = aiTag, from = LocalDate(2026, 12, 1), to = LocalDate(2026, 12, 31)), requestedFilter)
     }
 
     @Test
-    fun `WHEN there is no assistant tag EXPECT zero without reading operations`() = runBlocking {
+    fun `WHEN the tag and more operations arrive EXPECT the count to follow them`() = runBlocking {
         // Prepare
-        val date = LocalDate(2026, 12, 26)
+        val counts = mutableListOf<Int>()
+        val collecting = launch { assistantOperationCount(YearMonth(2026, 12), tags, operations).collect(counts::add) }
+        repeat(5) { yield() }
 
         // Do
-        val actual = assistantOperationCount(date, tags(found = null), operations)
+        known.value = listOf(aiTagRecord)
+        repeat(5) { yield() }
+        found.value = listOf(operation, operation, operation)
+        repeat(5) { yield() }
+        collecting.cancel()
 
         // Check
-        val expected = 0
-        assertEquals(expected, actual)
-        assertEquals(null, requestedFilter)
+        val expected = listOf(0, 2, 3)
+        assertEquals(expected, counts)
     }
 }

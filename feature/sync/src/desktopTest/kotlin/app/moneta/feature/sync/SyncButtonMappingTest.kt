@@ -447,4 +447,50 @@ class SyncButtonMappingTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN a problem stays through a retry EXPECT the button marked offline`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Network("timeout"), pending = 3)
+        val expected = listOf(SyncButtonKind.Error to true, SyncButtonKind.Running to true)
+
+        // Do
+        val actual = listOf(false, true).map { running ->
+            syncButtonState(status.copy(running = running), buttonNow, buttonZone)?.let { it.kind to it.offline }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN changes wait without a problem EXPECT the button not marked offline`() {
+        // Prepare
+        val status = idle.copy(pending = 3)
+        val expected = listOf(SyncButtonKind.Pending to false, SyncButtonKind.Running to false)
+
+        // Do
+        val actual = listOf(false, true).map { running ->
+            syncButtonState(status.copy(running = running), buttonNow, buttonZone)?.let { it.kind to it.offline }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN records are skipped while the connection works EXPECT the panel to name that, never a lost connection`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Skipped(2, "ACCOUNT a: broken"))
+        val problem = "Не удалось применить 2 записи с сервера"
+        val expected = listOf("$problem. Не отправлено правок: 3. Не закрывайте вкладку", problem, problem, problem)
+
+        // Do
+        val actual = listOf(true to 3L, true to 0L, false to 3L, false to 0L).map { (tab, pending) ->
+            panelText(status.copy(pending = pending), buttonNow, buttonZone, tab)
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
