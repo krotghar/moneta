@@ -1770,4 +1770,89 @@ class WideBudgetTest {
         // Check
         assertEquals<Pair<Map<CategoryId, Long>, String?>>(expected, actual)
     }
+
+    /** «Food» is gone in January, the cursor moved by Enter to the first row of the month. */
+    private fun movedByEnter() {
+        goneInJanuary()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        press(Key.RightBracket, ']')
+        press(Key.Enter)
+    }
+
+    /** «4325» and Enter, as from a keyboard: an open field takes characters as the keyboard of a system gives them. */
+    private fun amount() {
+        hit(Key.Four, '4')
+        if (field() != null) {
+            type("325")
+        } else {
+            hit(Key.Three, '3')
+            hit(Key.Two, '2')
+            hit(Key.Five, '5')
+        }
+        press(Key.Enter)
+    }
+
+    @Test
+    fun `WHEN an amount typed after the Enter that only moved the cursor EXPECT nothing written`() {
+        // Prepare
+        movedByEnter()
+        val expected = emptyMap<CategoryId, Long>()
+
+        // Do
+        amount()
+        val actual = allocations(january)
+
+        // Check
+        assertEquals<Map<CategoryId, Long>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an arrow pressed after the Enter that only moved the cursor EXPECT the amount written`() {
+        // Prepare
+        movedByEnter()
+        hit(Key.Four, '4')
+        val expected = mapOf(utilities to 432_500L)
+
+        // Do
+        press(Key.DirectionDown)
+        amount()
+        val actual = allocations(january)
+
+        // Check
+        assertEquals<Map<CategoryId, Long>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a row clicked after the Enter that only moved the cursor EXPECT the amount written`() {
+        // Prepare
+        movedByEnter()
+        val expected = mapOf(utilities to 432_500L)
+
+        // Do
+        click("Utilities")
+        amount()
+        val actual = allocations(january)
+
+        // Check
+        assertEquals<Map<CategoryId, Long>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the month turns after the Enter that only moved the cursor EXPECT the amount still dropped`() {
+        // Prepare
+        movedByEnter()
+        val expected = emptyMap<CategoryId, Long>()
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tapDigits("4325")
+        tap(Key.Enter)
+        frames()
+        val actual = allocations(YearMonth(2027, 2))
+
+        // Check
+        assertEquals<Map<CategoryId, Long>>(expected, actual)
+    }
 }

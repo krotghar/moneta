@@ -72,6 +72,12 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import kotlin.time.TimeSource
 import kotlinx.datetime.YearMonth
 
+/** The user picks the row by them: see `moved`. */
+private val CHOOSING_KEYS = setOf(
+    Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight,
+    Key.MoveHome, Key.MoveEnd, Key.PageUp, Key.PageDown, Key.Enter, Key.NumPadEnter, Key.F2,
+)
+
 private val ARROW_KEYS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Enter)
 
 /** The month of a wide window: the table with «Распределено» edited in place, the strip over it and the card beside. */
@@ -108,6 +114,9 @@ internal fun WideBudget(
     var pending by remember { mutableStateOf<PendingEntry?>(null) }
     // The press of Esc dropped what was waiting: its release must not go on as «back».
     var escapeTaken by remember { mutableStateOf(false) }
+    // Enter has only moved the cursor from a gone row: the amount typed on by heart would land in the row it came to.
+    // No amount is taken until the user chooses again by an arrow, Enter or a click.
+    var moved by remember { mutableStateOf(false) }
     // Empty own money of a group opens under its row once that row is current, or for its own cursor or field, and stays for
     // the month: a row that came and went with the cursor would move the one under the pointer.
     var openedBefore by remember(state.month) { mutableStateOf(emptySet<CategoryId>()) }
@@ -216,7 +225,10 @@ internal fun WideBudget(
 
     fun currentRow(): BudgetRow? = latestRows.firstOrNull { it.key == table.current }
 
+    fun startsAmount(typed: Char?) = typed != null && typed in AMOUNT_STARTS
+
     fun actionOf(shortcut: MtShortcut, typed: Char?): BudgetKeyAction? {
+        if (moved && !shortcut.command && startsAmount(typed)) return BudgetKeyAction.Swallow
         val row = currentRow()
         return budgetKey(shortcut, typed, row, gone = row == null && table.current != null)
     }
@@ -228,6 +240,7 @@ internal fun WideBudget(
             BudgetKeyAction.StartEdit -> startEdit()
             // The table does not report a cursor put by the caller.
             BudgetKeyAction.SelectStart -> startKey(latestRows)?.let {
+                moved = true
                 table.select(it)
                 follow(it)
             }
@@ -259,6 +272,7 @@ internal fun WideBudget(
             }
             shortcut?.command == true -> return perform(actionOf(shortcut, null))
             held != null -> held.press(event.key, char, event.isShiftPressed)
+            moved && startsAmount(char) -> Unit
             else -> pending = (if (hasField) PendingEntry.start(selectedMonth.value, table.current, event.key, char) else null)
                 ?: return perform(shortcut?.let { actionOf(it, char) })
         }
@@ -307,6 +321,7 @@ internal fun WideBudget(
     }
 
     MtShortcuts { shortcut ->
+        if (shortcut.key in CHOOSING_KEYS) moved = false
         // Here the focus is elsewhere or the table did not want the key.
         if (!shortcut.command && shortcut.key in ARROW_KEYS) {
             table.focus()
@@ -427,6 +442,8 @@ internal fun WideBudget(
                         // The text of the table starts under the header and the strip.
                         .padding(start = 10.dp)
                         .onPreviewKeyEvent {
+                            // Before the key does its work: the Enter that moves the cursor sets it again.
+                            if (it.type == KeyEventType.KeyDown && it.key in CHOOSING_KEYS) moved = false
                             if (escapeTaken && it.key == Key.Escape && it.type == KeyEventType.KeyUp) {
                                 escapeTaken = false
                                 true
@@ -442,6 +459,7 @@ internal fun WideBudget(
                     onCurrent = ::follow,
                     onHit = { hit ->
                         val row = latestRows.firstOrNull { it.key == hit.key }
+                        moved = false
                         when {
                             row == null -> Unit
                             // While the month is on its way a click, a menu one too, only moves the typing to the row.
