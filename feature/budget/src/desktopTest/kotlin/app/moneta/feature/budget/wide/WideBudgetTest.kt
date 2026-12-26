@@ -1031,4 +1031,30 @@ class WideBudgetTest {
         // Check
         assertEquals<Pair<Long?, Long?>>(expected, actual)
     }
+
+    @Test
+    fun `WHEN the edited column disappears as the window widens EXPECT the addition written once and one step back`() {
+        // Prepare
+        seed()
+        allocate(december, food, 10_000)
+        show(window = 1300)
+        clickText("Прошлые месяцы")
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        press(Key.Enter)
+        type("+5000")
+        val open = edited()
+        val expected = Triple("Food" to null, mapOf(food to 510_000L) to emptyMap<CategoryId, Long>(), mapOf(food to 10_000L))
+
+        // Do
+        width = 1440
+        frames()
+        val written = allocations(december) to allocations(january)
+        val left = edited()
+        await { undo.undoLast() }
+        val actual = Triple(open to left, written, allocations(december))
+
+        // Check
+        assertEquals<Triple<Pair<String?, String?>, Pair<Map<CategoryId, Long>, Map<CategoryId, Long>>, Map<CategoryId, Long>>>(expected, actual)
+    }
 }
