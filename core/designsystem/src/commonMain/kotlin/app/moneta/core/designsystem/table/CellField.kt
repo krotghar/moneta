@@ -40,6 +40,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.component.EarlyKey
+import app.moneta.core.designsystem.component.erased
+import app.moneta.core.designsystem.component.typed
 import app.moneta.core.designsystem.theme.MonetaTheme
 
 /** The field opened by the table, provided around the editor of the column. */
@@ -50,6 +53,10 @@ internal class CellEditHost(
     /** Whether the cell is still there and open to edits: a field removed with it writes nothing. */
     val alive: () -> Boolean,
     val returnFocus: () -> Unit,
+    /** The field can take keys now, those pressed before it first. */
+    val ready: () -> Unit,
+    /** A change made in the input: what the field shall show, `null` — the change is not for this field. */
+    val hear: (TextFieldValue) -> TextFieldValue?,
 )
 
 internal val LocalCellEdit = staticCompositionLocalOf<CellEditHost?> { null }
@@ -100,7 +107,19 @@ fun MtCellField(
     fun finish(move: CellMove) {
         host.finish(move, ::write)
     }
-    SideEffect { host.edit.write = { write() } }
+    fun change(next: TextFieldValue) {
+        if (next.text != value.text) rejected = false
+        value = next
+    }
+
+    /** An untouched field is typed over whole. */
+    fun over(): TextFieldValue = if (host.edit.touched) value else value.copy(selection = TextRange(0, value.text.length))
+    val composed = value
+    SideEffect {
+        host.edit.input = composed
+        host.edit.write = { write() }
+        host.edit.text = { value.text }
+    }
 
     val style = cellTextStyle().copy(
         color = colors.onSurface,
@@ -109,10 +128,7 @@ fun MtCellField(
     )
     BasicTextField(
         value,
-        {
-            if (it.text != value.text) rejected = false
-            value = it
-        },
+        { host.hear(it)?.let(::change) },
         modifier
             .fillMaxWidth()
             .focusRequester(requester)
@@ -161,13 +177,18 @@ fun MtCellField(
     )
     LaunchedEffect(Unit) {
         requester.requestFocus()
-        val edit = host.edit
-        if (edit.early.isNotEmpty()) {
-            val text = edit.typed + edit.early
-            value = TextFieldValue(text, TextRange(text.length))
-            edit.early.clear()
+        host.edit.receive = { key ->
+            when (key) {
+                is EarlyKey.Text -> change(over().typed(key.text)).also { host.edit.touched = true }
+                EarlyKey.Backspace -> change(over().erased()).also { host.edit.touched = true }
+                is EarlyKey.Enter -> finish(if (key.shift) CellMove.Up else CellMove.Down)
+                is EarlyKey.Tab -> finish(if (key.shift) CellMove.Previous else CellMove.Next)
+                EarlyKey.Up -> if (arrowsMove) finish(CellMove.Up)
+                EarlyKey.Down -> if (arrowsMove) finish(CellMove.Down)
+                EarlyKey.Escape -> host.cancel()
+            }
         }
-        if (edit.earlyEnter) finish(CellMove.Down)
+        host.ready()
     }
     DisposableEffect(Unit) {
         onDispose { if (host.edit.holdsFocus) host.returnFocus() }

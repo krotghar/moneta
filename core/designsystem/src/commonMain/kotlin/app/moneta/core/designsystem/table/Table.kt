@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -53,8 +54,8 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -86,6 +87,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import app.moneta.core.designsystem.component.denseHeight
+import app.moneta.core.designsystem.component.earlyKeyOf
 import app.moneta.core.designsystem.component.shortcutOf
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -487,6 +489,8 @@ private fun <T : Any, K : Any> CellEditor(
                 },
                 alive = { state.session === edit && data.value.canEdit(edit.cell) },
                 returnFocus = { state.focus() },
+                ready = { state.deliver(edit) },
+                hear = { state.hear(edit, it) },
             )
         }
         Box(
@@ -496,7 +500,23 @@ private fun <T : Any, K : Any> CellEditor(
                     val inset = (state.view.rowPx - (rowHeight - 8.dp).toPx()) / 2
                     IntOffset((rect.left - pad.toPx()).roundToInt(), (rect.top + inset).roundToInt())
                 }
-                .size(with(density) { slot.width.toDp() } + pad * 2, rowHeight - 8.dp),
+                .size(with(density) { slot.width.toDp() } + pad * 2, rowHeight - 8.dp)
+                // Until the next frame the closed field still has the focus: its keys are for the one that opens.
+                .onPreviewKeyEvent { event ->
+                    if (state.session === edit) {
+                        if (event.key in cursorKeys) edit.touched = true
+                        return@onPreviewKeyEvent false
+                    }
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
+                    if (event.key == Key.Escape) state.view.escapeTaken = true
+                    bufferKey(state, event)
+                }
+                .pointerInput(edit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        edit.touched = true
+                    }
+                },
         ) {
             CompositionLocalProvider(LocalCellEdit provides host) { editor(row) }
         }
@@ -699,7 +719,7 @@ private fun <T : Any, K : Any> tableKey(state: MtTableState<K>, data: TableData<
     if (edit != null) {
         // Keys of the field bubble up here: they stay its own.
         if (edit.holdsFocus) return false
-        if (!edit.reached) return down && bufferKey(state, edit, event)
+        if (!edit.reached) return down && bufferKey(state, event)
     }
     if (!down) return false
     if (event.key == Key.Escape) {
@@ -743,16 +763,12 @@ private fun <T : Any, K : Any> tableKey(state: MtTableState<K>, data: TableData<
     return true
 }
 
-/** A key pressed before the field got the focus. */
-private fun <K : Any> bufferKey(state: MtTableState<K>, edit: CellEdit<K>, event: KeyEvent): Boolean {
-    val code = event.utf16CodePoint
-    when {
-        event.key == Key.Escape -> state.closeEditor()
-        event.key == Key.Enter || event.key == Key.NumPadEnter -> edit.earlyEnter = true
-        event.key == Key.Backspace -> if (edit.early.isNotEmpty()) edit.early.deleteAt(edit.early.lastIndex)
-        event.isCtrlPressed || event.isMetaPressed -> return false
-        // 0xFFFF — no character: arrows, modifiers.
-        code in 32..0xFFFE && code != 127 -> edit.early.append(code.toChar())
-    }
+/** They place the cursor: what is typed next goes there. */
+private val cursorKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd)
+
+/** A key pressed before the field got the focus; `false` — a combination, not for a field. */
+private fun <K : Any> bufferKey(state: MtTableState<K>, event: KeyEvent): Boolean {
+    if (event.isCtrlPressed || event.isMetaPressed) return false
+    earlyKeyOf(event)?.let(state::press)
     return true
 }
