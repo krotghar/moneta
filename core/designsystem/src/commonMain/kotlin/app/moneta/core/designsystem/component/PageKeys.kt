@@ -32,9 +32,10 @@ internal interface KeyPage {
 
     /**
      * Before Compose hears them. [onKey] and [onInput] return `true` when they took the event: the page is not to hear of
-     * it, nor of the release of the key. [onOther] — an input method is at work. Returns what forgets them.
+     * it, nor of the release of the key. [onCursor] does so for a move of the cursor in the input. [onOther] — an input
+     * method is at work. Returns what forgets them.
      */
-    fun listen(onKey: (PageKey) -> Boolean, onInput: (PageInput) -> Boolean, onOther: () -> Unit): () -> Unit
+    fun listen(onKey: (PageKey) -> Boolean, onInput: (PageInput) -> Boolean, onCursor: () -> Boolean, onOther: () -> Unit): () -> Unit
 
     fun onFrame(action: () -> Unit)
 }
@@ -92,7 +93,7 @@ private class CapturedKeys(
     private var waiting: MutableList<EarlyKey>? = null
     private var turn = 0
     private var stopped = false
-    private val forget = page.listen(::hearKey, ::hearInput, ::giveWay)
+    private val forget = page.listen(::hearKey, ::hearInput, ::isStrayCursor, ::giveWay)
 
     init {
         captures += this
@@ -136,6 +137,12 @@ private class CapturedKeys(
         if (key == null) giveWay()
         return key != null && take(key)
     }
+
+    /**
+     * A new text moves the cursor of the input by itself, and Compose, which has not seen the keys, takes it for a move of
+     * the user's and puts the next character in a wrong place. The user moves it by the keys only the field hears of.
+     */
+    private fun isStrayCursor(): Boolean = waiting == null && isOurs()
 
     /** A correction by the keyboard: it has selected a word of its own in the input. */
     private fun replacesOther(): Boolean {

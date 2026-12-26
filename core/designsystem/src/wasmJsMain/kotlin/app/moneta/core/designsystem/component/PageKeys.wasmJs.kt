@@ -10,10 +10,11 @@ private object BrowserPage : KeyPage {
     override val active: PageElement? get() = activeElement()?.let(::BrowserElement)
     override val isApple: Boolean = isApplePlatform()
 
-    override fun listen(onKey: (PageKey) -> Boolean, onInput: (PageInput) -> Boolean, onOther: () -> Unit): () -> Unit {
+    override fun listen(onKey: (PageKey) -> Boolean, onInput: (PageInput) -> Boolean, onCursor: () -> Boolean, onOther: () -> Unit): () -> Unit {
         val listeners = listenPage(
             onKey = { key, code, keyCode, shift, ctrl, meta, alt, composing -> onKey(PageKey(key, code, keyCode, shift, ctrl, meta, alt, composing)) },
             onInput = { type, data, composing -> onInput(PageInput(type, data, composing)) },
+            onCursor = onCursor,
             onOther = onOther,
         )
         return { forgetPage(listeners) }
@@ -38,6 +39,7 @@ private class BrowserElement(private val element: JsAny) : PageElement {
 private fun listenPage(
     onKey: (String, String, Int, Boolean, Boolean, Boolean, Boolean, Boolean) -> Boolean,
     onInput: (String, String?, Boolean) -> Boolean,
+    onCursor: () -> Boolean,
     onOther: () -> Unit,
 ): JsAny = js(
     """(() => {
@@ -67,8 +69,11 @@ private fun listenPage(
     const paste = (event) => {
         if (event.clipboardData && onInput('paste', event.clipboardData.getData('text/plain'), false)) take(event);
     };
+    const selectionchange = (event) => {
+        if (onCursor()) event.stopImmediatePropagation();
+    };
     const composition = () => onOther();
-    const listeners = { keydown, beforeinput, paste, compositionstart: composition, compositionend: composition };
+    const listeners = { keydown, beforeinput, paste, selectionchange, compositionstart: composition, compositionend: composition };
     for (const type in listeners) window.addEventListener(type, listeners[type], true);
     return listeners;
 })()""",

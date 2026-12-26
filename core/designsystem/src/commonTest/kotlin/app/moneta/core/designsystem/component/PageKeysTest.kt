@@ -242,6 +242,27 @@ class PageKeysTest {
     }
 
     @Test
+    fun `WHEN the cursor of the input moves EXPECT Compose to hear of it only after a key left to the field`() {
+        // Prepare
+        open()
+        val expected = listOf(true, false, true, false)
+
+        // Do
+        page.press("1")
+        val byText = page.moveCursor()
+        page.press(PageKey("ArrowLeft", alt = true))
+        val byKey = page.moveCursor()
+        repeat(2) { page.frame() }
+        val later = page.moveCursor()
+        page.active = FakeElement("search", TextRange(0))
+        val ofOther = page.moveCursor()
+        val actual = listOf(byText, byKey, later, ofOther)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN Select all is pressed in another layout EXPECT it known by the key of its platform`() {
         // Prepare
         open()

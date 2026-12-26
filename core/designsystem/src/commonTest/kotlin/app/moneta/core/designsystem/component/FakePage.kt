@@ -6,7 +6,12 @@ internal class FakeElement(override var text: String? = null, override var selec
 
 /** A page without a browser: the focus, the frames and the events are moved by the test. */
 internal class FakePage(override val isApple: Boolean = false) : KeyPage {
-    private class Listener(val onKey: (PageKey) -> Boolean, val onInput: (PageInput) -> Boolean, val onOther: () -> Unit)
+    private class Listener(
+        val onKey: (PageKey) -> Boolean,
+        val onInput: (PageInput) -> Boolean,
+        val onCursor: () -> Boolean,
+        val onOther: () -> Unit,
+    )
 
     private val listeners = mutableListOf<Listener>()
     private val frames = mutableListOf<() -> Unit>()
@@ -14,8 +19,8 @@ internal class FakePage(override val isApple: Boolean = false) : KeyPage {
     override var active: PageElement? = FakeElement()
     val listening: Int get() = listeners.size
 
-    override fun listen(onKey: (PageKey) -> Boolean, onInput: (PageInput) -> Boolean, onOther: () -> Unit): () -> Unit {
-        val listener = Listener(onKey, onInput, onOther)
+    override fun listen(onKey: (PageKey) -> Boolean, onInput: (PageInput) -> Boolean, onCursor: () -> Boolean, onOther: () -> Unit): () -> Unit {
+        val listener = Listener(onKey, onInput, onCursor, onOther)
         listeners += listener
         return { listeners -= listener }
     }
@@ -41,6 +46,9 @@ internal class FakePage(override val isApple: Boolean = false) : KeyPage {
         press(PageKey("v", "KeyV", ctrl = true))
         return input(PageInput(PASTE, text))
     }
+
+    /** `true` — Compose is not to hear of it. */
+    fun moveCursor(): Boolean = listeners.toList().any { it.onCursor() }
 
     fun compose() = listeners.toList().forEach { it.onOther() }
 }
