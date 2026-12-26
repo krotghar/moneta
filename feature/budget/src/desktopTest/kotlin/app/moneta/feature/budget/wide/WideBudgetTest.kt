@@ -69,6 +69,7 @@ import app.moneta.feature.budget.ui.BudgetScreen
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -125,6 +126,7 @@ class WideBudgetTest {
         computeDispatcher = dispatcher,
     )
     private val undo = UndoHistory()
+    private var shellUndoes = false
 
     /** Stands still unless a test moves it: the pause between two actions on money never ends by itself. */
     private val clock = TestTimeSource()
@@ -194,6 +196,10 @@ class WideBudgetTest {
                     MtShortcutRoot {
                         MtShortcuts {
                             shell.add(it)
+                            // As the app's shell does with the Ctrl+Z nobody below took.
+                            if (shellUndoes && it.command && it.key == Key.Z) {
+                                CoroutineScope(dispatcher).launch { undo.undoLast() }
+                            }
                             false
                         }
                         BudgetScreen(
@@ -1642,5 +1648,51 @@ class WideBudgetTest {
 
         // Check
         assertEquals<Map<CategoryId, Long>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed right after Enter EXPECT that amount undone and the next cell closed unwritten`() {
+        // Prepare
+        seed()
+        allocate(december, food, 100)
+        show()
+        press(Key.Enter)
+        type("500")
+        shellUndoes = true
+        val expected = mapOf(food to 100L) to null
+
+        // Do
+        tap(Key.Enter)
+        tap(Key.Z, 'z', ctrl = true)
+        frames()
+        val actual = allocations(december) to edited()
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed twice after two amounts EXPECT both undone`() {
+        // Prepare
+        seed()
+        allocate(december, food, 100)
+        allocate(december, rent, 200)
+        show()
+        press(Key.Enter)
+        type("5")
+        press(Key.Enter)
+        type("7")
+        press(Key.Enter)
+        val expected = mapOf(food to 100L, rent to 200L) to null
+
+        shellUndoes = true
+
+        // Do
+        press(Key.Z, 'z', ctrl = true)
+        press(Key.Z, 'z', ctrl = true)
+        val actual = allocations(december) to edited()
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, String?>>(expected, actual)
     }
 }

@@ -41,7 +41,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.EarlyKey
+import app.moneta.core.designsystem.component.UndoShortcut
 import app.moneta.core.designsystem.component.erased
+import app.moneta.core.designsystem.component.shortcutOf
 import app.moneta.core.designsystem.component.typed
 import app.moneta.core.designsystem.theme.MonetaTheme
 
@@ -53,6 +55,8 @@ internal class CellEditHost(
     /** Whether the cell is still there and open to edits: a field removed with it writes nothing. */
     val alive: () -> Boolean,
     val returnFocus: () -> Unit,
+    /** Closes an unchanged field and passes Ctrl/Cmd+Z on, as if pressed outside a field. */
+    val undo: () -> Unit,
     /** The field can take keys now, those pressed before it first. */
     val ready: () -> Unit,
     /** A change made in the input: what the field shall show, `null` — the change is not for this field. */
@@ -65,7 +69,8 @@ internal val LocalCellEdit = staticCompositionLocalOf<CellEditHost?> { null }
  * The field of a cell in edit, for `MtTableColumn.editor`. Enter (and the action key of an
  * on-screen keyboard) writes and goes down, Shift+Enter up, Tab and Shift+Tab
  * to the neighbour field, Esc cancels, a click elsewhere writes. [onCommit] is called only for a text the user has
- * changed; `false` keeps the field, with a red frame. A focused field leaving with the table writes too. [arrowsMove] — Up and Down write and move too.
+ * changed; `false` keeps the field, with a red frame. Ctrl/Cmd+Z in a field showing the text it opened with closes it and
+ * reaches [MtShortcuts]; with another text it stays the field's. A focused field leaving with the table writes too. [arrowsMove] — Up and Down write and move too.
  * [onText] follows the text of the field, from the one it opens with.
  */
 @Composable
@@ -151,6 +156,11 @@ fun MtCellField(
                 }
             }
             .onPreviewKeyEvent { event ->
+                if (shortcutOf(event) == UndoShortcut) {
+                    if (value.text != opened) return@onPreviewKeyEvent false
+                    host.undo()
+                    return@onPreviewKeyEvent true
+                }
                 val move = when (event.key) {
                     Key.Enter, Key.NumPadEnter -> if (event.isShiftPressed) CellMove.Up else CellMove.Down
                     Key.Tab -> if (event.isShiftPressed) CellMove.Previous else CellMove.Next
@@ -193,6 +203,7 @@ fun MtCellField(
                 EarlyKey.Up -> if (arrowsMove) finish(CellMove.Up)
                 EarlyKey.Down -> if (arrowsMove) finish(CellMove.Down)
                 EarlyKey.Escape -> host.cancel()
+                EarlyKey.Undo -> if (value.text == opened) host.undo()
             }
         }
         host.ready()

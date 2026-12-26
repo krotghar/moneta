@@ -295,7 +295,7 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
             EarlyKey.Escape -> onDismiss()
             EarlyKey.Up -> cursor = menuStep(cursor, -1, matching().size)
             EarlyKey.Down -> cursor = menuStep(cursor, 1, matching().size)
-            is EarlyKey.Tab -> Unit
+            is EarlyKey.Tab, EarlyKey.Undo -> Unit
         }
     }
     if (searchHint != null && !touch) {

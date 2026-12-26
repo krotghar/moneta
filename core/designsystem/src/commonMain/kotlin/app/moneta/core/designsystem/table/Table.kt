@@ -89,7 +89,9 @@ import androidx.compose.ui.window.Popup
 import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.component.EarlyKey
 import app.moneta.core.designsystem.component.capturesPageKeys
+import app.moneta.core.designsystem.component.UndoShortcut
 import app.moneta.core.designsystem.component.earlyKeyOf
+import app.moneta.core.designsystem.component.rememberShortcutPass
 import app.moneta.core.designsystem.component.shortcutOf
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -478,6 +480,7 @@ private fun <T : Any, K : Any> CellEditor(
     if (!column.editable(row)) return
     val density = LocalDensity.current
     val pad = TableMetrics.FieldPadding
+    val pass = rememberShortcutPass()
     key(edit) {
         val host = remember {
             CellEditHost(
@@ -491,6 +494,16 @@ private fun <T : Any, K : Any> CellEditor(
                 },
                 alive = { state.session === edit && data.value.canEdit(edit.cell) },
                 returnFocus = { state.focus() },
+                undo = {
+                    // Presses that wait behind this one have no field to wait for.
+                    val presses = 1 + edit.early.count { it == EarlyKey.Undo }
+                    edit.early.clear()
+                    // Now, not when the field is gone: what is pressed next is the table's.
+                    edit.holdsFocus = false
+                    if (state.session === edit) state.closeEditor()
+                    state.focus()
+                    repeat(presses) { pass(UndoShortcut) }
+                },
                 ready = { state.deliver(edit) },
                 hear = { state.hear(edit, it) },
             )
@@ -511,6 +524,11 @@ private fun <T : Any, K : Any> CellEditor(
                     }
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
                     if (event.key == Key.Escape) state.view.escapeTaken = true
+                    // The last field of the move: there is no next one to keep the combination for.
+                    if (state.session == null && shortcutOf(event) == UndoShortcut) {
+                        host.undo()
+                        return@onPreviewKeyEvent true
+                    }
                     bufferKey(state, event)
                 }
                 .pointerInput(edit) {
@@ -770,6 +788,11 @@ private val cursorKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.MoveHo
 
 /** A key pressed before the field got the focus; `false` — a combination, not for a field. */
 private fun <K : Any> bufferKey(state: MtTableState<K>, event: KeyEvent): Boolean {
+    // Kept in its turn: the field decides by its text whose the combination is.
+    if (shortcutOf(event) == UndoShortcut) {
+        state.press(EarlyKey.Undo)
+        return true
+    }
     if (event.isCtrlPressed || event.isMetaPressed) return false
     earlyKeyOf(event)?.takeUnless { capturesPageKeys && it is EarlyKey.Text }?.let(state::press)
     return true

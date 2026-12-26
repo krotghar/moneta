@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,9 +39,12 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.foundation.text.BasicTextField
+import app.moneta.core.designsystem.component.MtShortcut
+import app.moneta.core.designsystem.component.MtShortcutRoot
+import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.EarlyKey
 import app.moneta.core.designsystem.component.LocalTouchInput
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -71,6 +75,9 @@ class MtTableTest {
     /** «column row» of the cells that cannot be edited. */
     private var locked by mutableStateOf(emptySet<String>())
     private var apple = false
+    /** Under a root of the shell's keyboard, whose handler keeps what reaches it in [passed]. */
+    private var rooted = false
+    private val passed = mutableListOf<MtShortcut>()
     private val texts = mutableListOf<String>()
     /** Draws a third, narrow `end` column when set. */
     private var parts: (MtCellScope.() -> Unit)? = null
@@ -84,7 +91,7 @@ class MtTableTest {
     private fun show(): ImageComposeScene {
         val scene = ImageComposeScene(600, TABLE_HEIGHT + 60, Density(1f), dispatcher) {
             CompositionLocalProvider(LocalApplePlatform provides apple, LocalTouchInput provides false) {
-                MonetaTheme {
+                MonetaTheme { Root {
                     table = rememberMtTableState()
                     val columns = listOfNotNull(
                         mtCheckColumn<Item>(MonetaTheme.colors.primary),
@@ -113,13 +120,28 @@ class MtTableTest {
                         },
                     )
                     Box(Modifier.size(40.dp).onFocusChanged { outsideFocused = it.isFocused }.focusRequester(outside).focusable())
+                    if (rooted) BasicTextField("", {}, Modifier.size(40.dp).focusRequester(plain))
                     }
-                }
+                } }
             }
         }
         this.scene = scene
         frames()
         return scene
+    }
+
+    private val plain = FocusRequester()
+
+    @Composable
+    private fun Root(content: @Composable () -> Unit) {
+        if (!rooted) return content()
+        MtShortcutRoot {
+            MtShortcuts {
+                passed += it
+                true
+            }
+            content()
+        }
     }
 
     @AfterTest
@@ -960,7 +982,7 @@ class MtTableTest {
         // Prepare
         show()
         click(at(0))
-        edit("r0", "name")
+        edit("r0", "name", typed = "x")
         val expected = emptyList<Key>() to MtCell("r0", "name")
 
         // Do
@@ -1505,6 +1527,155 @@ class MtTableTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    private val undo = MtShortcut(Key.Z, command = true)
+
+    /** Ctrl+Z as the only key, or among others sent without a frame. */
+    private fun sendUndo(key: Key = Key.Z, char: Char = 'z') = send(key, char.code, ctrl = true)
+
+    private fun showRooted() {
+        rooted = true
+        show()
+        click(at(0))
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed in an untouched field EXPECT it closed and the shortcut passed on once`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum")
+        val expected = Triple(emptyList<String>(), null, listOf(undo))
+
+        // Do
+        sendUndo()
+        frames()
+        val actual = Triple(writes.toList(), table.editing, passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows Enter without a frame EXPECT the next field closed unwritten and one shortcut`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(listOf("sum r0 42"), null, listOf(undo))
+
+        // Do
+        sendAtOnce("⏎")
+        sendUndo()
+        frames()
+        val actual = Triple(writes.toList(), table.editing, passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows Enter on the last row without a frame EXPECT the shortcut passed on`() {
+        // Prepare
+        showRooted()
+        edit("r29", "sum", typed = "42")
+        val expected = Triple(listOf("sum r29 42"), null, listOf(undo))
+
+        // Do
+        sendAtOnce("⏎")
+        sendUndo()
+        frames()
+        val actual = Triple(writes.toList(), table.editing, passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed twice before the field took the focus EXPECT it passed on twice`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum", typed = "42")
+        val expected = null to listOf(undo, undo)
+
+        // Do
+        sendAtOnce("⏎")
+        sendUndo()
+        sendUndo()
+        frames()
+        val actual = table.editing to passed.toList()
+
+        // Check
+        assertEquals<Pair<MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a change is typed back and Ctrl+Z pressed EXPECT the field closed unwritten`() {
+        // Prepare
+        showRooted()
+        edit("r1", "sum")
+        val field = nodes().first { SemanticsActions.InsertTextAtCursor in it.config }
+        val expected = Triple(emptyList<String>(), null, listOf(undo))
+
+        // Do
+        field.config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString("5"))
+        frames()
+        field.config[SemanticsActions.SetText].action!!(AnnotatedString("1"))
+        frames()
+        sendUndo()
+        frames()
+        val actual = Triple(writes.toList(), table.editing, passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed in a changed field EXPECT it left to the field`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(emptyList<String>(), MtCell("r0", "sum"), emptyList<MtShortcut>())
+
+        // Do
+        sendUndo()
+        frames()
+        val actual = Triple(writes.toList(), table.editing, passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed with a Russian letter on the key EXPECT it passed on`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum")
+        val expected = null to listOf(undo)
+
+        // Do
+        sendUndo(Key.Unknown, 'я')
+        frames()
+        val actual = table.editing to passed.toList()
+
+        // Check
+        assertEquals<Pair<MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed in a field outside the table EXPECT it left to the field`() {
+        // Prepare
+        showRooted()
+        plain.requestFocus()
+        frames()
+        val expected = emptyList<MtShortcut>()
+
+        // Do
+        sendUndo()
+        frames()
+        val actual = passed.toList()
+
+        // Check
+        assertEquals<List<MtShortcut>>(expected, actual)
     }
 
     private fun fieldText(): String? = nodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.EditableText)?.text }

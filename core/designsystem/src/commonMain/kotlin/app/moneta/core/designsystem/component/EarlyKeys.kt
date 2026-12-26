@@ -19,6 +19,9 @@ internal sealed interface EarlyKey {
     data object Escape : EarlyKey
     data object Up : EarlyKey
     data object Down : EarlyKey
+
+    /** Ctrl or Cmd with Z: made by the table only, [earlyKeyOf] keeps no combinations. */
+    data object Undo : EarlyKey
 }
 
 /** `null` — not a key to keep: a combination, a modifier, another arrow. */
