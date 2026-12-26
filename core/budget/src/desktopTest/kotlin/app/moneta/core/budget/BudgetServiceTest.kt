@@ -916,6 +916,112 @@ class BudgetServiceTest {
     }
 
     @Test
+    fun `WHEN draft loan repayment has no category EXPECT free money counted as for an expense without one`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val card = accounts.create(cardInput)
+        val loan = accounts.create(cardInput.copy(name = "Loan", type = AccountType.LOAN, inBudget = false, startBalanceMinor = 0))
+        val input = OperationInput(
+            LocalDate(2026, 12, 10), OperationDetails.Transfer(card, 40_000, loan, 40_000, null), null, emptySet(),
+        )
+        val expected = Money(60_000, AMD) to Money(100_000, AMD)
+
+        // Do
+        val draft = requireNotNull(service.observeDraft(december, flowOf(DraftChange(null, input))).first())
+        val actual = draft.free() to (draft.after as BudgetMonth.Active).free.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense without category becomes a transfer from free money EXPECT free money as after saving the edit`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(cardInput.copy(name = "Deposit", inBudget = false, startBalanceMinor = 0))
+        val date = LocalDate(2026, 12, 10)
+        val stored = operations.create(OperationInput(date, OperationDetails.Expense(card, 40_000, null, null), null, emptySet()))
+        val edited = OperationInput(date, OperationDetails.Transfer(card, 40_000, deposit, 40_000, null), null, emptySet())
+        val expected = Money(60_000, AMD) to Money(60_000, AMD)
+
+        // Do
+        val draft = requireNotNull(service.observeDraft(december, flowOf(DraftChange(stored, edited))).first())
+        operations.update(stored, edited)
+        val saved = (service.observeMonth(december).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active
+        val actual = draft.free() to saved.free.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense without category is made smaller EXPECT free money as after saving the edit`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val card = accounts.create(cardInput)
+        val date = LocalDate(2026, 12, 10)
+        val stored = operations.create(OperationInput(date, OperationDetails.Expense(card, 40_000, null, null), null, emptySet()))
+        val edited = OperationInput(date, OperationDetails.Expense(card, 10_000, null, null), null, emptySet())
+        val expected = Money(100_000, AMD) to Money(100_000, AMD)
+
+        // Do
+        val draft = requireNotNull(service.observeDraft(december, flowOf(DraftChange(stored, edited))).first())
+        operations.update(stored, edited)
+        val saved = (service.observeMonth(december).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active
+        val actual = draft.free() to saved.free.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense without category becomes an income EXPECT free money as after saving the edit`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val card = accounts.create(cardInput)
+        val date = LocalDate(2026, 12, 10)
+        val stored = operations.create(OperationInput(date, OperationDetails.Expense(card, 40_000, null, null), null, emptySet()))
+        val edited = OperationInput(date, OperationDetails.Income(card, 40_000, null, null), null, emptySet())
+        val expected = Money(140_000, AMD) to Money(140_000, AMD)
+
+        // Do
+        val draft = requireNotNull(service.observeDraft(december, flowOf(DraftChange(stored, edited))).first())
+        operations.update(stored, edited)
+        val saved = (service.observeMonth(december).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active
+        val actual = draft.free() to saved.free.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expense without category becomes a loan repayment EXPECT free money as after saving the edit`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val card = accounts.create(cardInput)
+        val loan = accounts.create(cardInput.copy(name = "Loan", type = AccountType.LOAN, inBudget = false, startBalanceMinor = 0))
+        val date = LocalDate(2026, 12, 10)
+        val stored = operations.create(OperationInput(date, OperationDetails.Expense(card, 40_000, null, null), null, emptySet()))
+        val edited = OperationInput(date, OperationDetails.Transfer(card, 40_000, loan, 40_000, null), null, emptySet())
+        val expected = Money(100_000, AMD) to Money(100_000, AMD)
+
+        // Do
+        val draft = requireNotNull(service.observeDraft(december, flowOf(DraftChange(stored, edited))).first())
+        operations.update(stored, edited)
+        val saved = (service.observeMonth(december).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active
+        val actual = draft.free() to saved.free.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN edited operation is in the draft EXPECT its old amount taken out`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)

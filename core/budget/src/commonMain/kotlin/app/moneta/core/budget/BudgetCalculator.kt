@@ -51,8 +51,9 @@ data class BudgetInput(
  * An income with an expense category is a refund (P8): it goes to that envelope, not to free money;
  * a category of kind "both" counts as an income category for incomes.
  * Outflows (envelope activity) are expenses, given debts and transfers from budget accounts to
- * tracking accounts; a given debt goes to the envelope it was given from. An expense or a given debt without a category
- * goes to [CategoryId.UNCATEGORIZED]; a transfer without one is taken straight from the free money of its month.
+ * tracking accounts; a given debt goes to the envelope it was given from. Anything without a category goes to
+ * [CategoryId.UNCATEGORIZED], except a transfer to an account that is not a loan: it is taken straight from the free
+ * money of its month ([takesTransferFromFreeMoney]).
  * Transfers between
  * budget accounts are ignored. The `inBudget` flag has no history (P7). Operations dated after [BudgetInput.today]
  * are left out.

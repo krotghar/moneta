@@ -100,7 +100,7 @@ import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.GoalRowUi
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
-import app.moneta.feature.operations.picker.FROM_FREE_TITLE
+import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
 import app.moneta.feature.operations.picker.PayeePickerPage
 import app.moneta.feature.operations.picker.TagPickerPage
 import kotlinx.coroutines.launch
@@ -178,7 +178,7 @@ internal fun EntryScreen(navigator: Navigator, target: EntryTarget, onClose: (()
                 else -> CategoryPickMode.Expense
             },
             selected = ready.selectedCategoryId,
-            noneTitle = FROM_FREE_TITLE,
+            noneTitle = ready.categoryItems.firstOrNull { it.key == EntryUiMapper.NO_CATEGORY_KEY }?.name ?: NO_CATEGORY_TITLE,
             onPick = { id: CategoryId? ->
                 viewModel.selectCategory(id)
                 page = EntryPage.Main

@@ -141,6 +141,23 @@ class PlannerExpectedRecurringTest {
     }
 
     @Test
+    fun `WHEN rule repays a loan without category EXPECT it is expected as uncategorized`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(accountInput(inBudget = true))
+        val loan = accounts.create(accountInput(inBudget = false).copy(type = AccountType.LOAN))
+        recurring.create(
+            RecurringOperationInput(OperationDetails.Transfer(card, 50_000, loan, 50_000, null), null, monthlyFrom25.rule()),
+        )
+        val expected = listOf(CategoryId.UNCATEGORIZED)
+
+        // Do
+        val actual = source.observeExpected(november).first().map { it.categoryId }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN rule transfers between budget accounts EXPECT nothing is expected`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(accountInput(inBudget = true))

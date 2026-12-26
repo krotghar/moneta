@@ -87,7 +87,8 @@ import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
-import app.moneta.feature.operations.picker.FROM_FREE_TITLE
+import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
+import app.moneta.feature.operations.picker.emptyTransferTitle
 import app.moneta.feature.operations.picker.PayeePickerPage
 import app.moneta.feature.operations.recurring.logic.RecurringFormState
 import app.moneta.feature.operations.recurring.logic.RuleEnding
@@ -108,7 +109,6 @@ private val unitLabels = mapOf(PeriodUnit.DAY to "дн.", PeriodUnit.WEEK to "н
 private const val AMOUNT_HINT = "При проведении сумму можно поправить"
 private const val NEW_FOOTNOTE = "Сама не проводится: в ленте появится в свой день с кнопками «Провести» и «Пропустить»."
 private const val EDIT_FOOTNOTE = "Изменения — только для будущих повторов. Уже проведённые операции не меняются."
-private const val NO_CATEGORY = "Без категории"
 private const val LAST_DAY_CHIP = "последний день"
 private const val MAX_PICKED_DAY = 30
 private val FAB_AREA = 96.dp
@@ -147,7 +147,7 @@ internal fun RecurringFormRoute(navigator: Navigator, route: RecurringFormDestin
                 else -> CategoryPickMode.Expense
             },
             selected = ready.form.categoryId,
-            noneTitle = FROM_FREE_TITLE,
+            noneTitle = emptyTransferTitle(ready.data.accounts.firstOrNull { it.id == ready.form.toAccountId }),
             onPick = { id: CategoryId? ->
                 viewModel.selectCategory(id)
                 page = FormPage.Main
@@ -387,7 +387,7 @@ private fun FormBody(
                 LinkField(
                     icon = category?.let { categoryVisualOf(it, byId).icon } ?: "category",
                     text = category?.let { categoryPath(it, byId) }
-                        ?: if (mode == CategoryMode.TransferOptional) FROM_FREE_TITLE else NO_CATEGORY,
+                        ?: if (mode == CategoryMode.TransferOptional) emptyTransferTitle(to) else NO_CATEGORY_TITLE,
                     onClick = { onOpenPage(FormPage.Categories) },
                 )
             }

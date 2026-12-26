@@ -25,7 +25,8 @@ data class DraftBudget(val before: BudgetMonth, val after: BudgetMonth, val draf
      */
     fun free(): Money? {
         val active = after as? BudgetMonth.Active ?: return null
-        val grown = uncategorizedOverspend(after) - uncategorizedOverspend(before)
+        // An edit that takes spending away from «Без категории» gives nothing back: it was not taken from this month.
+        val grown = maxOf(0L, uncategorizedOverspend(after) - uncategorizedOverspend(before))
         return Money(active.free.total.amountMinor - grown, active.free.total.currency)
     }
 

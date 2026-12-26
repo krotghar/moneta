@@ -52,6 +52,8 @@ import app.moneta.core.designsystem.mapping.tagColorOf
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
+import app.moneta.core.budget.takesTransferFromFreeMoney
+import app.moneta.core.model.account.Account
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.OperationKind
@@ -73,10 +75,11 @@ internal data class PayeePick(val id: PayeeId, val name: String)
 /** Arguments of the payee picker: the operation [kind] and the category chosen on the form, if any. */
 internal data class PayeePickerArgs(val kind: OperationKind, val categoryId: CategoryId?)
 
-private const val NO_CATEGORY_TITLE = "Без категории"
+internal const val NO_CATEGORY_TITLE = "Без категории"
 
-/** The empty choice of a transfer out of the budget: no envelope, the money is taken from the free one. */
-internal const val FROM_FREE_TITLE = "Из свободных"
+/** The empty choice of a transfer out of the budget to [to]: what the budget does with a transfer without an envelope. */
+internal fun emptyTransferTitle(to: Account?): String =
+    if (to?.takesTransferFromFreeMoney == true) "Из свободных" else NO_CATEGORY_TITLE
 
 /** Heading of expense categories offered for an income: the money returns to that envelope (P8). */
 private const val REFUND_HEADING = "Возврат в конверт"
