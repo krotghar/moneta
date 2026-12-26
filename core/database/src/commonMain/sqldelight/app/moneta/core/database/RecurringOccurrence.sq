@@ -29,12 +29,12 @@ WHERE id = :id;
 softDelete:
 UPDATE recurring_occurrence SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
 
-selectHandled:
-SELECT recurring_occurrence.recurring_operation_id, recurring_occurrence.date
+selectWithLiveOperation:
+SELECT recurring_occurrence.*, operation.id AS live_operation_id
 FROM recurring_occurrence
-LEFT JOIN operation ON operation.id = recurring_occurrence.operation_id
-WHERE recurring_occurrence.deleted_at IS NULL
-  AND (
-      recurring_occurrence.state = 'SKIPPED'
-      OR (recurring_occurrence.state = 'POSTED' AND operation.id IS NOT NULL AND operation.deleted_at IS NULL)
-  );
+LEFT JOIN operation ON operation.id = recurring_occurrence.operation_id AND operation.deleted_at IS NULL;
+
+-- Imported operations have a rule too, but never an occurrence.
+selectPostedFromRules:
+SELECT id, recurring_operation_id, date, created_at FROM operation
+WHERE deleted_at IS NULL AND external_id IS NULL AND recurring_operation_id IN :ruleIds;

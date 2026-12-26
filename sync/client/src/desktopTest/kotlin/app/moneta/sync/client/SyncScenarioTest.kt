@@ -427,4 +427,36 @@ class SyncScenarioTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN a payment posted twice and its first operation restored EXPECT neither device awaits it`() = runBlocking {
+        // Prepare
+        val (account, _) = ownerWithFamily()
+        memberJoined()
+        val input = OperationInput(day, OperationDetails.Expense(account, 700, null, null), null, emptySet())
+        val ownerRules = owner.get<RecurringOperationRepository>()
+        val rule = ownerRules.create(OneTimePlan.input(input))
+        val first = ownerRules.post(rule, day, input)
+        owner.advance(1)
+        owner.operations.delete(first)
+        owner.advance(1)
+        val second = ownerRules.post(rule, day, input)
+        owner.advance(1)
+        owner.operations.delete(second)
+        owner.advance(1)
+        owner.engine.sync()
+        member.engine.sync()
+        val expected = listOf(setOf(day), setOf(day))
+
+        // Do
+        owner.operations.restore(first)
+        owner.engine.sync()
+        member.engine.sync()
+        val actual = listOf(owner, member).map { client ->
+            client.get<RecurringOperationRepository>().observeHandled().first().map { it.date }.toSet()
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

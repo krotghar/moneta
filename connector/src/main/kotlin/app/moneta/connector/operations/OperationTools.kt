@@ -10,6 +10,7 @@ import app.moneta.connector.tool.cleanText
 import app.moneta.connector.tool.money
 import app.moneta.connector.tool.normalize
 import app.moneta.connector.tool.writeTool
+import app.moneta.core.database.repository.postedOperations
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.operation.Operation
@@ -431,13 +432,13 @@ private val restoreOperation = writeTool(
     when (stored) {
         is Stored.Live, is Stored.Planned -> stateResponse(id, placeOf(checkNotNull(shownOf(stored))), "Операция не удалена")
         is Stored.Deleted -> {
-            val note = duplicateCheck(stored.operation)
+            refuseDuplicate(stored.operation)
             try {
                 operations.restore(stored.operation.id)
             } catch (_: DomainException.NotFound) {
                 throw ToolError("Счёт, категория, получатель или метка этой операции удалены: вернуть её нельзя, создай новую")
             }
-            stateResponse(id, placeOf(checkNotNull(shownOf(stored(id)))), note, goalChanged = true)
+            stateResponse(id, placeOf(checkNotNull(shownOf(stored(id)))), restoredNote(stored.operation), goalChanged = true)
         }
         is Stored.Skipped -> {
             recurring.unskip(stored.rule.id, stored.date)
@@ -465,29 +466,26 @@ private suspend fun ToolContext.stateResponse(
 
 private class Occurrence(val date: LocalDate, val operationId: OperationId)
 
-/**
- * Возврат операции, проведённой из правила, не должен удвоить платёж: его могли провести ещё раз. Ответ — заметка, если
- * проверить это по данным нельзя.
- */
-private suspend fun ToolContext.duplicateCheck(operation: Operation): String? {
-    val ruleId = operation.recurringOperationId ?: return null
-    val rule = recurring.observeRecurringOperation(ruleId).first()
+/** Возврат операции, проведённой из правила, не должен удвоить платёж: его могли провести ещё раз. */
+private suspend fun ToolContext.refuseDuplicate(operation: Operation) {
+    val ruleId = operation.recurringOperationId ?: return
+    val oneTime = recurring.observeRecurringOperation(ruleId).first()?.isOneTime == true
     val posted = postedOccurrences(ruleId)
     val own = posted.any { it.operationId == operation.id }
-    val same = if (rule?.isOneTime == true) posted else posted.filter { it.date == operation.date }
+    val same = if (oneTime) posted else posted.filter { it.date == operation.date }
     val another = same.firstOrNull { it.operationId != operation.id && operations.observeOperation(it.operationId).first() != null }
-    if (another != null && (!own || rule?.isOneTime == true)) {
+    if (another != null && (!own || oneTime)) {
         throw ToolError("Этот платёж уже проведён другой операцией (${another.operationId.value}): возврат создал бы дубль")
     }
-    // Запись о проведении досталась другой операции (тоже удалённой) или прежней дате правила: само правило ждёт и дальше.
-    val waiting = stored(ruleId.value) as? Stored.Planned
-    if (waiting != null && posted.none { it.operationId == operation.id && it.date == waiting.date }) {
-        return "Этот же платёж ещё ждёт «Провести» на ${waiting.date}: если он уже не нужен, удали операцию ${ruleId.value}"
+}
+
+/** Что сказать о платеже возвращённой операции: её платёж больше не ждёт, но правило могло уйти на другую дату. */
+private suspend fun ToolContext.restoredNote(operation: Operation): String? {
+    val ruleId = operation.recurringOperationId ?: return null
+    (stored(ruleId.value) as? Stored.Planned)?.let {
+        return "Этот же платёж ещё ждёт «Провести» на ${it.date}: если он уже не нужен, удали операцию ${ruleId.value}"
     }
-    if (own) return null
-    if (rule != null && !rule.isOneTime && same.isNotEmpty()) {
-        return "Этот же платёж ещё ждёт «Провести» на ${operation.date}: если он уже не нужен, пропусти его в приложении"
-    }
+    if (postedOccurrences(ruleId).any { it.operationId == operation.id }) return null
     return "Проверь, не проведён ли этот платёж ещё раз"
 }
 
@@ -500,10 +498,11 @@ private suspend fun ToolContext.waitsAgain(ruleId: RecurringOperationId): String
 }
 
 private suspend fun ToolContext.postedOccurrences(ruleId: RecurringOperationId): List<Occurrence> {
-    val rows = query { syncQueries.allRecurringOccurrences().executeAsList() }.filter {
-        it.recurring_operation_id == ruleId.value.toString() && it.deleted_at == null && it.state == OccurrenceState.POSTED.name
+    val (rows, live) = query { syncQueries.allRecurringOccurrences().executeAsList() to postedOperations() }
+    return rows.filter { it.recurring_operation_id == ruleId.value.toString() }.mapNotNull { row ->
+        val remembered = row.operation_id?.takeIf { row.deleted_at == null && row.state == OccurrenceState.POSTED.name }
+        (live[row.id] ?: remembered)?.let { Occurrence(row.date.toLocalDate(), OperationId(Uuid.parse(it))) }
     }
-    return rows.mapNotNull { row -> row.operation_id?.let { Occurrence(row.date.toLocalDate(), OperationId(Uuid.parse(it))) } }
 }
 
 /** Инструменты операций (A3). */

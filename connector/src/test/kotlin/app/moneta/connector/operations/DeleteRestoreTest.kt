@@ -306,33 +306,55 @@ class DeleteRestoreTest {
     }
 
     @Test
-    fun `WHEN the first of two deleted postings is restored EXPECT a note that the payment still waits`() = runBlocking {
+    fun `WHEN the first of two deleted postings is restored EXPECT the payment not waiting`() = runBlocking {
         // Prepare
         val rule = family.expense("date" to "2030-03-18")
         val ruleId = RecurringOperationId(Uuid.parse(rule))
         val first = post(ruleId, TOMORROW)
         family.delete(first)
         family.delete(post(ruleId, TOMORROW))
-        val expected = stillWaits(rule, "2030-03-18") to listOf(TOMORROW)
+        val expected = emptyList<String>() to emptyList<LocalDate>()
 
         // Do
-        val actual = family.restore(first).notes().first() to awaited()
+        val actual = family.restore(first).notes().filterNot { it.startsWith("Без категории") } to awaited()
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN the first of two deleted postings of a repeating payment is restored EXPECT the same note`() = runBlocking {
+    fun `WHEN the first of two deleted postings of a repeating payment is restored EXPECT it not waiting`() = runBlocking {
         // Prepare
         val rule = dailyRule()
         val first = post(rule, YESTERDAY, date = YESTERDAY)
         family.delete(first)
         family.delete(post(rule, YESTERDAY))
-        val expected = "Этот же платёж ещё ждёт «Провести» на 2030-03-16: если он уже не нужен, пропусти его в приложении"
+        val expected = emptyList<String>() to false
 
         // Do
-        val actual = family.restore(first).notes().first()
+        val actual = family.restore(first).notes().filterNot { it.startsWith("Без категории") } to (YESTERDAY in awaited())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the first of two deleted postings is restored EXPECT the planned operation posted with it`() = runBlocking {
+        // Prepare
+        val rule = family.expense("date" to "2030-03-18")
+        val ruleId = RecurringOperationId(Uuid.parse(rule))
+        val first = post(ruleId, TOMORROW)
+        family.delete(first)
+        val second = post(ruleId, TOMORROW)
+        family.delete(second)
+        family.restore(first)
+        val expected = listOf(
+            "Уже проведена: удаляй операцию $first",
+            "Этот платёж уже проведён другой операцией ($first): возврат создал бы дубль",
+        )
+
+        // Do
+        val actual = listOf(family.delete(rule).text, family.restore(second).text)
 
         // Check
         assertEquals(expected, actual)

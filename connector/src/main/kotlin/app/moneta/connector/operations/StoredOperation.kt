@@ -3,6 +3,7 @@ package app.moneta.connector.operations
 import app.moneta.connector.tool.Args
 import app.moneta.connector.tool.ToolContext
 import app.moneta.connector.tool.ToolError
+import app.moneta.core.database.repository.postedOperations
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.AuthorId
@@ -19,7 +20,6 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.OccurrenceKey
-import app.moneta.core.model.recurring.OccurrenceState
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringPlan
@@ -71,8 +71,9 @@ internal suspend fun ToolContext.occurrenceOf(rule: RecurringOperation, handled:
     // Обработанных дат бывает несколько: правило переносили, а операцию с прежней даты вернули. Своя — та, что в правиле.
     val dates = handled.filter { it.recurringOperationId == rule.id }.map { it.date }
     val date = rule.rule.startDate.takeIf { it in dates } ?: dates.firstOrNull() ?: return Stored.RuleDeleted
-    val row = query { recurringOccurrenceQueries.selectByKey(rule.id.value.toString(), date.toDbDate()).executeAsOne() }
-    val postedAs = row.operation_id?.takeIf { row.state == OccurrenceState.POSTED.name }
+    val postedAs = query {
+        postedOperations()[recurringOccurrenceQueries.selectByKey(rule.id.value.toString(), date.toDbDate()).executeAsOne().id]
+    }
     return if (postedAs != null) Stored.Posted(rule, OperationId(Uuid.parse(postedAs))) else Stored.Skipped(rule, date)
 }
 
