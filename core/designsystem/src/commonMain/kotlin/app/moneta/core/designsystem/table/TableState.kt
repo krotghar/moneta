@@ -82,14 +82,27 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
         session = null
     }
 
-    /** The table leaves the screen: what is typed in a focused field is written, if its cell is still there. */
+    /** Makes the row current and scrolls to it, if it is in the list. The caller knows the row: `onCurrent` is not called. */
+    fun select(key: K) {
+        if (view.rows.indexOf(key) == null) return
+        selection = selection.focus(view.rows, key)
+        reveal(key)
+    }
+
+    /**
+     * The field goes away without the user closing it, with the table or with its column: what is typed in a focused one
+     * is written, once, unless its row is gone or closed to edits.
+     */
     internal fun leave() {
         val edit = session ?: return
         session = null
-        if (!edit.holdsFocus || !canEdit(edit.cell)) return
+        if (!edit.holdsFocus) return
         edit.holdsFocus = false
-        edit.write()
+        if (canEdit(edit.cell) || lostColumn(edit.cell)) edit.write()
     }
+
+    /** The column is hidden, as on a narrower window, while the row is still there. */
+    private fun lostColumn(cell: MtCell<K>): Boolean = view.rows.indexOf(cell.key) != null && cell.column !in view.columns
 
     private fun canEdit(cell: MtCell<K>): Boolean {
         val row = view.rows.indexOf(cell.key) ?: return false
@@ -131,11 +144,14 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
         if (after != null && after != before) view.onCurrent(after)
     }
 
-    /** The rows changed: marks of the gone ones are dropped, and so is a field whose cell is gone or closed to edits. */
+    /**
+     * The rows or the columns changed: marks of the gone rows are dropped, and so is a field whose row is gone or closed
+     * to edits; a field that lost its column writes.
+     */
     internal fun rowsChanged() {
         selection = selection.retain(view.rows)
         val cell = editing ?: return
-        if (!canEdit(cell)) closeEditor()
+        if (lostColumn(cell)) leave() else if (!canEdit(cell)) closeEditor()
     }
 
     internal fun scrollPx(): Float = list.firstVisibleItemIndex * view.rowPx + list.firstVisibleItemScrollOffset

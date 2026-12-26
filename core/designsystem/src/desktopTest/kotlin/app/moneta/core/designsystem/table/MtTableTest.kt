@@ -655,12 +655,12 @@ class MtTableTest {
     }
 
     @Test
-    fun `WHEN the edited column disappears EXPECT nothing written and arrows to work`() {
+    fun `WHEN the edited column disappears EXPECT the text written and arrows to work`() {
         // Prepare
         show()
         click(at(0))
         edit("r0", "sum", typed = "42")
-        val expected = Triple(emptyList<String>(), null, "r1")
+        val expected = Triple(listOf("sum r0 42"), null, "r1")
 
         // Do
         withSum = false
@@ -1328,6 +1328,129 @@ class MtTableTest {
 
         // Do
         val actual = drawn
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the edited column disappears and the table leaves after it EXPECT the text written once`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = listOf("sum r0 42")
+
+        // Do
+        withSum = false
+        frames()
+        shown = false
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the edited column disappears together with the table EXPECT the text written once`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = listOf("sum r0 42")
+
+        // Do
+        withSum = false
+        shown = false
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the edited column comes back EXPECT the text written once and the field closed`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = listOf("sum r0 42") to null
+
+        // Do
+        withSum = false
+        frames()
+        withSum = true
+        frames()
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the edited column disappears with an unchanged text EXPECT nothing written`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum")
+        val expected = emptyList<String>()
+
+        // Do
+        withSum = false
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the edited column disappears together with the row EXPECT nothing written`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = emptyList<String>() to null
+
+        // Do
+        withSum = false
+        rows = rows.drop(1)
+        frames()
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a row is selected by its key EXPECT it current and in view without a report`() {
+        // Prepare
+        show()
+        click(at(0))
+        currents.clear()
+        val expected = Triple("r25", emptyList<String>(), true)
+
+        // Do
+        table.select("r25")
+        frames()
+        val actual = Triple(table.current, currents.toList(), at(25).y in 30f..TABLE_HEIGHT.toFloat())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a key out of the list is selected EXPECT the current row kept`() {
+        // Prepare
+        show()
+        click(at(1))
+        val expected = "r1"
+
+        // Do
+        table.select("gone")
+        val actual = table.current
 
         // Check
         assertEquals(expected, actual)
