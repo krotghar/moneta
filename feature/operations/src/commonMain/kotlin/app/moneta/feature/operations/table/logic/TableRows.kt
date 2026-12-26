@@ -79,12 +79,16 @@ internal class TableRow(
     val planned: Boolean,
     val overdue: Boolean,
     val uncategorized: Boolean,
-    today: LocalDate,
+    private val today: LocalDate,
 ) {
     /** «28 янв», of another year «28.01.27»: with a name of the month it would not fit the column. */
     val dateText: String by lazy(LazyThreadSafetyMode.NONE) {
         if (date.year == today.year) RuDates.dayMonthShort(date) else listOf(date.day, date.month.number, date.year % 100).joinToString(".") { it.twoDigits() }
     }
+
+    /** With the day of the week, if there is room for it: of this year only. */
+    fun dateText(weekday: Boolean): String =
+        if (weekday && date.year == today.year) "$dateText ${RuDates.weekdayShort(date.dayOfWeek)}" else dateText
 
     val amountText: String by lazy(LazyThreadSafetyMode.NONE) {
         formatAmount(

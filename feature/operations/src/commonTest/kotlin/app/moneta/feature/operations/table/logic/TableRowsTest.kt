@@ -203,4 +203,17 @@ class TableRowsTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN day of the week is asked EXPECT it only for this year`() {
+        // Prepare
+        val expected = listOf("9 дек ср", "09.12.25")
+        val dates = listOf(LocalDate(2026, 12, 9), LocalDate(2025, 12, 9))
+
+        // Do
+        val actual = TableRowMapper.map(dates.map { expense.copy(date = it) }, refsWith(), emptySet()).rows.map { it.dateText(weekday = true) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

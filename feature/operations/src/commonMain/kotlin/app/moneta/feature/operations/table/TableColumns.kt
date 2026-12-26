@@ -116,7 +116,7 @@ internal fun tableColumns(look: TableLook, edits: OperationEdits): List<MtTableC
             val repeated = content != null && content.firstOfDay.isNotEmpty() && row.key !in content.firstOfDay
             val color = if (row.planned) colors.planned else muted
             text(
-                if (widths.weekday) "${row.dateText} ${RuDates.weekdayShort(row.date.dayOfWeek)}" else row.dateText,
+                row.dateText(widths.weekday),
                 if (repeated) color.copy(alpha = REPEATED_DATE_ALPHA) else color,
             )
         },

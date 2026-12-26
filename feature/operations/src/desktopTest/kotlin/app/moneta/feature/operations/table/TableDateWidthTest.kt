@@ -8,7 +8,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.WindowLayout
-import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.feature.operations.table.logic.TableRowMapper
 import app.moneta.feature.operations.table.logic.expense
@@ -41,7 +40,7 @@ class TableDateWidthTest {
         // Do
         val actual = listOf(840, 1024, 1200, 1400, 1800).flatMap { width ->
             val widths = TableWidths.of(WindowLayout(width.dp, 900.dp))
-            rows.map { if (widths.weekday) "${it.dateText} ${RuDates.weekdayShort(it.date.dayOfWeek)}" else it.dateText }
+            rows.map { it.dateText(widths.weekday) }
                 .distinct()
                 .filter { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width > widths.date.value }
                 .map { "$width: $it" }
