@@ -1,0 +1,489 @@
+package app.moneta.feature.operations.entry.debt
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import app.moneta.core.designsystem.component.LocalLeaveGuard
+import app.moneta.core.designsystem.component.LocalTouchInput
+import app.moneta.core.designsystem.component.MtLeaveGuard
+import app.moneta.core.designsystem.component.MtShortcut
+import app.moneta.core.designsystem.component.MtShortcutRoot
+import app.moneta.core.designsystem.component.MtShortcuts
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.feature.operations.table.OperationEdits
+import app.moneta.feature.operations.table.TableStand
+import app.moneta.feature.operations.table.standToday
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+import org.koin.compose.KoinIsolatedContext
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+private const val GIVE_LABEL = "Даёте в долг"
+private const val THEY_RETURN_LABEL = "Вам возвращают"
+private const val I_RETURN_LABEL = "Вы возвращаете"
+
+/** The card over the real repositories, with the guard and the keys the shell gives it. */
+@OptIn(InternalComposeUiApi::class)
+private class CardScreen(private val stand: TableStand, payeeId: PayeeId?, kind: String?) : AutoCloseable {
+    val saved = mutableListOf<String?>()
+    var closed = 0
+    private var time = 0L
+    private val guard = MtLeaveGuard()
+    private val models = object : ViewModelStoreOwner {
+        override val viewModelStore = ViewModelStore()
+    }
+    private val life = object : LifecycleOwner {
+        val registry = LifecycleRegistry.createUnsafe(this)
+        override val lifecycle: Lifecycle get() = registry
+    }.also { it.registry.currentState = Lifecycle.State.RESUMED }
+    private val navigation = object : NavigationEventDispatcherOwner {
+        override val navigationEventDispatcher = NavigationEventDispatcher()
+    }
+
+    private val scene = ImageComposeScene(360, 1000, Density(1f), coroutineContext = stand.dispatcher) {
+        CompositionLocalProvider(
+            LocalNavigationEventDispatcherOwner provides navigation,
+            LocalViewModelStoreOwner provides models,
+            LocalLifecycleOwner provides life,
+            LocalLeaveGuard provides guard,
+            LocalTouchInput provides false,
+        ) {
+            KoinIsolatedContext(stand.application) {
+                MonetaTheme(darkTheme = false) {
+                    MtShortcutRoot {
+                        val scope = rememberCoroutineScope()
+                        // What the shell does with Ctrl/Cmd+Z nothing has taken.
+                        MtShortcuts { shortcut ->
+                            (shortcut == MtShortcut(Key.Z, command = true)).also { if (it) scope.launch { stand.undo.undoLast() } }
+                        }
+                        DebtEntryCard(payeeId?.value?.toString(), kind, onClose = { closed++ }, onSaved = { saved += it })
+                    }
+                }
+            }
+        }
+    }
+
+    init {
+        frames(40)
+    }
+
+    fun frames(count: Int = 24) = repeat(count) {
+        time += 16_000_000L
+        stand.dispatcher.scheduler.advanceTimeBy(16)
+        stand.dispatcher.scheduler.runCurrent()
+        scene.render(time)
+    }
+
+    private fun nodes(): List<SemanticsNode> {
+        fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
+        return scene.semanticsOwners.flatMap { walk(it.unmergedRootSemanticsNode) }
+    }
+
+    private fun SemanticsNode.strings(): List<String> =
+        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+            config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+
+    fun has(text: String): Boolean = nodes().any { text in it.strings() }
+
+    private fun field(label: String): SemanticsNode = checkNotNull(
+        nodes().firstOrNull {
+            it.config.getOrNull(SemanticsProperties.EditableText) != null &&
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+        },
+    ) { "No field «$label»: ${nodes().flatMap { it.strings() }}" }
+
+    fun focused(label: String): Boolean = field(label).config.getOrNull(SemanticsProperties.Focused) == true
+
+    /** Replaces the text of the field: typed characters do not reach a field of an offscreen scene. */
+    fun type(label: String, text: String, settle: Boolean = true) {
+        field(label).config[SemanticsActions.SetText].action?.invoke(AnnotatedString(text))
+        if (settle) frames()
+    }
+
+    fun click(text: String) {
+        var node: SemanticsNode? = nodes().last { text in it.strings() }
+        while (node != null && node.config.getOrNull(SemanticsActions.OnClick) == null) node = node.parent
+        checkNotNull(node) { "«$text» is no button" }.config[SemanticsActions.OnClick].action?.invoke()
+        frames()
+    }
+
+    /** The press alone, without a frame after it. */
+    fun down(key: Key, command: Boolean = false) {
+        scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, isCtrlPressed = command))
+    }
+
+    fun enter() {
+        down(Key.Enter)
+        frames(60)
+    }
+
+    fun undo() {
+        down(Key.Z, command = true)
+        frames(60)
+    }
+
+    override fun close() {
+        scene.close()
+        models.viewModelStore.clear()
+    }
+}
+
+class DebtEntryCardTest {
+    private val stand = TableStand()
+    private var screen: CardScreen? = null
+
+    @AfterTest
+    fun tearDown() {
+        screen?.close()
+        stand.close()
+    }
+
+    private fun card(): AccountId = stand.run { stand.startBudget(); stand.account("Карта") }
+
+    private fun person(name: String = "Арам"): PayeeId = stand.run { stand.payee(name) }
+
+    private fun debt(account: AccountId, person: PayeeId, minor: Long, direction: DebtDirection) {
+        stand.run { stand.add(standToday, OperationDetails.Debt(account, minor, direction, person)) }
+    }
+
+    private fun show(person: PayeeId?, kind: DebtEntryKind = DebtEntryKind.GIVE): CardScreen =
+        CardScreen(stand, person, kind.name).also { screen = it }
+
+    private fun written(): List<OperationDetails.Debt> = stand.all().map { it.details as OperationDetails.Debt }
+
+    @Test
+    fun `WHEN an amount is typed in any form EXPECT exactly it written to the account`() {
+        // Prepare
+        val account = card()
+        val person = person()
+        val typed = listOf("1 500", "1500,50", "100+50")
+        val expected = listOf(account to 150_000L, account to 150_050L, account to 15_000L)
+
+        // Do
+        typed.forEach { text ->
+            show(person).run {
+                type(GIVE_LABEL, text)
+                enter()
+                close()
+            }
+            screen = null
+        }
+        val actual = written().map { it.accountId to it.amountMinor }
+
+        // Check
+        assertEquals(expected.sortedBy { it.second }, actual.sortedBy { it.second })
+    }
+
+    @Test
+    fun `WHEN an expression is typed EXPECT its result shown`() {
+        // Prepare
+        card()
+        val screen = show(person())
+
+        // Do
+        screen.type(GIVE_LABEL, "100+50")
+        val total = formatAmount(Money(15_000, CurrencyCode("AMD")), AmountSign.None)
+        val actual = screen.has("= $total · Станет: вам должны $total")
+
+        // Check
+        assertEquals(true, actual)
+    }
+
+    @Test
+    fun `WHEN the amount turns unreadable EXPECT nothing written and the cursor at the amount`() {
+        // Prepare
+        card()
+        val screen = show(person())
+        screen.type(GIVE_LABEL, "500")
+        screen.type(GIVE_LABEL, "12абв")
+        val expected = emptyList<OperationDetails.Debt>() to true
+
+        // Do
+        screen.enter()
+        val actual = written() to screen.focused(GIVE_LABEL)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the date is unreadable EXPECT nothing written`() {
+        // Prepare
+        card()
+        val screen = show(person())
+        screen.type(GIVE_LABEL, "500")
+        screen.type("Дата", "31.02")
+        val expected = emptyList<OperationDetails.Debt>()
+
+        // Do
+        screen.click("Сохранить")
+        screen.frames(60)
+        val actual = written()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a date is typed and Enter comes at once EXPECT that date written`() {
+        // Prepare
+        card()
+        val screen = show(person())
+        screen.type(GIVE_LABEL, "500")
+        screen.type("Дата", "24.12", settle = false)
+        val expected = listOf(LocalDate(2026, 12, 24))
+
+        // Do
+        screen.click("Сохранить")
+        screen.frames(60)
+        val actual = stand.all().map { it.date }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN they return a debt EXPECT a received one`() {
+        // Prepare
+        val account = card()
+        val person = person()
+        debt(account, person, 50_000, DebtDirection.GIVEN)
+        val screen = show(person, DebtEntryKind.RETURN)
+        val expected = listOf(OperationDetails.Debt(account, 20_000, DebtDirection.RECEIVED, person))
+
+        // Do
+        screen.type(THEY_RETURN_LABEL, "200")
+        screen.enter()
+        val actual = written().filter { it.amountMinor == 20_000L }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the user returns a debt EXPECT a given one`() {
+        // Prepare
+        val account = card()
+        val person = person()
+        debt(account, person, 50_000, DebtDirection.RECEIVED)
+        val screen = show(person, DebtEntryKind.RETURN)
+        val expected = listOf(OperationDetails.Debt(account, 20_000, DebtDirection.GIVEN, person))
+
+        // Do
+        screen.type(I_RETURN_LABEL, "200")
+        screen.enter()
+        val actual = written().filter { it.amountMinor == 20_000L }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the name of someone owed is typed as a new person EXPECT the return of the user to them`() {
+        // Prepare
+        val account = card()
+        val person = person()
+        debt(account, person, 50_000, DebtDirection.RECEIVED)
+        val screen = show(null, DebtEntryKind.RETURN)
+        screen.click("Новый человек")
+        screen.type("Имя", " арам ")
+        val expected = listOf(OperationDetails.Debt(account, 20_000, DebtDirection.GIVEN, person))
+
+        // Do
+        screen.type(I_RETURN_LABEL, "200")
+        screen.enter()
+        val actual = written().filter { it.amountMinor == 20_000L }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a debt of a new person is saved EXPECT the person created and given back`() {
+        // Prepare
+        card()
+        val screen = show(null)
+        screen.type("Имя", "Нарек")
+        screen.type(GIVE_LABEL, "300")
+
+        // Do
+        screen.enter()
+        val created = stand.run { stand.koin.get<PayeeRepository>().observePayees().first() }.single()
+        val actual = screen.saved.toList() to written().map { it.counterpartyId }
+
+        // Check
+        val expected = listOf<String?>(created.id.value.toString()) to listOf(created.id)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter is pressed twice EXPECT one operation`() {
+        // Prepare
+        card()
+        val screen = show(person())
+        screen.type(GIVE_LABEL, "500")
+        val expected = 1
+
+        // Do
+        screen.down(Key.Enter)
+        screen.down(Key.Enter)
+        screen.frames(60)
+        val actual = written().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an account in another currency is chosen EXPECT the debt in it`() {
+        // Prepare
+        card()
+        val dollars = stand.run { stand.account("Доллары", currency = CurrencyCode("USD")) }
+        val screen = show(person())
+        screen.type(GIVE_LABEL, "12,5")
+        screen.click("Счёт")
+        screen.click("Доллары")
+        val expected = listOf(dollars to 1_250L)
+
+        // Do
+        screen.click("Сохранить")
+        screen.frames(60)
+        val actual = written().map { it.accountId to it.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl Z follows Enter at once EXPECT this debt taken back and the edit before it kept`() {
+        // Prepare
+        val account = card()
+        val person = person()
+        var earlierUndone = false
+        stand.run { stand.undo.record("Прежняя правка") { earlierUndone = true } }
+        val screen = show(person)
+        screen.type(GIVE_LABEL, "500")
+        val expected = 0 to false
+
+        // Do
+        screen.down(Key.Enter)
+        screen.undo()
+        val actual = written().size to earlierUndone
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl Z follows a save with the card gone EXPECT this debt taken back`() {
+        // Prepare
+        card()
+        val person = person()
+        var earlierUndone = false
+        stand.run { stand.undo.record("Прежняя правка") { earlierUndone = true } }
+        show(person).run {
+            type(GIVE_LABEL, "500")
+            enter()
+            close()
+        }
+        screen = null
+        check(written().size == 1)
+        val expected = 0 to false
+
+        // Do
+        stand.run { stand.undo.undoLast() }
+        val actual = written().size to earlierUndone
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl Z follows Enter for a new person EXPECT the edit before kept`() {
+        // Prepare
+        card()
+        var earlierUndone = false
+        stand.run { stand.undo.record("Прежняя правка") { earlierUndone = true } }
+        val screen = show(null)
+        screen.type("Имя", "Нарек")
+        screen.type(GIVE_LABEL, "300")
+
+        // Do
+        screen.down(Key.Enter)
+        screen.undo()
+        val actual = earlierUndone
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN opened from a person who owes dollars EXPECT the return on the dollar account`() {
+        // Prepare
+        card()
+        val dollars = stand.run { stand.account("Доллары", currency = CurrencyCode("USD")) }
+        val person = person()
+        debt(dollars, person, 5_000, DebtDirection.GIVEN)
+        val screen = show(person, DebtEntryKind.RETURN)
+        val expected = listOf(OperationDetails.Debt(dollars, 2_000, DebtDirection.RECEIVED, person))
+
+        // Do
+        screen.type(THEY_RETURN_LABEL, "20")
+        screen.enter()
+        val actual = written().filter { it.amountMinor == 2_000L }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the untouched card with a picked account is closed by the cross EXPECT it closed without a question`() {
+        // Prepare
+        card()
+        val dollars = stand.run { stand.account("Доллары", currency = CurrencyCode("USD")) }
+        val person = person()
+        debt(dollars, person, 5_000, DebtDirection.GIVEN)
+        val screen = show(person, DebtEntryKind.RETURN)
+        val expected = 1
+
+        // Do
+        screen.click("Закрыть")
+        val actual = screen.closed
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

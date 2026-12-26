@@ -15,14 +15,17 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.feature.debts.logic.DebtPersonMapper
 import app.moneta.feature.debts.logic.DebtPersonUi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface DebtPersonUiState {
     data object Loading : DebtPersonUiState
@@ -72,28 +75,60 @@ class DebtPersonViewModel(
     /** The person is gone (deleted): the screen goes back. */
     val closed: Flow<Unit> = closedChannel.receiveAsFlow()
 
-    fun rename(name: String) {
-        viewModelScope.launch {
-            try {
-                payees.rename(payeeId, name.trim())
-            } catch (_: DomainException.InvalidInput) {
-                messageChannel.send("Введите имя")
-            } catch (_: DomainException) {
-                messageChannel.send("Не удалось переименовать")
+    private var writes = 0
+
+    /** A rename or a deletion is under way: its undo step is not there yet. */
+    val writing: Boolean get() = writes > 0
+
+    /** [undoable] — the card of a wide window; a phone has no history to show. */
+    fun rename(name: String, undoable: Boolean = false) = write {
+        val wanted = name.trim()
+        try {
+            val previous = currentName()
+            payees.rename(payeeId, wanted)
+            if (undoable && previous != null && previous != wanted) {
+                undo.record("Переименовано: $wanted") {
+                    check(currentName() == wanted) { "Renamed since" }
+                    payees.rename(payeeId, previous)
+                }
             }
+        } catch (_: DomainException.InvalidInput) {
+            messageChannel.send("Введите имя")
+        } catch (_: DomainException) {
+            messageChannel.send("Не удалось переименовать")
         }
     }
 
     /** Only a person without operations (and rules) can be deleted: the money must not be lost by mistake. */
-    fun delete() {
+    fun delete(undoable: Boolean = false) = write {
+        try {
+            val name = currentName()
+            payees.delete(payeeId)
+            if (undoable && name != null) {
+                undo.record("Удалён: $name") {
+                    // Someone has taken the name meanwhile: a second person with it would split the debts.
+                    check(payees.findByName(name) == null) { "The name is taken" }
+                    payees.create(name)
+                }
+            }
+            closedChannel.send(Unit)
+        } catch (_: DomainException.Conflict) {
+            messageChannel.send(HAS_OPERATIONS_MESSAGE)
+        } catch (_: DomainException) {
+            messageChannel.send("Не удалось удалить")
+        }
+    }
+
+    private suspend fun currentName(): String? = payees.observePayees().first().firstOrNull { it.id == payeeId }?.name
+
+    /** To the end even if the card goes: a written change must get its step. */
+    private fun write(block: suspend () -> Unit) {
+        writes++
         viewModelScope.launch {
             try {
-                payees.delete(payeeId)
-                closedChannel.send(Unit)
-            } catch (_: DomainException.Conflict) {
-                messageChannel.send(HAS_OPERATIONS_MESSAGE)
-            } catch (_: DomainException) {
-                messageChannel.send("Не удалось удалить")
+                withContext(NonCancellable) { block() }
+            } finally {
+                writes--
             }
         }
     }
