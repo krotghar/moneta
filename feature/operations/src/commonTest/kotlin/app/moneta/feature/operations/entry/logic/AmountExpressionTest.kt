@@ -846,4 +846,46 @@ class AmountExpressionTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN backspace at the end leaves only signs EXPECT empty expression`() {
+        // Prepare
+        val starts = listOf(
+            AmountExpression(listOf("", "3"), listOf(AmountOperator.Minus)),
+            AmountExpression(listOf("", "", "3"), listOf(AmountOperator.Plus, AmountOperator.Minus)),
+        )
+        val expected = listOf(AmountExpression(), AmountExpression())
+
+        // Do
+        val actual = starts.map { it.apply(backspace, 2) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN backspace at the end leaves a sign after a number EXPECT the sign kept`() {
+        // Prepare
+        val start = AmountExpression(listOf("5", "3"), listOf(AmountOperator.Minus))
+        val expected = AmountExpression(listOf("5", ""), listOf(AmountOperator.Minus))
+
+        // Do
+        val actual = start.apply(backspace, 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN truncation leaves only signs EXPECT empty expression`() {
+        // Prepare
+        val start = AmountExpression(listOf("", ",5"), listOf(AmountOperator.Minus))
+        val expected = AmountExpression()
+
+        // Do
+        val actual = start.truncated(0)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

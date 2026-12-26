@@ -148,9 +148,9 @@ internal data class AmountExpression(
 
     private fun edited(text: String, caret: Int): AmountEdit {
         val operands = text.split(*OPERATOR_SYMBOLS)
-        if (operands.all { it.isEmpty() }) return AmountEdit(AmountExpression(), null)
         val operators = text.filter(::isOperator).map { symbol -> AmountOperator.entries.first { it.symbol == symbol } }
-        return AmountEdit(AmountExpression(operands, operators), caret.takeIf { it < text.length })
+        val amount = AmountExpression(operands, operators).orEmptyIfNoNumbers()
+        return AmountEdit(amount, caret.takeIf { it < text.length && amount != AmountExpression() })
     }
 
     fun cleared(): AmountExpression = AmountExpression()
@@ -165,7 +165,7 @@ internal data class AmountExpression(
                 else -> operand.substring(0, comma + 1) + operand.substring(comma + 1).take(minorDigits)
             }
         },
-    )
+    ).orEmptyIfNoNumbers()
 
     fun apply(key: KeypadKey, minorDigits: Int): AmountExpression = when (key) {
         is KeypadKey.Digit -> appendDigit(key.value, minorDigits)
@@ -173,7 +173,7 @@ internal data class AmountExpression(
         KeypadKey.Comma -> appendComma(minorDigits)
         KeypadKey.Plus -> appendOperator(AmountOperator.Plus)
         KeypadKey.Minus -> appendOperator(AmountOperator.Minus)
-        KeypadKey.Backspace -> backspace()
+        KeypadKey.Backspace -> backspace().orEmptyIfNoNumbers()
     }
 
     fun evaluate(minorDigits: Int): AmountResult {
@@ -191,6 +191,9 @@ internal data class AmountExpression(
         val result = total ?: return AmountResult.Empty
         return if (result > 0) AmountResult.Value(result) else AmountResult.NotPositive
     }
+
+    /** Signs without a single number would be invisible: the display shows «0» then. */
+    private fun orEmptyIfNoNumbers(): AmountExpression = if (operands.all { it.isEmpty() }) AmountExpression() else this
 
     private val last: String get() = operands.last()
 
