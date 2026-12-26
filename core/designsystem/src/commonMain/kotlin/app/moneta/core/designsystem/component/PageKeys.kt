@@ -188,16 +188,39 @@ private const val IN_COMPOSITION = 229
 private fun PageKey.isPaste(): Boolean = (ctrl || meta) && code == "KeyV"
 
 /** `null` — the field hears of the key itself. */
-private fun earlyKeyOf(event: PageKey, apple: Boolean): EarlyKey? = when {
-    event.composing || event.keyCode == IN_COMPOSITION || event.alt -> null
-    event.ctrl || event.meta -> if ((if (apple) event.meta && !event.ctrl else event.ctrl && !event.meta) && !event.shift) commandOf(event.code) else null
-    else -> plainKeyOf(event)
+private fun earlyKeyOf(event: PageKey, apple: Boolean): EarlyKey? {
+    val command = if (apple) event.meta else event.ctrl
+    val byWord = if (apple) event.alt else event.ctrl
+    val modifiers = listOf(event.ctrl, event.meta, event.alt).count { it }
+    return when {
+        event.composing || event.keyCode == IN_COMPOSITION -> null
+        modifiers == 0 -> plainKeyOf(event)
+        modifiers > 1 -> null
+        else -> (if (command) commandOf(event) else null) ?: (if (apple && command) lineKeyOf(event) else null) ?: if (byWord) wordKeyOf(event) else null
+    }
 }
 
-/** Ctrl or Cmd with the key of [code], whatever the layout. */
-private fun commandOf(code: String): EarlyKey? = when (code) {
-    "KeyA" -> EarlyKey.Edit(EditAction.SelectAll)
-    "KeyZ" -> EarlyKey.Undo
+/** Ctrl or Cmd with a key, whatever the layout. */
+private fun commandOf(event: PageKey): EarlyKey? = when {
+    event.shift -> null
+    event.code == "KeyA" -> EarlyKey.Edit(EditAction.SelectAll)
+    event.code == "KeyZ" -> EarlyKey.Undo
+    else -> null
+}
+
+/** Cmd on a Mac: to the ends of the line. */
+private fun lineKeyOf(event: PageKey): EarlyKey? = when (event.key) {
+    "ArrowLeft" -> EarlyKey.Edit(EditAction.Home, event.shift)
+    "ArrowRight" -> EarlyKey.Edit(EditAction.End, event.shift)
+    "Backspace" -> EarlyKey.Edit(EditAction.EraseToStart)
+    else -> null
+}
+
+/** Option on a Mac, Ctrl elsewhere. */
+private fun wordKeyOf(event: PageKey): EarlyKey? = when (event.key) {
+    "ArrowLeft" -> EarlyKey.Edit(EditAction.WordLeft, event.shift)
+    "ArrowRight" -> EarlyKey.Edit(EditAction.WordRight, event.shift)
+    "Backspace" -> EarlyKey.Edit(EditAction.EraseWord)
     else -> null
 }
 

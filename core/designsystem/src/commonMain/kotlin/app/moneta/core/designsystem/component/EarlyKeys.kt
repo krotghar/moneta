@@ -28,7 +28,7 @@ internal sealed interface EarlyKey {
     data class Edit(val action: EditAction, val shift: Boolean = false) : EarlyKey
 }
 
-internal enum class EditAction { Left, Right, Home, End, Delete, SelectAll }
+internal enum class EditAction { Left, Right, Home, End, Delete, SelectAll, WordLeft, WordRight, EraseWord, EraseToStart }
 
 /** `null` — a combination or a modifier. */
 internal fun earlyKeyOf(event: KeyEvent): EarlyKey? {
@@ -77,8 +77,22 @@ internal fun TextFieldValue.edited(key: EarlyKey.Edit): TextFieldValue {
         EditAction.End -> text.length
         EditAction.Delete -> return without(selection.min, if (selection.collapsed) text.graphemeEnd(caret) else selection.max)
         EditAction.SelectAll -> return TextFieldValue(text, TextRange(0, text.length))
+        EditAction.WordLeft -> text.wordStart(caret)
+        EditAction.WordRight -> text.wordEnd(caret)
+        EditAction.EraseWord -> return if (selection.collapsed) without(text.wordStart(caret), caret) else erased()
+        EditAction.EraseToStart -> return if (selection.collapsed) without(0, caret) else erased()
     }
     return TextFieldValue(text, if (key.shift) TextRange(selection.start, moved) else TextRange(moved))
+}
+
+private fun String.wordStart(from: Int): Int {
+    val last = (from - 1 downTo 0).firstOrNull { this[it].isLetterOrDigit() } ?: return 0
+    return (last downTo 0).firstOrNull { !this[it].isLetterOrDigit() }?.plus(1) ?: 0
+}
+
+private fun String.wordEnd(from: Int): Int {
+    val first = (from until length).firstOrNull { this[it].isLetterOrDigit() } ?: return length
+    return (first until length).firstOrNull { !this[it].isLetterOrDigit() } ?: length
 }
 
 /** What parts copied cells and lines. The input behind a field drops some of them and joins the words or amounts. */

@@ -2670,13 +2670,8 @@ class MtTableTest {
         table.finishEditor()
         frames()
         edit("r1", "sum")
-        page.press(PageKey("ArrowRight", alt = true))
+        page.press(PageKey("ArrowRight", ctrl = true))
         page.press("5", "Enter")
-        // Compose hears of the arrow with the next frame, and the keys after it wait.
-        val right = KeyEvent(Key.DirectionRight, KeyEventType.KeyDown, isAltPressed = true)
-        scene!!.sendKeyEvent(right)
-        table.hear(TextFieldValue("1500", TextRange(4)))
-        repeat(2) { page.frame() }
         val actual = writes
 
         // Check

@@ -256,7 +256,7 @@ class PageKeysTest {
         // Do
         page.press("1")
         val byText = page.moveCursor()
-        page.press(PageKey("ArrowLeft", alt = true))
+        page.press(PageKey("c", "KeyC", ctrl = true))
         val byKey = page.moveCursor()
         repeat(2) { page.frame() }
         val later = page.moveCursor()
@@ -279,6 +279,32 @@ class PageKeysTest {
         val ctrl = page.press(PageKey("ф", "KeyA", ctrl = true))
         val meta = page.press(PageKey("ф", "KeyA", meta = true))
         val actual = Triple(ctrl, meta, heard.toList())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun heardOf(apple: Boolean, vararg keys: PageKey): List<EarlyKey> {
+        val page = FakePage(isApple = apple).also { keyPage = it }
+        val heard = mutableListOf<EarlyKey>()
+        val capture = capture(heard)
+        keys.forEach { page.press(it) }
+        capture.stop()
+        return heard
+    }
+
+    @Test
+    fun `WHEN the cursor is moved by words or to an end EXPECT it known by the keys of its platform at once`() {
+        // Prepare
+        val apple = arrayOf(PageKey("ArrowLeft", meta = true), PageKey("ArrowRight", meta = true, shift = true), PageKey("ArrowLeft", alt = true), PageKey("Backspace", alt = true), PageKey("Backspace", meta = true))
+        val other = arrayOf(PageKey("ArrowLeft", ctrl = true), PageKey("ArrowRight", ctrl = true, shift = true), PageKey("Backspace", ctrl = true))
+        val expected = listOf(
+            EarlyKey.Edit(EditAction.Home), EarlyKey.Edit(EditAction.End, shift = true), EarlyKey.Edit(EditAction.WordLeft),
+            EarlyKey.Edit(EditAction.EraseWord), EarlyKey.Edit(EditAction.EraseToStart),
+        ) to listOf(EarlyKey.Edit(EditAction.WordLeft), EarlyKey.Edit(EditAction.WordRight, shift = true), EarlyKey.Edit(EditAction.EraseWord))
+
+        // Do
+        val actual = heardOf(apple = true, *apple) to heardOf(apple = false, *other)
 
         // Check
         assertEquals(expected, actual)

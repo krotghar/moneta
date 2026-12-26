@@ -767,9 +767,32 @@ private class Person {
         kind = ' '
     }
 
+    private fun wordBefore(place: Int): Int {
+        var at = place
+        while (at > 0 && !text[at - 1].isLetterOrDigit()) at--
+        while (at > 0 && text[at - 1].isLetterOrDigit()) at--
+        return at
+    }
+
     private fun edit(key: EarlyKey.Edit) {
         val low = minOf(from, to)
         val high = maxOf(from, to)
+        if (key.action == EditAction.EraseWord || key.action == EditAction.EraseToStart) {
+            val start = if (low < high) low else if (key.action == EditAction.EraseWord) wordBefore(low) else 0
+            if (start == high) {
+                kind = ' '
+                virgin = false
+                return
+            }
+            val was = virgin
+            virgin = false
+            step('e')
+            if (was && steps.last()[3] == false) steps[steps.lastIndex] = steps.last().dropLast(1) + true
+            from = start
+            to = high
+            erase()
+            return
+        }
         if (key.action == EditAction.Delete) {
             if (low == high && high == text.length) {
                 kind = ' '
@@ -791,6 +814,11 @@ private class Person {
             EditAction.Left -> to = if (key.shift || low == high) maxOf(0, to - 1) else low
             EditAction.Right -> to = if (key.shift || low == high) minOf(text.length, to + 1) else high
             EditAction.Home -> to = 0
+            EditAction.WordLeft -> to = wordBefore(to)
+            EditAction.WordRight -> {
+                while (to < text.length && !text[to].isLetterOrDigit()) to++
+                while (to < text.length && text[to].isLetterOrDigit()) to++
+            }
             EditAction.End -> to = text.length
             else -> {
                 from = 0

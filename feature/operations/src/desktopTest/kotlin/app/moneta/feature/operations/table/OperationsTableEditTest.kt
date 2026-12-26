@@ -1110,4 +1110,21 @@ class OperationsTableEditTest {
         // Check
         assertEquals<Triple<Long, String?, List<String>>>(expected, actual)
     }
+
+    @Test
+    fun `WHEN the card is pressed with a cell in edit EXPECT the amount written and the cell closed`() {
+        // Prepare
+        val seed = seed()
+        show()
+        screen.doubleClick(screen.cell("first", AMOUNT))
+        screen.type("700")
+        val expected = 70_000L to null
+
+        // Do
+        screen.click(screen.cardLine("Метки"))
+        val actual = amount(seed.first) to screen.field(AMOUNT)
+
+        // Check
+        assertEquals<Pair<Long, String?>>(expected, actual)
+    }
 }
