@@ -28,14 +28,15 @@ import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 
-internal enum class WideButtonStyle { Primary, Outlined, Text }
+/** [Planned] — an action on a planned operation. */
+enum class WideButtonStyle { Primary, Outlined, Text, Planned }
 
 /**
  * Button of the wide layout, 34 high (44 under a finger). The M3 button reserves 48 around itself, which the dense
  * footers and headers have no room for. Takes Enter itself, as any clickable.
  */
 @Composable
-internal fun WideButton(
+fun WideButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -46,17 +47,20 @@ internal fun WideButton(
     padding: Dp = 14.dp,
 ) {
     val colors = MonetaTheme.colors
+    val extended = MonetaTheme.extendedColors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val content = when {
         !enabled -> colors.onSurface.copy(alpha = 0.38f)
         style == WideButtonStyle.Primary -> colors.onPrimary
+        style == WideButtonStyle.Planned -> extended.onPlannedContainer
         else -> colors.onSurface
     }
     val container = when {
-        style != WideButtonStyle.Primary -> Color.Transparent
-        enabled -> colors.primary
-        else -> colors.onSurface.copy(alpha = 0.12f)
+        style == WideButtonStyle.Outlined || style == WideButtonStyle.Text -> Color.Transparent
+        !enabled -> colors.onSurface.copy(alpha = 0.12f)
+        style == WideButtonStyle.Planned -> extended.plannedContainer
+        else -> colors.primary
     }
     val outline = when {
         focused -> Modifier.border(2.dp, if (style == WideButtonStyle.Primary) colors.onSurface else colors.primary, MtShapes.full)
@@ -87,7 +91,7 @@ internal fun WideButton(
 
 /** Square icon button of card headers: 32, 44 under a finger. */
 @Composable
-internal fun WideIconButton(icon: String, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun WideIconButton(icon: String, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val side = denseHeight(32.dp)
     Box(
         modifier

@@ -47,7 +47,7 @@ internal class CellEditHost(
     val edit: CellEdit<*>,
     val finish: (CellMove, () -> Boolean) -> Unit,
     val cancel: () -> Unit,
-    /** Whether the row is still there: a field removed with its row writes nothing. */
+    /** Whether the cell is still there and open to edits: a field removed with it writes nothing. */
     val alive: () -> Boolean,
     val returnFocus: () -> Unit,
 )

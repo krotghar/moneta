@@ -128,14 +128,26 @@ internal fun columnAt(slots: List<ColumnSlot>, x: Float, gap: Float): Int =
 /** A cell that can be edited: row index and column index. */
 internal data class CellPosition(val row: Int, val column: Int)
 
-/** The neighbour field for Tab ([step] = 1) and Shift+Tab (-1): along the row, then on to the next one. */
-internal fun nextEditable(from: CellPosition, step: Int, rows: Int, editable: List<Int>): CellPosition? {
+/**
+ * The nearest cell that [canEdit] in the columns [editable], forwards ([step] = 1) or backwards (-1): along the row,
+ * then on to the next ones. With the column of [from] alone it goes straight down or up.
+ */
+internal fun nextEditable(
+    from: CellPosition,
+    step: Int,
+    rows: Int,
+    editable: List<Int>,
+    canEdit: (row: Int, column: Int) -> Boolean = { _, _ -> true },
+): CellPosition? {
     if (editable.isEmpty()) return null
-    val inRow = if (step > 0) editable.firstOrNull { it > from.column } else editable.lastOrNull { it < from.column }
-    if (inRow != null) return CellPosition(from.row, inRow)
-    val row = from.row + step
-    if (row !in 0 until rows) return null
-    return CellPosition(row, if (step > 0) editable.first() else editable.last())
+    val columns = if (step > 0) editable else editable.asReversed()
+    var row = from.row
+    while (row in 0 until rows) {
+        val column = columns.firstOrNull { (row != from.row || (it - from.column) * step > 0) && canEdit(row, it) }
+        if (column != null) return CellPosition(row, column)
+        row += step
+    }
+    return null
 }
 
 /** A map that forgets its oldest quarter when full. */

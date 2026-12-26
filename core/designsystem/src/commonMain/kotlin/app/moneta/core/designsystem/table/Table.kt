@@ -113,7 +113,18 @@ private class TableData<T : Any, K : Any>(
     val onHit: (MtTableHit<K>) -> Unit,
     val onKey: (KeyEvent) -> Boolean,
     val apple: Boolean,
-)
+) {
+    fun canEdit(row: Int, column: Int): Boolean {
+        val spec = columns.getOrNull(column) ?: return false
+        val item = rows.getOrNull(row) ?: return false
+        return spec.editor != null && spec.editable(item)
+    }
+
+    fun canEdit(cell: MtCell<K>): Boolean {
+        val row = keys.indexOf(cell.key) ?: return false
+        return canEdit(row, columns.indexOfFirst { it.key == cell.column })
+    }
+}
 
 /** The pointer over the table. Read by the drawing and the tooltip only. */
 private class Pointer {
@@ -152,7 +163,8 @@ fun <T : Any, K : Any> MtTable(
     val keys = remember(rows) {
         TableRows(rows.size, { currentKey(rows[it]) }, { currentKind(rows[it]) == MtRowKind.Row })
     }
-    val data = rememberUpdatedState(TableData(rows, keys, columns, kind, onHit, onKey, apple))
+    val latest = TableData(rows, keys, columns, kind, onHit, onKey, apple)
+    val data = rememberUpdatedState(latest)
     val current by rememberUpdatedState(onCurrent)
     val pointer = remember { Pointer() }
 
@@ -173,12 +185,13 @@ fun <T : Any, K : Any> MtTable(
             view.rows = keys
             view.columns = columns.map { it.key }
             view.editable = columns.indices.filter { columns[it].editor != null }
+            view.editableCell = latest::canEdit
             view.slots = slots
             view.rowPx = with(density) { height.roundToPx().toFloat() }
             view.gap = with(density) { TableMetrics.Gap.toPx() }
             view.onCurrent = { current(it) }
         }
-        FollowRows(state, keys, columns)
+        FollowRows(state, latest)
         Column {
             TableHeader(rows.size, keys, columns, slots, state, sort, onSort)
             val scrollbarPx = if (platformHasScrollbar) with(density) { TableMetrics.Scrollbar.toPx() } else 0f
@@ -234,9 +247,10 @@ fun <T : Any, K : Any> MtTable(
 
 /** Effects that run after the composition: a field whose row is gone is dropped here, not while composing. */
 @Composable
-private fun <T : Any, K : Any> FollowRows(state: MtTableState<K>, keys: TableRows<K>, columns: List<MtTableColumn<T>>) {
+private fun <T : Any, K : Any> FollowRows(state: MtTableState<K>, data: TableData<T, K>) {
     val editing = state.editing
-    LaunchedEffect(keys, columns, editing) { state.rowsChanged() }
+    val canEdit = editing != null && data.canEdit(editing)
+    LaunchedEffect(data.keys, data.columns, editing, canEdit) { state.rowsChanged() }
     // The field is shown when it opens (the commit before a move may have reordered the rows) and stays in view when
     // the table gets lower, as under a keyboard.
     LaunchedEffect(state.session) {
@@ -457,6 +471,7 @@ private fun <T : Any, K : Any> CellEditor(
     val editor = column.editor ?: return
     val slot = slots.getOrNull(columnIndex) ?: return
     val row = data.value.rows.getOrNull(index) ?: return
+    if (!column.editable(row)) return
     val density = LocalDensity.current
     val pad = TableMetrics.FieldPadding
     key(edit) {
@@ -470,10 +485,7 @@ private fun <T : Any, K : Any> CellEditor(
                         state.closeEditor()
                     }
                 },
-                alive = {
-                    state.session === edit && data.value.keys.indexOf(edit.cell.key) != null &&
-                        data.value.columns.any { it.key == edit.cell.column && it.editor != null }
-                },
+                alive = { state.session === edit && data.value.canEdit(edit.cell) },
                 returnFocus = { state.focus() },
             )
         }

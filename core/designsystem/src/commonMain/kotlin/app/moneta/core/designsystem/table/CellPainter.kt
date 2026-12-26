@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -194,16 +195,22 @@ class MtCellScope internal constructor(
         painter.icon(draw, name, Offset(take(px), (draw.size.height - px) / 2), px, color)
     }
 
-    /** The category circle of [color] with its icon. */
-    fun avatar(icon: String, color: Color) {
+    /** The category circle of [color] with its icon; [dashed] — planned: an outline and an icon of [color], no fill. */
+    fun avatar(icon: String, color: Color, dashed: Boolean = false) {
         val draw = draw ?: return
         val size = 22.dp.toPx()
         if (room < size) return
         val left = take(size)
         val center = Offset(left + size / 2, draw.size.height / 2)
-        draw.drawCircle(color, size / 2, center)
+        if (dashed) {
+            val stroke = 1.dp.toPx()
+            val dashes = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))
+            draw.drawCircle(color, (size - stroke) / 2, center, style = Stroke(stroke, pathEffect = dashes))
+        } else {
+            draw.drawCircle(color, size / 2, center)
+        }
         val glyph = 14.dp.toPx()
-        painter.icon(draw, icon, Offset(center.x - glyph / 2, center.y - glyph / 2), glyph, content)
+        painter.icon(draw, icon, Offset(center.x - glyph / 2, center.y - glyph / 2), glyph, if (dashed) color else content)
     }
 
     private fun chipWidth(text: String, icon: String?): Float =
