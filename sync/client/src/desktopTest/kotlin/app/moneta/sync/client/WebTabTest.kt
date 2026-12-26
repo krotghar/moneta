@@ -418,4 +418,30 @@ class WebTabTest {
         val expected = WebTabState.SignIn(code = started?.code, expiresAt = started?.expiresAt)
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN polling the code fails EXPECT its expiry kept with either problem`() = runBlocking<Unit> {
+        // Prepare
+        var started: WebLoginStartResponse? = null
+        var failure: Exception = SyncNetworkException(IOException("offline"))
+        val tab = newTab { api ->
+            object : SyncApi by api {
+                override suspend fun startWebLogin(server: String, request: app.moneta.sync.protocol.api.WebLoginStartRequest) =
+                    api.startWebLogin(server, request).also { started = it }
+
+                override suspend fun webLoginStatus(server: String, id: String): WebLoginStatusResponse = throw failure
+            }
+        }
+        val flow = running(tab.flow())
+
+        // Do
+        val offline = flow.awaitState { it is WebTabState.SignIn && it.problem == WebSignInProblem.Offline }
+        failure = SyncApiException(500, "internal")
+        val serverError = flow.awaitState { it is WebTabState.SignIn && it.problem == WebSignInProblem.ServerError }
+
+        // Check
+        val expected = listOf(WebSignInProblem.Offline, WebSignInProblem.ServerError)
+            .map { WebTabState.SignIn(started?.code, it, expiresAt = started?.expiresAt) }
+        assertEquals(expected, listOf(offline, serverError))
+    }
 }

@@ -751,4 +751,35 @@ class SyncScenarioTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN payee with a deleted operation merged and returned EXPECT the operation follows on the other device`() = runBlocking {
+        // Prepare
+        val (account, _) = ownerWithFamily()
+        val from = owner.payees.create("Shop")
+        val into = owner.payees.create("Магазин")
+        val operation = owner.paid(account, from)
+        owner.operations.delete(operation)
+        owner.engine.sync()
+        memberJoined()
+        val expected = listOf(from, into, from).map { it.value.toString() to true }
+        fun onMember() = member.database.syncQueries.operationById(operation.value.toString()).executeAsOne()
+            .let { it.payee_id to (it.deleted_at != null) }
+
+        // Do
+        val before = onMember()
+        owner.advance(1)
+        val merge = owner.payees.merge(from, into)
+        owner.engine.sync()
+        member.engine.sync()
+        val merged = onMember()
+        owner.advance(1)
+        owner.payees.unmerge(merge)
+        owner.engine.sync()
+        member.engine.sync()
+        val actual = listOf(before, merged, onMember())
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
