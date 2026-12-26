@@ -107,6 +107,49 @@ class TableLayoutTest {
     }
 
     @Test
+    fun `WHEN the next rows cannot be edited EXPECT the first cell that can`() {
+        // Prepare
+        val canEdit = { row: Int, column: Int -> row == 3 && column == 5 }
+        val expected = CellPosition(3, 5)
+
+        // Do
+        val actual = nextEditable(CellPosition(0, 1), 1, rows = 4, editable = listOf(1, 5), canEdit = canEdit)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one column is searched upwards EXPECT its nearest cell that can be edited`() {
+        // Prepare
+        val canEdit = { row: Int, _: Int -> row != 2 }
+        val expected = CellPosition(1, 5)
+
+        // Do
+        val actual = nextEditable(CellPosition(3, 5), -1, rows = 4, editable = listOf(5), canEdit = canEdit)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN no cell can be edited EXPECT no field and every row asked once`() {
+        // Prepare
+        val asked = mutableListOf<Int>()
+        val expected: Pair<CellPosition?, List<Int>> = null to (1..4_999).toList()
+
+        // Do
+        val found = nextEditable(CellPosition(0, 5), 1, rows = 5_000, editable = listOf(5)) { row, _ ->
+            asked += row
+            false
+        }
+        val actual = found to asked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the cache is full EXPECT the oldest entries forgotten`() {
         // Prepare
         val cache = BoundedCache<Int, Int>(8)

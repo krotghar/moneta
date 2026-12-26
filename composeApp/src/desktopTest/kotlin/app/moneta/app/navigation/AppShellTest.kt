@@ -35,6 +35,7 @@ import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
+import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
@@ -50,6 +51,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -72,7 +74,7 @@ private const val COMPACT = 1000
 private const val PHONE = 390
 private const val AWAIT_MILLIS = 20_000L
 private const val QUESTION = "Есть несохранённые правки"
-private const val NO_MATCHES = "Операций по этим фильтрам нет"
+private const val NO_MATCHES = "Ничего не нашлось"
 private val AMD = CurrencyCode("AMD")
 private val day = LocalDate(2026, 12, 1)
 
@@ -108,6 +110,7 @@ class AppShellTest {
             single<SyncTokenStore> { InMemorySyncTokenStore() }
             single<PlatformSync> { PlatformSync { } }
             single { joinLinks }
+            single<TodaySource> { TodaySource { flowOf(day) } }
         }
         application = koinApplication { modules(listOf(appModule, databaseModule(platform), ratesModule, syncModule) + featureModules + replaced) }
     }
@@ -210,6 +213,13 @@ class AppShellTest {
         val sections = listOf("Операции", "Счета", "Бюджет", "Аналитика", "Ещё")
         return nodes().filter { it.config.getOrNull(SemanticsProperties.Selected) == true }
             .flatMap(::labels).firstOrNull { it in sections }
+    }
+
+    private fun openForm() {
+        click("кофе", part = true, atStart = true)
+        click("Ещё действия")
+        click("Открыть форму")
+        await("the form") { has("Изменить операцию") }
     }
 
     private fun typedNewOperation() {
@@ -396,8 +406,7 @@ class AppShellTest {
         // Prepare
         seed()
         show(WIDE)
-        click("кофе", part = true)
-        await("the card") { has("Изменить операцию") }
+        openForm()
         press(Key.Seven, '7')
         val expected = listOf(true, false, true)
 
@@ -417,8 +426,7 @@ class AppShellTest {
         // Prepare
         seed()
         show(WIDE)
-        click("кофе", part = true)
-        await("the card") { has("Изменить операцию") }
+        openForm()
         press(Key.Seven, '7')
         click("Регулярные операции")
         await("the rules") { !has("Изменить операцию") }
@@ -437,19 +445,21 @@ class AppShellTest {
     }
 
     @Test
-    fun `WHEN a deletion is undone by the keyboard EXPECT the operation back`() {
+    fun `WHEN an operation is deleted and brought back by the keyboard EXPECT one step for it`() {
         // Prepare
         seed()
         show(WIDE)
-        click("кофе", part = true)
-        click("Удалить операцию")
+        click("кофе", part = true, atStart = true)
+        press(Key.Delete)
         await("the message") { has("Операция удалена") && !has("кофе", part = true) }
-        val expected = true
+        val expected = listOf(true, true)
 
         // Do
-        press(Key.Z, command = true)
-        await("the operation") { has("кофе", part = true) }
-        val actual = has("кофе", part = true)
+        val actual = List(2) {
+            press(Key.Z, command = true)
+            await("the operation") { has("кофе", part = true) }
+            has("кофе", part = true) && !has("Не удалось вернуть")
+        }
 
         // Check
         assertEquals(expected, actual)

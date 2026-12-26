@@ -11,8 +11,11 @@ import kotlin.uuid.Uuid
  * screen, and it is the key of the column (another value — a fresh form with its own view models).
  */
 internal sealed interface FeedDetail {
-    /** The entry screen of a saved (or future) operation. */
+    /** The card of a saved (or future) operation: its fields are changed one by one. */
     data class Operation(val id: OperationId) : FeedDetail
+
+    /** The entry form of that operation, for what the card and the table cannot change. */
+    data class Edit(val id: OperationId) : FeedDetail
 
     /** A new operation: «Новая операция» of the side panel or of the placeholder. */
     data object New : FeedDetail
@@ -25,6 +28,7 @@ internal sealed interface FeedDetail {
 
     fun encode(): String = when (this) {
         is Operation -> "$OPERATION:${id.value}"
+        is Edit -> "$FORM:${id.value}"
         New -> NEW
         is Planned -> "$PLANNED:${key.recurringOperationId.value}:${key.date}"
         is Post -> "${if (editPlanned) EDIT else POST}:${key.recurringOperationId.value}:${key.date}"
@@ -32,6 +36,7 @@ internal sealed interface FeedDetail {
 
     companion object {
         private const val OPERATION = "op"
+        private const val FORM = "form"
         private const val NEW = "new"
         private const val PLANNED = "planned"
         private const val POST = "post"
@@ -43,6 +48,7 @@ internal sealed interface FeedDetail {
             when (parts.first()) {
                 NEW -> New.takeIf { parts.size == 1 }
                 OPERATION -> Operation(OperationId(Uuid.parse(parts[1]))).takeIf { parts.size == 2 }
+                FORM -> Edit(OperationId(Uuid.parse(parts[1]))).takeIf { parts.size == 2 }
                 PLANNED, POST, EDIT -> {
                     if (parts.size != 3) return null
                     val key = OccurrenceKey(RecurringOperationId(Uuid.parse(parts[1])), LocalDate.parse(parts[2]))
@@ -58,5 +64,8 @@ internal sealed interface FeedDetail {
     }
 }
 
-/** What the column shows once [id] is deleted from the list: the edit of that operation closes. */
-internal fun FeedDetail?.afterDelete(id: OperationId): FeedDetail? = takeUnless { it is FeedDetail.Operation && it.id == id }
+/** The card holds the entry form, which is wider than the cards. */
+internal val FeedDetail?.isForm: Boolean get() = this is FeedDetail.New || this is FeedDetail.Edit || this is FeedDetail.Post
+
+/** What the column shows once [id] is deleted from the list: the card or the form of that operation closes. */
+internal fun FeedDetail?.afterDelete(id: OperationId): FeedDetail? = takeUnless { (it is FeedDetail.Operation && it.id == id) || (it is FeedDetail.Edit && it.id == id) }

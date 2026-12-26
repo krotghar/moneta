@@ -3,6 +3,8 @@ package app.moneta.core.designsystem.component
 import androidx.compose.ui.Modifier
 import app.moneta.core.designsystem.undo.UndoHistory
 import kotlinx.coroutines.CompletableDeferred
+import androidx.compose.runtime.CompositionLocalProvider
+import app.moneta.core.designsystem.table.LocalApplePlatform
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -50,6 +52,26 @@ class MtUndoToastTest {
             it.frames()
         }
         val actual = finished
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the message is shown on a Mac and elsewhere EXPECT the key of each`() {
+        // Prepare
+        val expected = listOf(listOf("Cmd Z"), listOf("Ctrl Z"))
+
+        // Do
+        val actual = listOf(true, false).map { apple ->
+            TestScreen {
+                CompositionLocalProvider(LocalApplePlatform provides apple, LocalTouchInput provides false) { MtUndoToast(history) }
+            }.use {
+                history.record("Удалено") {}
+                it.frames()
+                listOf("Cmd Z", "Ctrl Z").filter(it::has)
+            }
+        }
 
         // Check
         assertEquals(expected, actual)

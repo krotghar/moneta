@@ -23,6 +23,16 @@ interface OperationRepository {
     /** Single transaction. */
     suspend fun createAll(items: List<NewOperation>): List<OperationId>
     suspend fun update(id: OperationId, input: OperationInput)
+
+    /** [update] of every item in a single transaction: a failed one leaves all of them as they were. */
+    suspend fun updateAll(items: Map<OperationId, OperationInput>)
+
+    /**
+     * Reads every live operation of [ids] and writes what [change] makes of it, all in a single transaction, so nothing
+     * gets in between; `null` leaves the operation alone. An exception, from [change] too, leaves all of them as they
+     * were. Returns the written operations as they were before.
+     */
+    suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation>
     suspend fun delete(id: OperationId)
 
     /**

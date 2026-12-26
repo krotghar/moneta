@@ -161,4 +161,66 @@ class MenuTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the query is a part of a group name too EXPECT the item named by it ahead of the ones of the group`() {
+        // Prepare
+        fun item(text: String, group: String = "") = MtMenuEntry.Item(text, keywords = group) {}
+        val items = listOf(item("Такси", "Транспорт"), item("Транспорт, без подкатегории", "Транспорт"), item("Бензин", "Транспорт"), item("Спорт"))
+        val expected = "Спорт"
+
+        // Do
+        val actual = items[menuBest(items, "спорт")].text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN items match in different ways EXPECT the start, then a word, then a part, then the group`() {
+        // Prepare
+        fun item(text: String, group: String = "") = MtMenuEntry.Item(text, keywords = group) {}
+        val ranked = listOf(item("Каршеринг"), item("Новая карта"), item("Чекарня"), item("Обед", "Карманные"))
+        val expected = listOf("Каршеринг", "Новая карта", "Чекарня", "Обед")
+
+        // Do
+        val actual = List(ranked.size) { skipped ->
+            val left = ranked.drop(skipped).asReversed()
+            left[menuBest(left, "кар")].text
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an item is named exactly by the query EXPECT it, above its group and the hint above the list`() {
+        // Prepare
+        fun item(text: String, group: String = "") = MtMenuEntry.Item(text, keywords = group) {}
+        val items = listOf(
+            item("Такси", "Транспорт"),
+            item("Спорт, без подкатегории", "Спорт"), item("Бассейн", "Спорт"), item("Спорт", "Здоровье"),
+            item("Транспорт, без подкатегории", "Транспорт"), item("Такси", "Транспорт"), item("Транспорт", "Транспорт"),
+        )
+        val expected = listOf(items[3], items[6])
+
+        // Do
+        val actual = listOf(" спорт ", "ТРАНСПОРТ").map { items[menuBest(items, it)] }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the query is the name of a group with money of its own EXPECT it, above a longer name that comes first`() {
+        // Prepare
+        val items = listOf("Еда в поездке", "Еда, без подкатегории").map { MtMenuEntry.Item(it, keywords = "Еда") {} }
+        val expected = "Еда, без подкатегории"
+
+        // Do
+        val actual = items[menuBest(items, "еда")].text
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

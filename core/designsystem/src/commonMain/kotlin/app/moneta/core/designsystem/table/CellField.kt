@@ -40,6 +40,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.component.EarlyKey
+import app.moneta.core.designsystem.component.edited
+import app.moneta.core.designsystem.component.LINE_BREAKS
+import app.moneta.core.designsystem.component.breaksBetween
+import app.moneta.core.designsystem.component.erased
+import app.moneta.core.designsystem.component.hasBreaks
+import app.moneta.core.designsystem.component.inOneLine
+import app.moneta.core.designsystem.component.typed
 import app.moneta.core.designsystem.theme.MonetaTheme
 
 /** The field opened by the table, provided around the editor of the column. */
@@ -47,9 +55,13 @@ internal class CellEditHost(
     val edit: CellEdit<*>,
     val finish: (CellMove, () -> Boolean) -> Unit,
     val cancel: () -> Unit,
-    /** Whether the row is still there: a field removed with its row writes nothing. */
+    /** Whether the cell is still there and open to edits: a field removed with it writes nothing. */
     val alive: () -> Boolean,
     val returnFocus: () -> Unit,
+    /** The field can take keys now, those pressed before it first. */
+    val ready: () -> Unit,
+    /** A change made in the input: what the field shall show, `null` — the change is not for this field. */
+    val hear: (TextFieldValue) -> TextFieldValue?,
 )
 
 internal val LocalCellEdit = staticCompositionLocalOf<CellEditHost?> { null }
@@ -57,8 +69,8 @@ internal val LocalCellEdit = staticCompositionLocalOf<CellEditHost?> { null }
 /**
  * The field of a cell in edit, for `MtTableColumn.editor`. Enter (and the action key of an
  * on-screen keyboard) writes and goes down, Shift+Enter up, Tab and Shift+Tab
- * to the neighbour field, Esc cancels, a click elsewhere writes. [onCommit] is called only for a changed text; `false`
- * keeps the field, with a red frame. A focused field leaving with the table writes too. [arrowsMove] — Up and Down write and move too.
+ * to the neighbour field, Esc cancels, a click elsewhere writes. [onCommit] is called only for a text the user has
+ * changed; `false` keeps the field, with a red frame, and so does a paste of several lines or cells into an [end] field. A focused field leaving with the table writes too. [arrowsMove] — Up and Down write and move too.
  */
 @Composable
 fun MtCellField(
@@ -85,10 +97,13 @@ fun MtCellField(
         )
     }
     var rejected by remember { mutableStateOf(false) }
+
+    // Two amounts were pasted at once: the field keeps its text and is not left until the user has changed it.
+    var refused by remember { mutableStateOf(false) }
     val requester = remember { FocusRequester() }
 
     fun write(): Boolean {
-        val accepted = value.text == opened || commit(value.text)
+        val accepted = !refused && (!host.edit.changed || value.text == opened || commit(value.text))
         rejected = !accepted
         return accepted
     }
@@ -96,7 +111,41 @@ fun MtCellField(
     fun finish(move: CellMove) {
         host.finish(move, ::write)
     }
-    SideEffect { host.edit.write = { write() } }
+    fun change(next: TextFieldValue) {
+        if (next.text != value.text) {
+            rejected = false
+            refused = false
+        }
+        value = next
+    }
+
+    /** An untouched field is typed over whole. */
+    fun over(): TextFieldValue = if (host.edit.touched) value else value.copy(selection = TextRange(0, value.text.length))
+
+    fun press(next: TextFieldValue) {
+        host.edit.touched = true
+        host.edit.changed = true
+        change(next)
+    }
+
+    fun insert(text: String) {
+        val inserted = text.trim { it in LINE_BREAKS }
+        when {
+            inserted.isEmpty() -> Unit
+            end && inserted.hasBreaks() -> {
+                refused = true
+                rejected = true
+            }
+            else -> press(over().typed(inserted.inOneLine()))
+        }
+    }
+
+    val composed = value
+    SideEffect {
+        host.edit.input = composed
+        host.edit.write = { write() }
+        host.edit.shown = { value }
+    }
 
     val style = cellTextStyle().copy(
         color = colors.onSurface,
@@ -105,9 +154,13 @@ fun MtCellField(
     )
     BasicTextField(
         value,
-        {
-            if (it.text != value.text) rejected = false
-            value = it
+        { next ->
+            val pasted = breaksBetween(host.edit.input, next)
+            if (pasted != null) {
+                if (host.alive()) insert(pasted)
+            } else {
+                host.hear(next)?.let(::change)
+            }
         },
         modifier
             .fillMaxWidth()
@@ -157,13 +210,19 @@ fun MtCellField(
     )
     LaunchedEffect(Unit) {
         requester.requestFocus()
-        val edit = host.edit
-        if (edit.early.isNotEmpty()) {
-            val text = edit.typed + edit.early
-            value = TextFieldValue(text, TextRange(text.length))
-            edit.early.clear()
+        host.edit.receive = { key ->
+            when (key) {
+                is EarlyKey.Text -> insert(key.text)
+                EarlyKey.Backspace -> press(over().erased())
+                is EarlyKey.Edit -> value.edited(key).let { if (it.text == value.text) change(it) else press(it) }.also { host.edit.touched = true }
+                is EarlyKey.Enter -> finish(if (key.shift) CellMove.Up else CellMove.Down)
+                is EarlyKey.Tab -> finish(if (key.shift) CellMove.Previous else CellMove.Next)
+                EarlyKey.Up -> if (arrowsMove) finish(CellMove.Up)
+                EarlyKey.Down -> if (arrowsMove) finish(CellMove.Down)
+                EarlyKey.Escape -> host.cancel()
+            }
         }
-        if (edit.earlyEnter) finish(CellMove.Down)
+        host.ready()
     }
     DisposableEffect(Unit) {
         onDispose { if (host.edit.holdsFocus) host.returnFocus() }

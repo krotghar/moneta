@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.table.LocalApplePlatform
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.designsystem.undo.UndoHistory
@@ -83,7 +84,7 @@ internal fun MtUndoToast(history: UndoHistory, modifier: Modifier, millis: Long)
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Вернуть", style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = colors.inversePrimary)
-                if (!LocalTouchInput.current) KeyHint("Ctrl Z", colors.inversePrimary)
+                if (!LocalTouchInput.current) KeyHint(if (LocalApplePlatform.current) "Cmd Z" else "Ctrl Z", colors.inversePrimary)
             }
         }
     }

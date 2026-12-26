@@ -27,6 +27,8 @@ class MtTableColumn<T> private constructor(
     val hint: ((T) -> String?)?,
     /** The field of the cell, normally an [MtCellField]; opened by [MtTableState.edit]. */
     val editor: (@Composable (T) -> Unit)?,
+    /** Whether the cell of this row can be edited: Enter, Tab and arrows go past the ones that cannot. */
+    val editable: (T) -> Boolean,
     val draw: MtCellScope.(T) -> Unit,
     /** The check box of [mtCheckColumn]; `null` — an ordinary column. */
     internal val checkColor: Color?,
@@ -41,12 +43,13 @@ class MtTableColumn<T> private constructor(
         framed: ((T) -> Boolean)? = null,
         hint: ((T) -> String?)? = null,
         editor: (@Composable (T) -> Unit)? = null,
+        editable: (T) -> Boolean = { true },
         draw: MtCellScope.(T) -> Unit,
-    ) : this(key, title, min, weight, end, sortable, framed, hint, editor, draw, null)
+    ) : this(key, title, min, weight, end, sortable, framed, hint, editor, editable, draw, null)
 
     internal companion object {
         fun <T> check(color: Color) = MtTableColumn<T>(
-            "check", "", 28.dp, 0f, false, false, null, null, null, {}, color,
+            "check", "", 28.dp, 0f, false, false, null, null, null, { true }, {}, color,
         )
     }
 }

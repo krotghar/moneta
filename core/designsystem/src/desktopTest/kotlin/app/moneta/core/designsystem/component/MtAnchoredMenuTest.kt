@@ -17,6 +17,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -182,6 +183,164 @@ class MtAnchoredMenuTest {
             it.type('ъ', Key.RightBracket)
             it.has("Ничего не нашлось")
         }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the menu is opened again right after a choice EXPECT an empty search and its own choice`() {
+        // Prepare
+        val expected = listOf("dismissed", "taxi", "reopened", "dismissed", "food")
+        val screen = TestScreen {
+            CompositionLocalProvider(LocalTouchInput provides true) {
+                if (open) {
+                    MtAnchoredMenu(
+                        Rect(10f, 10f, 100f, 40f), entries,
+                        {
+                            log += "dismissed"
+                            open = false
+                        },
+                        "Категория",
+                    )
+                }
+            }
+        }
+
+        // Do
+        screen.use {
+            open = true
+            it.frames()
+            "такс".forEach { char -> it.type(char, Key.T) }
+            it.keyDownAtOnce(Key.Enter)
+            // Closed and opened before a frame: the composition never sees it closed.
+            open = true
+            log += "reopened"
+            it.frames()
+            "прод".forEach { char -> it.type(char, Key.G) }
+            it.press(Key.Enter)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the query is a name and a part of a group above it EXPECT Enter to take the name`() {
+        // Prepare
+        val ofGroups = listOf(
+            MtMenuEntry.Item("Такси", keywords = "Транспорт") { log += "taxi" },
+            MtMenuEntry.Item("Спорт") { log += "sport" },
+        )
+        val expected = listOf("sport")
+
+        // Do
+        TestScreen {
+            CompositionLocalProvider(LocalTouchInput provides true) {
+                if (open) MtAnchoredMenu(Rect(10f, 10f, 100f, 40f), ofGroups, { open = false }, "Категория")
+            }
+        }.use {
+            open = true
+            it.frames()
+            "спорт".forEach { char -> it.type(char, Key.T) }
+            it.press(Key.Enter)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @AfterTest
+    fun forgetPage() {
+        keyPage = platformKeyPage()
+    }
+
+    @Test
+    fun `WHEN the pointer rests over the menu EXPECT Enter to take the best match`() {
+        // Prepare
+        // The search takes the header away, and the first item comes under the pointer by itself.
+        val ofGroups = listOf(
+            MtMenuEntry.Header("Транспорт"),
+            MtMenuEntry.Item("Такси", keywords = "Транспорт") { log += "taxi" },
+            MtMenuEntry.Item("Бензин", keywords = "Транспорт") { log += "fuel" },
+            MtMenuEntry.Item("Спорт") { log += "sport" },
+        )
+        val expected = listOf("sport")
+
+        // Do
+        TestScreen {
+            CompositionLocalProvider(LocalTouchInput provides true) {
+                if (open) MtAnchoredMenu(Rect(10f, 10f, 100f, 40f), ofGroups, { open = false }, "Категория")
+            }
+        }.use {
+            open = true
+            it.frames()
+            it.moveTo("Транспорт")
+            it.insert("Категория", "спорт")
+            it.frames()
+            it.press(Key.Enter)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the pointer moves to an item EXPECT Enter to take it`() {
+        // Prepare
+        val expected = listOf("dismissed", "taxi")
+
+        // Do
+        screen().use {
+            it.openMenu()
+            it.move(60f, 60f)
+            it.moveTo("Такси")
+            it.press(Key.Enter)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter is pressed twice in one frame EXPECT one choice`() {
+        // Prepare
+        val expected = listOf("dismissed", "cafe")
+
+        // Do
+        screen(search = "Категория").use {
+            it.openMenu()
+            it.keyDownAtOnce(Key.Enter)
+            it.keyDownAtOnce(Key.Enter)
+            it.keyDownAtOnce(Key.Escape)
+            it.frames()
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a character comes to the input before the last keys of the page EXPECT all in the search`() {
+        // Prepare
+        val page = FakePage().also { keyPage = it }
+        val expected = listOf("dismissed", "taxi")
+
+        // Do
+        screen(search = "Категория").use {
+            it.openMenu()
+            page.press("т", "а")
+            // The input is still empty.
+            it.insert("Категория", "к")
+            page.press("Enter")
+            it.frames()
+        }
+        val actual = log
 
         // Check
         assertEquals(expected, actual)

@@ -101,6 +101,29 @@ class ReplicaTest {
     }
 
     @Test
+    fun `WHEN two operations edited at once after sync EXPECT only the edited field of each queued with the edit time`() = runBlocking {
+        // Prepare
+        val (_, first) = syncedOperation("lunch")
+        val (_, second) = syncedOperation("taxi")
+        client.advance(10)
+        val edits = mapOf(first to "dinner", second to "bus").mapValues { (id, comment) ->
+            val current = client.operations.observeOperation(id).first()!!
+            OperationInput(current.date, current.details, comment, current.tagIds)
+        }
+        val expected = listOf("dinner", "bus").mapIndexed { index, comment ->
+            mapOf("comment" to FieldValue(JsonPrimitive(comment), Hlc(client.clock.millis, index, NODE)))
+        }
+
+        // Do
+        client.operations.updateAll(edits)
+        tx { replica.capture() }
+        val actual = listOf(first, second).map { outboxFields(EntityType.OPERATION, it.value.toString()) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN changes are captured EXPECT processed log rows removed and unsynced ones kept`() = runBlocking {
         // Prepare
         val good = client.accounts.create(AccountInput("Good", AccountType.CARD, AMD, true, false, 0, day, null))

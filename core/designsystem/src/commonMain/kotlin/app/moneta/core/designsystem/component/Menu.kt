@@ -5,9 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,11 +26,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -51,13 +52,14 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -68,7 +70,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,6 +123,26 @@ internal fun menuEntries(entries: List<MtMenuEntry>, query: String): List<MtMenu
     val asked = query.trim()
     if (asked.isEmpty()) return entries
     return entries.filter { it is MtMenuEntry.Item && "${it.text} ${it.keywords}".contains(asked, ignoreCase = true) }
+}
+
+/**
+ * The item Enter takes for [query]: the one named exactly so, alone or before a comma («Еда, без подкатегории»),
+ * then the first whose text starts with it, then one with a word that does, then one that contains it, and only then one found by its keywords, as every category of a group is by the name of the group.
+ */
+internal fun menuBest(items: List<MtMenuEntry.Item>, query: String): Int {
+    val asked = query.trim()
+    if (asked.isEmpty() || items.isEmpty()) return 0
+    return items.indices.minBy { index ->
+        val text = items[index].text
+        when {
+            text.equals(asked, ignoreCase = true) -> -2
+            text.startsWith("$asked,", ignoreCase = true) -> -1
+            text.startsWith(asked, ignoreCase = true) -> 0
+            text.indices.any { (it == 0 || !text[it - 1].isLetterOrDigit()) && text.startsWith(asked, it, ignoreCase = true) } -> 1
+            text.contains(asked, ignoreCase = true) -> 2
+            else -> 3
+        }
+    }
 }
 
 /** The cursor among [count] items after [delta] steps; from nothing (−1) either arrow enters at its end. */
@@ -186,6 +207,17 @@ fun MtAnchoredMenu(
     searchHint: String? = null,
     width: Dp = 240.dp,
 ) {
+    // A menu opened again right after a choice, with no frame between, is a new one: without the query of the last.
+    var opening by remember { mutableIntStateOf(0) }
+    val dismiss = {
+        opening++
+        onDismiss()
+    }
+    key(opening) { AnchoredMenu(anchor, entries, dismiss, searchHint, width) }
+}
+
+@Composable
+private fun AnchoredMenu(anchor: Rect, entries: List<MtMenuEntry>, onDismiss: () -> Unit, searchHint: String?, width: Dp) {
     val density = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize
     val gap = with(density) { MenuGap.roundToPx() }
@@ -230,6 +262,29 @@ fun MtAnchoredMenu(
     }
 }
 
+/** What a menu knows between its compositions. */
+private class MenuState {
+    var closed = false
+
+    /** The query the input was last given. */
+    var composed = TextFieldValue()
+
+    var place: LayoutCoordinates? = null
+
+    /** The last event came with the pointer at another point of the window. When the rows move under it, one comes too. */
+    var pointerMoved = false
+        private set
+    private var pointer: Offset? = null
+
+    fun follow(position: Offset) {
+        val at = place?.takeIf { it.isAttached }?.localToWindow(position) ?: return
+        pointerMoved = pointer != null && at != pointer
+        pointer = at
+    }
+}
+
+private val HoverEvents = setOf(PointerEventType.Enter, PointerEventType.Move)
+
 @Composable
 private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searchHint: String?, modifier: Modifier) {
     val colors = MonetaTheme.colors
@@ -243,13 +298,46 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
     var rootAsked by remember { mutableStateOf(false) }
     val touch = LocalTouchInput.current
 
-    fun type(text: String) {
-        query = TextFieldValue(text, TextRange(text.length))
-        cursor = 0
+    val latest by rememberUpdatedState(entries)
+    val state = remember { MenuState() }
+    SideEffect { state.composed = query }
+
+    /** By the query of this very moment: Enter may come before the next composition. */
+    fun matching() = menuEntries(latest, query.text).filterIsInstance<MtMenuEntry.Item>().filter { it.enabled }
+
+    fun search(next: TextFieldValue) {
+        val changed = next.text != query.text
+        query = next
+        if (changed) cursor = menuBest(matching(), next.text)
+    }
+    /** Once: the menu goes away with the next frame only, and more keys may come before it. */
+    fun close() {
+        if (state.closed) return
+        state.closed = true
+        onDismiss()
     }
     fun choose(item: MtMenuEntry.Item) {
-        onDismiss()
+        if (state.closed) return
+        close()
         item.onClick()
+    }
+    fun take(key: EarlyKey) {
+        when (key) {
+            is EarlyKey.Text -> search(query.typed(key.text.inOneLine()))
+            EarlyKey.Backspace -> search(query.erased())
+            is EarlyKey.Edit -> search(query.edited(key))
+            is EarlyKey.Enter -> matching().getOrNull(cursor)?.let(::choose)
+            EarlyKey.Escape -> close()
+            EarlyKey.Up -> cursor = menuStep(cursor, -1, matching().size)
+            EarlyKey.Down -> cursor = menuStep(cursor, 1, matching().size)
+            is EarlyKey.Tab -> Unit
+        }
+    }
+    if (searchHint != null && !touch) {
+        DisposableEffect(Unit) {
+            val keys = capturePageKeys({ it == state.composed.text || it == query.text }, { query }, ::take)
+            onDispose { keys.stop() }
+        }
     }
     // Under a finger the field waits for a tap: focus would raise the keyboard over half of the menu.
     LaunchedEffect(Unit) {
@@ -260,6 +348,12 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
     }
     Column(
         modifier
+            .onGloballyPositioned { state.place = it }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) state.follow(awaitPointerEvent(PointerEventPass.Initial).changes.first().position)
+                }
+            }
             .shadow(8.dp, MtShapes.md)
             .clip(MtShapes.md)
             .background(colors.surfaceContainer)
@@ -270,15 +364,15 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
                     // On the press: from the input of the web search field the release does not arrive, and «back»
                     // acts on the press too. Both are taken, so neither goes to what is under the menu.
                     Key.Escape -> {
-                        if (down) onDismiss()
+                        if (down) take(EarlyKey.Escape)
                         true
                     }
                     Key.DirectionDown, Key.DirectionUp -> {
-                        if (down) cursor = menuStep(cursor, if (event.key == Key.DirectionDown) 1 else -1, items.size)
+                        if (down) take(if (event.key == Key.DirectionDown) EarlyKey.Down else EarlyKey.Up)
                         true
                     }
                     Key.Enter, Key.NumPadEnter -> {
-                        if (down) items.getOrNull(cursor)?.let(::choose)
+                        if (down) take(EarlyKey.Enter(shift = false))
                         true
                     }
                     else -> false
@@ -287,12 +381,10 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
             // What is typed before the field has the focus.
             .onKeyEvent { event ->
                 if (searchHint == null || fieldFocused || event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                val typed = typedChar(event)
-                when {
-                    event.key == Key.Backspace -> type(query.text.dropLast(1))
-                    typed != null -> type(query.text + typed)
-                    else -> return@onKeyEvent false
-                }
+                val early = earlyKeyOf(event)
+                if (early !is EarlyKey.Text && early != EarlyKey.Backspace) return@onKeyEvent false
+                if (capturesPageKeys && !touch) return@onKeyEvent false
+                take(early)
                 true
             }
             // The focus must be inside the popup from its first frame, or the keys have nowhere to go.
@@ -320,12 +412,10 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
             ) {
                 val style = MonetaTheme.typography.bodyMedium
                 if (query.text.isEmpty()) Text(searchHint, style = style, color = colors.onSurfaceVariant, maxLines = 1)
+                val composed = query
                 BasicTextField(
-                    value = query,
-                    onValueChange = {
-                        if (it.text != query.text) cursor = 0
-                        query = it
-                    },
+                    value = composed,
+                    onValueChange = { search(changeOf(query, composed, it)) },
                     singleLine = true,
                     textStyle = style.copy(color = colors.onSurface),
                     cursorBrush = SolidColor(colors.primary),
@@ -344,22 +434,13 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
                     is MtMenuEntry.Header -> MenuNote(entry.text)
                     is MtMenuEntry.Item -> {
                         val index = items.indexOfFirst { it === entry }
-                        MenuItem(entry, atCursor = index >= 0 && index == cursor, onHover = { if (index >= 0) cursor = index }) { choose(entry) }
+                        MenuItem(entry, atCursor = index >= 0 && index == cursor, onHover = { if (index >= 0 && state.pointerMoved) cursor = index }) { choose(entry) }
                     }
                 }
             }
             if (shown.isEmpty()) MenuNote("Ничего не нашлось")
         }
     }
-}
-
-/** The character a key types; `null` for keys and combinations that type none. */
-private fun typedChar(event: KeyEvent): Char? {
-    if (event.isCtrlPressed || event.isMetaPressed) return null
-    val code = event.utf16CodePoint
-    // Control characters, the private area macOS gives to arrows and function keys, «no character».
-    if (code < 32 || code == 127 || code in 0xE000..0xF8FF || code >= 0xFFFF) return null
-    return code.toChar()
 }
 
 @Composable
@@ -376,10 +457,8 @@ private fun MenuNote(text: String) {
 @Composable
 private fun MenuItem(item: MtMenuEntry.Item, atCursor: Boolean, onHover: () -> Unit, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
     val view = remember { BringIntoViewRequester() }
-    LaunchedEffect(hovered) { if (hovered) onHover() }
+    val hover by rememberUpdatedState(onHover)
     LaunchedEffect(atCursor) { if (atCursor) view.bringIntoView() }
     val content = when {
         !item.enabled -> colors.onSurface.copy(alpha = 0.38f)
@@ -394,7 +473,11 @@ private fun MenuItem(item: MtMenuEntry.Item, atCursor: Boolean, onHover: () -> U
             .heightIn(min = denseHeight(32.dp))
             .clip(RowShape)
             .background(if (atCursor) colors.secondaryContainer else Color.Transparent)
-            .hoverable(interaction)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) if (awaitPointerEvent().type in HoverEvents) hover()
+                }
+            }
             // The arrows move the cursor, not the focus.
             .focusProperties { canFocus = false }
             .clickable(enabled = item.enabled, role = Role.Button, onClick = onClick)
