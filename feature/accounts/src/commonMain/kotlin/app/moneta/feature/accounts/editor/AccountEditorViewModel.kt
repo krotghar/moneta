@@ -3,6 +3,7 @@ package app.moneta.feature.accounts.editor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.countsInSavingsByDefault
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.repository.AccountRepository
@@ -11,7 +12,10 @@ import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.accounts.logic.AccountErrors
 import app.moneta.feature.accounts.logic.AccountForm
 import app.moneta.feature.accounts.logic.AccountFormResult
+import app.moneta.feature.accounts.logic.accountState
+import app.moneta.feature.accounts.logic.undoAccountCreate
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,6 +25,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import app.moneta.core.model.common.TodaySource
 import kotlinx.coroutines.flow.combine
@@ -43,6 +48,13 @@ class AccountEditorViewModel(
     /** True while a save runs and after it succeeded: a repeated tap must not create a second account. */
     private var saving = false
 
+    /** True while the writes of a save run. */
+    var writing = false
+        private set
+
+    /** The account of a failed save that could not be taken back: the next save completes it instead of creating. */
+    private var createdId: AccountId? = null
+
     val state: StateFlow<AccountEditorUiState> = combine(settings.observeBudgetSettings(), today.observeToday()) { budget, day ->
         AccountEditorUiState.Ready(AccountForm.blank(budget.mainCurrency ?: RatesCalendar.AMD, day), day) as AccountEditorUiState
     }
@@ -56,38 +68,96 @@ class AccountEditorViewModel(
 
     internal val draft = AccountDraft()
 
-    fun save(form: AccountForm) {
+    fun save(form: AccountForm) = save(form, undoable = false)
+
+    /** «Сохранить» of the card of a wide window: the new account can be taken back from the history. */
+    fun saveInCard(form: AccountForm) = save(form, undoable = true)
+
+    private fun save(form: AccountForm, undoable: Boolean) {
         if (saving) {
             resultChannel.trySend(SaveResult.Failed())
+            return
+        }
+        draft.refused = null
+        draft.refusal(form)?.let {
+            messageChannel.trySend(it.text)
+            refuse(it.field)
             return
         }
         when (val result = form.validate()) {
             is AccountFormResult.Invalid -> {
                 messageChannel.trySend(result.errors.first().text)
-                resultChannel.trySend(SaveResult.Failed(result.errors.first().field))
+                refuse(result.errors.first().field)
             }
             is AccountFormResult.Valid -> {
                 saving = true
+                writing = true
                 viewModelScope.launch {
-                    try {
-                        val id = accounts.create(result.input)
-                        val (bank, paymentSystem) = form.rateSettings()
-                        if (bank != null || paymentSystem != null) accounts.updateRateSettings(id, bank, paymentSystem)
-                        val savings = form.savingsOn()
-                        if (savings != form.type.countsInSavingsByDefault()) accounts.updateCountInSavings(id, savings)
-                        if (result.goal != null || result.loanPlan != null) accounts.updatePlanning(id, result.goal, result.loanPlan)
-                        draft.clear()
-                        resultChannel.send(SaveResult.Saved(id))
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: Throwable) {
-                        saving = false
-                        messageChannel.send(if (error is DomainException) AccountErrors.forSave(error) else AccountErrors.SAVE_FAILED)
-                        resultChannel.send(SaveResult.Failed())
+                    // Leaving in the middle of the writes must not leave half of an account.
+                    withContext(NonCancellable) {
+                        try {
+                            val id = write(form, result)
+                            if (undoable) {
+                                val written = accountState(result.input, form.rateSettings(), form.savingsOn(), result.goal, result.loanPlan)
+                                undo.record("Счёт добавлен: ${result.input.name}") { undoAccountCreate(accounts, id, written) }
+                            }
+                            writing = false
+                            draft.clear()
+                            resultChannel.send(SaveResult.Saved(id))
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Throwable) {
+                            saving = false
+                            writing = false
+                            messageChannel.send(
+                                when {
+                                    createdId != null -> AccountErrors.SAVED_IN_PART
+                                    error is DomainException -> AccountErrors.forSave(error)
+                                    else -> AccountErrors.SAVE_FAILED
+                                },
+                            )
+                            resultChannel.send(SaveResult.Failed())
+                        }
                     }
                 }
             }
         }
+    }
+
+    private fun refuse(field: String?) {
+        draft.refused = field
+        resultChannel.trySend(SaveResult.Failed(field))
+    }
+
+    private suspend fun write(form: AccountForm, valid: AccountFormResult.Valid): AccountId {
+        val (bank, paymentSystem) = form.rateSettings()
+        val savings = form.savingsOn()
+        createdId?.let { id ->
+            try {
+                accounts.update(id, valid.input)
+                // Everything, the defaults too: the type may have changed since the account was created.
+                accounts.updateRateSettings(id, bank, paymentSystem)
+                accounts.updateCountInSavings(id, savings)
+                accounts.updatePlanning(id, valid.goal, valid.loanPlan)
+                return id
+            } catch (error: DomainException.NotFound) {
+                createdId = null
+            }
+        }
+        val id = accounts.create(valid.input)
+        try {
+            if (bank != null || paymentSystem != null) accounts.updateRateSettings(id, bank, paymentSystem)
+            if (savings != form.type.countsInSavingsByDefault()) accounts.updateCountInSavings(id, savings)
+            if (valid.goal != null || valid.loanPlan != null) accounts.updatePlanning(id, valid.goal, valid.loanPlan)
+        } catch (error: Throwable) {
+            try {
+                accounts.delete(id)
+            } catch (_: Throwable) {
+                createdId = id
+            }
+            throw error
+        }
+        return id
     }
 
     private companion object {

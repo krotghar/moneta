@@ -17,7 +17,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
@@ -102,6 +101,7 @@ internal fun AccountFormContent(
     today: LocalDate,
     draft: AccountDraft = remember { AccountDraft() },
     formState: MtFormState = rememberMtFormState(),
+    hasOperations: Boolean = false,
 ) {
     val colors = MonetaTheme.colors
     var form by draft.over(initial)
@@ -117,14 +117,14 @@ internal fun AccountFormContent(
         onBackCompleted = { menuExpanded = false },
     )
 
-    val fields: @Composable (MtFormState?) -> Unit = { shell ->
+    // The fields of a phone; a wide window has [AccountFormFields].
+    val fields: @Composable () -> Unit = {
         Labeled("Название") {
             TextInputField(
             "edit",
             form.name,
             { form = form.copy(name = it) },
-            modifier = Modifier.field(shell, AccountField.NAME, first = true),
-            placeholder = "Например, Карта Ameria",
+                        placeholder = "Например, Карта Ameria",
         )
         }
         Labeled("Тип") {
@@ -139,7 +139,6 @@ internal fun AccountFormContent(
                 icon = "payments",
                 value = form.currency,
                 onValueChange = { form = form.copy(currency = it.uppercase().take(3)) },
-            modifier = Modifier.field(shell, AccountField.CURRENCY),
                 placeholder = "AMD",
             )
             ChipRow(Modifier.padding(top = Spacing.space2)) {
@@ -176,7 +175,6 @@ internal fun AccountFormContent(
                 "account_balance_wallet",
                 form.startBalance,
                 { form = form.copy(startBalance = it) },
-            modifier = Modifier.field(shell, AccountField.BALANCE),
                 placeholder = "0",
                 visualTransformation = GroupedAmountTransformation,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -202,8 +200,8 @@ internal fun AccountFormContent(
             )
         }
         when (form.type) {
-            AccountType.DEPOSIT -> DepositSection(form, shell) { form = it }
-            AccountType.LOAN -> LoanSection(form, today, shell) { form = it }
+            AccountType.DEPOSIT -> DepositSection(form, null) { form = it }
+            AccountType.LOAN -> LoanSection(form, today, null) { form = it }
             else -> Unit
         }
     }
@@ -219,7 +217,7 @@ internal fun AccountFormContent(
                     onClose = onBack,
                     state = formState,
                 ) {
-                    fields(formState)
+                    AccountFormFields(draft, initial, today, formState, hasOperations)
                     if (onArchiveToggle != null || onDelete != null) {
                         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
                             if (onArchiveToggle != null) {
@@ -252,7 +250,7 @@ internal fun AccountFormContent(
                     Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.space4),
                     verticalArrangement = Arrangement.spacedBy(Spacing.space3),
                 ) {
-                    fields(null)
+                    fields()
                     Column(Modifier.height(FAB_STACK_SPACE)) {}
                 }
             }
@@ -294,13 +292,7 @@ internal fun AccountFormContent(
         )
     }
     if (deleteOpen && onDelete != null) {
-        AlertDialog(
-            onDismissRequest = { deleteOpen = false },
-            title = { Text("Удалить счёт?") },
-            text = { Text("Счёт «${initial.name}» исчезнет из списка. Если на него ссылаются операции, удалить его нельзя — тогда его можно скрыть.") },
-            confirmButton = { MtButton("Удалить", { deleteOpen = false; onDelete() }, variant = ButtonVariant.Text, contentColor = colors.error) },
-            dismissButton = { MtButton("Отмена", { deleteOpen = false }, variant = ButtonVariant.Text) },
-        )
+        DeleteAccountDialog(initial.name, onConfirm = onDelete, onDismiss = { deleteOpen = false })
     }
 }
 

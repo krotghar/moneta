@@ -7,6 +7,7 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.account.goal.SavingsGoalId
@@ -193,6 +194,126 @@ class AccountGoalsViewModelTest {
         goals.delete(tripId)
         advanceUntilIdle()
         val actual = viewModel.sheetInput.sheet
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the same move is submitted twice EXPECT it written once`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(savingsInput)
+        val tripId = goals.create(id, tripInput)
+        val viewModel = AccountGoalsViewModel(id, accounts, operations, goals, { flowOf(today) })
+        val write = GoalWrite.Move("Разложено по целям", mapOf(tripId to 50_000_000L)) { null }
+        val results = mutableListOf<Boolean>()
+        backgroundScope.launch { viewModel.results.collect { results += it } }
+        val expected = listOf(false, true) to listOf<Long?>(50_000_000)
+
+        // Do
+        viewModel.submit(write)
+        viewModel.submit(write)
+        advanceUntilIdle()
+        val actual = results.toList() to goals.observeMoves().first().map { it.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN move taken back EXPECT the opposite move of the same date`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(savingsInput)
+        val tripId = goals.create(id, tripInput)
+        val undo = UndoHistory()
+        val viewModel = AccountGoalsViewModel(id, accounts, operations, goals, { flowOf(today) }, undo)
+        viewModel.submit(GoalWrite.Move("Разложено по целям", mapOf(tripId to 50_000_000L)) { null })
+        advanceUntilIdle()
+        val expected = setOf(50_000_000L to today, -50_000_000L to today)
+
+        // Do
+        undo.undoLast()
+        val actual = goals.observeMoves().first().map { it.amountMinor!! to it.date }.toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the money has left the goal EXPECT move not taken back`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(savingsInput)
+        val tripId = goals.create(id, tripInput)
+        val undo = UndoHistory()
+        val viewModel = AccountGoalsViewModel(id, accounts, operations, goals, { flowOf(today) }, undo)
+        viewModel.submit(GoalWrite.Move("Разложено по целям", mapOf(tripId to 50_000_000L)) { null })
+        advanceUntilIdle()
+        goals.move(today, mapOf(tripId to -30_000_000L))
+        val expected = listOf<Long?>(50_000_000, -30_000_000) to "Не удалось вернуть"
+
+        // Do
+        undo.undoLast()
+        val actual = goals.observeMoves().first().map { it.amountMinor }.sortedByDescending { it } to undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the amounts no longer fit the goals EXPECT nothing moved`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(savingsInput)
+        val tripId = goals.create(id, tripInput)
+        val viewModel = AccountGoalsViewModel(id, accounts, operations, goals, { flowOf(today) })
+        goals.move(today, mapOf(tripId to 200_000_000L))
+        val typed = mapOf<SavingsGoalId?, Long>(tripId to 1_000L)
+        val expected = 1
+
+        // Do
+        viewModel.submit(
+            GoalWrite.Move("Разложено по целям", mapOf(tripId to 1_000L)) { GoalSplit.error(it, null, typed, AMD) },
+        )
+        advanceUntilIdle()
+        val actual = goals.observeMoves().first().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family changed the edited goal EXPECT edit not taken back`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(savingsInput)
+        val tripId = goals.create(id, tripInput)
+        val undo = UndoHistory()
+        val viewModel = AccountGoalsViewModel(id, accounts, operations, goals, { flowOf(today) }, undo)
+        viewModel.submit(GoalWrite.Update(tripId, tripInput.copy(name = "Море")))
+        advanceUntilIdle()
+        goals.update(tripId, tripInput.copy(name = "Горы"))
+        val expected = listOf("Горы")
+
+        // Do
+        undo.undoLast()
+        val actual = goals.observeGoals().first().map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deleted goal taken back EXPECT it with the same fields`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(savingsInput)
+        val tripId = goals.create(id, tripInput)
+        val undo = UndoHistory()
+        val viewModel = AccountGoalsViewModel(id, accounts, operations, goals, { flowOf(today) }, undo)
+        viewModel.submit(GoalWrite.Delete(tripId))
+        advanceUntilIdle()
+        val expected = listOf(tripInput)
+
+        // Do
+        undo.undoLast()
+        val actual = goals.observeGoals().first().map { it.input() }
 
         // Check
         assertEquals(expected, actual)

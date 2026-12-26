@@ -5,6 +5,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.account.AccountInput
@@ -112,6 +113,8 @@ class AccountCardViewModelTest {
         application.close()
     }
 
+    private val undo = UndoHistory()
+
     private fun viewModel(id: AccountId, day: Flow<LocalDate> = flowOf(today), repo: AccountRepository = accounts) =
         AccountCardViewModel(
             id,
@@ -126,6 +129,7 @@ class AccountCardViewModelTest {
             RecurringPlanner(recurringRules, { day }),
             recurringRules,
             application.koin.get<PayeeRepository>(),
+            undo,
         )
 
     /** The account as an edit form with «Учитывать в бюджете» switched off. */
@@ -682,6 +686,7 @@ class AccountCardViewModelTest {
             RecurringPlanner(recurringRules, { flowOf(today) }),
             recurringRules,
             application.koin.get<PayeeRepository>(),
+            undo,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
@@ -1158,6 +1163,77 @@ class AccountCardViewModelTest {
         viewModel.save(offBudgetForm(id))
         advanceUntilIdle()
         val actual = results.toList() to viewModel.messages.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edit saved from the card EXPECT one step that puts it back`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(cardUsdInput)
+        val viewModel = viewModel(id)
+        val form = AccountForm.of(accounts.observeAccount(id).first()!!)
+        viewModel.saveInCard(form.copy(name = "Новое имя"))
+        advanceUntilIdle()
+        val expected = "Карта USD" to null
+
+        // Do
+        undo.undoLast()
+        val name = accounts.observeAccount(id).first()!!.name
+        undo.undoLast()
+        val actual = name to undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edit saved from the phone form EXPECT no step`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(cardUsdInput)
+        val viewModel = viewModel(id)
+        val form = AccountForm.of(accounts.observeAccount(id).first()!!)
+
+        // Do
+        viewModel.save(form.copy(name = "Новое имя"))
+        advanceUntilIdle()
+        val actual = undo.notice.value
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN the budget flag of an account with operations is saved from the card EXPECT written without a dialog`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(cardUsdInput)
+        operations.create(expense(id))
+        val viewModel = viewModel(id)
+        val form = offBudgetForm(id)
+        val expected = false
+
+        // Do
+        viewModel.saveInCard(form)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.inBudget
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account hidden from the card and taken back EXPECT it listed again`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(cardUsdInput)
+        val viewModel = viewModel(id)
+        viewModel.setArchivedInCard(true)
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        undo.undoLast()
+        val actual = accounts.observeAccount(id).first()!!.archived
 
         // Check
         assertEquals(expected, actual)
