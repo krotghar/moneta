@@ -46,6 +46,7 @@ class OperationsTableScreenTest {
         screen.press(Key.DirectionDown)
         val moved = screen.has("Закрыть")
         screen.click(screen.cell("чай", "Счёт"))
+        screen.frames()
         val actual = listOf(moved, screen.has("Закрыть"))
 
         // Check
@@ -142,6 +143,97 @@ class OperationsTableScreenTest {
         screen.click("По плану, 28 ноября")
         val stored = stand.all().single()
         val actual = Triple(asked, screen.row("аренда"), stored.date)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN post and skip are clicked twice EXPECT one step for each`() {
+        // Prepare
+        stand.run {
+            val card = stand.account("Карта")
+            stand.add(december(1), OperationDetails.Expense(card, 100, null, null), "marker")
+            listOf("аренда", "бассейн").forEach { name ->
+                stand.koin.get<RecurringOperationRepository>().create(
+                    RecurringOperationInput(
+                        OperationDetails.Expense(card, 500_000, null, null), name, RecurrenceRule(december(20), december(20), PeriodUnit.MONTH, 1), null,
+                    ),
+                )
+            }
+        }
+        val screen = show(1440)
+        val expected = listOf(2, 1, 0)
+
+        // Do
+        screen.click(screen.cell("аренда", "Счёт"))
+        val post = screen.bounds("Провести").center
+        screen.clickAtOnce(post)
+        screen.clickAtOnce(post)
+        screen.frames()
+        screen.click(screen.cell("бассейн", "Счёт"))
+        val skip = screen.bounds("Пропустить").center
+        screen.clickAtOnce(skip)
+        screen.clickAtOnce(skip)
+        screen.frames()
+        fun waiting() = listOf("аренда", "бассейн").count { screen.row(it).orEmpty().contains("ждёт") }
+        val done = stand.all().size
+        stand.run { stand.undo.undoLast() }
+        screen.frames()
+        val skipUndone = waiting()
+        stand.run { stand.undo.undoLast() }
+        screen.frames()
+        val actual = listOf(done, skipUndone, 2 - waiting())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the second click on post lands on the card of the operation EXPECT nothing pressed there`() {
+        // Prepare
+        stand.run {
+            stand.koin.get<RecurringOperationRepository>().create(
+                RecurringOperationInput(
+                    OperationDetails.Expense(stand.account("Карта"), 500_000, null, null), "аренда",
+                    RecurrenceRule(december(20), december(20), PeriodUnit.MONTH, 1), null,
+                ),
+            )
+        }
+        val screen = show(1440)
+        screen.click(screen.cell("аренда", "Счёт"))
+        screen.clickAtOnce(screen.bounds("Провести").center)
+        screen.frames(6)
+        val expected = Triple(true, false, true)
+
+        // Do
+        val replaced = screen.has("Удалить операцию")
+        screen.click("Ещё действия")
+        val early = screen.has("Открыть форму")
+        screen.frames(20)
+        screen.click("Ещё действия")
+        val actual = Triple(replaced, early, screen.has("Открыть форму"))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the summary leads to the uncategorized EXPECT the view on however often it is clicked`() {
+        // Prepare
+        stand.run {
+            stand.startBudget()
+            stand.add(december(20), OperationDetails.Expense(stand.account("Карта"), 100, null, null), "кофе")
+        }
+        val screen = show(1440)
+        val expected = listOf("Всё время", "Всё время")
+
+        // Do
+        val actual = List(2) {
+            screen.click(screen.cardLine("Без категории"))
+            screen.frames()
+            screen.texts().first { it == "Всё время" || it == "Декабрь 2026" }
+        }
 
         // Check
         assertEquals(expected, actual)

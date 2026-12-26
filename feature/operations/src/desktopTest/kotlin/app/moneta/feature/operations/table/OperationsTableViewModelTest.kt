@@ -193,4 +193,70 @@ class OperationsTableViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the next month begins EXPECT the table to follow and the coming operation to stop waiting`() {
+        // Prepare
+        val january = LocalDate(2027, 1, 1)
+        stand.run {
+            val card = stand.account("Карта")
+            stand.add(december(20), OperationDetails.Expense(card, 100, null, null), "december")
+            stand.add(january, OperationDetails.Expense(card, 200, null, null), "january")
+        }
+        val model = open()
+        val expected = listOf(december to listOf("december"), YearMonth(2027, 1) to listOf("january")) to false
+
+        // Do
+        val before = model.content.filter.month to model.comments
+        stand.day.value = january
+        settle()
+        val actual = listOf(before, model.content.filter.month to model.comments) to model.content.rows.single().planned
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN transfers to a deposit and to a loan have no envelope EXPECT only the payment of the loan to sort out`() {
+        // Prepare
+        stand.run {
+            stand.startBudget()
+            val card = stand.account("Карта")
+            stand.add(december(20), OperationDetails.Transfer(card, 100, stand.account("Вклад", inBudget = false), 100, null), "deposit")
+            stand.add(december(19), OperationDetails.Transfer(card, 100, stand.loan("Кредит"), 100, null), "loan")
+        }
+        val model = open()
+        val expected = listOf("Из свободных" to false, "Без категории" to true)
+
+        // Do
+        val actual = model.content.rows.map { it.category to it.uncategorized }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the summary is shown EXPECT it to follow the filter`() {
+        // Prepare
+        val food = stand.run {
+            val card = stand.account("Карта")
+            val food = stand.category("Еда")
+            stand.add(december(20), OperationDetails.Expense(card, 100, food, null))
+            stand.add(december(19), OperationDetails.Expense(card, 200, null, null))
+            food
+        }
+        val model = open()
+        watching += CoroutineScope(stand.dispatcher).launch { model.summary.collect {} }
+        settle()
+        val expected = listOf(listOf("Без категории", "Еда"), listOf("Еда"))
+
+        // Do
+        val before = model.summary.value?.top?.map { it.name }
+        model.setCategory(food)
+        settle()
+        val actual = listOf(before, model.summary.value?.top?.map { it.name })
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

@@ -17,11 +17,12 @@ internal fun TableCard(detail: FeedDetail?, host: TableHost, content: TableUiSta
         null -> Unit
         is FeedDetail.Operation -> if (content != null) OperationCard(detail.id, host, content.base)
         // Back to the card of the operation, which closes by itself if the form has deleted it.
-        is FeedDetail.Edit -> EntryScreen(navigator, EntryTarget.Edit(detail.id), onClose = { host.card.show(FeedDetail.Operation(detail.id).encode()) })
-        FeedDetail.New -> EntryScreen(navigator, EntryTarget.New, onClose = close)
+        is FeedDetail.Edit -> EntryScreen(navigator, EntryTarget.Edit(detail.id), journal = host.edits.forms, onClose = { host.card.show(FeedDetail.Operation(detail.id).encode()) })
+        FeedDetail.New -> EntryScreen(navigator, EntryTarget.New, journal = host.edits.forms, onClose = close)
         is FeedDetail.Post -> EntryScreen(
             navigator,
             EntryTarget.Post(detail.key.recurringOperationId, detail.key.date, detail.editPlanned),
+            journal = host.edits.forms,
             onClose = close,
         )
         is FeedDetail.Planned -> if (content != null) {

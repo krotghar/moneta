@@ -39,8 +39,8 @@ internal fun PlannedCard(key: OccurrenceKey, host: TableHost, base: TableBase, o
     val refs = base.refs
     val sheet = occurrence?.let { PlannedOccurrenceUi.sheet(it, PlannedLookup(refs.names.accounts, refs.names.categories, refs.names.payees)) }
     // Posted or skipped, here or elsewhere. While it is being posted here, the card of the operation comes instead.
-    val gone = sheet == null && text !in host.posting
-    LaunchedEffect(gone) { if (gone) host.card.replace(null) }
+    val gone = sheet == null && text !in host.busy
+    LaunchedEffect(gone) { if (gone) host.dismissCard() }
     if (occurrence == null || sheet == null || row == null) return
     val colors = MonetaTheme.colors
     var anchor by remember { mutableStateOf(Rect.Zero) }

@@ -46,15 +46,17 @@ private class CommentDraft(private val id: OperationId, comment: String, private
     var focused by mutableStateOf(false)
         private set
 
-    /** The comment the typing started from. */
-    private var opened = comment
+    /** The comment the operation has now; a text that differs from it is not saved. */
+    private var stored = comment
+
+    /** On its way to the database. */
+    private var writing: String? = null
     private var escapeTaken = false
 
-    /** The operation has another comment now: shown unless something is being typed over it. */
+    /** The operation has another comment now: shown unless something else is typed over it. */
     fun follow(comment: String) {
-        if (text != opened) return
-        text = comment
-        opened = comment
+        if (text == stored || text.trim() == comment) text = comment
+        stored = comment
     }
 
     fun onFocus(now: Boolean) {
@@ -62,17 +64,19 @@ private class CommentDraft(private val id: OperationId, comment: String, private
         focused = now
     }
 
+    /** After a failure the text still differs from [stored], so it is written with the next occasion. */
     fun write() {
-        if (text == opened) return
-        opened = text
-        host.edits.apply(id, FieldEdit.SetComment(text))
+        val typed = text
+        if (typed == stored || typed == writing) return
+        writing = typed
+        host.edits.apply(id, FieldEdit.SetComment(typed)).invokeOnCompletion { if (writing == typed) writing = null }
     }
 
     /** The first Esc takes the typing back, the next one closes the card. */
     fun onEscape(event: KeyEvent): Boolean {
         if (event.type == KeyEventType.KeyDown) {
-            escapeTaken = text != opened
-            text = opened
+            escapeTaken = text != stored
+            text = stored
             return escapeTaken
         }
         return escapeTaken.also { escapeTaken = false }

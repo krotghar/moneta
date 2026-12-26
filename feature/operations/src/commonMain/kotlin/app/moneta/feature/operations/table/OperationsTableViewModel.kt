@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -127,8 +128,6 @@ internal sealed interface TableUiState {
         /** Something besides the month narrows the table: «Сбросить» is offered. */
         val hasChips: Boolean
             get() = filter.accountId != null || filter.categoryId != null || filter.kind != null || filter.tagId != null || filter.view != TableView.All
-
-        fun summary(limit: Int): MonthSummary = MonthSummary.of(rows.mapNotNull { it.operation }, base.refs, limit)
 
         private fun firstOfDay(rows: List<TableRow>): Set<String> = buildSet {
             rows.forEachIndexed { index, row ->
@@ -246,6 +245,14 @@ internal class OperationsTableViewModel(
         .flowOn(computeDispatcher)
         .shared(TableUiState.Loading)
 
+    /** What the shown operations come to. Apart from [state], and only while the card shows it: a table edit does not wait for it. */
+    val summary: StateFlow<MonthSummary?> = state
+        .mapNotNull { it as? TableUiState.Content }
+        .conflate()
+        .map { shown -> MonthSummary.of(shown.rows.mapNotNull { it.operation }, shown.base.refs, SUMMARY_LINES) }
+        .flowOn(computeDispatcher)
+        .shared(null)
+
     /** What is left in the envelopes of [month]; empty before the start of the budget and until it is counted. */
     fun envelopes(month: YearMonth): Flow<Map<CategoryId, Envelope>> = budget.observeMonth(month)
         .map { snapshot ->
@@ -273,6 +280,8 @@ internal class OperationsTableViewModel(
 
     /** The second click takes the view off. */
     fun setView(view: TableView) = choice.update { it.copy(view = if (it.view == view) TableView.All else view) }
+
+    fun showUncategorized() = choice.update { it.copy(view = TableView.Uncategorized) }
 
     fun setAccount(id: AccountId?) = requests.selectAccount(id)
 
@@ -339,6 +348,9 @@ internal class OperationsTableViewModel(
 
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
+
+        /** As many as the largest window shows. */
+        const val SUMMARY_LINES = 14
         val LATEST_RATE = LocalDate(2100, 1, 1)
     }
 }

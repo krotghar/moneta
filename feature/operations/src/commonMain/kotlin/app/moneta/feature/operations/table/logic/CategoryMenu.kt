@@ -12,17 +12,17 @@ import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.money.Money
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
+import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
 import app.moneta.feature.operations.picker.logic.CategoryTree
 
 /** The menu of the category cell. */
 internal object CategoryMenu {
     const val AS_BEFORE = "Как в прошлый раз"
-    const val NONE = "Без категории"
     const val REFUND = "Возврат"
 
     /**
      * [guess] — the usual category of the payee; not offered when it is the [current] one already. [envelopes] — what is
-     * left in the envelopes of the month. [colorOf] — the circle of the icon.
+     * left in the envelopes of the month. [colorOf] — the circle of the icon. [noneTitle] — [noCategoryTitle] of the operation.
      */
     fun entries(
         mode: CategoryMode,
@@ -31,6 +31,7 @@ internal object CategoryMenu {
         guess: Category?,
         envelopes: Map<CategoryId, Money>,
         colorOf: (CategoryColor) -> Color? = { null },
+        noneTitle: String = NO_CATEGORY_TITLE,
         onPick: (CategoryId?) -> Unit,
     ): List<MtMenuEntry> {
         if (mode == CategoryMode.None) return emptyList()
@@ -66,7 +67,7 @@ internal object CategoryMenu {
                 add(item(guess, group = guess.parentId?.let(byId::get)?.name.orEmpty()))
                 add(MtMenuEntry.Divider)
             }
-            add(MtMenuEntry.Item(text = NONE, icon = "help", selected = current == null, onClick = { onPick(null) }))
+            add(MtMenuEntry.Item(text = noneTitle, icon = "help", selected = current == null, onClick = { onPick(null) }))
             addAll(groups(CategoryRule.allowedKinds(mode)))
             if (mode == CategoryMode.Income) {
                 val refunds = groups(setOf(CategoryKind.EXPENSE))

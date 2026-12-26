@@ -722,4 +722,166 @@ class OperationEditsTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN occurrence is skipped twice EXPECT one undo step`() = runTest(dispatcher) {
+        // Prepare
+        val seed = seed()
+        val id = seed.lunch()
+        val edits = editsWith()
+        edits.apply(id, FieldEdit.SetComment("edited"))
+        val key = rent(seed)
+        val expected = Triple("edited", "lunch", listOf(LocalDate(2026, 11, 28)))
+
+        // Do
+        edits.skip(key)
+        edits.skip(key)
+        advanceUntilIdle()
+        undo.undoLast()
+        val afterOne = stored(id)?.comment
+        undo.undoLast()
+        val actual = Triple(afterOne, stored(id)?.comment, awaited())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a posted operation is changed since EXPECT its undo refused and the operation kept`() = runTest(dispatcher) {
+        // Prepare
+        val key = rent(seed())
+        var posted: OperationId? = null
+        editsWith().post(key) { posted = it }
+        advanceUntilIdle()
+        val id = requireNotNull(posted)
+        operations.update(id, input(id)!!.copy(comment = "theirs"))
+        val expected = "theirs" to "Не удалось вернуть"
+
+        // Do
+        undo.undoLast()
+        val actual = stored(id)?.comment to undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a posted operation is changed here and both steps are undone EXPECT it gone`() = runTest(dispatcher) {
+        // Prepare
+        val key = rent(seed())
+        val edits = editsWith()
+        var posted: OperationId? = null
+        edits.post(key) { posted = it }
+        advanceUntilIdle()
+        edits.apply(requireNotNull(posted), FieldEdit.SetComment("mine"))
+        advanceUntilIdle()
+        val expected = null
+
+        // Do
+        undo.undoLast()
+        undo.undoLast()
+        val actual = stored(requireNotNull(posted))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two operations are deleted in a row EXPECT two steps that bring both back`() = runTest(dispatcher) {
+        // Prepare
+        val seed = seed()
+        val first = seed.lunch()
+        val second = seed.lunch()
+        val edits = editsWith()
+        val expected = listOf(emptySet(), setOf(second), setOf(first, second))
+
+        // Do
+        edits.delete(first)
+        edits.delete(second)
+        advanceUntilIdle()
+        val actual = List(3) { step ->
+            if (step > 0) undo.undoLast()
+            operations.observeOperations().first().mapTo(mutableSetOf()) { it.id }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a deletion is undone at once and deleted again EXPECT every step to find the operation`() = runTest(dispatcher) {
+        // Prepare
+        val id = seed().lunch()
+        val edits = editsWith()
+        edits.apply(id, FieldEdit.SetComment("edited"))
+        edits.delete(id)
+        advanceUntilIdle()
+        val expected = "lunch"
+
+        // Do
+        undo.undoLast()
+        undo.undoLast()
+        val actual = stored(id)?.comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an operation of a goal posted from a rule is deleted and brought back EXPECT both links kept`() = runTest(dispatcher) {
+        // Prepare
+        val seed = seed()
+        val deposit = accounts.create(depositInput)
+        val goal = goals.create(deposit, SavingsGoalInput("Trip", 1_000_000, null))
+        val rule = recurring.create(RecurringOperationInput(OperationDetails.Transfer(seed.card, 5_000, deposit, 5_000, null), null, monthly))
+        val id = recurring.post(rule, LocalDate(2026, 11, 28), OperationInput(today, OperationDetails.Transfer(seed.card, 5_000, deposit, 5_000, null), null, emptySet()))
+        goals.link(id, today, goal)
+        val before = stored(id)
+        val expected = listOf(listOf(LocalDate(2026, 11, 28)), emptyList<LocalDate>(), goal, before)
+
+        // Do
+        editsWith().delete(id)
+        advanceUntilIdle()
+        val deleted = awaited()
+        undo.undoLast()
+        val actual = listOf(deleted, awaited(), goals.goalOf(id), stored(id)?.copy(meta = before!!.meta))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the operation is already deleted elsewhere EXPECT a message and no step`() = runTest(dispatcher) {
+        // Prepare
+        val id = seed().lunch()
+        operations.delete(id)
+        val edits = editsWith()
+        val expected = listOf("Операции больше нет") to null
+
+        // Do
+        edits.delete(id)
+        advanceUntilIdle()
+        val actual = messages.toList() to undo.notice.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the envelope of a transfer to a deposit is taken off EXPECT the free money named`() = runTest(dispatcher) {
+        // Prepare
+        val seed = seed()
+        val deposit = accounts.create(depositInput)
+        val id = operations.create(OperationInput(day, OperationDetails.Transfer(seed.card, 5_000, deposit, 5_000, seed.food), null, emptySet()))
+        val edits = editsWith()
+        val expected = "Категория: Из свободных"
+
+        // Do
+        edits.apply(id, FieldEdit.SetCategory(null))
+        advanceUntilIdle()
+        val actual = undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

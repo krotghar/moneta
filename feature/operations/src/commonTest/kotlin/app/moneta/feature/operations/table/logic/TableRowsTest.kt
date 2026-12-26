@@ -55,7 +55,7 @@ class TableRowsTest {
     fun `WHEN operation has no category EXPECT the text of its kind`() {
         // Prepare
         val outWithout = transferOut.copy(details = OperationDetails.Transfer(cardId, 700_000, depositId, 700_000, null))
-        val expected = listOf("Кафе", "Без категории", "Без категории", "Перевод", "Долг")
+        val expected = listOf("Кафе", "Без категории", "Из свободных", "Перевод", "Долг")
 
         // Do
         val actual = listOf(expense, income, outWithout, transferInside, receivedDebt).map { row(it).category }

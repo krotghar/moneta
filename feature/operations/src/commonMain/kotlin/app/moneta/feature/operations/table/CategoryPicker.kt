@@ -1,7 +1,6 @@
 package app.moneta.feature.operations.table
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -17,16 +16,13 @@ import app.moneta.feature.operations.picker.logic.PayeeStats
 import app.moneta.feature.operations.table.logic.CategoryMenu
 import app.moneta.feature.operations.table.logic.EditRules
 import app.moneta.feature.operations.table.logic.FieldEdit
+import app.moneta.feature.operations.table.logic.noCategoryTitle
 import kotlinx.datetime.yearMonth
 
 /** The category menu of an operation, wherever it is opened from: the cell, the row menu, the key or the card. */
 @Composable
 internal fun CategoryPicker(host: TableHost, base: TableBase, menu: TableMenu.Category, onDismiss: () -> Unit) {
-    val operation = base.row(menu.key)?.operation
-    if (operation == null) {
-        LaunchedEffect(menu) { onDismiss() }
-        return
-    }
+    val operation = base.row(menu.key)?.operation ?: return
     val month = operation.date.yearMonth
     val envelopes by remember(host, month) { host.model.envelopes(month) }.collectAsState(emptyMap())
     val extended = MonetaTheme.extendedColors
@@ -38,6 +34,7 @@ internal fun CategoryPicker(host: TableHost, base: TableBase, menu: TableMenu.Ca
             guess = base.usualCategory(operation),
             envelopes = envelopes.mapValues { it.value.available.total },
             colorOf = { extended.category(it) },
+            noneTitle = noCategoryTitle(operation.details, base.refs.names.accounts),
             onPick = { host.edits.apply(operation.id, FieldEdit.SetCategory(it)) },
         )
     }

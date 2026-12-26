@@ -277,12 +277,232 @@ class OperationsTableEditTest {
         seed()
         show(1000)
         screen.click(screen.cell("first", "Счёт"))
+        screen.frames()
         val expected = Triple(true, false, "1500")
 
         // Do
         val covered = screen.has("Закрыть")
         screen.press(Key.Enter)
         val actual = Triple(covered, screen.has("Закрыть"), screen.field(AMOUNT))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Backspace is pressed EXPECT nothing deleted, with Cmd the operation deleted`() {
+        // Prepare
+        seed()
+        show()
+        screen.click(screen.cell("first", "Счёт"))
+        val expected = 3 to 2
+
+        // Do
+        screen.press(Key.Backspace)
+        val kept = stand.all().size
+        screen.press(Key.Backspace, command = true)
+        val actual = kept to stand.all().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the operation of the card is deleted by Del twice EXPECT the current row of the table alive`() {
+        // Prepare
+        val seed = seedOfOnePayee(LocalDate(2026, 11, 19))
+        show()
+        screen.click(screen.cell("first", "Счёт"))
+        screen.click(screen.cardLine("19 ноя"))
+        val expected = setOf(seed.first, seed.third)
+
+        // Do
+        screen.press(Key.Delete)
+        screen.press(Key.Delete)
+        val actual = stand.all().mapTo(mutableSetOf()) { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the operation of the card is deleted elsewhere and Del is pressed EXPECT the other rows alive`() {
+        // Prepare
+        val seed = seed()
+        show(1000)
+        screen.click(screen.cell("first", "Счёт"))
+        screen.frames()
+        stand.run { stand.operations.delete(seed.first) }
+        screen.frames()
+        val expected = setOf(seed.second, seed.third)
+
+        // Do
+        screen.press(Key.Delete)
+        val actual = stand.all().mapTo(mutableSetOf()) { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Del is held over the rows EXPECT one operation deleted and the next one by a new press`() {
+        // Prepare
+        seed()
+        show()
+        screen.click(screen.cell("first", "Счёт"))
+        val expected = 2 to 1
+
+        // Do
+        screen.down(Key.Delete)
+        screen.frames(4)
+        screen.press(Key.DirectionDown)
+        repeat(5) {
+            screen.down(Key.Delete)
+            screen.frames(2)
+        }
+        val held = stand.all().size
+        screen.up(Key.Delete)
+        screen.press(Key.Delete)
+        val actual = held to stand.all().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a card is opened from another card EXPECT its row current`() {
+        // Prepare
+        seedOfOnePayee()
+        show()
+        screen.click(screen.cell("first", "Счёт"))
+        val expected = listOf(true, false, false, true)
+
+        // Do
+        val before = listOf(screen.isCurrent("first"), screen.isCurrent("second"))
+        screen.click(screen.cardLine("19 дек"))
+        screen.frames()
+        val actual = before + listOf(screen.isCurrent("first"), screen.isCurrent("second"))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** Three operations of one payee: each card lists the other two. */
+    private fun seedOfOnePayee(secondDay: LocalDate = december(19)): Seed = stand.run {
+        val card = stand.account("Карта")
+        val shop = stand.payee("Лавка")
+        Seed(
+            stand.add(december(20), OperationDetails.Expense(card, 150_000, null, shop), "first"),
+            stand.add(secondDay, OperationDetails.Expense(card, 250_000, null, shop), "second"),
+            stand.add(december(18), OperationDetails.Expense(card, 350_000, null, shop), "third"),
+        )
+    }
+
+    @Test
+    fun `WHEN amount is double clicked on a compact window EXPECT the field and no card`() {
+        // Prepare
+        seed()
+        show(1000)
+        val expected = "1500" to false
+
+        // Do
+        screen.doubleClick(screen.cell("first", AMOUNT))
+        screen.frames(60)
+        val actual = screen.field(AMOUNT) to screen.has("Закрыть")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN amount is clicked once on a compact window EXPECT the card after the time of a double click`() {
+        // Prepare
+        seed()
+        show(1000)
+        val expected = false to true
+
+        // Do
+        screen.click(screen.cell("first", AMOUNT))
+        val early = screen.has("Закрыть")
+        screen.frames(30)
+        val actual = early to screen.has("Закрыть")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Del is pressed with a menu open EXPECT nothing deleted`() {
+        // Prepare
+        seed()
+        show()
+        screen.click(screen.cell("first", "Счёт"))
+        val expected = listOf(3, 3)
+
+        // Do
+        screen.longPress(screen.cell("first", "Счёт"))
+        screen.press(Key.Delete)
+        val overRowMenu = stand.all().size
+        screen.press(Key.Escape)
+        screen.click("Декабрь 2026")
+        screen.press(Key.Delete)
+        val actual = listOf(overRowMenu, stand.all().size)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the operation of an open menu is gone EXPECT the menu closed and the keys to work`() {
+        // Prepare
+        val seed = seed()
+        show()
+        screen.longPress(screen.cell("first", "Счёт"))
+        stand.run { stand.operations.delete(seed.first) }
+        screen.frames()
+        val expected = "Ноябрь 2026"
+        stand.run { stand.add(LocalDate(2026, 11, 3), OperationDetails.Expense(stand.account("Старый"), 100, null, null)) }
+        screen.frames()
+
+        // Do
+        screen.press(Key.LeftBracket)
+        val actual = shownMonth()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a view is chosen with a typed amount EXPECT it written before the row goes`() {
+        // Prepare
+        val seed = seed()
+        show()
+        screen.doubleClick(screen.cell("first", AMOUNT))
+        screen.type("700")
+        val expected = 70_000L
+
+        // Do
+        screen.click("Ждут «Провести» 0")
+        screen.frames()
+        val actual = amount(seed.first)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the window gets too narrow for the edited comment EXPECT it written`() {
+        // Prepare
+        val seed = seed()
+        show(1440)
+        screen.doubleClick(screen.cell("first", "Комментарий"))
+        screen.type("typed")
+        val expected = "typed"
+
+        // Do
+        screen.resize(1280)
+        screen.frames()
+        val actual = stand.stored(seed.first)?.comment
 
         // Check
         assertEquals(expected, actual)

@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.AmountKind
@@ -59,6 +61,7 @@ import app.moneta.feature.operations.table.logic.EditField
 import app.moneta.feature.operations.table.logic.FieldEdit
 import app.moneta.feature.operations.table.logic.TableRow
 import app.moneta.feature.operations.table.usualCategory
+import kotlinx.coroutines.delay
 import kotlinx.datetime.yearMonth
 
 /** A saved operation: its fields are changed where they stand, what they cannot do is in the form. */
@@ -68,13 +71,18 @@ internal fun OperationCard(id: OperationId, host: TableHost, base: TableBase) {
     val operation = row?.operation
     if (operation == null) {
         // A new operation comes to the table a moment after it is written: only the database knows that one is gone.
-        LaunchedEffect(base) { if (!host.model.exists(id)) host.card.replace(null) }
+        LaunchedEffect(base) { if (!host.model.exists(id)) host.dismissCard() }
         return
     }
     val colors = MonetaTheme.colors
     val extended = MonetaTheme.extendedColors
     val ui = remember(row, base.refs) { OperationCardMapper.map(row, operation, base.refs) }
-    Column(Modifier.fillMaxSize()) {
+    var fresh by remember { mutableStateOf(host.postedCard == row.key) }
+    LaunchedEffect(Unit) {
+        delay(FRESH_MILLIS)
+        fresh = false
+    }
+    Column(Modifier.fillMaxSize().then(if (fresh) Modifier.noClicks() else Modifier)) {
         MtCardHeader(row.title, host.card::close) {
             WideIconButton("delete", "Удалить операцию", { host.delete(id) })
             MtMoreButton(listOf(FabMenuItem("Открыть форму", "edit_note") { host.openForm(id) }))
@@ -105,6 +113,15 @@ internal fun OperationCard(id: OperationId, host: TableHost, base: TableBase) {
         }
     }
 }
+
+/** The card has taken the place of the occurrence: the second click on «Провести» must not land on a button of this one. */
+private fun Modifier.noClicks(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+    }
+}
+
+private const val FRESH_MILLIS = 300L
 
 @Composable
 private fun Fields(row: TableRow, operation: Operation, ui: OperationCardUi, host: TableHost, base: TableBase) {

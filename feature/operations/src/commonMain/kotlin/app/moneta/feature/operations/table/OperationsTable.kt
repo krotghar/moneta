@@ -157,7 +157,7 @@ private fun TableTitle(host: TableHost, content: TableUiState.Content?, onRecurr
             color = colors.onSurface,
             maxLines = 1,
         )
-        if (content != null) MonthStepper(host.model, content)
+        if (content != null) MonthStepper(host, content)
         Totals(content?.totals, showCount = !tight, Modifier.weight(1f))
         WideIconButton("event_repeat", "Регулярные операции", onRecurring)
         SearchBox(
@@ -174,21 +174,24 @@ private fun TableTitle(host: TableHost, content: TableUiState.Content?, onRecurr
 }
 
 @Composable
-private fun MonthStepper(model: OperationsTableViewModel, content: TableUiState.Content) {
+private fun MonthStepper(host: TableHost, content: TableUiState.Content) {
     val filter = content.filter
     val months = content.base.months
     var anchor by remember { mutableStateOf(Rect.Zero) }
     var open by remember { mutableStateOf(false) }
     val month = filter.month
     Row(verticalAlignment = Alignment.CenterVertically) {
-        StepButton("chevron_left", "Предыдущий месяц", filter.canStep && (month == null || month > months.start)) { model.step(-1) }
+        StepButton("chevron_left", "Предыдущий месяц", filter.canStep && (month == null || month > months.start)) { host.step(-1) }
         Box(
             Modifier
                 .menuAnchor { anchor = it }
                 .widthIn(min = 118.dp)
                 .height(denseHeight(32.dp))
                 .clip(MtShapes.sm)
-                .clickable(role = Role.DropdownList) { open = true }
+                .clickable(role = Role.DropdownList) {
+                    host.leaveField()
+                    open = true
+                }
                 .padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -199,9 +202,9 @@ private fun MonthStepper(model: OperationsTableViewModel, content: TableUiState.
                 maxLines = 1,
             )
         }
-        StepButton("chevron_right", "Следующий месяц", filter.canStep && (month == null || month < months.endInclusive)) { model.step(1) }
+        StepButton("chevron_right", "Следующий месяц", filter.canStep && (month == null || month < months.endInclusive)) { host.step(1) }
     }
-    if (open) MtAnchoredMenu(anchor, monthEntries(content, model::setMonth), { open = false }, width = 290.dp)
+    if (open) MtAnchoredMenu(anchor, monthEntries(content, host.model::setMonth), { open = false }, width = 290.dp)
 }
 
 @Composable
@@ -343,36 +346,47 @@ private fun TableFilters(host: TableHost, content: TableUiState.Content) {
         TableChip(
             "Разнести ${counters.uncategorized}",
             filter.view == TableView.Uncategorized,
-            { model.setView(TableView.Uncategorized) },
+            { host.setView(TableView.Uncategorized) },
             icon = "help",
             tint = MonetaTheme.extendedColors.budgetWarn.takeIf { counters.uncategorized > 0 },
         )
         TableChip(
             "${if (tight) "Ждут" else "Ждут «Провести»"} ${counters.awaiting}",
             filter.view == TableView.Awaiting,
-            { model.setView(TableView.Awaiting) },
+            { host.setView(TableView.Awaiting) },
             icon = "event_repeat",
             tint = MonetaTheme.extendedColors.planned,
         )
         val account = filter.accountId?.let(refs.names.accounts::get)
-        MenuChip(account?.name ?: "Счёт", account != null, width = 330.dp) { accountEntries(content, model::setAccount) }
+        MenuChip(host, account?.name ?: "Счёт", account != null, width = 330.dp) { accountEntries(content, model::setAccount) }
         val category = filter.categoryId?.let(refs.names.categories::get)
         val extended = MonetaTheme.extendedColors
-        MenuChip(category?.name ?: "Категория", category != null, "Категория: начните печатать", 340.dp) {
+        MenuChip(host, category?.name ?: "Категория", category != null, "Категория: начните печатать", 340.dp) {
             categoryFilterEntries(content, { extended.category(it) }, model::setCategory)
         }
-        MenuChip(filter.kind?.let(::kindTitle) ?: "Тип", filter.kind != null) { kindEntries(filter.kind, model::setKind) }
+        MenuChip(host, filter.kind?.let(::kindTitle) ?: "Тип", filter.kind != null) { kindEntries(filter.kind, model::setKind) }
         val tag = filter.tagId?.let(refs.names.tags::get)
-        MenuChip(tag?.name ?: "Метка", tag != null) { tagEntries(content, model::setTag) }
-        if (content.hasChips) TableChip("Сбросить", selected = false, onClick = model::reset, icon = "close", outlined = false)
+        MenuChip(host, tag?.name ?: "Метка", tag != null) { tagEntries(content, model::setTag) }
+        if (content.hasChips) TableChip("Сбросить", selected = false, onClick = host::reset, icon = "close", outlined = false)
     }
 }
 
 @Composable
-private fun MenuChip(label: String, selected: Boolean, searchHint: String? = null, width: Dp = 240.dp, entries: () -> List<MtMenuEntry>) {
+private fun MenuChip(
+    host: TableHost,
+    label: String,
+    selected: Boolean,
+    searchHint: String? = null,
+    width: Dp = 240.dp,
+    entries: () -> List<MtMenuEntry>,
+) {
     var anchor by remember { mutableStateOf(Rect.Zero) }
     var open by remember { mutableStateOf(false) }
-    TableChip(label, selected, { open = true }, Modifier.menuAnchor { anchor = it }, dropdown = true)
+    val show = {
+        host.leaveField()
+        open = true
+    }
+    TableChip(label, selected, show, Modifier.menuAnchor { anchor = it }, dropdown = true)
     if (open) MtAnchoredMenu(anchor, remember { entries() }, { open = false }, searchHint, width)
 }
 

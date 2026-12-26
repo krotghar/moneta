@@ -7,7 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
@@ -15,6 +17,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalViewConfiguration
 import app.moneta.core.designsystem.component.LocalLeaveGuard
 import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.MtCardState
@@ -26,16 +29,24 @@ import app.moneta.core.designsystem.table.MtTableState
 import app.moneta.core.designsystem.table.rememberMtTableState
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.PlannedOccurrence
-import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.afterDelete
 import app.moneta.feature.operations.table.logic.EditAccess
 import app.moneta.feature.operations.table.logic.EditField
 import app.moneta.feature.operations.table.logic.PostWay
 import app.moneta.feature.operations.table.logic.TableRow
+import app.moneta.feature.operations.table.logic.TableView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** What is open over the table, at [anchor] in window pixels. */
 internal sealed interface TableMenu {
@@ -53,10 +64,10 @@ internal sealed interface TableMenu {
 internal class TableHost(
     val model: OperationsTableViewModel,
     val edits: OperationEdits,
-    private val deletion: OperationDeletion,
     val card: MtCardState<String>,
     val table: MtTableState<String>,
     private val guard: MtLeaveGuard?,
+    private val scope: CoroutineScope,
 ) {
     var menu by mutableStateOf<TableMenu?>(null)
 
@@ -71,8 +82,23 @@ internal class TableHost(
 
     val searchFocus = FocusRequester()
 
-    /** Occurrences being posted: their card waits for the operation instead of closing. */
-    val posting = mutableStateSetOf<String>()
+    /** Occurrences being posted or skipped: a second click does nothing, and the card waits for the outcome. */
+    val busy = mutableStateSetOf<String>()
+
+    /** The operation just posted, whose card has taken the place of the occurrence's one. */
+    var postedCard by mutableStateOf<String?>(null)
+        private set
+
+    /** The time in which a second click makes a double one. */
+    var doubleClickMillis: Long = 300
+
+    /** On [cardOverlays] the card waits for it: opened at once, it would lie under the second click. */
+    private var cardOpening: Job? = null
+
+    /** The card went away with its record: the keys have nothing to act on until the user chooses a row. */
+    private var nothingChosen = false
+
+    private var deletePressedAt: TimeMark? = null
 
     private var escapeReleaseDue = false
 
@@ -83,15 +109,44 @@ internal class TableHost(
     fun access(row: TableRow, field: EditField): EditAccess = base?.access(row, field) ?: EditAccess.None(null)
 
     fun onCurrent(key: String) {
+        nothingChosen = false
+        cardOpening?.cancel()
         if (!cardOverlays) card.show(key)
+    }
+
+    /** The row of the shown card becomes the current one, wherever the card was opened from. */
+    suspend fun follow(shown: String?) {
+        nothingChosen = nothingChosen && shown == null
+        val key = when (val detail = FeedDetail.decode(shown)) {
+            is FeedDetail.Operation, is FeedDetail.Planned -> shown
+            is FeedDetail.Edit -> FeedDetail.Operation(detail.id).encode()
+            else -> null
+        } ?: return
+        if (table.current == key) return
+        model.state.first { isListed(key) }
+        // The table gets the rows with the next composition.
+        repeat(FOLLOW_FRAMES) {
+            withFrameNanos {}
+            if (table.current == key || table.editing != null) return
+            table.select(key)
+        }
     }
 
     fun onHit(hit: MtTableHit<String>) {
         val row = row(hit.key) ?: return
+        nothingChosen = false
+        cardOpening?.cancel()
         when (hit.gesture) {
             MtTableGesture.Menu -> menu = TableMenu.Row(hit.key, Rect(hit.at, hit.at))
             MtTableGesture.Click -> {
-                card.show(hit.key)
+                if (cardOverlays) {
+                    cardOpening = scope.launch {
+                        delay(doubleClickMillis)
+                        card.show(hit.key)
+                    }
+                } else {
+                    card.show(hit.key)
+                }
                 val marks = hit.shift || hit.command
                 if (hit.column == TableColumn.CATEGORY && !marks && !asking) openCategory(row, hit.cell)
             }
@@ -108,6 +163,7 @@ internal class TableHost(
     /** The release of the Esc that left the search comes to the table and must not go «back». */
     fun onTableKey(event: KeyEvent): Boolean {
         if (event.key != Key.Escape) return false
+        cardOpening?.cancel()
         val taken = event.type == KeyEventType.KeyUp && escapeReleaseDue
         escapeReleaseDue = false
         return taken
@@ -115,6 +171,29 @@ internal class TableHost(
 
     fun openCategory(row: TableRow, anchor: Rect) {
         if (access(row, EditField.Category) == EditAccess.Allowed) menu = TableMenu.Category(row.key, anchor)
+    }
+
+    /**
+     * For what changes the rows shown: a field open in the table loses the focus first, so its text is written while its
+     * row is still there. A click elsewhere does not take the focus on the web.
+     */
+    fun leaveField() {
+        if (table.editing != null) table.focus()
+    }
+
+    fun step(delta: Int) {
+        leaveField()
+        model.step(delta)
+    }
+
+    fun setView(view: TableView) {
+        leaveField()
+        model.setView(view)
+    }
+
+    fun reset() {
+        leaveField()
+        model.reset()
     }
 
     /** Opens the field of the cell, or the form where only it changes the field. */
@@ -132,6 +211,7 @@ internal class TableHost(
     }
 
     private fun editCell(key: String, field: EditField) {
+        cardOpening?.cancel()
         if (!isListed(key)) return
         if (cardOverlays && card.shown != null) {
             // The card lies over the amounts. The focus leaves it first, or it would be taken back from the field.
@@ -152,26 +232,49 @@ internal class TableHost(
 
     /** What the keys act on: what the card shows, without a card — the current row while it is in the list. */
     private fun target(): TableRow? = when (val shown = FeedDetail.decode(card.shown)) {
-        null -> table.current?.takeIf(::isListed)?.let(::row)
+        null -> table.current?.takeIf { !nothingChosen && isListed(it) }?.let(::row)
         is FeedDetail.Operation, is FeedDetail.Planned -> row(shown.encode())
         is FeedDetail.Edit, FeedDetail.New, is FeedDetail.Post -> null
     }
 
     fun onShortcut(shortcut: MtShortcut): Boolean {
-        // Backspace meant for a digit of the form must not delete the operation; `target` has none for a form either.
+        // A key meant for the form must not act on the table; `target` has nothing for a form either.
         if (guard?.formOpen == true) return false
         if (menu != null || table.editing != null || shortcut.shift) return false
-        if (shortcut.command) return (shortcut.key == Key.F).also { if (it) searchFocus.requestFocus() }
+        if (shortcut.command) {
+            when (shortcut.key) {
+                Key.F -> searchFocus.requestFocus()
+                // There is no Del on the keyboard of a Mac. Backspace alone is what a field expects: it never deletes.
+                Key.Backspace -> return deleteTarget()
+                else -> return false
+            }
+            return true
+        }
         when (shortcut.key) {
             Key.Slash -> searchFocus.requestFocus()
             Key.LeftBracket -> model.step(-1)
             Key.RightBracket -> model.step(1)
             Key.Enter -> target()?.let { change(it, EditField.Amount) } ?: return false
             Key.C -> target()?.let { openCategory(it, categoryAnchor(it.key)) } ?: return false
-            Key.Delete, Key.Backspace -> target()?.operation?.let { delete(it.id) } ?: return false
+            Key.Delete -> return deleteTarget()
             else -> return false
         }
         return true
+    }
+
+    /** One press deletes one operation, however long the key is held. */
+    private fun deleteTarget(): Boolean {
+        val held = deletePressedAt?.let { it.elapsedNow() < REPEAT_GAP } == true
+        deletePressedAt = TimeSource.Monotonic.markNow()
+        if (held) return true
+        val operation = target()?.operation ?: return false
+        delete(operation.id)
+        return true
+    }
+
+    /** The section sees every release; one that went elsewhere is made up for by the time. */
+    fun onKeyReleased(key: Key) {
+        if (key == Key.Delete || key == Key.Backspace) deletePressedAt = null
     }
 
     /** The cell of the row while it is on screen, otherwise the field of the card. */
@@ -186,7 +289,14 @@ internal class TableHost(
 
     fun delete(id: OperationId) {
         if (FeedDetail.decode(card.shown).let { it != null && it.afterDelete(id) == null }) card.replace(null)
-        deletion.delete(id)
+        nothingChosen = true
+        edits.delete(id)
+    }
+
+    /** The record of the card is gone: deleted, skipped or posted elsewhere. */
+    fun dismissCard() {
+        nothingChosen = true
+        card.replace(null)
     }
 
     fun post(occurrence: PlannedOccurrence, anchor: Rect) {
@@ -200,25 +310,37 @@ internal class TableHost(
     /** [date] — the one chosen for an occurrence of a past month; `null` — the one the form would take. */
     fun post(occurrence: PlannedOccurrence, date: LocalDate?) {
         val shown = FeedDetail.Planned(occurrence.key).encode()
-        if (!posting.add(shown)) return
+        if (!busy.add(shown)) return
         edits.post(
             key = occurrence.key,
             date = date,
             onForm = { openPostForm(occurrence) },
-            onPosted = { id -> if (card.shown == shown) card.replace(FeedDetail.Operation(id).encode()) },
-        ).invokeOnCompletion { posting -= shown }
+            onPosted = { id ->
+                if (card.shown == shown) {
+                    postedCard = FeedDetail.Operation(id).encode()
+                    card.replace(postedCard)
+                }
+            },
+        ).invokeOnCompletion { busy -= shown }
     }
 
     fun openPostForm(occurrence: PlannedOccurrence, editPlanned: Boolean = false) =
         card.show(FeedDetail.Post(occurrence.key, editPlanned).encode())
 
     fun skip(occurrence: PlannedOccurrence) {
-        edits.skip(occurrence.key)
+        val shown = FeedDetail.Planned(occurrence.key).encode()
+        if (!busy.add(shown)) return
+        edits.skip(occurrence.key).invokeOnCompletion { busy -= shown }
     }
 
     /** A move to another card waits for the answer about unsaved text: nothing else may open meanwhile. */
     private val asking: Boolean get() = guard?.asking == true
 }
+
+/** Longer than the pause before a held key starts to repeat. */
+private val REPEAT_GAP = 1.seconds
+
+private const val FOLLOW_FRAMES = 5
 
 private fun fieldOf(column: String): EditField? = when (column) {
     TableColumn.DATE -> EditField.Date
@@ -245,11 +367,15 @@ internal fun TableBase.access(row: TableRow, field: EditField): EditAccess =
 internal fun rememberTableHost(card: MtCardState<String>): TableHost {
     val model = koinViewModel<OperationsTableViewModel>()
     val edits = koinInject<OperationEdits>()
-    val deletion = koinInject<OperationDeletion>()
+    val scope = rememberCoroutineScope()
+    val doubleClick = LocalViewConfiguration.current.doubleTapTimeoutMillis
     val table = rememberMtTableState<String>()
     val guard = LocalLeaveGuard.current
     val overlays = LocalWindowLayout.current.size?.cardOverlays == true
-    val host = remember(model, edits, deletion, card, table, guard) { TableHost(model, edits, deletion, card, table, guard) }
-    SideEffect { host.cardOverlays = overlays }
+    val host = remember(model, edits, card, table, guard, scope) { TableHost(model, edits, card, table, guard, scope) }
+    SideEffect {
+        host.cardOverlays = overlays
+        host.doubleClickMillis = doubleClick
+    }
     return host
 }

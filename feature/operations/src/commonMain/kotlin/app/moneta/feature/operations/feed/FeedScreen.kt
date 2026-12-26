@@ -61,6 +61,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -169,13 +173,19 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
     if (host != null) {
         LaunchedEffect(host) {
             start.query?.let(host.model::type)
+            // The side panel changes the account by itself.
+            launch { requests.account.collect { host.leaveField() } }
             host.edits.messages.collect { launch { snackbar.showSnackbar(it) } }
         }
+        LaunchedEffect(host, card.shown) { host.follow(card.shown) }
     }
     MtCardLayout(
         state = card,
         minCardWidth = if (FeedDetail.decode(detailText.value).isForm) FORM_CARD_WIDTH else 0.dp,
-        modifier = Modifier.background(MonetaTheme.colors.surface),
+        modifier = Modifier.background(MonetaTheme.colors.surface).onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyUp) host?.onKeyReleased(it.key)
+            false
+        },
         main = {
             Box(Modifier.fillMaxSize()) {
                 if (host != null && table != null) {

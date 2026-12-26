@@ -290,4 +290,123 @@ class OperationCardTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the window narrows to a phone with a typed comment EXPECT it written`() {
+        // Prepare
+        val (first, _) = seed()
+        show(FeedDetail.Operation(first))
+        typeComment("typed")
+        val expected = "typed"
+
+        // Do
+        screen.resize(600)
+        val actual = stand.stored(first)?.comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN family changes the comment under the typing and Esc is pressed EXPECT their comment shown`() {
+        // Prepare
+        val (first, _) = seed()
+        show(FeedDetail.Operation(first))
+        typeComment("typed")
+        stand.run {
+            val before = checkNotNull(stand.stored(first))
+            stand.operations.update(first, OperationInput(before.date, before.details, "theirs", before.tagIds))
+        }
+        screen.frames()
+        val expected = "theirs" to "theirs"
+
+        // Do
+        screen.press(Key.Escape)
+        val actual = screen.field(COMMENT) to stand.stored(first)?.comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the comment was not written EXPECT Esc to bring back the saved one`() {
+        // Prepare
+        val (first, _) = seed()
+        stand.failWrites = true
+        show(FeedDetail.Operation(first))
+        typeComment("typed")
+        screen.press(Key.Enter)
+        val expected = listOf("typed", "first", "first")
+
+        // Do
+        val kept = screen.field(COMMENT)
+        screen.click(screen.fieldBounds(COMMENT).center)
+        screen.press(Key.Escape)
+        val actual = listOf(kept, screen.field(COMMENT), stand.stored(first)?.comment)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the comment was not written EXPECT the next try to write it`() {
+        // Prepare
+        val (first, _) = seed()
+        stand.failWrites = true
+        show(FeedDetail.Operation(first))
+        typeComment("typed")
+        screen.press(Key.Enter)
+        stand.failWrites = false
+        val expected = "typed"
+
+        // Do
+        screen.click(screen.fieldBounds(COMMENT).center)
+        screen.press(Key.Enter)
+        val actual = stand.stored(first)?.comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the form is saved and undone EXPECT the operation as it was before`() {
+        // Prepare
+        val (first, _) = seed()
+        stand.run { stand.operations.markReconciled(setOf(first)) }
+        val before = checkNotNull(stand.stored(first))
+        show(FeedDetail.Edit(first))
+        screen.press(Key.Seven)
+        screen.press(Key.Enter)
+        screen.frames()
+        val expected = listOf(true, false, before)
+
+        // Do
+        val saved = checkNotNull(stand.stored(first))
+        stand.run { stand.undo.undoLast() }
+        screen.frames()
+        val actual = listOf(saved.details != before.details, saved.reconciled, stand.stored(first)?.copy(meta = before.meta))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new operation is saved from the form and undone EXPECT it gone`() {
+        // Prepare
+        seed()
+        show(FeedDetail.New)
+        screen.press(Key.Seven)
+        screen.press(Key.Enter)
+        screen.frames()
+        val expected = 3 to 2
+
+        // Do
+        val saved = stand.all().size
+        stand.run { stand.undo.undoLast() }
+        screen.frames()
+        val actual = saved to stand.all().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

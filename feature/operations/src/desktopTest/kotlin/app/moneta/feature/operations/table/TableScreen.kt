@@ -1,6 +1,7 @@
 package app.moneta.feature.operations.table
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -10,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
@@ -26,6 +28,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -48,6 +51,7 @@ import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.FeedRoute
 import app.moneta.feature.operations.feed.FeedStart
+import org.jetbrains.skia.Bitmap
 import org.koin.compose.KoinIsolatedContext
 
 private object NoNavigator : Navigator {
@@ -57,10 +61,11 @@ private object NoNavigator : Navigator {
 
 /** The section of [stand] offscreen, [width] dp wide (density 1), with what the shell gives it: the guard and the keys. */
 @OptIn(InternalComposeUiApi::class)
-internal class TableScreen(private val stand: TableStand, width: Int = 1440, height: Int = 800, start: FeedDetail? = null) : AutoCloseable {
+internal class TableScreen(private val stand: TableStand, private val width: Int = 1440, height: Int = 800, start: FeedDetail? = null) : AutoCloseable {
     val guard = MtLeaveGuard()
     private var time = 0L
     private var shown by mutableStateOf(true)
+    private var window by mutableStateOf(width)
     private val back = DirectNavigationEventInput()
     private val navigation = object : NavigationEventDispatcherOwner {
         override val navigationEventDispatcher = NavigationEventDispatcher().also { it.addInput(back) }
@@ -82,7 +87,7 @@ internal class TableScreen(private val stand: TableStand, width: Int = 1440, hei
         ) {
             KoinIsolatedContext(stand.application) {
                 MonetaTheme(darkTheme = false) {
-                    MtWindowLayout {
+                    MtWindowLayout(Modifier.width(window.dp)) {
                         MtShortcutRoot {
                             Deletions()
                             if (shown) Box { FeedRoute(NoNavigator, FeedStart(detail = start)) }
@@ -153,6 +158,12 @@ internal class TableScreen(private val stand: TableStand, width: Int = 1440, hei
 
     fun fieldBounds(description: String): Rect = checkNotNull(fieldNode(description)) { "No field «$description»" }.boundsInWindow
 
+    /** The window becomes [width] dp wide, not wider than it was at first. */
+    fun resize(width: Int) {
+        window = width
+        frames()
+    }
+
     /** The user goes to another section. */
     fun leave() {
         shown = false
@@ -179,6 +190,17 @@ internal class TableScreen(private val stand: TableStand, width: Int = 1440, hei
         meta: Boolean = false,
         ctrl: Boolean = false,
     ) {
+        clickAtOnce(at, button, meta, ctrl)
+        frames(8)
+    }
+
+    /** Without a frame after it. */
+    fun clickAtOnce(
+        at: Offset,
+        button: PointerButton = PointerButton.Primary,
+        meta: Boolean = false,
+        ctrl: Boolean = false,
+    ) {
         val modifiers = PointerKeyboardModifiers(isMetaPressed = meta, isCtrlPressed = ctrl)
         scene.sendPointerEvent(PointerEventType.Move, at, timeMillis = time / 1_000_000)
         listOf(PointerEventType.Press, PointerEventType.Release).forEach { type ->
@@ -193,13 +215,24 @@ internal class TableScreen(private val stand: TableStand, width: Int = 1440, hei
                 button = button,
             )
         }
-        frames(8)
     }
 
+    /** By the time of the second click whatever the first one opened is on screen. */
     fun doubleClick(at: Offset) {
         click(at)
         click(at)
         frames()
+    }
+
+    /** A line of the card that says [text]: the table says it in the descriptions of its rows only. */
+    fun cardLine(text: String): Offset = nodes().last { text in it.strings() }.boundsInWindow.center
+
+    /** The current row of the table, by the bar at its left. */
+    fun isCurrent(part: String): Boolean {
+        val row = checkNotNull(rowNode(part)) { "No row «$part»" }.boundsInWindow
+        val pixels = Bitmap().also { it.allocN32Pixels(width, 800) }
+        scene.render(time).readPixels(pixels)
+        return pixels.getColor(row.left.toInt() + 1, row.center.y.toInt()) != pixels.getColor(row.left.toInt() + 6, row.center.y.toInt())
     }
 
     fun longPress(at: Offset) {
@@ -210,13 +243,21 @@ internal class TableScreen(private val stand: TableStand, width: Int = 1440, hei
         frames()
     }
 
-    /** An Esc nothing took is the system «back». */
     fun press(key: Key, command: Boolean = false) {
-        val taken = scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, isCtrlPressed = command))
-        if (key == Key.Escape && !taken) back.backCompleted()
+        down(key, command)
         frames(8)
-        scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp, isCtrlPressed = command))
+        up(key, command)
         frames()
+    }
+
+    /** The press alone, without a frame after it. An Esc nothing took is the system «back». */
+    fun down(key: Key, command: Boolean = false) {
+        val taken = scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, codePoint = if (key == Key.Seven) '7'.code else 0, isCtrlPressed = command))
+        if (key == Key.Escape && !taken) back.backCompleted()
+    }
+
+    fun up(key: Key, command: Boolean = false) {
+        scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp, isCtrlPressed = command))
     }
 
     /** Replaces the text of the focused field: typed characters do not reach a field of an offscreen scene. */

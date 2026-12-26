@@ -34,9 +34,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -55,6 +56,7 @@ internal val standToday = LocalDate(2026, 12, 26)
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class TableStand : AutoCloseable {
     val dispatcher = StandardTestDispatcher()
+    val day = MutableStateFlow(standToday)
     private val platform = object : DatabasePlatform {
         override val dispatcher: CoroutineDispatcher = this@TableStand.dispatcher
         override fun createDriver(): SqlDriver = JdbcSqliteDriver(
@@ -63,8 +65,12 @@ internal class TableStand : AutoCloseable {
             MonetaDatabase.Schema,
         )
     }
+    /** Every [OperationRepository.change] fails, as when the database cannot be written. */
+    var failWrites = false
+
     private val fixed = module {
-        single<TodaySource> { TodaySource { flowOf(standToday) } }
+        single { OperationEdits(Failing(get()), get(), get(), get(), get(), get(), get(), get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
+        single<TodaySource> { TodaySource { day } }
         single { UndoHistory() }
         single {
             BudgetService(
@@ -78,6 +84,13 @@ internal class TableStand : AutoCloseable {
                 get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
                 getOrNull() ?: AuthorDirectory.None, get(), dispatcher,
             )
+        }
+    }
+
+    private inner class Failing(private val real: OperationRepository) : OperationRepository by real {
+        override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
+            check(!failWrites) { "The disk is full" }
+            return real.change(ids, change)
         }
     }
 
@@ -100,6 +113,9 @@ internal class TableStand : AutoCloseable {
 
     suspend fun account(name: String, inBudget: Boolean = true, currency: CurrencyCode = AMD): AccountId = koin.get<AccountRepository>()
         .create(AccountInput(name, if (inBudget) AccountType.CARD else AccountType.DEPOSIT, currency, inBudget, false, 0, LocalDate(2026, 1, 1), null))
+
+    suspend fun loan(name: String): AccountId = koin.get<AccountRepository>()
+        .create(AccountInput(name, AccountType.LOAN, AMD, false, false, -1_000_000, LocalDate(2026, 1, 1), null))
 
     suspend fun category(name: String, kind: CategoryKind = CategoryKind.EXPENSE, parent: CategoryId? = null): CategoryId =
         koin.get<CategoryRepository>().create(CategoryInput(parent, name, kind, false, null, null))

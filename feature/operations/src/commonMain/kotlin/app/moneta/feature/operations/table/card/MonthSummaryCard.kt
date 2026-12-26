@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
@@ -38,7 +38,7 @@ private const val TOP_EXTRA_LARGE = 14
 internal fun MonthSummaryCard(content: TableUiState.Content, model: OperationsTableViewModel) {
     val colors = MonetaTheme.colors
     val limit = if (LocalWindowLayout.current.size == WideSize.ExtraLarge) TOP_EXTRA_LARGE else TOP
-    val summary = remember(content, limit) { content.summary(limit) }
+    val summary = model.summary.collectAsState().value ?: return
     val month = content.filter.month
     CardBody {
         Text(
@@ -53,10 +53,10 @@ internal fun MonthSummaryCard(content: TableUiState.Content, model: OperationsTa
             CardBox {
                 CardText("${operationCount(uncategorized)} без категории")
                 CardText("Категория ставится прямо в таблице: щелчком по ней или клавишей C.", color = colors.onSurfaceVariant, maxLines = 3)
-                CardButton("Разнести", "help") { model.setView(TableView.Uncategorized) }
+                CardButton("Разнести", "help") { model.showUncategorized() }
             }
         }
-        if (summary.top.isNotEmpty()) Top(summary, content.base.refs.sums, model)
+        if (summary.top.isNotEmpty()) Top(summary.top.take(limit), content.base.refs.sums, model)
     }
 }
 
@@ -77,18 +77,18 @@ private fun Flow(summary: MonthSummary, sums: FeedSums) {
 }
 
 @Composable
-private fun Top(summary: MonthSummary, sums: FeedSums, model: OperationsTableViewModel) {
+private fun Top(lines: List<MonthSummary.Line>, sums: FeedSums, model: OperationsTableViewModel) {
     val colors = MonetaTheme.colors
-    val largest = summary.top.first().total.money.amountMinor.coerceAtLeast(1)
+    val largest = lines.first().total.money.amountMinor.coerceAtLeast(1)
     Column {
         CardCaption("Больше всего ушло на")
-        summary.top.forEach { line ->
+        lines.forEach { line ->
             Column(
                 Modifier
                     .fillMaxWidth()
                     .clip(MtShapes.sm)
                     .clickable(role = Role.Button) {
-                        if (line.categoryId == null) model.setView(TableView.Uncategorized) else model.setCategory(line.categoryId)
+                        if (line.categoryId == null) model.showUncategorized() else model.setCategory(line.categoryId)
                     }
                     .padding(vertical = 6.dp),
             ) {

@@ -1,6 +1,7 @@
 package app.moneta.feature.operations.table
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.MtAnchoredMenu
@@ -33,6 +34,18 @@ internal fun TableMenus(host: TableHost, content: TableUiState.Content?) {
     val menu = host.menu ?: return
     val close = { if (host.menu === menu) host.menu = null }
     if (content == null) return
+    // Without its row the menu shows nothing, but would still hold back the keys of the section.
+    val gone = when (menu) {
+        is TableMenu.PostDate -> content.base.expected.none { it.key == menu.occurrence.key }
+        is TableMenu.Row -> content.base.row(menu.key) == null
+        is TableMenu.Category -> content.base.row(menu.key) == null
+        is TableMenu.Account -> content.base.row(menu.key) == null
+        is TableMenu.Tags -> content.base.row(menu.key) == null
+    }
+    if (gone) {
+        LaunchedEffect(menu) { close() }
+        return
+    }
     when (menu) {
         is TableMenu.Row -> content.base.row(menu.key)?.let { row ->
             MtAnchoredMenu(menu.anchor, rowEntries(host, row, menu), close)

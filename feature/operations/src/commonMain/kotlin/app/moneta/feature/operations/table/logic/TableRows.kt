@@ -31,6 +31,8 @@ import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.FeedRates
 import app.moneta.feature.operations.feed.FeedSearch
 import app.moneta.feature.operations.feed.FeedSums
+import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
+import app.moneta.feature.operations.picker.emptyTransferTitle
 import kotlinx.datetime.LocalDate
 
 /** What the rows are made of besides the operations. Rows are kept while it is the same instance. */
@@ -98,6 +100,10 @@ internal class TableRow(
 
 /** The rows of all operations, in the order of the repository, with what they were made of. */
 internal class TableRows(val refs: TableRefs, val rows: List<TableRow>)
+
+/** What stands for no category: a transfer the budget pays from its free money is named after it, like in the form. */
+internal fun noCategoryTitle(details: OperationDetails, accounts: Map<AccountId, Account>): String =
+    if (details is OperationDetails.Transfer) emptyTransferTitle(accounts[details.toAccountId]) else NO_CATEGORY_TITLE
 
 internal object TableRowMapper {
 
@@ -190,14 +196,14 @@ internal object TableRowMapper {
         fun ofPayee(accountId: AccountId, minor: Long, kind: AmountKind, original: Money?) = Shape(
             title = person ?: category?.name ?: "Без получателя",
             payee = person.orEmpty(),
-            category = category?.name ?: NO_CATEGORY,
+            category = category?.name ?: NO_CATEGORY_TITLE,
             visual = visual(category, refs) ?: OperationAvatar.Category("help", CategoryColor.Graphite),
             accountName = accountName(accountId),
             amount = money(accountId, minor),
             kind = kind,
             secondary = original,
         )
-        val noCategory = if (EditRules.categoryMode(details, names.accounts) == CategoryMode.None) null else NO_CATEGORY
+        val noCategory = if (EditRules.categoryMode(details, names.accounts) == CategoryMode.None) null else noCategoryTitle(details, names.accounts)
         return when (details) {
             is OperationDetails.Expense -> ofPayee(details.accountId, details.amountMinor, AmountKind.Expense, details.original)
             is OperationDetails.Income -> ofPayee(details.accountId, details.amountMinor, AmountKind.Income, details.original)
@@ -240,7 +246,6 @@ internal object TableRowMapper {
         return (refs.rates?.invoke(money, main, date) as? Conversion.Converted)?.result?.amountMinor
     }
 
-    private const val NO_CATEGORY = "Без категории"
     private const val UNKNOWN = "—"
     private val UNKNOWN_CURRENCY = CurrencyCode("XXX")
 }
