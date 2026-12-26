@@ -10,6 +10,7 @@ import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.debt.DebtLedger
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.NewOperation
@@ -768,7 +769,7 @@ class DebtEntryViewModelTest {
         val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.RETURN))
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
-        val expected: String? = "Долг 100,00\u00A0$ так не закроется"
+        val expected: String? = "Долг 100,00\u00A0$ так не закроется: останется отдельной строкой"
 
         // Do
         viewModel.selectAccount(card)
@@ -913,6 +914,61 @@ class DebtEntryViewModelTest {
         viewModel.save()
         advanceUntilIdle()
         val actual = debts().single { it.amountMinor == 700L }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN drams are moved to the dollar account and the debt returned from it EXPECT the debt closed and balances right`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = accounts.create(dollarInput)
+        val person = payees.create("Арам")
+        operations.create(OperationInput(today, OperationDetails.Debt(dollars, 10_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        operations.create(OperationInput(today, OperationDetails.Transfer(card, 4_000_000, dollars, 10_000, null), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.RETURN))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = mapOf(card to -4_000_000L, dollars to 10_000L) to listOf(0L)
+
+        // Do
+        viewModel.type(1, 0, 0)
+        viewModel.save()
+        advanceUntilIdle()
+        val balances = accounts.observeBalances(today).first().associate { it.accountId to it.balance.amountMinor }
+        val currencies = accounts.observeAccounts().first().associate { it.id to it.currency }
+        val people = DebtLedger.people(operations.observeOperations().first(), currencies, payees.observePayees().first(), today)
+        val actual = balances to people.single().balances.map { it.saldoMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the dollar account is archived and the debt returned through a new one EXPECT the debt closed and balances right`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = accounts.create(dollarInput)
+        val person = payees.create("Арам")
+        operations.create(OperationInput(today, OperationDetails.Debt(dollars, 10_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        accounts.update(dollars, dollarInput.copy(archived = true))
+        val exchange = accounts.create(dollarInput.copy(name = "Exchange"))
+        operations.create(OperationInput(today, OperationDetails.Transfer(card, 4_000_000, exchange, 10_000, null), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.RETURN))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = mapOf(card to -4_000_000L, dollars to 10_000L, exchange to 0L) to listOf(0L)
+
+        // Do
+        viewModel.type(1, 0, 0)
+        viewModel.save()
+        advanceUntilIdle()
+        accounts.update(exchange, dollarInput.copy(name = "Exchange", archived = true))
+        val balances = accounts.observeBalances(today).first().associate { it.accountId to it.balance.amountMinor }
+        val currencies = accounts.observeAccounts().first().associate { it.id to it.currency }
+        val people = DebtLedger.people(operations.observeOperations().first(), currencies, payees.observePayees().first(), today)
+        val actual = balances to people.single().balances.map { it.saldoMinor }
 
         // Check
         assertEquals(expected, actual)
