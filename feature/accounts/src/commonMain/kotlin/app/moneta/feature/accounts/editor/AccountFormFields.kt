@@ -209,6 +209,19 @@ private fun BankFields(form: AccountForm, set: (AccountForm) -> Unit) {
             }
         },
     )
+    if (form.rateBank == Bank.IDBANK) RateAmNote()
+    MtChipsFormField(
+        "Платёжная система",
+        listOf(PaymentChoice.Visa, PaymentChoice.Mastercard, PaymentChoice.Other),
+        form.paymentChoice,
+        { set(form.copy(paymentChoice = it)) },
+        { if (it == PaymentChoice.Other) "Другая" else it.name },
+        hint = "Покупку не в долларах Visa сначала переводит в доллары и добавляет 2 % — учтём при пересчёте.",
+    )
+}
+
+@Composable
+private fun RateAmNote() {
     val colors = MonetaTheme.colors
     val link = TextLinkStyles(SpanStyle(color = colors.primary, textDecoration = TextDecoration.Underline))
     Text(
@@ -218,14 +231,6 @@ private fun BankFields(form: AccountForm, set: (AccountForm) -> Unit) {
         },
         style = MonetaTheme.typography.bodySmall,
         color = colors.onSurfaceVariant,
-    )
-    MtChipsFormField(
-        "Платёжная система",
-        listOf(PaymentChoice.Visa, PaymentChoice.Mastercard, PaymentChoice.Other),
-        form.paymentChoice,
-        { set(form.copy(paymentChoice = it)) },
-        { if (it == PaymentChoice.Other) "Другая" else it.name },
-        hint = "Покупку не в долларах Visa сначала переводит в доллары и добавляет 2 % — учтём при пересчёте.",
     )
 }
 

@@ -31,6 +31,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
 import app.moneta.feature.accounts.card.AccountCardUiState
 import app.moneta.feature.accounts.card.AccountCardViewModel
+import app.moneta.feature.accounts.logic.AccountFormError
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
@@ -43,7 +44,7 @@ internal fun NewAccountCard(type: AccountType?, onClose: () -> Unit, onCreated: 
     val ready = state as? AccountEditorUiState.Ready ?: return
     val snackbar = remember { SnackbarHostState() }
     val formState = rememberMtFormState()
-    LaunchedEffect(viewModel) { viewModel.messages.collect { launch { snackbar.showSnackbar(it) } } }
+    LaunchedEffect(viewModel) { viewModel.messages.collect { if (!saidUnderAField(it)) launch { snackbar.showSnackbar(it) } } }
     LaunchedEffect(viewModel) {
         viewModel.saveResults.collect { result ->
             when (result) {
@@ -80,7 +81,7 @@ internal fun EditAccountCard(accountId: String, onClose: () -> Unit, onSaved: ()
     val snackbar = remember { SnackbarHostState() }
     val formState = rememberMtFormState()
     var deleteOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(viewModel) { viewModel.messages.collect { launch { snackbar.showSnackbar(it) } } }
+    LaunchedEffect(viewModel) { viewModel.messages.collect { if (!saidUnderAField(it)) launch { snackbar.showSnackbar(it) } } }
     LaunchedEffect(viewModel) {
         viewModel.saveResults.collect { result ->
             when (result) {
@@ -123,6 +124,10 @@ internal fun EditAccountCard(accountId: String, onClose: () -> Unit, onSaved: ()
         DeleteAccountDialog(initial.name, onConfirm = viewModel::delete, onDismiss = { deleteOpen = false })
     }
 }
+
+/** The field says it itself, and a message over the form would cover it. */
+private fun saidUnderAField(text: String): Boolean =
+    text == UNREAD_DATE || AccountFormError.entries.any { it.field != null && it.text == text }
 
 /** While a form writes, Ctrl/Cmd+Z is its own: the step of this edit is not recorded yet and the one before would go. */
 @Composable

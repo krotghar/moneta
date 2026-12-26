@@ -87,7 +87,7 @@ private class TypedDate(val text: String, val value: LocalDate?, val readable: B
 
 internal class Refusal(val field: String, val text: String)
 
-private const val UNREAD_DATE = "Не похоже на дату, например 24.12"
+internal const val UNREAD_DATE = "Не похоже на дату, например 24.12"
 
 /**
  * The form as it is to be written over [current]: the fields changed since the form was opened
