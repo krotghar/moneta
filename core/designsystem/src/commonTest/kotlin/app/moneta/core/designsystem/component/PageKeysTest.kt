@@ -11,16 +11,21 @@ class PageKeysTest {
     private val heard = mutableListOf<EarlyKey>()
     private var shown = TextFieldValue("100", TextRange(0, 3))
     private val field = FakeElement("100", TextRange(0, 3))
-    private val opened = mutableListOf<PageCapture>()
+    private val opened = mutableListOf<FieldKeys>()
 
     /** The field has the focus, or is about to get it. */
     private var focused = true
 
-    private fun capture(into: MutableList<EarlyKey> = heard): PageCapture =
-        capturePageKeys({ focused }, { shown }, { into += it }).also { opened += it }
+    private fun capture(into: MutableList<EarlyKey> = heard): FieldKeys =
+        FieldKeys({ shown }, { into += it }, isOpen = { focused }).also {
+            opened += it
+            KeyOwners.push(it)
+        }
+
+    private fun FieldKeys.stop() = KeyOwners.remove(this)
 
     /** The field is on the page and has the focus. */
-    private fun open(): PageCapture = capture().also {
+    private fun open(): FieldKeys = capture().also {
         page.active = field
         page.frame()
     }
@@ -310,61 +315,113 @@ class PageKeysTest {
         assertEquals(expected, actual)
     }
 
-    @Test
-    fun `WHEN keys are held EXPECT them pressed again in their turn once the input has left the page`() {
-        // Prepare
-        val sent = mutableListOf<String>()
-        page.toCompose = { sent += it.key }
-        page.active = field
-        var ready = false
-        val expected = Triple(listOf(true, true, false), emptyList<String>(), listOf("ArrowUp", "7"))
+    /** Keeps what it hears and takes it. */
+    private class Base(private val into: MutableList<String>) : KeyOwner {
+        override fun onKey(key: PageKey): Boolean {
+            into += key.key
+            return true
+        }
+    }
 
-        // Do
-        holdPageKeys(isWanted = { true }, isReady = { ready })
-        // The last one is the browser's.
-        val taken = listOf(PageKey("ArrowUp"), PageKey("7"), PageKey("r", "KeyR", ctrl = true)).map { page.press(it) }
-        page.frame()
-        ready = true
-        page.frame()
-        val early = sent.toList()
-        page.active = null
-        page.frame()
-        val actual = Triple(taken, early, sent.toList())
-
-        // Check
-        assertEquals(expected, actual)
-        assertEquals(0, page.listening)
+    private fun withBase(test: (table: MutableList<String>) -> Unit) {
+        val table = mutableListOf<String>()
+        val base = Base(table)
+        KeyOwners.setBase(base)
+        try {
+            test(table)
+        } finally {
+            KeyOwners.release(base)
+        }
     }
 
     @Test
-    fun `WHEN the focus goes elsewhere while keys are held EXPECT the next ones left to the page`() {
+    fun `WHEN a layer is announced EXPECT the keys to wait for it and none for the one under it`() = withBase { table ->
         // Prepare
-        page.active = field
-        var wanted = true
-        val expected = true to false
+        val expected = listOf("1") to texts("7", "8", "9")
 
         // Do
-        holdPageKeys(isWanted = { wanted })
-        val before = page.press(PageKey("7"))
-        wanted = false
-        val actual = before to page.press(PageKey("e"))
-        page.frame()
+        page.press("1")
+        mtLayerOpening()
+        page.press("7", "8")
+        repeat(5) { page.frame() }
+        mtLayerOpening()
+        capture()
+        page.press("9")
+        val actual = table.toList() to heard.toList()
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN Ctrl+Z or Cmd+Z is pressed on any platform EXPECT it known at once`() {
+    fun `WHEN the announced layer closes by a waiting key EXPECT the rest for the one under it`() = withBase { table ->
         // Prepare
-        val both = arrayOf(PageKey("z", "KeyZ", ctrl = true), PageKey("z", "KeyZ", meta = true))
-        val expected = List(4) { EarlyKey.Undo }
+        val expected = listOf("8", "9")
 
         // Do
-        val actual = heardOf(apple = true, *both) + heardOf(apple = false, *both)
+        mtLayerOpening()
+        page.press("7", "8", "9")
+        lateinit var layer: FieldKeys
+        layer = FieldKeys({ shown }, { KeyOwners.remove(layer) })
+        KeyOwners.push(layer)
+        val actual = table
 
         // Check
-        assertEquals<List<EarlyKey>>(expected, actual)
+        assertEquals<List<String>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the announced layer does not come EXPECT the keys back in their turn after thirty frames or a second`() = withBase { table ->
+        // Prepare
+        val expected = listOf(emptyList(), listOf("7", "8"), listOf("7", "8"), listOf("7", "8", "9"))
+
+        // Do
+        val actual = mutableListOf<List<String>>()
+        mtLayerOpening()
+        page.press("7", "8")
+        repeat(29) { page.frame() }
+        actual += table.toList()
+        page.frame()
+        actual += table.toList()
+        mtLayerOpening()
+        page.press("9")
+        repeat(3) { page.frame(millis = 300.0) }
+        actual += table.toList()
+        page.frame(millis = 300.0)
+        actual += table.toList()
+
+        // Check
+        assertEquals<List<List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a layer is announced over an open one EXPECT the keys to go on to it`() = withBase { table ->
+        // Prepare
+        capture()
+        val expected = emptyList<String>() to texts("7")
+
+        // Do
+        mtLayerOpening()
+        page.press("7")
+        val actual = table.toList() to heard.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a layer is opening EXPECT the browser to keep its own keys`() = withBase { table ->
+        // Prepare
+        val expected = false to emptyList<String>()
+
+        // Do
+        mtLayerOpening()
+        val taken = page.press(PageKey("r", "KeyR", meta = true))
+        val actual = taken to table.toList()
+        repeat(30) { page.frame() }
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test

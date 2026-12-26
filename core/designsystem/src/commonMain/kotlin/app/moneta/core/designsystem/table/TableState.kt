@@ -15,10 +15,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.input.TextFieldValue
 import app.moneta.core.designsystem.component.EarlyKey
-import app.moneta.core.designsystem.component.PageCapture
-import app.moneta.core.designsystem.component.capturePageKeys
+import app.moneta.core.designsystem.component.FieldKeys
+import app.moneta.core.designsystem.component.KeyOwners
+import app.moneta.core.designsystem.component.PageKey
+import app.moneta.core.designsystem.component.keyPage
 import app.moneta.core.designsystem.component.capturesPageKeys
-import app.moneta.core.designsystem.component.holdPageKeys
 import kotlin.math.floor
 
 /** What the table is showing now: set after every composition and layout. */
@@ -37,8 +38,12 @@ internal class TableView<K : Any> {
     /** The keys go to the shell again, though the session of the field is still open. */
     var fieldClosed: () -> Unit = {}
 
-    /** A key pressed right after a cell has closed is being heard. */
-    var replaying = false
+    /** A combination pressed in the open cell that is not the field's. */
+    var onCommand: (PageKey) -> Boolean = { false }
+
+    /** A key of the page while no cell is open. */
+    var onFreeKey: (PageKey) -> Boolean = { false }
+    var focusTaken: () -> Boolean = { false }
 
     /** The focus is somewhere in the table. */
     var hasFocus = false
@@ -114,11 +119,45 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState, marks:
 
     /** Writes the cell and closes it, now: for whoever is about to change what the table shows. */
     fun finishEditor() {
-        pageKeys.flush()
+        keys.flush()
         change { input.end() }
     }
 
-    private var pageKeys: PageCapture = PageCapture.None
+    /** The keys of the page while the user works in the table: with a cell open and with the cursor alone. */
+    private val keys = FieldKeys(
+        shown = { input.open?.value ?: TextFieldValue() },
+        press = ::press,
+        isOpen = { input.open != null && !field.left },
+        command = { view.onCommand(it) },
+        free = { key ->
+            yieldFocus()
+            // By «/» or by a click a field elsewhere has got the focus: the key is its.
+            KeyOwners.base != null && view.onFreeKey(key)
+        },
+    )
+
+    /** The user works in the table from now on, whatever has the focus. */
+    private fun own() {
+        if (view.attached) KeyOwners.setBase(keys)
+    }
+
+    /** Something else has taken the focus. While nobody has it the keys stay the table's. */
+    internal fun yieldFocus() {
+        if (!view.hasFocus && view.focusTaken()) KeyOwners.release(keys)
+    }
+
+    internal fun focusMoved(now: Boolean) {
+        view.hasFocus = now
+        // Whoever has it is known when the change is over.
+        if (now) own() else keyPage?.onFrame { yieldFocus() }
+    }
+
+    /** In a browser a click elsewhere does not take the focus. */
+    internal fun pressedElsewhere() {
+        if (!capturesPageKeys || KeyOwners.base !== keys) return
+        finishEditor()
+        KeyOwners.release(keys)
+    }
 
     /** A key for the open cell. */
     internal fun press(key: EarlyKey) {
@@ -131,7 +170,7 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState, marks:
     internal fun hear(next: TextFieldValue) {
         val before = field.given
         field.hear(next)
-        if (capturesPageKeys && next.text != before.text && !pageKeys.isWaiting) return
+        if (capturesPageKeys && next.text != before.text && !keys.isWaiting) return
         change { input.hear(before, next, late = field.shownEdit !== input.open?.edit) }
     }
 
@@ -149,9 +188,10 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState, marks:
         if (now != null && now.edit !== before?.edit) {
             select(selection.focus(view.rows, now.cell.key))
             reveal(now.cell.key)
+            field.left = false
             if (!field.focused) field.awaited = true
+            own()
         }
-        followKeys()
         if (now == null && before != null) {
             field.awaited = false
             if (field.focused) {
@@ -160,28 +200,12 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState, marks:
                 focus()
             }
             view.fieldClosed()
-            holdPageKeys(isWanted = { view.hasFocus && view.attached && input.open == null }) { press ->
-                view.replaying = true
-                try {
-                    press()
-                } finally {
-                    view.replaying = false
-                }
-            }
         }
-    }
-
-    private fun followKeys() {
-        val listens = pageKeys !== PageCapture.None
-        val open = view.attached && input.open != null
-        if (open == listens) return
-        pageKeys.stop()
-        pageKeys = if (open) capturePageKeys({ field.focused || field.awaited }, { input.open?.value ?: TextFieldValue() }, ::press) else PageCapture.None
     }
 
     internal fun attach() {
         view.attached = true
-        followKeys()
+        if (input.open != null) own()
     }
 
     /** The table has given [view] its rows and columns. */
@@ -194,8 +218,9 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState, marks:
     /** The table goes away, and the cell with it: written, unless its row is gone or closed to edits. */
     internal fun detach() {
         view.attached = false
-        pageKeys.flush()
+        keys.flush()
         leave()
+        KeyOwners.release(keys)
     }
 
     private fun leave() = change {
@@ -211,11 +236,16 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState, marks:
         }
         val before = field.focused
         field.focused = now
-        if (now) field.awaited = false
+        if (now) {
+            field.awaited = false
+            field.left = false
+            own()
+        }
         // Somebody else took the focus: it is not given back to the table.
         if (before && !now) {
-            pageKeys.flush()
+            keys.flush()
             change { input.finish(CellMove.None) }
+            field.left = input.open != null
         }
     }
 
@@ -247,6 +277,7 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState, marks:
     }
 
     fun focus() {
+        own()
         if (view.attached) focusRequester.requestFocus()
     }
 
@@ -281,7 +312,7 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState, marks:
         if (hadRows) selection = selection.retain(view.rows)
         val cell = editing ?: return
         if (lostColumn(cell) || !canEdit(cell)) {
-            pageKeys.flush()
+            keys.flush()
             leave()
         }
     }

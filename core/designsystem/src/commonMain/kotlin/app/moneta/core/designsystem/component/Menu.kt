@@ -264,12 +264,8 @@ private fun AnchoredMenu(anchor: Rect, entries: List<MtMenuEntry>, onDismiss: ()
 private class MenuState {
     var closed = false
 
-    /** The search has had the focus: until then what is typed is for it, wherever the focus is. */
-    var reached = false
-
-    /** The menu has left the screen. */
-    var gone = false
-    var keys: PageCapture = PageCapture.None
+    /** `null` — the keys come through the focus. */
+    var keys: KeyOwner? = null
 
     var place: LayoutCoordinates? = null
 
@@ -315,9 +311,8 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
     fun close() {
         if (state.closed) return
         state.closed = true
-        state.keys.stop()
-        // What is pressed after a choice is for what is under the menu.
-        if (searchHint != null && !touch) holdPageKeys(isWanted = { true }, isReady = { state.gone })
+        // Now, not when the menu has left the screen: what is pressed next is for what is under it.
+        state.keys?.let(KeyOwners::remove)
         onDismiss()
     }
     fun choose(item: MtMenuEntry.Item) {
@@ -327,7 +322,7 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
     }
     fun take(key: EarlyKey) {
         when (key) {
-            is EarlyKey.Text -> search(query.typed(key.text.inOneLine()))
+            is EarlyKey.Text -> if (searchHint != null) search(query.typed(key.text.inOneLine()))
             EarlyKey.Backspace -> search(query.erased())
             is EarlyKey.Edit -> search(query.edited(key))
             is EarlyKey.Enter -> matching().getOrNull(cursor)?.let(::choose)
@@ -338,16 +333,15 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
             is EarlyKey.Tab -> Unit
         }
     }
-    if (searchHint != null && !touch) {
-        DisposableEffect(Unit) {
-            state.keys = capturePageKeys({ fieldFocused || !state.reached }, { query }, ::take)
-            onDispose {
-                state.keys.stop()
-                state.gone = true
-            }
-        }
+    if (touch) {
+        OrdinaryKeys()
     } else {
-        HoldPageKeys()
+        DisposableEffect(Unit) {
+            val keys = FieldKeys({ query }, ::take)
+            state.keys = keys
+            KeyOwners.push(keys)
+            onDispose { KeyOwners.remove(keys) }
+        }
     }
     // Under a finger the field waits for a tap: focus would raise the keyboard over half of the menu.
     LaunchedEffect(Unit) {
@@ -432,10 +426,7 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(fieldFocus)
-                        .onFocusChanged {
-                            fieldFocused = it.isFocused
-                            if (it.isFocused) state.reached = true
-                        }
+                        .onFocusChanged { fieldFocused = it.isFocused }
                         .semantics { contentDescription = searchHint },
                 )
             }

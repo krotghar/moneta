@@ -142,7 +142,7 @@ fun MtAdaptiveSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MonetaTheme.colors
-    HoldPageKeys()
+    OrdinaryKeys()
     if (!isWideLayout()) {
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,

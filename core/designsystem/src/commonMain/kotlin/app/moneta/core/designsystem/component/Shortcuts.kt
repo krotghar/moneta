@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -30,6 +32,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.navigationevent.DirectNavigationEventInput
@@ -134,17 +141,39 @@ internal class ShortcutRegistry {
     }
 
     fun dispatch(shortcut: MtShortcut, formOpen: Boolean): Boolean {
-        if (silent(shortcut, formOpen)) return false
+        if (silent(shortcut, formOpen, textInputs > 0)) return false
         return handlers.toList().asReversed().any { it(shortcut) }
     }
+
+    /** From the owner of the page's keys: whether a field is open is what it says, not what the platform still thinks. */
+    fun press(shortcut: MtShortcut, inField: Boolean): Boolean {
+        if (silent(shortcut, formOpen(), inField)) return false
+        return handlers.toList().asReversed().any { it(shortcut) }
+    }
+
+    var formOpen: () -> Boolean = { false }
+
+    /** «Back» for an Esc nobody took. */
+    var back: () -> Unit = {}
+
+    /** A press anywhere under the root but in the layers over it, in window pixels. */
+    val presses = mutableListOf<(Offset) -> Unit>()
+
+    /** Something under the root has the focus, and not the root itself, which holds it for nobody. */
+    var focusTaken = false
+        set(value) {
+            field = value
+            if (value) focusListeners.toList().forEach { it() }
+        }
+    val focusListeners = mutableListOf<() -> Unit>()
 
     /** A combination a field has no use for and passes on itself: the silence of open fields is not for it. */
     fun pass(shortcut: MtShortcut) {
         handlers.toList().asReversed().any { it(shortcut) }
     }
 
-    private fun silent(shortcut: MtShortcut, formOpen: Boolean): Boolean = when {
-        textInputs > 0 -> !shortcut.command || shortcut.key in fieldCommandKeys
+    private fun silent(shortcut: MtShortcut, formOpen: Boolean, inField: Boolean): Boolean = when {
+        inField -> !shortcut.command || shortcut.key in fieldCommandKeys
         formOpen -> !shortcut.command && (shortcut.key in letterKeys || shortcut.key in digitKeys)
         else -> false
     }
@@ -188,6 +217,11 @@ fun MtShortcutRoot(enabled: Boolean = true, content: @Composable () -> Unit) {
         }
     }
     val fieldBack = rememberFieldBack()
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    SideEffect {
+        registry.formOpen = { guard?.formOpen == true }
+        registry.back = { fieldBack?.backCompleted() }
+    }
     LaunchedEffect(enabled, focused) {
         if (enabled && !focused) {
             // A frame for whoever closed to give the focus to its opener first.
@@ -205,7 +239,22 @@ fun MtShortcutRoot(enabled: Boolean = true, content: @Composable () -> Unit) {
                 }
                 shortcutOf(event)?.let { registry.dispatch(it, guard?.formOpen == true) } == true
             }
-            .onFocusChanged { focused = it.hasFocus }
+            .onFocusChanged {
+                focused = it.hasFocus
+                registry.focusTaken = it.hasFocus && !it.isFocused
+            }
+            .onGloballyPositioned { origin = it.positionInWindow() }
+            .pointerInput(registry) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press) {
+                            val at = origin + event.changes.first().position
+                            registry.presses.toList().forEach { it(at) }
+                        }
+                    }
+                }
+            }
             .focusRequester(requester)
             .focusable()
     } else {

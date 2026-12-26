@@ -285,7 +285,7 @@ fun MtLeaveQuestion(dirty: Boolean, writing: () -> Boolean = { false }, onDiscar
         onDispose { guard.detach(form) }
     }
     if (!guard.asksAbout(form)) return
-    HoldPageKeys()
+    OrdinaryKeys()
     AlertDialog(
         onDismissRequest = guard::stay,
         title = { Text(QUESTION, style = MonetaTheme.typography.titleMedium) },

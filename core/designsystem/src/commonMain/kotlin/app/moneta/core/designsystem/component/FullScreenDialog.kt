@@ -19,7 +19,7 @@ import app.moneta.core.designsystem.theme.MonetaTheme
  */
 @Composable
 fun MtFullScreenDialog(onDismissRequest: () -> Unit, content: @Composable BoxScope.() -> Unit) {
-    HoldPageKeys()
+    OrdinaryKeys()
     Dialog(onDismissRequest = onDismissRequest, properties = fullScreenDialogProperties()) {
         DialogSystemBars()
         MtFieldEscape { escape ->

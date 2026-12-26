@@ -35,7 +35,7 @@ fun RuDatePickerDialog(
     confirmLabel: String = "Готово",
     maxDate: LocalDate? = null,
 ) {
-    HoldPageKeys()
+    OrdinaryKeys()
     RussianLocale {
         val selectable = if (maxDate == null) {
             object : SelectableDates {}
@@ -61,8 +61,10 @@ fun RuDatePickerDialog(
             },
             dismissButton = { MtButton("Отмена", onClick = onDismiss, variant = ButtonVariant.Text) },
         ) {
-            DatePicker(
+            // Typed as a text, the date is in a field of its own: Esc of it closes the dialog too.
+            MtFieldEscape { escape -> DatePicker(
                 state,
+                escape,
                 title = { Text("Выберите дату", Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp), style = MaterialTheme.typography.labelMedium) },
                 headline = {
                     val date = state.selectedDateMillis?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date }
@@ -72,7 +74,7 @@ fun RuDatePickerDialog(
                         style = MaterialTheme.typography.headlineLarge,
                     )
                 },
-            )
+            ) }
         }
     }
 }

@@ -1,7 +1,10 @@
-@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class, InternalComposeUiApi::class)
 
 package app.moneta.core.designsystem.component
 
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.text.TextRange
 
 internal actual fun platformKeyPage(): KeyPage? = BrowserPage
@@ -10,19 +13,31 @@ private object BrowserPage : KeyPage {
     override val active: PageElement? get() = activeElement()?.let(::BrowserElement)
     override val isApple: Boolean = isApplePlatform()
 
-    override fun listen(onKey: (PageKey) -> Boolean, onInput: (PageInput) -> Boolean, onCursor: () -> Boolean, onOther: () -> Unit): () -> Unit {
+    override val now: Double get() = pageTime()
+
+    override fun listen(owner: KeyOwner): () -> Unit {
         val listeners = listenPage(
-            onKey = { key, code, keyCode, shift, ctrl, meta, alt, composing -> onKey(PageKey(key, code, keyCode, shift, ctrl, meta, alt, composing)) },
-            onInput = { type, data, composing -> onInput(PageInput(type, data, composing)) },
-            onCursor = onCursor,
-            onOther = onOther,
+            onKey = { key, code, keyCode, shift, ctrl, meta, alt, composing, repeat, down ->
+                owner.onKey(PageKey(key, code, keyCode, shift, ctrl, meta, alt, composing, repeat, down))
+            },
+            onInput = { type, data, composing -> owner.onInput(PageInput(type, data, composing)) },
+            onCursor = owner::onCursor,
+            onOther = owner::onOther,
         )
         return { forgetPage(listeners) }
     }
 
     override fun onFrame(action: () -> Unit) = requestFrame(action)
 
-    override fun send(key: PageKey) = sendKey(key.key, key.code, key.keyCode, key.shift, key.ctrl, key.meta, key.alt)
+    override fun eventOf(key: PageKey): KeyEvent = KeyEvent(
+        key = composeKeyOf(key),
+        type = if (key.down) KeyEventType.KeyDown else KeyEventType.KeyUp,
+        codePoint = if (key.key.length == 1) key.key[0].code else 0,
+        isCtrlPressed = key.ctrl,
+        isMetaPressed = key.meta,
+        isAltPressed = key.alt,
+        isShiftPressed = key.shift,
+    )
 }
 
 private class BrowserElement(private val element: JsAny) : PageElement {
@@ -36,7 +51,7 @@ private class BrowserElement(private val element: JsAny) : PageElement {
 
 /** On `window`, in the capture phase: before the listeners of Compose. */
 private fun listenPage(
-    onKey: (String, String, Int, Boolean, Boolean, Boolean, Boolean, Boolean) -> Boolean,
+    onKey: (String, String, Int, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Boolean,
     onInput: (String, String?, Boolean) -> Boolean,
     onCursor: () -> Boolean,
     onOther: () -> Unit,
@@ -46,10 +61,17 @@ private fun listenPage(
         event.preventDefault();
         event.stopImmediatePropagation();
     };
+    const tell = (event) => onKey(
+        event.key, event.code, event.keyCode, event.shiftKey, event.ctrlKey, event.metaKey, event.altKey,
+        event.isComposing, event.repeat, event.type === 'keydown',
+    );
     const muteRelease = (code) => {
         const release = (event) => {
             if (event.code !== code) return;
-            if (event.type === 'keyup') take(event);
+            if (event.type === 'keyup') {
+                take(event);
+                tell(event);
+            }
             window.removeEventListener('keyup', release, true);
             window.removeEventListener('keydown', release, true);
         };
@@ -57,8 +79,7 @@ private fun listenPage(
         window.addEventListener('keydown', release, true);
     };
     const keydown = (event) => {
-        const taken = onKey(event.key, event.code, event.keyCode, event.shiftKey, event.ctrlKey, event.metaKey, event.altKey, event.isComposing);
-        if (!taken) return;
+        if (!tell(event)) return;
         take(event);
         if (event.key.length !== 1) muteRelease(event.code);
     };
@@ -81,21 +102,7 @@ private fun listenPage(
 private fun forgetPage(listeners: JsAny): Unit =
     js("{ for (const type in listeners) window.removeEventListener(type, listeners[type], true); }")
 
-/** `keyCode` is not among what a script may give an event, and Compose reads it. */
-private fun sendKey(key: String, code: String, keyCode: Int, shift: Boolean, ctrl: Boolean, meta: Boolean, alt: Boolean): Unit = js(
-    """{
-    let target = document.activeElement || document.body;
-    while (target.shadowRoot && target.shadowRoot.activeElement) target = target.shadowRoot.activeElement;
-    for (const type of ['keydown', 'keyup']) {
-        const event = new KeyboardEvent(type, {
-            key, code, shiftKey: shift, ctrlKey: ctrl, metaKey: meta, altKey: alt, bubbles: true, cancelable: true, composed: true,
-        });
-        Object.defineProperty(event, 'keyCode', { value: keyCode });
-        Object.defineProperty(event, 'which', { value: keyCode });
-        target.dispatchEvent(event);
-    }
-}""",
-)
+private fun pageTime(): Double = js("performance.now()")
 
 private fun requestFrame(action: () -> Unit): Unit = js("{ requestAnimationFrame(() => action()); }")
 
