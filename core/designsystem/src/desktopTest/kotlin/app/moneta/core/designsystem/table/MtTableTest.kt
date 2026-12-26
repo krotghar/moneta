@@ -16,6 +16,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -30,6 +35,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.LocalTouchInput
@@ -61,6 +67,9 @@ class MtTableTest {
     /** «column row» of the cells that cannot be edited. */
     private var locked by mutableStateOf(emptySet<String>())
     private var apple = false
+    private val texts = mutableListOf<String>()
+    /** Draws a third, narrow `end` column when set. */
+    private var parts: (MtCellScope.() -> Unit)? = null
     private lateinit var table: MtTableState<String>
     private val outside = FocusRequester()
     private var outsideFocused = false
@@ -76,7 +85,7 @@ class MtTableTest {
                     val columns = listOfNotNull(
                         mtCheckColumn<Item>(MonetaTheme.colors.primary),
                         MtTableColumn<Item>("name", "Название", 200.dp, editor = { item ->
-                            MtCellField(item.name, "Название", { write("name", item, it) })
+                            MtCellField(item.name, "Название", { write("name", item, it) }, onText = { texts += it })
                         }, editable = { !it.closed && "name ${it.id}" !in locked }) { text(it.name) },
                         if (withSum) {
                             MtTableColumn<Item>("sum", "Сумма", 100.dp, end = true, sortable = true, hint = { "hint ${it.id}" }, editor = { item ->
@@ -85,6 +94,7 @@ class MtTableTest {
                         } else {
                             null
                         },
+                        parts?.let { draw -> MtTableColumn<Item>("parts", "Части", 120.dp, end = true) { draw() } },
                     )
                     Column {
                     if (shown) MtTable(
@@ -1226,6 +1236,98 @@ class MtTableTest {
         action.invoke()
         frames()
         val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a field opens with a typed letter EXPECT its text followed from that letter`() {
+        // Prepare
+        show()
+        val expected = listOf("5", "57")
+
+        // Do
+        edit("r1", "name", "5")
+        val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Название") }
+        field.config[SemanticsActions.InsertTextAtCursor].action!!.invoke(AnnotatedString("7"))
+        frames()
+        val actual = texts.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a field opens as it is EXPECT its text told at once`() {
+        // Prepare
+        show()
+        val expected = listOf("name 1")
+
+        // Do
+        edit("r1", "name")
+        val actual = texts.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parts are drawn in an end column EXPECT them from right to left as high as the row`() {
+        // Prepare
+        val bounds = mutableListOf<Rect>()
+        parts = {
+            part(20.dp) { if (bounds.isEmpty()) bounds += it }
+            part(10.dp) { if (bounds.size == 1) bounds += it }
+        }
+        show()
+        val slot = table.view.slots.last()
+        val right = slot.x + slot.width
+        val expected = listOf(Rect(right - 20f, 0f, right, 36f), Rect(right - 37f, 0f, right - 27f, 36f))
+
+        // Do
+        val actual = bounds.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a pill is drawn EXPECT its capsule to take room before the next part`() {
+        // Prepare
+        var bounds: Rect? = null
+        parts = {
+            pill("1", Color.Red, Color.White)
+            part(10.dp) { bounds = bounds ?: it }
+        }
+        val scene = show()
+        val slot = table.view.slots.last()
+        val right = (slot.x + slot.width).toInt()
+        val expected = Color.Red.toArgb() to true
+
+        // Do
+        val image = scene.render(time).toComposeImageBitmap().toPixelMap()
+        // Inside the padding of the capsule, left of its text; the second row has no cursor or hover.
+        val pixel = image[right - 4, (table.view.origin.y + 36 + 18).toInt()].toArgb()
+        val actual = pixel to (bounds!!.right <= right - 18 - 7)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no room for a pill or a part EXPECT neither drawn`() {
+        // Prepare
+        var drawn = false
+        parts = {
+            pill("a very long amount that does not fit", Color.Red, Color.White)
+            part(200.dp) { drawn = true }
+        }
+        show()
+        val expected = false
+
+        // Do
+        val actual = drawn
 
         // Check
         assertEquals(expected, actual)

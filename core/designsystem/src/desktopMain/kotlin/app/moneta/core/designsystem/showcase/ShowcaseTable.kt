@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -113,6 +114,12 @@ internal fun TableShowcase(state: MtTableState<String> = rememberMtTableState(),
                     arrowsMove = true,
                 )
             }) { text(amount(sums[it.id] ?: it.sum)) },
+            MtTableColumn("left", "Остаток", 110.dp, end = true) { row ->
+                if (!row.group) {
+                    pill(amount(row.sum), extended.budgetOkContainer, extended.onBudgetOkContainer)
+                    part(24.dp) { drawRect(extended.chartExpense, Offset(it.left, it.center.y - 6.dp.toPx()), Size(it.width, 12.dp.toPx())) }
+                }
+            },
         )
     }
     Box(Modifier.fillMaxSize().background(colors.surface).onGloballyPositioned { origin = it.positionInWindow() }) {

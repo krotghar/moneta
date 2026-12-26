@@ -59,6 +59,7 @@ internal val LocalCellEdit = staticCompositionLocalOf<CellEditHost?> { null }
  * on-screen keyboard) writes and goes down, Shift+Enter up, Tab and Shift+Tab
  * to the neighbour field, Esc cancels, a click elsewhere writes. [onCommit] is called only for a changed text; `false`
  * keeps the field, with a red frame. A focused field leaving with the table writes too. [arrowsMove] — Up and Down write and move too.
+ * [onText] follows the text of the field, from the one it opens with.
  */
 @Composable
 fun MtCellField(
@@ -69,6 +70,7 @@ fun MtCellField(
     keyboardType: KeyboardType = KeyboardType.Text,
     end: Boolean = false,
     arrowsMove: Boolean = false,
+    onText: (String) -> Unit = {},
 ) {
     val host = LocalCellEdit.current ?: return
     val colors = MonetaTheme.colors
@@ -85,6 +87,8 @@ fun MtCellField(
         )
     }
     var rejected by remember { mutableStateOf(false) }
+    val report by rememberUpdatedState(onText)
+    LaunchedEffect(value.text) { report(value.text) }
     val requester = remember { FocusRequester() }
 
     fun write(): Boolean {

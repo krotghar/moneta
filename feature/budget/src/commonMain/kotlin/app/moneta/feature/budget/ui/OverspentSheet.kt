@@ -29,7 +29,7 @@ import kotlinx.datetime.plusMonth
 internal const val UNCATEGORIZED_HINT = "разберите, чтобы трата ушла в свой конверт"
 
 /** The minus of [envelope], positive. */
-private fun minusOf(envelope: EnvelopeUi, currency: CurrencyCode): Money =
+internal fun minusOf(envelope: EnvelopeUi, currency: CurrencyCode): Money =
     Money(maxOf(0L, -(envelope.available?.total?.amountMinor ?: 0L)), currency)
 
 /** The parent's own money is named as on the move sheet: «Жильё · свои деньги». */

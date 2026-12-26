@@ -93,6 +93,7 @@ import app.moneta.feature.budget.state.AllocateBulk
 import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.AllocateUiState
 import app.moneta.feature.budget.state.AllocateViewModel
+import app.moneta.feature.budget.state.BudgetTableViewModel
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.BudgetViewModel
 import app.moneta.feature.budget.state.EnvelopeGroupUi
@@ -104,6 +105,7 @@ import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.envelopeSections
 import app.moneta.feature.budget.state.ExpectedIncomeUi
 import app.moneta.feature.budget.state.MoveEnd
+import app.moneta.feature.budget.wide.WideBudget
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
@@ -144,6 +146,7 @@ internal fun BudgetScreen(
     viewModel: BudgetViewModel,
     currentMonth: YearMonth,
     allocateViewModel: @Composable (YearMonth) -> AllocateViewModel,
+    tableViewModel: @Composable () -> BudgetTableViewModel,
     initialSheet: BudgetSheet? = null,
     initialEdit: EnvelopeEdit? = null,
     initialMove: EnvelopeMove? = null,
@@ -151,6 +154,9 @@ internal fun BudgetScreen(
     initialAllocateFocus: CategoryId? = null,
     initialQuietOpen: Boolean = false,
     initialCollapsed: Set<CategoryId> = emptySet(),
+    /** Wide window only: the past months shown, a cell opened with the text typed. */
+    initialPast: Boolean = false,
+    initialEditing: Pair<CategoryId, String>? = null,
     onBack: (() -> Unit)? = null,
     onOpenOperation: (OperationId) -> Unit = {},
     onPostRecurring: (RecurringOperationId, LocalDate) -> Unit = { _, _ -> },
@@ -214,6 +220,8 @@ internal fun BudgetScreen(
 
     val listState = rememberLazyListState()
     val ready = state as? BudgetUiState.Ready
+    // The month table writes through its own model, with «Вернуть»; the phone does not have one.
+    val tables = if (wide) tableViewModel() else null
     // Opens the amount edit of the envelope; [amount] — what the field starts from, the allocated amount by default.
     fun openEdit(categoryId: CategoryId, amount: Money? = null) {
         val month = ready?.month ?: return
@@ -242,7 +250,7 @@ internal fun BudgetScreen(
                 onOpen = { open(BudgetSheet.Envelope(it)) },
                 onCoverAll = {
                     close()
-                    allocate = budget.month
+                    if (tables != null) tables.coverAll(budget.month) else allocate = budget.month
                 },
             )
             is BudgetSheet.Envelope -> EnvelopeSheet(
@@ -273,7 +281,34 @@ internal fun BudgetScreen(
         when (val current = state) {
             BudgetUiState.Loading -> Unit
             is BudgetUiState.NotConfigured -> NotConfiguredContent(current, currentMonth, viewModel::startBudget)
-            is BudgetUiState.Ready -> MtCardLayout(
+            is BudgetUiState.Ready -> if (tables != null) {
+                val toggle = { id: CategoryId ->
+                    val key = id.value.toString()
+                    val set = collapsedGroups.split(',').filter { it.isNotEmpty() }.toMutableSet()
+                    if (!set.remove(key)) set += key
+                    collapsedGroups = set.joinToString(",")
+                }
+                WideBudget(
+                    state = current,
+                    currentMonth = currentMonth,
+                    tableViewModel = tables,
+                    card = card,
+                    cardContent = { item -> DetailPane { sheetContent(current, item, { card.show(it) }, { card.replace(null) }, {}) } },
+                    snackbar = snackbar,
+                    collapsed = collapsedGroups.split(',').filter { it.isNotEmpty() }.toSet(),
+                    onToggleGroup = toggle,
+                    treeNoticeShown = treeNoticeShown,
+                    onDismissTreeNotice = viewModel::dismissTreeNotice,
+                    onBack = onBack,
+                    onPrevious = viewModel::showPreviousMonth,
+                    onNext = viewModel::showNextMonth,
+                    onOpenUncategorized = onOpenUncategorized,
+                    onNewCategory = onNewCategory,
+                    onEditCategories = onEditCategories,
+                    initialPast = initialPast,
+                    initialEditing = initialEditing,
+                )
+            } else MtCardLayout(
                 state = card,
                 main = {
                     MonthContent(
@@ -391,7 +426,14 @@ internal fun BudgetScreen(
         if (ready != null && edit != null && edit?.month != ready.month) closeEdit()
         if (ready != null && move != null && move?.month != ready.month) closeMove()
     }
-    if (ready != null && allocate == ready.month) {
+    // The wide table does all of «Распределить»; the screen writes at once, so nothing is lost by closing it.
+    if (ready != null && allocate == ready.month && wide) {
+        val opened = allocateViewModel(ready.month)
+        LaunchedEffect(opened) {
+            opened.pin(null)
+            allocate = null
+        }
+    } else if (ready != null && allocate == ready.month) {
         AllocateDialog(
             budget = ready,
             allocateViewModel = allocateViewModel,
@@ -518,18 +560,14 @@ private fun MonthContent(
                     }
                     if (treeNoticeShown) {
                         InfoPlate(
-                            "Перерасход подкатегорий теперь покрывается из денег родительской категории — «Свободно» могло измениться",
+                            TREE_NOTICE,
                             inset = 0.dp,
                             actionLabel = "Понятно",
                             onAction = onDismissTreeNotice,
                         )
                     }
                 } else {
-                    InfoPlate(
-                        "Бюджет ведётся с ${RuDates.genitive(state.startMonth)} ${state.startMonth.year}. " +
-                            "Здесь — справочно, что было запланировано и потрачено до старта.",
-                        inset = 0.dp,
-                    )
+                    InfoPlate(beforeStartText(state.startMonth), inset = 0.dp)
                 }
                 if (state.warnings.isNotEmpty()) WarningsPlate(state.warnings)
             }
@@ -546,6 +584,11 @@ private fun MonthContent(
 }
 
 private const val QUIET_SECTION_TITLE = "Без движения"
+
+internal const val TREE_NOTICE = "Перерасход подкатегорий теперь покрывается из денег родительской категории — «Свободно» могло измениться"
+
+internal fun beforeStartText(start: YearMonth): String =
+    "Бюджет ведётся с ${RuDates.genitive(start)} ${start.year}. Здесь — справочно, что было запланировано и потрачено до старта."
 
 /**
  * Groups of one list section. In the main list a group with subcategories is the parent row (the sum of its own money and
@@ -648,7 +691,7 @@ private fun Modifier.rowSelection(selected: Boolean?): Modifier = when (selected
 
 /** The card of a wide window: a breakdown sheet's content in a column of a readable width. */
 @Composable
-private fun DetailPane(content: @Composable () -> Unit) {
+internal fun DetailPane(content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxSize().background(MonetaTheme.colors.surfaceContainerLow),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -824,7 +867,7 @@ private fun TotalRow(label: String, amount: Money) {
 }
 
 @Composable
-private fun WarningsPlate(warnings: List<BudgetWarning>) {
+internal fun WarningsPlate(warnings: List<BudgetWarning>) {
     val currencies = warnings.map { it.currency.value }.distinct().joinToString(", ")
     InfoPlate(
         "Нет курса $currencies к основной валюте — ${RuDates.plural(warnings.size, "сумма не учтена", "суммы не учтены", "сумм не учтено")} в бюджете. " +

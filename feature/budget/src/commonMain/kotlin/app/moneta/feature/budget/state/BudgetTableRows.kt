@@ -131,7 +131,9 @@ internal fun budgetRows(
         ).copy(note = groupNote(group, folded)?.text, archived = group.own?.archived == true, collapsed = folded)
         if (folded) continue
         val own = group.own
-        if (own != null && (current == BudgetRowKey.Group(id) || current == BudgetRowKey.Envelope(id) || own.hasMonthFigures())) {
+        // An archived parent takes no new money: its own row is there only as any archived one, with something in the month.
+        val asked = current == BudgetRowKey.Group(id) || current == BudgetRowKey.Envelope(id)
+        if (own != null && !own.isHiddenRow() && (own.archived || asked || own.hasMonthFigures())) {
             rows += envelopeRow(own, BudgetRowKey.Envelope(id), "Свои деньги", null, child = true)
         }
         group.envelopes.filterNot { it.isHiddenRow() }.forEach {

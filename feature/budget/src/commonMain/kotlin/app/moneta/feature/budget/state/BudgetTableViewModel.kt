@@ -8,6 +8,7 @@ import app.moneta.core.budget.BudgetSnapshot
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
+import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.repository.CategoryRepository
@@ -37,6 +38,10 @@ class BudgetTableViewModel(
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val turn = Mutex()
     private var pending = 0
+    private var pendingWrites = 0
+
+    /** Steps recorded so far: tells whether the writes Ctrl/Cmd+Z waited for made one. */
+    private var recorded = 0
 
     /** Failed actions and actions that had nothing to do; a done one is told by [UndoHistory]. */
     val messages: Flow<String> = messageChannel.receiveAsFlow()
@@ -57,7 +62,7 @@ class BudgetTableViewModel(
         val budget = latest(month) ?: return@act
         val plan = AllocateBulk.lastMonth(rowsOf(budget), budget.mainCurrency)
         if (plan.isEmpty) return@act
-        val edit = apply(month, plan)
+        val edit = apply(month, budget.mainCurrency, plan)
         record(edit) { "Как в ${RuDates.prepositional(month.minusMonth())}: конвертов — ${edit.changes.size}" }
     }
 
@@ -69,17 +74,22 @@ class BudgetTableViewModel(
             messageChannel.send(AllocateBulk.doneText(plan))
             return@act
         }
-        record(apply(month, plan)) { AllocateBulk.doneText(plan) }
+        record(apply(month, budget.mainCurrency, plan)) { AllocateBulk.doneText(plan) }
     }
 
     fun release(categoryId: CategoryId, name: String) = act {
         record(service.release(categoryId)) { "$name: остаток возвращён в Свободные" }
     }
 
-    /** `false` — nothing is being written: Ctrl/Cmd+Z is the shell's. */
+    /**
+     * `false` — nothing is being written: Ctrl/Cmd+Z is the shell's. When none of the writes waited for makes a step (all
+     * rejected or changed nothing), the edit before them stays.
+     */
     fun undoAfterWrites(): Boolean {
         if (pending == 0) return false
-        act { undo.undoLast() }
+        val awaited = pendingWrites > 0
+        val before = recorded
+        act(write = false) { if (!awaited || recorded != before) undo.undoLast() }
         return true
     }
 
@@ -90,7 +100,10 @@ class BudgetTableViewModel(
     ) as? BudgetUiState.Ready
 
     /** Writes [plan] only over the very amounts it was made from. */
-    private suspend fun apply(month: YearMonth, plan: AllocatePlan): AllocationEdit = service.edit(month) { now ->
+    private suspend fun apply(month: YearMonth, currency: CurrencyCode, plan: AllocatePlan): AllocationEdit = service.edit(month) { now ->
+        if (plan.before.keys.any { id -> now[id]?.let { it.currency != currency } == true }) {
+            throw DomainException.Conflict("Сумма конверта в другой валюте")
+        }
         if (plan.before.any { (categoryId, before) -> (now[categoryId] ?: Money(0, before.currency)) != before }) {
             throw DomainException.Conflict("Суммы изменились, повторите")
         }
@@ -98,11 +111,14 @@ class BudgetTableViewModel(
     }
 
     private fun record(edit: AllocationEdit, whole: Boolean = false, text: () -> String) {
-        if (!edit.isEmpty) undo.record(text()) { service.revert(edit, whole) }
+        if (edit.isEmpty) return
+        recorded++
+        undo.record(text()) { service.revert(edit, whole) }
     }
 
-    private fun act(action: suspend () -> Unit) {
+    private fun act(write: Boolean = true, action: suspend () -> Unit) {
         pending++
+        if (write) pendingWrites++
         viewModelScope.launch {
             try {
                 // A write half done when the screen goes would leave no step to take it back.
@@ -120,6 +136,7 @@ class BudgetTableViewModel(
                 }
             } finally {
                 pending--
+                if (write) pendingWrites--
             }
         }
     }

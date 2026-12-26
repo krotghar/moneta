@@ -397,4 +397,74 @@ class BudgetTableViewModelTest {
         // Check
         assertEquals<Pair<String?, List<Money>>>(expected, actual)
     }
+
+    @Test
+    fun `WHEN the awaited write is rejected EXPECT undo to leave the edit before it`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(november)
+        val food = categories.create(foodInput)
+        val viewModel = BudgetTableViewModel(service, categories, undo)
+        viewModel.write(food, "Food", november, AllocationInput.Set(100))
+        advanceUntilIdle()
+        viewModel.write(food, "Food", october, AllocationInput.Set(200))
+        val expected = true to listOf(Money(100, AMD))
+
+        // Do
+        val taken = viewModel.undoAfterWrites()
+        advanceUntilIdle()
+        val actual = taken to budget.observeAllocations(november, november).first().map { it.amount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN undo asked twice while a write is on its way EXPECT the two last edits undone`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val viewModel = BudgetTableViewModel(service, categories, undo)
+        viewModel.write(food, "Food", november, AllocationInput.Set(100))
+        advanceUntilIdle()
+        viewModel.write(food, "Food", november, AllocationInput.Set(200))
+        val expected = listOf(Money(0, AMD))
+
+        // Do
+        viewModel.undoAfterWrites()
+        viewModel.undoAfterWrites()
+        advanceUntilIdle()
+        val actual = budget.observeAllocations(november, november).first().map { it.amount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the plan holds an envelope in another currency EXPECT nothing written and a message about it`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+        budget.setAllocations(
+            listOf(
+                AllocationChange(food, october, Money(300, AMD)),
+                AllocationChange(cafe, october, Money(400, AMD)),
+                AllocationChange(cafe, november, Money(900, CurrencyCode("USD"))),
+            ),
+        )
+        val viewModel = BudgetTableViewModel(service, categories, undo)
+        val expected = Triple(mapOf(cafe to 900L), "Не получилось: Сумма конверта в другой валюте", null)
+
+        // Do
+        viewModel.fillAsLastMonth(november)
+        advanceUntilIdle()
+        val written = budget.observeAllocations(november, november).first().associate { it.categoryId to it.amount.amountMinor }
+        val actual = Triple(written, viewModel.messages.first(), undo.notice.value)
+
+        // Check
+        assertEquals<Triple<Map<*, Long>, String, Any?>>(expected, actual)
+    }
 }

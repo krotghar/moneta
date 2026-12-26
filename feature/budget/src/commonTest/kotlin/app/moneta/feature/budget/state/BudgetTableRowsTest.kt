@@ -108,6 +108,18 @@ private val shown = BudgetSnapshot.Ready(
 )
 private val state = BudgetUiMapper.budget(shown, categories, emptyList()) as BudgetUiState.Ready
 
+/** As [withoutOwnMoney], the parent archived: its own envelope is in the month with no line in any figure. */
+private val archivedParent = BudgetUiMapper.budget(
+    BudgetSnapshot.Ready(
+        (BudgetCalculator.calculate(input.copy(operations = emptyList(), allocations = listOf(rentDecember)), december)
+            .month(december) as BudgetMonth.Active).let { month ->
+            month.copy(envelopes = month.envelopes.filterNot { it.categoryId == home } + Envelope(home, zero, zero, zero, zero, zero))
+        },
+    ),
+    categories.map { if (it.id == home) it.copy(archived = true) else it },
+    emptyList(),
+) as BudgetUiState.Ready
+
 /** The same tree with nothing on the group's own envelope. */
 private val withoutOwnMoney = BudgetUiMapper.budget(
     BudgetSnapshot.Ready(
@@ -303,5 +315,18 @@ class BudgetTableRowsTest {
 
         // Check
         assertEquals<Pair<Money?, List<Money?>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parent archived with no money of its own EXPECT no own row even while the group is current`() {
+        // Prepare
+        val expected = listOf(BudgetRowKey.Total, BudgetRowKey.Group(home), BudgetRowKey.Envelope(rent))
+
+        // Do
+        val actual = budgetRows(archivedParent, emptySet(), december, BudgetRowKey.Group(home)).map { it.key }
+            .filter { it != BudgetRowKey.Envelope(food) && it != BudgetRowKey.Envelope(utilities) }
+
+        // Check
+        assertEquals<List<BudgetRowKey>>(expected, actual)
     }
 }
