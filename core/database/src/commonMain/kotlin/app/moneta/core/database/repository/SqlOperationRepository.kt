@@ -103,6 +103,21 @@ internal class SqlOperationRepository(
         writer.write { items.forEach { (id, input) -> updateRow(id, input) } }
     }
 
+    override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
+        if (ids.isEmpty()) return emptyList()
+        return writer.write {
+            ids.mapNotNull { id ->
+                val key = id.value.toString()
+                val row = queries.selectById(key).executeAsOneOrNull() ?: return@mapNotNull null
+                val current = row.toDomain(queries.selectTagsFor(key).executeAsList().map { TagId(it.toUuid()) }.toSet())
+                change(current)?.let { input ->
+                    updateRow(id, input)
+                    current
+                }
+            }
+        }
+    }
+
     private fun WriteScope.updateRow(id: OperationId, input: OperationInput) {
         val key = id.value.toString()
         val existing = queries.selectById(key).executeAsOneOrNull() ?: throw DomainException.NotFound("Operation", key)

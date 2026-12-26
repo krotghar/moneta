@@ -838,4 +838,69 @@ class OperationRepositoryTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN operation was updated before the change EXPECT the change made from the latest version`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInput)
+        val snapshot = repository.observeOperation(id).first()!!
+        repository.update(id, expenseInput.copy(comment = "dinner"))
+        val latest = snapshot.copy(comment = "dinner")
+        val expected = listOf(latest) to mapOf(id to expenseWithOtherTag.copy(comment = "dinner"))
+
+        // Do
+        val before = repository.change(setOf(id)) { OperationInput(it.date, it.details, it.comment, setOf(tag2)) }
+        val actual = before to observedInputs()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN change gives nothing for one operation EXPECT it neither written nor logged nor returned`() = runTest(dispatcher) {
+        // Prepare
+        val first = repository.create(expenseInput)
+        val second = repository.create(incomeInput)
+        val expected = Triple(listOf(first), mapOf(first to expenseWithOtherTag, second to incomeInput), listOf("CREATE", "CREATE", "UPDATE"))
+
+        // Do
+        val before = repository.change(setOf(first, second)) { if (it.id == first) expenseWithOtherTag else null }
+        val actual = Triple(before.map { it.id }, observedInputs(), operationLog())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one of the changed operations is deleted EXPECT it skipped and the other written`() = runTest(dispatcher) {
+        // Prepare
+        val deleted = repository.create(incomeInput)
+        val alive = repository.create(expenseInput)
+        repository.delete(deleted)
+        val expected = Triple(listOf(alive), mapOf(alive to expenseWithOtherTag), listOf("CREATE", "CREATE", "DELETE", "UPDATE"))
+
+        // Do
+        val before = repository.change(setOf(deleted, alive)) { expenseWithOtherTag }
+        val actual = Triple(before.map { it.id }, observedInputs(), operationLog())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN change fails on the second operation EXPECT the first one left as it was`() = runTest(dispatcher) {
+        // Prepare
+        val first = repository.create(expenseInput)
+        val second = repository.create(incomeInput)
+        val expected = mapOf(first to expenseInput, second to incomeInput) to listOf("CREATE", "CREATE")
+
+        // Do
+        assertFailsWith<IllegalStateException> {
+            repository.change(linkedSetOf(first, second)) { if (it.id == first) expenseWithOtherTag else error("refused") }
+        }
+        val actual = observedInputs() to operationLog()
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
