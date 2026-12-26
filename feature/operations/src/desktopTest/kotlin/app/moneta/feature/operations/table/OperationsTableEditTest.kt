@@ -835,6 +835,33 @@ class OperationsTableEditTest {
         assertEquals(expected, actual)
     }
 
+    @Test
+    fun `WHEN Enter and Ctrl+Z come in one frame after an amount EXPECT that very edit taken back`() {
+        // Prepare
+        val seed = seed()
+        show()
+        screen.doubleClick(screen.cell("third", AMOUNT))
+        screen.type("900")
+        screen.press(Key.Enter)
+        screen.frames()
+        screen.doubleClick(screen.cell("first", AMOUNT))
+        screen.type("700")
+        val gate = CompletableDeferred<Unit>()
+        stand.writeGate = gate
+        val expected = 150_000L to 90_000L
+
+        // Do
+        screen.down(Key.Enter)
+        screen.down(Key.Z, command = true)
+        screen.frames()
+        gate.complete(Unit)
+        screen.frames(40)
+        val actual = amount(seed.first) to amount(seed.third)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     /** Five rows of a compact window, «row0» on top with its card open. */
     private fun openRows(width: Int = 1000): List<OperationId> {
         val ids = stand.run {
@@ -1041,5 +1068,63 @@ class OperationsTableEditTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    /** The messages without the names of the operations. */
+    private fun told() = screen.texts().filter { it.startsWith("Не записано") }.map { it.substringBefore(" \u2014") }
+
+    @Test
+    fun `WHEN the user leaves with a refused paste and comes back EXPECT nothing written and the paste told once`() {
+        // Prepare
+        val seed = seed()
+        show()
+        screen.doubleClick(screen.cell("first", AMOUNT))
+        val expected = Triple(150_000L, emptyList<String>(), listOf("Не записано: 11000 12000"))
+
+        // Do
+        screen.type("11000\n12000")
+        screen.leave()
+        val away = told()
+        screen.comeBack()
+        val actual = Triple(amount(seed.first), away, told())
+
+        // Check
+        assertEquals<Triple<Long, List<String>, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows a refused paste EXPECT the amount written before it kept`() {
+        // Prepare
+        val seed = seed()
+        show()
+        screen.doubleClick(screen.cell("first", AMOUNT))
+        screen.type("700")
+        screen.press(Key.Enter)
+        val expected = Triple(70_000L, "2500", emptyList<String>())
+
+        // Do
+        screen.type("11000\n12000")
+        screen.press(Key.Z, command = true)
+        val actual = Triple(amount(seed.first), screen.field(AMOUNT), told())
+
+        // Check
+        assertEquals<Triple<Long, String?, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the card is pressed with a cell in edit EXPECT the amount written and the cell closed`() {
+        // Prepare
+        val seed = seed()
+        show()
+        screen.doubleClick(screen.cell("first", AMOUNT))
+        screen.type("700")
+        val expected = 70_000L to null
+
+        // Do
+        screen.click(screen.cardLine("Метки"))
+        val actual = amount(seed.first) to screen.field(AMOUNT)
+
+        // Check
+        assertEquals<Pair<Long, String?>>(expected, actual)
     }
 }

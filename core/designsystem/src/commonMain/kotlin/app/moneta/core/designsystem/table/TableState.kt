@@ -17,56 +17,31 @@ import androidx.compose.ui.text.input.TextFieldValue
 import app.moneta.core.designsystem.component.EarlyKey
 import app.moneta.core.designsystem.component.PageCapture
 import app.moneta.core.designsystem.component.capturePageKeys
-import app.moneta.core.designsystem.component.changeOf
-import app.moneta.core.designsystem.component.keyBetween
-import app.moneta.core.designsystem.component.typed
+import app.moneta.core.designsystem.component.capturesPageKeys
+import app.moneta.core.designsystem.component.holdPageKeys
 import kotlin.math.floor
-
-/** One opening of a field: a new one for every [MtTableState.edit]. */
-internal class CellEdit<K : Any>(val cell: MtCell<K>, val typed: String) {
-    /** Pressed between opening the field and its focus, which comes a frame or more later. */
-    val early = ArrayDeque<EarlyKey>()
-
-    /** The field takes keys: set once it has asked for the focus. */
-    var receive: ((EarlyKey) -> Unit)? = null
-
-    /** What the field shows. */
-    var shown: () -> TextFieldValue = { TextFieldValue() }
-
-    /** What the input behind the field holds: the last text composed or typed there. */
-    var input = TextFieldValue()
-
-    /** The user has typed, or placed the cursor. Until then the first character replaces the whole text. */
-    var touched = typed.isNotEmpty()
-
-    /** The user has changed the text. Until then the field writes nothing, whatever it shows. */
-    var changed = typed.isNotEmpty()
-
-    /** The field has had the focus: from now on the keys are its own. */
-    var reached = false
-
-    /** The focus is the field's, so whoever closes it gives the focus back to the table. */
-    var holdsFocus = false
-
-    /** Writes the text of the field, if changed. */
-    var write: () -> Unit = {}
-}
-
-internal enum class CellMove { None, Down, Up, Next, Previous }
 
 /** What the table is showing now: set after every composition and layout. */
 internal class TableView<K : Any> {
     /** The body is on screen: before and after that there is nothing to give the focus to, and no field to take keys for. */
     var attached = false
-        set(value) {
-            field = value
-            if (value) onAttached()
-        }
-    var onAttached: () -> Unit = {}
     var rows: TableRows<K> = TableRows(0, { error("No rows") })
     var columns: List<String> = emptyList()
     var editable: List<Int> = emptyList()
     var editableCell: (row: Int, column: Int) -> Boolean = { _, _ -> false }
+    var editOf: (row: Int, column: Int) -> MtCellEdit? = { _, _ -> null }
+
+    /** Gives [MtShortcuts] a Ctrl/Cmd+Z the cell has no use for. */
+    var passUndo: () -> Unit = {}
+
+    /** The keys go to the shell again, though the session of the field is still open. */
+    var fieldClosed: () -> Unit = {}
+
+    /** A key pressed right after a cell has closed is being heard. */
+    var replaying = false
+
+    /** The focus is somewhere in the table. */
+    var hasFocus = false
     var slots: List<ColumnSlot> = emptyList()
     var rowPx = 1f
     var gap = 0f
@@ -96,8 +71,20 @@ internal class TableView<K : Any> {
 class MtTableState<K : Any> internal constructor(val list: LazyListState) {
     internal var selection by mutableStateOf(TableSelection<K>())
         private set
-    internal var session by mutableStateOf<CellEdit<K>?>(null)
-        private set
+    internal val input = CellInput(
+        object : CellTable<K> {
+            override fun editOf(cell: MtCell<K>): MtCellEdit? {
+                val row = view.rows.indexOf(cell.key) ?: return null
+                val column = view.columns.indexOf(cell.column)
+                return if (view.editableCell(row, column)) view.editOf(row, column) else null
+            }
+
+            override fun next(from: MtCell<K>, move: CellMove): MtCell<K>? = nextCell(from, move)
+        },
+    )
+
+    /** The field over the open cell: one for the whole edit, however many cells it goes through. */
+    internal val field = CellFocus()
     internal val view = TableView<K>()
     internal val focusRequester = FocusRequester()
 
@@ -105,84 +92,130 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
 
     val marked: Set<K> by derivedStateOf { selection.marked }
 
-    val editing: MtCell<K>? get() = session?.cell
+    val editing: MtCell<K>? get() = input.open?.cell
 
-    /** Opens the field of the cell; [typed] replaces its text, as typing over a selected cell does. */
+    /**
+     * Opens the cell with its text selected, or with [typed] in its place, as typing over a selected cell does. One that is
+     * open already is written first.
+     */
     fun edit(key: K, column: String, typed: String = "") {
-        val index = view.columns.indexOf(column)
-        if (view.columns.isNotEmpty() && index !in view.editable) return
-        if (view.rows.indexOf(key)?.let { view.editableCell(it, index) } == false) return
-        open(CellEdit(MtCell(key, column), typed))
-        select(selection.focus(view.rows, key))
-        reveal(key)
+        if (view.columns.isEmpty()) {
+            asked = { edit(key, column, typed) }
+            return
+        }
+        change { input.open(MtCell(key, column), typed) }
     }
 
-    /** Closes the field, dropping what was typed in it. */
-    fun closeEditor() = open(null)
+    /** Asked for before the table has any rows. */
+    private var asked: (() -> Unit)? = null
+
+    /** Closes the cell, dropping what was typed in it. */
+    fun closeEditor() = change { input.cancel() }
+
+    /** Writes the cell and closes it, now: for whoever is about to change what the table shows. */
+    fun finishEditor() {
+        pageKeys.flush()
+        change { input.end() }
+    }
 
     private var pageKeys: PageCapture = PageCapture.None
 
-    init {
-        view.onAttached = ::capture
-    }
-
-    private fun open(edit: CellEdit<K>?) {
-        pageKeys.stop()
-        pageKeys = PageCapture.None
-        session = edit
-        if (view.attached) capture()
-    }
-
-    private fun capture() {
-        val edit = session ?: return
-        pageKeys.stop()
-        pageKeys = capturePageKeys(
-            // The input shows what the field was last composed with: the keys taken since come to it with the next frame.
-            isReady = { edit.reached && (it == edit.input.text || it == edit.shown().text) },
-            shown = { edit.shown() },
-            onKey = ::press,
-        )
-    }
-
-    /** A key for the open field. Without one there is nobody to take it. */
+    /** A key for the open cell. */
     internal fun press(key: EarlyKey) {
-        val edit = session ?: return
-        edit.early += key
-        deliver(edit)
+        var passed = false
+        change { passed = !input.press(key) }
+        if (passed) view.passUndo()
     }
 
-    /**
-     * Gives the field what was pressed before it could take it. A key that ends the field leaves the rest to the next
-     * one; without a next one the rest is dropped.
-     */
-    internal fun deliver(edit: CellEdit<K>) {
-        while (session === edit && edit.early.isNotEmpty()) (edit.receive ?: return)(edit.early.removeFirst())
-        if (session === edit) return
-        session?.early?.addAll(edit.early)
-        edit.early.clear()
+    /** The field has made a change itself. In a browser only after a key it was left: all the others come from the page. */
+    internal fun hear(next: TextFieldValue) {
+        val before = field.given
+        field.hear(next)
+        if (capturesPageKeys && next.text != before.text && !pageKeys.isWaiting) return
+        change { input.hear(before, next, late = field.shownEdit !== input.open?.edit) }
     }
 
-    /**
-     * What the input of the field of [edit] says it holds now; returns what the field shall show, `null` — nothing new.
-     * A closed field is not listened to: as it goes away, Compose reports the text it was last composed with, that is the
-     * one before the last characters. What is typed or pasted into a field nobody touched replaces its text whole.
-     */
-    internal fun hear(edit: CellEdit<K>, next: TextFieldValue): TextFieldValue? {
-        if (session !== edit) return null
-        val before = edit.input
-        val key = keyBetween(before, next)
-        val change = changeOf(edit.shown(), before, next)
-        edit.input = next
-        if (key != null) edit.changed = true
-        if (edit.touched || key == null) return change
-        edit.touched = true
-        // An empty field takes the text as it is, with the word an input method is still composing.
-        if (before.text.isEmpty()) return change
-        return when {
-            key !is EarlyKey.Text -> TextFieldValue()
-            // The old text was not selected, and the new one stands next to it.
-            before.selection.collapsed -> TextFieldValue().typed(key.text)
-            else -> next
+    /** Everything that opens, closes or moves the cell goes through here: the row, the focus and the keys follow it. */
+    private fun change(action: () -> Unit) {
+        val before = input.open
+        try {
+            action()
+        } finally {
+            follow(before, input.open)
+        }
+    }
+
+    private fun follow(before: OpenCell<K>?, now: OpenCell<K>?) {
+        if (now != null && now.edit !== before?.edit) {
+            select(selection.focus(view.rows, now.cell.key))
+            reveal(now.cell.key)
+            if (!field.focused) field.awaited = true
+        }
+        followKeys()
+        if (now == null && before != null) {
+            field.awaited = false
+            if (field.focused) {
+                // Now, not when the field is gone: what is pressed next is for the table.
+                field.focused = false
+                focus()
+            }
+            view.fieldClosed()
+            holdPageKeys(isWanted = { view.hasFocus && view.attached && input.open == null }) { press ->
+                view.replaying = true
+                try {
+                    press()
+                } finally {
+                    view.replaying = false
+                }
+            }
+        }
+    }
+
+    private fun followKeys() {
+        val listens = pageKeys !== PageCapture.None
+        val open = view.attached && input.open != null
+        if (open == listens) return
+        pageKeys.stop()
+        pageKeys = if (open) capturePageKeys({ field.focused || field.awaited }, { input.open?.value ?: TextFieldValue() }, ::press) else PageCapture.None
+    }
+
+    internal fun attach() {
+        view.attached = true
+        followKeys()
+    }
+
+    /** The table has given [view] its rows and columns. */
+    internal fun viewed() {
+        val edit = asked ?: return
+        asked = null
+        edit()
+    }
+
+    /** The table goes away, and the cell with it: written, unless its row is gone or closed to edits. */
+    internal fun detach() {
+        view.attached = false
+        pageKeys.flush()
+        leave()
+    }
+
+    private fun leave() = change {
+        val cell = input.open?.cell
+        if (cell != null && !canEdit(cell) && !lostColumn(cell)) input.drop() else input.end()
+    }
+
+    internal fun focused(now: Boolean) {
+        if (now && input.open == null) {
+            // Asked for before the cell has closed.
+            focus()
+            return
+        }
+        val before = field.focused
+        field.focused = now
+        if (now) field.awaited = false
+        // Somebody else took the focus: it is not given back to the table.
+        if (before && !now) {
+            pageKeys.flush()
+            change { input.finish(CellMove.None) }
         }
     }
 
@@ -191,20 +224,6 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
         if (view.rows.indexOf(key) == null) return
         selection = selection.focus(view.rows, key)
         reveal(key)
-    }
-
-    /**
-     * The field goes away without the user closing it, with the table or with its column: what is typed in a focused one
-     * is written, once, unless its row is gone or closed to edits.
-     */
-    internal fun leave() {
-        val edit = session ?: return
-        pageKeys.flush()
-        val stays = session === edit
-        closeEditor()
-        if (!stays || !edit.holdsFocus) return
-        edit.holdsFocus = false
-        if (canEdit(edit.cell) || lostColumn(edit.cell)) edit.write()
     }
 
     /** The column is hidden, as on a narrower window, while the row is still there. */
@@ -257,7 +276,10 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
     internal fun rowsChanged() {
         selection = selection.retain(view.rows)
         val cell = editing ?: return
-        if (lostColumn(cell)) leave() else if (!canEdit(cell)) closeEditor()
+        if (lostColumn(cell) || !canEdit(cell)) {
+            pageKeys.flush()
+            leave()
+        }
     }
 
     internal fun scrollPx(): Float = list.firstVisibleItemIndex * view.rowPx + list.firstVisibleItemScrollOffset
@@ -269,34 +291,17 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
     internal fun cellRect(row: Int, slot: ColumnSlot): Rect =
         Rect(Offset(slot.x, row * view.rowPx - scrollPx()), Size(slot.width, view.rowPx))
 
-    /**
-     * Ends the field with [commit] (`false` — the text is not accepted, the field stays) and opens the one [move] leads
-     * to, found before the commit: it may reorder the rows.
-     */
-    internal fun finish(edit: CellEdit<K>, move: CellMove, commit: () -> Boolean) {
-        if (session !== edit) return
-        pageKeys.flush()
-        if (session !== edit) return
+    private fun nextCell(cell: MtCell<K>, move: CellMove): MtCell<K>? {
         val rows = view.rows
-        val row = rows.indexOf(edit.cell.key) ?: return
-        val column = view.columns.indexOf(edit.cell.column)
-        if (!view.editableCell(row, column)) {
-            closeEditor()
-            return
-        }
-        val from = CellPosition(row, column)
+        val from = CellPosition(rows.indexOf(cell.key) ?: return null, view.columns.indexOf(cell.column))
         val target = when (move) {
             CellMove.None -> null
-            CellMove.Down -> nextEditable(from, 1, rows.size, listOf(column), view.editableCell)
-            CellMove.Up -> nextEditable(from, -1, rows.size, listOf(column), view.editableCell)
+            CellMove.Down -> nextEditable(from, 1, rows.size, listOf(from.column), view.editableCell)
+            CellMove.Up -> nextEditable(from, -1, rows.size, listOf(from.column), view.editableCell)
             CellMove.Next -> nextEditable(from, 1, rows.size, view.editable, view.editableCell)
             CellMove.Previous -> nextEditable(from, -1, rows.size, view.editable, view.editableCell)
-        }
-        val targetKey = target?.let { rows.keyAt(it.row) }
-        val targetColumn = target?.let { view.columns.getOrNull(it.column) }
-        if (!commit() || session !== edit) return
-        closeEditor()
-        if (targetKey != null && targetColumn != null) edit(targetKey, targetColumn)
+        } ?: return null
+        return MtCell(rows.keyAt(target.row) ?: return null, view.columns.getOrNull(target.column) ?: return null)
     }
 }
 

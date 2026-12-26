@@ -35,6 +35,7 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.TodaySource
 import app.moneta.feature.budget.di.budgetModule
 import app.moneta.feature.budget.state.AllocateViewModel
+import app.moneta.feature.budget.state.BudgetTableViewModel
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.BudgetViewModel
 import app.moneta.feature.budget.state.EnvelopeMove
@@ -83,7 +84,7 @@ fun main(args: Array<String>) {
             MonetaTheme(darkTheme = dark) {
                 Box(Modifier.fillMaxSize()) {
                     // Wider than 840 dp, the window shows the wide layout.
-                    MtWindowLayout(Modifier.fillMaxSize()) { BudgetScreen(viewModel, PREVIEW_MONTH, previewAllocateViewModel(koin)) }
+                    MtWindowLayout(Modifier.fillMaxSize()) { BudgetScreen(viewModel, PREVIEW_MONTH, previewAllocateViewModel(koin), previewTableViewModel(koin)) }
                     Switch(checked = dark, onCheckedChange = { dark = it }, modifier = Modifier.align(Alignment.BottomEnd))
                 }
             }
@@ -127,6 +128,10 @@ private fun previewAllocateViewModel(koin: Koin): @Composable (YearMonth) -> All
     remember(month) { koin.get<AllocateViewModel> { parametersOf(month) } }
 }
 
+private fun previewTableViewModel(koin: Koin): @Composable () -> BudgetTableViewModel = {
+    remember { koin.get<BudgetTableViewModel>() }
+}
+
 private fun snapshot(dir: File) {
     dir.mkdirs()
     val scale = 2f
@@ -134,7 +139,7 @@ private fun snapshot(dir: File) {
         PreviewScenario.entries.forEach { scenario ->
             val koin = previewKoin()
             val categories = runBlocking { seedPreviewData(koin, scenario) }
-            screensOf(scenario, categories, previewAllocateViewModel(koin)).forEach { (name, month, content, window) ->
+            screensOf(scenario, categories, previewAllocateViewModel(koin), previewTableViewModel(koin)).forEach { (name, month, content, window) ->
                 val viewModel = koin.get<BudgetViewModel> { parametersOf(month) }
                 val keepAlive = kotlinx.coroutines.MainScope()
                 keepAlive.launch { viewModel.state.collect {} }
@@ -193,122 +198,126 @@ private fun screensOf(
     scenario: PreviewScenario,
     categories: PreviewCategories,
     allocate: @Composable (YearMonth) -> AllocateViewModel,
+    tables: @Composable () -> BudgetTableViewModel,
 ): List<PreviewScreen> {
     val cafe = categories.cafe
     return when (scenario) {
         PreviewScenario.Plain -> listOf(
-            screen("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-            screen("budget-quiet-open") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialQuietOpen = true) },
-            screen("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(cafe)) },
+            screen("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
+            screen("budget-quiet-open") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialQuietOpen = true) },
+            screen("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(cafe)) },
             screen("envelope-archived") { vm ->
-                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(checkNotNull(categories.archivedWithRemainder)))
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(checkNotNull(categories.archivedWithRemainder)))
             },
-            screen("free") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Free) },
-            screen("edit") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialEdit = EnvelopeEdit(cafe, PREVIEW_MONTH, "36300", fresh = false)) },
+            screen("free") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Free) },
+            screen("edit") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialEdit = EnvelopeEdit(cafe, PREVIEW_MONTH, "36300", fresh = false)) },
             screen("move-pick") { vm ->
-                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialMove = EnvelopeMove(PREVIEW_MONTH, null, MoveEnd.Envelope(cafe), "6300", picking = MoveSide.From))
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialMove = EnvelopeMove(PREVIEW_MONTH, null, MoveEnd.Envelope(cafe), "6300", picking = MoveSide.From))
             },
             screen("move") { vm ->
-                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialMove = EnvelopeMove(PREVIEW_MONTH, MoveEnd.Free, MoveEnd.Envelope(cafe), "6300"))
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialMove = EnvelopeMove(PREVIEW_MONTH, MoveEnd.Free, MoveEnd.Envelope(cafe), "6300"))
             },
             screen("move-minus") { vm ->
                 val source = MoveEnd.Envelope(categories.subscriptions)
-                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialMove = EnvelopeMove(PREVIEW_MONTH, source, MoveEnd.Envelope(cafe), "50000", fresh = false))
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialMove = EnvelopeMove(PREVIEW_MONTH, source, MoveEnd.Envelope(cafe), "50000", fresh = false))
             },
-            screen("allocate") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH) },
+            screen("allocate") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialAllocate = PREVIEW_MONTH) },
             screen("allocate-cafe") { vm ->
-                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)
             },
-            screen("expected-plain") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
-            wideScreen("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-            wideScreen("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(cafe)) },
-            wideScreen("edit") { vm ->
-                BudgetScreen(
-                    vm, PREVIEW_MONTH, allocate,
-                    initialSheet = BudgetSheet.Envelope(cafe),
-                    initialEdit = EnvelopeEdit(cafe, PREVIEW_MONTH, "36300", fresh = false),
-                )
-            },
-            wideScreen("move") { vm ->
-                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialMove = EnvelopeMove(PREVIEW_MONTH, MoveEnd.Free, MoveEnd.Envelope(cafe), "6300"))
-            },
-            wideScreen("allocate-cafe") { vm ->
-                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)
-            },
-        ) + shellScreens("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) } +
-            shellScreens("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(cafe)) } +
+            screen("expected-plain") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Expected) },
+            wideScreen("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
+            wideScreen("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(cafe)) },
+        ) + shellScreens("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) } +
+            shellScreens("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(cafe)) } +
             shellScreens("before-start", PREVIEW_MONTH.minusMonth().minusMonth().minusMonth()) { vm ->
-                BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Free)
-            }
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Free)
+            } +
+            shellScreens("past") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialPast = true) } +
+            shellScreens("archived") { vm ->
+                val archived = checkNotNull(categories.archivedWithRemainder)
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(archived))
+            } +
+            shellScreens("free") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Free) } +
+            shellScreens("menu") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialMenu = cafe) } +
+            shellScreens("take") { vm ->
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(cafe), initialTake = cafe)
+            } +
+            // Last: a field leaving with its screen writes what is typed in it.
+            shellScreens("edit") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialEditing = cafe to "+5000") }
         PreviewScenario.Covers -> listOf(
-            screen("budget-covers") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-            screen("expected-covers") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
+            screen("budget-covers") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
+            screen("expected-covers") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Expected) },
         )
         PreviewScenario.Short -> listOf(
-            screen("budget-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-            screen("expected-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Expected) },
+            screen("budget-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
+            screen("expected-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Expected) },
         )
         PreviewScenario.Overspent -> listOf(
-            screen("budget-overspent") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-            screen("overspent-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Overspent) },
-            wideScreen("overspent") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Overspent) },
-        )
+            screen("budget-overspent") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
+            screen("overspent-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Overspent) },
+            wideScreen("overspent") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Overspent) },
+        ) + shellScreens("overspent") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Overspent) }
         PreviewScenario.None -> listOf(
-            screen("budget-none") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-        )
+            screen("budget-none") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
+        ) + shellScreens("free-negative") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) }
         PreviewScenario.Tree -> {
             val group = checkNotNull(categories.treeGroup)
             val internet = checkNotNull(categories.treeInternet)
             listOf(
-                screen("budget-tree") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-                screen("budget-tree-collapsed") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialCollapsed = setOf(group)) },
-                screen("group-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(group)) },
-                wideScreen("group") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(group)) },
-                screen("child-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(internet)) },
+                screen("budget-tree") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
+                screen("budget-tree-collapsed") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialCollapsed = setOf(group)) },
+                screen("group-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(group)) },
+                wideScreen("group") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(group)) },
+                screen("child-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(internet)) },
                 screen("allocate-tree") { vm ->
-                    BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = group)
+                    BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = group)
                 },
                 screen("edit-pool") { vm ->
-                    BudgetScreen(vm, PREVIEW_MONTH, allocate, initialEdit = EnvelopeEdit(group, PREVIEW_MONTH, "5000", fresh = false))
+                    BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialEdit = EnvelopeEdit(group, PREVIEW_MONTH, "5000", fresh = false))
                 },
-            )
+            ) + shellScreens("group") { vm ->
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(group))
+            }
         }
         PreviewScenario.TreeShort -> {
             val group = checkNotNull(categories.treeGroup)
             val internet = checkNotNull(categories.treeInternet)
             listOf(
-                screen("budget-tree-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-                screen("group-sheet-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(group)) },
-                screen("child-sheet-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(internet)) },
+                screen("budget-tree-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
+                screen("group-sheet-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(group)) },
+                screen("child-sheet-short") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(internet)) },
                 screen("allocate-tree-short") { vm ->
-                    BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = internet)
+                    BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = internet)
                 },
                 screen("free-tree-short-dec", PREVIEW_NEXT_MONTH) { vm ->
-                    BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate, initialSheet = BudgetSheet.Free)
+                    BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate, tables, initialSheet = BudgetSheet.Free)
                 },
             )
         }
         PreviewScenario.TreeOwnMinus -> {
             val group = checkNotNull(categories.treeGroup)
             listOf(
-                screen("budget-tree-own-minus") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-                screen("budget-tree-own-minus-collapsed") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialCollapsed = setOf(group)) },
-                screen("group-sheet-own-minus") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, initialSheet = BudgetSheet.Envelope(group)) },
+                screen("budget-tree-own-minus") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
+                screen("budget-tree-own-minus-collapsed") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialCollapsed = setOf(group)) },
+                screen("group-sheet-own-minus") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(group)) },
                 screen("allocate-tree-own-minus") { vm ->
-                    BudgetScreen(vm, PREVIEW_MONTH, allocate, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = group)
+                    BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = group)
                 },
             )
         }
         PreviewScenario.TreeNotice -> listOf(
-            screen("budget-tree-notice") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate) },
-        )
+            screen("budget-tree-notice") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
+        ) + shellScreens("notice") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) }
+        PreviewScenario.History -> shellScreens("history") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) } +
+            shellScreens("history-past") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialPast = true) }
         PreviewScenario.Recurring -> listOf(
-            screen("budget-recurring", PREVIEW_NEXT_MONTH) { vm -> BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate) },
+            screen("budget-recurring", PREVIEW_NEXT_MONTH) { vm -> BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate, tables) },
             screen("envelope-expected", PREVIEW_NEXT_MONTH) { vm ->
-                BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate, initialSheet = BudgetSheet.Envelope(categories.subscriptions))
+                BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(categories.subscriptions))
             },
             screen("expected-recurring", PREVIEW_NEXT_MONTH) { vm ->
-                BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate, initialSheet = BudgetSheet.Expected)
+                BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate, tables, initialSheet = BudgetSheet.Expected)
             },
         )
     }

@@ -201,6 +201,11 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
         frames()
     }
 
+    fun comeBack() {
+        shown = true
+        frames()
+    }
+
     fun bounds(text: String): Rect = checkNotNull(nodes().firstOrNull { text in it.strings() }) { "No «$text»: ${texts()}" }.boundsInWindow
 
     /** The cell of the row that has [part] in its description, under the header [column]. */

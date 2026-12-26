@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,7 +49,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -266,8 +264,12 @@ private fun AnchoredMenu(anchor: Rect, entries: List<MtMenuEntry>, onDismiss: ()
 private class MenuState {
     var closed = false
 
-    /** The query the input was last given. */
-    var composed = TextFieldValue()
+    /** The search has had the focus: until then what is typed is for it, wherever the focus is. */
+    var reached = false
+
+    /** The menu has left the screen. */
+    var gone = false
+    var keys: PageCapture = PageCapture.None
 
     var place: LayoutCoordinates? = null
 
@@ -300,7 +302,6 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
 
     val latest by rememberUpdatedState(entries)
     val state = remember { MenuState() }
-    SideEffect { state.composed = query }
 
     /** By the query of this very moment: Enter may come before the next composition. */
     fun matching() = menuEntries(latest, query.text).filterIsInstance<MtMenuEntry.Item>().filter { it.enabled }
@@ -314,6 +315,9 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
     fun close() {
         if (state.closed) return
         state.closed = true
+        state.keys.stop()
+        // What is pressed after a choice is for what is under the menu.
+        if (searchHint != null && !touch) holdPageKeys(isWanted = { true }, isReady = { state.gone })
         onDismiss()
     }
     fun choose(item: MtMenuEntry.Item) {
@@ -330,14 +334,20 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
             EarlyKey.Escape -> close()
             EarlyKey.Up -> cursor = menuStep(cursor, -1, matching().size)
             EarlyKey.Down -> cursor = menuStep(cursor, 1, matching().size)
+            EarlyKey.Undo -> search(TextFieldValue())
             is EarlyKey.Tab -> Unit
         }
     }
     if (searchHint != null && !touch) {
         DisposableEffect(Unit) {
-            val keys = capturePageKeys({ it == state.composed.text || it == query.text }, { query }, ::take)
-            onDispose { keys.stop() }
+            state.keys = capturePageKeys({ fieldFocused || !state.reached }, { query }, ::take)
+            onDispose {
+                state.keys.stop()
+                state.gone = true
+            }
         }
+    } else {
+        HoldPageKeys()
     }
     // Under a finger the field waits for a tap: focus would raise the keyboard over half of the menu.
     LaunchedEffect(Unit) {
@@ -422,7 +432,10 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(fieldFocus)
-                        .onFocusChanged { fieldFocused = it.isFocused }
+                        .onFocusChanged {
+                            fieldFocused = it.isFocused
+                            if (it.isFocused) state.reached = true
+                        }
                         .semantics { contentDescription = searchHint },
                 )
             }

@@ -249,19 +249,8 @@ private fun AvailableTab(
     }
 
     if (!state.canEdit) return
-    val nextMonth = state.month.plusMonth()
     if (total.amountMinor < 0) {
-        val prefix = if (covered != null) "Родитель отдал всё, что было. " else ""
-        val tail = if (covered != null) {
-            ", а конверт начнёт ${RuDates.nominative(nextMonth)} с нуля."
-        } else {
-            " отдельной строкой, а конверт начнёт ${RuDates.nominative(nextMonth)} с нуля."
-        }
-        BreakdownAlert(
-            prefix + "Если не покрыть до конца ${RuDates.genitive(state.month)}, ${formatAmount(-total, AmountSign.None)} спишутся " +
-                "из Свободных ${RuDates.genitive(nextMonth)}$tail",
-            modifier = Modifier.padding(top = Spacing.space4),
-        )
+        BreakdownAlert(overspentWarning(envelope, state), modifier = Modifier.padding(top = Spacing.space4))
     } else if (covered != null) {
         InfoPlate(
             "Перерасход подкатегории сначала покрывается из своих денег родителя. Плюсы соседних подкатегорий не трогаются.",
@@ -285,6 +274,21 @@ private fun AvailableTab(
         EditAmountButton(onEdit)
         if (total.amountMinor >= 0 && !envelope.archived) onMove?.let { MoveButton { it(null) } }
     }
+}
+
+/** What happens to the minus of an overspent [envelope] if it is not covered. */
+internal fun overspentWarning(envelope: EnvelopeUi, state: BudgetUiState.Ready): String {
+    val total = envelope.available?.total ?: (envelope.allocated.total + envelope.activity.total)
+    val covered = envelope.covered?.total?.takeIf { envelope.role == EnvelopeRole.Child && it.amountMinor > 0 }
+    val nextMonth = state.month.plusMonth()
+    val prefix = if (covered != null) "Родитель отдал всё, что было. " else ""
+    val tail = if (covered != null) {
+        ", а конверт начнёт ${RuDates.nominative(nextMonth)} с нуля."
+    } else {
+        " отдельной строкой, а конверт начнёт ${RuDates.nominative(nextMonth)} с нуля."
+    }
+    return prefix + "Если не покрыть до конца ${RuDates.genitive(state.month)}, ${formatAmount(-total, AmountSign.None)} спишутся " +
+        "из Свободных ${RuDates.genitive(nextMonth)}$tail"
 }
 
 /** «Ожидается в декабре · 2 ≈ 2 750 ֏»: awaited occurrences of recurring rules, for reference only. */

@@ -2,24 +2,26 @@ package app.moneta.core.designsystem.table
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -27,174 +29,167 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import app.moneta.core.designsystem.component.EarlyKey
-import app.moneta.core.designsystem.component.edited
-import app.moneta.core.designsystem.component.LINE_BREAKS
-import app.moneta.core.designsystem.component.breaksBetween
-import app.moneta.core.designsystem.component.erased
-import app.moneta.core.designsystem.component.hasBreaks
-import app.moneta.core.designsystem.component.inOneLine
-import app.moneta.core.designsystem.component.typed
+import app.moneta.core.designsystem.component.UndoShortcut
+import app.moneta.core.designsystem.component.capturesPageKeys
+import app.moneta.core.designsystem.component.earlyKeyOf
+import app.moneta.core.designsystem.component.shortcutOf
 import app.moneta.core.designsystem.theme.MonetaTheme
+import kotlin.math.roundToInt
 
-/** The field opened by the table, provided around the editor of the column. */
-internal class CellEditHost(
-    val edit: CellEdit<*>,
-    val finish: (CellMove, () -> Boolean) -> Unit,
-    val cancel: () -> Unit,
-    /** Whether the cell is still there and open to edits: a field removed with it writes nothing. */
-    val alive: () -> Boolean,
-    val returnFocus: () -> Unit,
-    /** The field can take keys now, those pressed before it first. */
-    val ready: () -> Unit,
-    /** A change made in the input: what the field shall show, `null` — the change is not for this field. */
-    val hear: (TextFieldValue) -> TextFieldValue?,
-)
+/** Where the field over the open cell is with the focus, and what it holds. */
+internal class CellFocus {
+    var focused = false
 
-internal val LocalCellEdit = staticCompositionLocalOf<CellEditHost?> { null }
+    /** A cell has opened and the field has not got the focus yet: what is typed is for the cell already. */
+    var awaited = false
+
+    /** What the field holds: the text it was last composed with, or its own change since. */
+    var given = TextFieldValue()
+        private set
+
+    /** Every change of its own brings the field back to the text of the cell, taken or not. */
+    var turn by mutableIntStateOf(0)
+        private set
+
+    fun hear(next: TextFieldValue) {
+        given = next
+        turn++
+    }
+
+    /** The opening whose text the field was last composed with. */
+    var shownEdit: MtCellEdit? = null
+        private set
+
+    fun composed(open: OpenCell<*>) {
+        given = open.value
+        shownEdit = open.edit
+    }
+}
+
+/** A key typed while the cell is open; `false` — a combination, not for a cell. */
+internal fun <K : Any> MtTableState<K>.typed(event: KeyEvent): Boolean {
+    if (shortcutOf(event) == UndoShortcut) {
+        press(EarlyKey.Undo)
+        return true
+    }
+    if (event.isCtrlPressed || event.isMetaPressed) return false
+    if (event.key == Key.Escape) view.escapeTaken = true
+    // The characters of a page come from the page.
+    earlyKeyOf(event)?.takeUnless { capturesPageKeys && it is EarlyKey.Text }?.let(::press)
+    return true
+}
+
+private val cursorKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd)
+
+/** The keys the field does not hear of: they are the cell's. The rest it turns into a text itself. */
+private fun <K : Any> MtTableState<K>.takes(event: KeyEvent): Boolean {
+    val open = input.open ?: return false
+    if (event.type != KeyEventType.KeyDown) return event.key == Key.Escape
+    if (shortcutOf(event) == UndoShortcut) return typed(event)
+    // Over words or to an end: the field places the cursor, and what is typed next goes there.
+    if (event.key in cursorKeys && (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed)) input.touch()
+    if (event.isCtrlPressed || event.isMetaPressed) return false
+    val key = earlyKeyOf(event)
+    val own = when (key) {
+        null, is EarlyKey.Text -> false
+        EarlyKey.Up, EarlyKey.Down -> open.edit.arrowsMove
+        // An input method edits the word it is composing itself.
+        EarlyKey.Backspace, is EarlyKey.Edit -> open.value.composition == null
+        else -> true
+    }
+    return own && typed(event)
+}
 
 /**
- * The field of a cell in edit, for `MtTableColumn.editor`. Enter (and the action key of an
- * on-screen keyboard) writes and goes down, Shift+Enter up, Tab and Shift+Tab
- * to the neighbour field, Esc cancels, a click elsewhere writes. [onCommit] is called only for a text the user has
- * changed; `false` keeps the field, with a red frame, and so does a paste of several lines or cells into an [end] field. A focused field leaving with the table writes too. [arrowsMove] — Up and Down write and move too.
+ * Shows the cell in edit, over the list: scrolling its row away does not drop it. One field goes from cell to cell with
+ * the focus, so an on-screen keyboard stays as it is.
  */
 @Composable
-fun MtCellField(
-    initial: String,
-    description: String,
-    onCommit: (String) -> Boolean,
-    modifier: Modifier = Modifier,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    end: Boolean = false,
-    arrowsMove: Boolean = false,
-) {
-    val host = LocalCellEdit.current ?: return
-    val colors = MonetaTheme.colors
-    val commit by rememberUpdatedState(onCommit)
-    val opened = remember { initial }
-    var value by remember {
-        val typed = host.edit.typed
-        mutableStateOf(
-            if (typed.isEmpty()) {
-                TextFieldValue(opened, TextRange(0, opened.length))
-            } else {
-                TextFieldValue(typed, TextRange(typed.length))
+internal fun <T : Any, K : Any> CellField(state: MtTableState<K>, data: State<TableData<T, K>>, slots: List<ColumnSlot>, rowHeight: Dp) {
+    val open = state.input.open ?: return
+    val index = data.value.keys.indexOf(open.cell.key) ?: return
+    val columnIndex = data.value.columns.indexOfFirst { it.key == open.cell.column }
+    val column = data.value.columns.getOrNull(columnIndex) ?: return
+    val slot = slots.getOrNull(columnIndex) ?: return
+    val row = data.value.rows.getOrNull(index) ?: return
+    val pad = TableMetrics.FieldPadding
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), onBackCompleted = { state.press(EarlyKey.Escape) })
+    Box(
+        Modifier
+            .offset {
+                val rect = state.cellRect(data.value.keys.indexOf(open.cell.key) ?: index, slot)
+                val inset = (state.view.rowPx - (rowHeight - 8.dp).toPx()) / 2
+                IntOffset((rect.left - pad.toPx()).roundToInt(), (rect.top + inset).roundToInt())
+            }
+            .size(with(LocalDensity.current) { slot.width.toDp() } + pad * 2, rowHeight - 8.dp)
+            .onPreviewKeyEvent(state::takes)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (state.view.isExtraClick(down.uptimeMillis)) {
+                        down.consume()
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                    } else {
+                        state.input.touch()
+                    }
+                }
             },
-        )
+    ) {
+        // A field whose cell is gone from the table goes away itself: nobody has taken the focus from it.
+        CellText(state, open, onFocus = { if (it || data.value.canEdit(open.cell)) state.focused(it) })
+        column.below?.invoke(row, open.value.text)
     }
-    var rejected by remember { mutableStateOf(false) }
+}
 
-    // Two amounts were pasted at once: the field keeps its text and is not left until the user has changed it.
-    var refused by remember { mutableStateOf(false) }
+@Composable
+private fun <K : Any> CellText(state: MtTableState<K>, open: OpenCell<K>, onFocus: (Boolean) -> Unit) {
+    val colors = MonetaTheme.colors
+    val edit = open.edit
     val requester = remember { FocusRequester() }
-
-    fun write(): Boolean {
-        val accepted = !refused && (!host.edit.changed || value.text == opened || commit(value.text))
-        rejected = !accepted
-        return accepted
-    }
-
-    fun finish(move: CellMove) {
-        host.finish(move, ::write)
-    }
-    fun change(next: TextFieldValue) {
-        if (next.text != value.text) {
-            rejected = false
-            refused = false
-        }
-        value = next
-    }
-
-    /** An untouched field is typed over whole. */
-    fun over(): TextFieldValue = if (host.edit.touched) value else value.copy(selection = TextRange(0, value.text.length))
-
-    fun press(next: TextFieldValue) {
-        host.edit.touched = true
-        host.edit.changed = true
-        change(next)
-    }
-
-    fun insert(text: String) {
-        val inserted = text.trim { it in LINE_BREAKS }
-        when {
-            inserted.isEmpty() -> Unit
-            end && inserted.hasBreaks() -> {
-                refused = true
-                rejected = true
-            }
-            else -> press(over().typed(inserted.inOneLine()))
-        }
-    }
-
-    val composed = value
-    SideEffect {
-        host.edit.input = composed
-        host.edit.write = { write() }
-        host.edit.shown = { value }
-    }
-
-    val style = cellTextStyle().copy(
-        color = colors.onSurface,
-        textAlign = if (end) TextAlign.End else TextAlign.Start,
-        fontFeatureSettings = if (end) "tnum" else null,
-    )
+    state.field.turn
+    SideEffect { state.field.composed(open) }
     BasicTextField(
-        value,
-        { next ->
-            val pasted = breaksBetween(host.edit.input, next)
-            if (pasted != null) {
-                if (host.alive()) insert(pasted)
-            } else {
-                host.hear(next)?.let(::change)
-            }
-        },
-        modifier
+        open.value,
+        state::hear,
+        Modifier
             .fillMaxWidth()
             .focusRequester(requester)
-            .onFocusChanged {
-                if (it.isFocused) {
-                    host.edit.reached = true
-                    host.edit.holdsFocus = true
-                } else if (host.edit.holdsFocus && host.alive()) {
-                    // Somebody else took the focus: it is not given back to the table. A field that is closing
-                    // itself is not alive here.
-                    host.edit.holdsFocus = false
-                    host.finish(CellMove.None, ::write)
-                }
-            }
-            .onPreviewKeyEvent { event ->
-                val move = when (event.key) {
-                    Key.Enter, Key.NumPadEnter -> if (event.isShiftPressed) CellMove.Up else CellMove.Down
-                    Key.Tab -> if (event.isShiftPressed) CellMove.Previous else CellMove.Next
-                    Key.DirectionUp -> if (arrowsMove) CellMove.Up else return@onPreviewKeyEvent false
-                    Key.DirectionDown -> if (arrowsMove) CellMove.Down else return@onPreviewKeyEvent false
-                    Key.Escape -> null
-                    else -> return@onPreviewKeyEvent false
-                }
-                if (event.type == KeyEventType.KeyDown) {
-                    if (move == null) host.cancel() else finish(move)
-                }
-                true
-            }
-            .semantics { contentDescription = description },
-        textStyle = style,
+            .onFocusChanged { onFocus(it.isFocused) }
+            .semantics { contentDescription = edit.description },
+        textStyle = cellTextStyle().copy(
+            color = colors.onSurface,
+            textAlign = if (edit.end) TextAlign.End else TextAlign.Start,
+            fontFeatureSettings = if (edit.end) "tnum" else null,
+        ),
         // The action key of an on-screen keyboard is its Enter: write and go down.
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Next),
-        keyboardActions = KeyboardActions(onNext = { finish(CellMove.Down) }),
+        keyboardOptions = KeyboardOptions(keyboardType = edit.keyboardType, imeAction = ImeAction.Next),
+        keyboardActions = KeyboardActions(onNext = { state.press(EarlyKey.Enter(shift = false)) }),
         singleLine = true,
         cursorBrush = SolidColor(colors.primary),
         decorationBox = { field ->
@@ -202,29 +197,12 @@ fun MtCellField(
             Box(
                 Modifier.fillMaxSize()
                     .background(colors.surfaceContainerLowest, shape)
-                    .border(2.dp, if (rejected) colors.error else colors.primary, shape)
+                    .border(2.dp, if (open.rejected) colors.error else colors.primary, shape)
                     .padding(horizontal = TableMetrics.FieldPadding),
                 contentAlignment = Alignment.CenterStart,
             ) { Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { field() } }
         },
     )
-    LaunchedEffect(Unit) {
-        requester.requestFocus()
-        host.edit.receive = { key ->
-            when (key) {
-                is EarlyKey.Text -> insert(key.text)
-                EarlyKey.Backspace -> press(over().erased())
-                is EarlyKey.Edit -> value.edited(key).let { if (it.text == value.text) change(it) else press(it) }.also { host.edit.touched = true }
-                is EarlyKey.Enter -> finish(if (key.shift) CellMove.Up else CellMove.Down)
-                is EarlyKey.Tab -> finish(if (key.shift) CellMove.Previous else CellMove.Next)
-                EarlyKey.Up -> if (arrowsMove) finish(CellMove.Up)
-                EarlyKey.Down -> if (arrowsMove) finish(CellMove.Down)
-                EarlyKey.Escape -> host.cancel()
-            }
-        }
-        host.ready()
-    }
-    DisposableEffect(Unit) {
-        onDispose { if (host.edit.holdsFocus) host.returnFocus() }
-    }
+    // The cell may have closed since: the focus is the table's again.
+    LaunchedEffect(edit) { if (!state.field.focused && state.input.open != null) requester.requestFocus() }
 }

@@ -39,8 +39,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.minus
 import kotlinx.datetime.plusMonth
 import kotlinx.datetime.yearMonth
 import kotlin.time.Instant
@@ -53,6 +55,8 @@ sealed interface BudgetSnapshot {
         val expectedIncome: ExpectedIncome = ExpectedIncome.NONE,
         /** [BudgetLedger.uncategorized]: the same for every month, from the start through today. */
         val uncategorized: List<BreakdownLine.OperationLine> = emptyList(),
+        /** The three months before [month], the oldest first, from the same calculation. */
+        val previous: List<BudgetMonth> = emptyList(),
     ) : BudgetSnapshot
 }
 
@@ -81,6 +85,9 @@ class BudgetService(
         months.update { if (month in it) it else it + (month to lazy { computeMonth(month).shareLatest(shareScope) }) }
         return months.value.getValue(month).value
     }
+
+    /** [month] computed anew from the data as it is now, past the shared flow of [observeMonth]. */
+    suspend fun latestMonth(month: YearMonth): BudgetSnapshot = computeMonth(month).first()
 
     private fun computeMonth(month: YearMonth): Flow<BudgetSnapshot> =
         settings.observeBudgetSettings().distinctUntilChanged().flatMapLatest { budgetSettings ->
@@ -218,6 +225,7 @@ class BudgetService(
                 ledger.month(month, expected),
                 ExpectedIncomeCalculator.calculate(built, month, planned.expected),
                 ledger.uncategorized(),
+                (PREVIOUS_MONTHS downTo 1).map { ledger.month(month.minus(it, DateTimeUnit.MONTH)) },
             ) as BudgetSnapshot
         }.flowOn(computeDispatcher)
     }
@@ -233,7 +241,7 @@ class BudgetService(
         return combine(flows) { lists -> lists.flatMap { it } }
     }
 
-    /** Writes of allocations; [move] reads the current amounts before writing, so they must not interleave. */
+    /** Writes of allocations; [move], [edit], [revert] and [release] read the current amounts before writing, so they must not interleave. */
     private val writeLock = Mutex()
 
     /** Sets the allocated amount of the envelope as typed by the user. */
@@ -244,27 +252,55 @@ class BudgetService(
     }
 
     /**
+     * Writes several envelopes of [month] in one transaction. [change] gets the allocations as they are in the budget and
+     * returns the new amounts of the envelopes it changes; an envelope without a record has zero. Only amounts that differ
+     * are written; if [change] throws, nothing is.
+     */
+    suspend fun edit(month: YearMonth, change: (Map<CategoryId, Money>) -> Map<CategoryId, Money>): AllocationEdit =
+        writeLock.withLock {
+            val config = requireConfigured(month)
+            val current = budget.observeAllocations(month, month).first().associate { it.categoryId to it.amount }
+            val changes = change(current).mapNotNull { (categoryId, after) ->
+                requireMainCurrency(after, config)
+                val before = current[categoryId] ?: Money.zero(config.mainCurrency)
+                if (after == before) null else AllocationEdit.Change(categoryId, month, before, after)
+            }
+            write(AllocationEdit(changes))
+        }
+
+    /**
+     * Puts back the amounts of [edit] in the envelopes that still hold what it wrote; one changed since keeps its amount.
+     * With [whole] it is all or nothing: a single envelope changed since and nothing is written.
+     */
+    suspend fun revert(edit: AllocationEdit, whole: Boolean = false) = writeLock.withLock {
+        val current = edit.changes.map { it.month }.distinct()
+            .flatMap { budget.observeAllocations(it, it).first() }
+            .associate { (it.categoryId to it.month) to it.amount }
+        val kept = edit.changes.filter { (current[it.categoryId to it.month] ?: Money.zero(it.after.currency)) == it.after }
+        if (kept.isEmpty() || (whole && kept.size != edit.changes.size)) {
+            throw DomainException.Conflict("Allocations were changed since")
+        }
+        budget.setAllocations(kept.map { AllocationChange(it.categoryId, it.month, it.before) })
+    }
+
+    /**
      * Moves [amount] of [month] from one envelope to another in one transaction; `null` is «Свободные»: from it the
      * receiver's allocation grows, to it the source's allocation shrinks. The source may go below zero.
      */
-    suspend fun move(from: CategoryId?, to: CategoryId?, month: YearMonth, amount: Money) = writeLock.withLock {
+    suspend fun move(from: CategoryId?, to: CategoryId?, month: YearMonth, amount: Money): AllocationEdit = writeLock.withLock {
         if (from == to) throw DomainException.InvalidInput("Move ends must differ")
         val config = requireConfigured(month)
         requireMainCurrency(amount, config)
         if (amount.amountMinor <= 0) throw DomainException.InvalidInput("Amount must be positive")
         val current = budget.observeAllocations(month, month).first()
-        fun allocated(categoryId: CategoryId): Long {
-            val existing = current.firstOrNull { it.categoryId == categoryId } ?: return 0
-            if (existing.amount.currency != config.mainCurrency) {
-                throw DomainException.Conflict("Allocation of $categoryId in $month is in ${existing.amount.currency}")
+        fun change(categoryId: CategoryId, delta: Long): AllocationEdit.Change {
+            val existing = current.firstOrNull { it.categoryId == categoryId }?.amount ?: Money.zero(config.mainCurrency)
+            if (existing.currency != config.mainCurrency) {
+                throw DomainException.Conflict("Allocation of $categoryId in $month is in ${existing.currency}")
             }
-            return existing.amount.amountMinor
+            return AllocationEdit.Change(categoryId, month, existing, Money(existing.amountMinor + delta, config.mainCurrency))
         }
-        val changes = listOfNotNull(
-            from?.let { AllocationChange(it, month, Money(allocated(it) - amount.amountMinor, config.mainCurrency)) },
-            to?.let { AllocationChange(it, month, Money(allocated(it) + amount.amountMinor, config.mainCurrency)) },
-        )
-        budget.setAllocations(changes)
+        write(AllocationEdit(listOfNotNull(from?.let { change(it, -amount.amountMinor) }, to?.let { change(it, amount.amountMinor) })))
     }
 
     /**
@@ -273,22 +309,35 @@ class BudgetService(
      * overspent envelope are left as they are. One transaction, the same allocation records as [setAllocated].
      */
     override suspend fun releaseToFree(categoryId: CategoryId) {
+        release(categoryId)
+    }
+
+    /** [releaseToFree] that tells what it wrote, for [revert]. */
+    suspend fun release(categoryId: CategoryId): AllocationEdit = writeLock.withLock {
         val config = settings.observeBudgetSettings().first()
-        val mainCurrency = config.mainCurrency ?: return
-        val startMonth = config.startMonth ?: return
+        val mainCurrency = config.mainCurrency
+        val startMonth = config.startMonth
+        if (mainCurrency == null || startMonth == null) return@withLock AllocationEdit(emptyList())
         val day = today.observeToday().first()
         val month = maxOf(YearMonth(day.year, day.month), startMonth)
         val envelope = ((computeMonth(month).first() as? BudgetSnapshot.Ready)?.month as? BudgetMonth.Active)
             ?.envelopes?.firstOrNull { it.categoryId == categoryId }
-        val changes = mutableListOf<AllocationChange>()
+        val records = budget.observeAllocations(month, ALLOCATIONS_TO).first().filter { it.categoryId == categoryId }
+        val changes = mutableListOf<AllocationEdit.Change>()
         val available = envelope?.available?.total?.amountMinor ?: 0
         if (envelope != null && available > 0) {
-            changes += AllocationChange(categoryId, month, Money(envelope.allocated.total.amountMinor - available, mainCurrency))
+            val before = records.firstOrNull { it.month == month }?.amount ?: Money.zero(mainCurrency)
+            val after = Money(envelope.allocated.total.amountMinor - available, mainCurrency)
+            changes += AllocationEdit.Change(categoryId, month, before, after)
         }
-        budget.observeAllocations(month, ALLOCATIONS_TO).first()
-            .filter { it.categoryId == categoryId && it.month > month && it.amount.amountMinor != 0L }
-            .forEach { changes += AllocationChange(categoryId, it.month, Money(0, mainCurrency)) }
-        if (changes.isNotEmpty()) budget.setAllocations(changes)
+        records.filter { it.month > month && it.amount.amountMinor != 0L }
+            .forEach { changes += AllocationEdit.Change(categoryId, it.month, it.amount, Money(0, mainCurrency)) }
+        write(AllocationEdit(changes))
+    }
+
+    private suspend fun write(edit: AllocationEdit): AllocationEdit {
+        if (!edit.isEmpty) budget.setAllocations(edit.changes.map { AllocationChange(it.categoryId, it.month, it.after) })
+        return edit
     }
 
     private suspend fun requireConfigured(month: YearMonth): Configured {
@@ -319,6 +368,7 @@ class BudgetService(
     )
 
     private companion object {
+        const val PREVIOUS_MONTHS = 3
         val RATES_FROM = LocalDate(1900, 1, 1)
         val RATES_TO = LocalDate(2999, 12, 31)
         val ALLOCATIONS_FROM = YearMonth(1900, 1)
