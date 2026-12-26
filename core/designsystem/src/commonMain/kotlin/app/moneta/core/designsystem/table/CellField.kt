@@ -64,8 +64,8 @@ internal val LocalCellEdit = staticCompositionLocalOf<CellEditHost?> { null }
 /**
  * The field of a cell in edit, for `MtTableColumn.editor`. Enter (and the action key of an
  * on-screen keyboard) writes and goes down, Shift+Enter up, Tab and Shift+Tab
- * to the neighbour field, Esc cancels, a click elsewhere writes. [onCommit] is called only for a changed text; `false`
- * keeps the field, with a red frame. A focused field leaving with the table writes too. [arrowsMove] — Up and Down write and move too.
+ * to the neighbour field, Esc cancels, a click elsewhere writes. [onCommit] is called only for a text the user has
+ * changed; `false` keeps the field, with a red frame. A focused field leaving with the table writes too. [arrowsMove] — Up and Down write and move too.
  */
 @Composable
 fun MtCellField(
@@ -95,7 +95,7 @@ fun MtCellField(
     val requester = remember { FocusRequester() }
 
     fun write(): Boolean {
-        val accepted = value.text == opened || commit(value.text)
+        val accepted = !host.edit.changed || value.text == opened || commit(value.text)
         rejected = !accepted
         return accepted
     }
@@ -110,11 +110,18 @@ fun MtCellField(
 
     /** An untouched field is typed over whole. */
     fun over(): TextFieldValue = if (host.edit.touched) value else value.copy(selection = TextRange(0, value.text.length))
+
+    fun press(next: TextFieldValue) {
+        host.edit.touched = true
+        host.edit.changed = true
+        change(next)
+    }
+
     val composed = value
     SideEffect {
         host.edit.input = composed
         host.edit.write = { write() }
-        host.edit.text = { value.text }
+        host.edit.shown = { value }
     }
 
     val style = cellTextStyle().copy(
@@ -175,8 +182,8 @@ fun MtCellField(
         requester.requestFocus()
         host.edit.receive = { key ->
             when (key) {
-                is EarlyKey.Text -> change(over().typed(key.text)).also { host.edit.touched = true }
-                EarlyKey.Backspace -> change(over().erased()).also { host.edit.touched = true }
+                is EarlyKey.Text -> press(over().typed(key.text))
+                EarlyKey.Backspace -> press(over().erased())
                 is EarlyKey.Enter -> finish(if (key.shift) CellMove.Up else CellMove.Down)
                 is EarlyKey.Tab -> finish(if (key.shift) CellMove.Previous else CellMove.Next)
                 EarlyKey.Up -> if (arrowsMove) finish(CellMove.Up)

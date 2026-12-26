@@ -10,7 +10,7 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 
-/** A key pressed for a text field that is opening and cannot take it yet. Kept in order and given to the field later. */
+/** A key for a text field, taken before the field can hear of it. Kept in order and given to the field when it can take it. */
 internal sealed interface EarlyKey {
     data class Text(val text: String) : EarlyKey
     data object Backspace : EarlyKey
@@ -72,8 +72,34 @@ internal fun keyBetween(before: TextFieldValue, after: TextFieldValue): EarlyKey
 }
 
 /**
- * In a browser a field that has the focus still waits for the input element behind it, and characters pressed meanwhile
- * go nowhere. Until [isReady] accepts the text of that new element, every key [EarlyKey] knows is taken from the page
- * and given to [onKey]. Returns what stops it. Elsewhere the keys come as ordinary events, and nothing is done.
+ * [next] is what the input of a field says after a change that has not come from [capturePageKeys]: a paste, the cursor,
+ * an on-screen keyboard. [shown] is what the field shows, [composed] is what the input was last given. The two differ
+ * for a frame after a taken key, and then only what is new in [next] counts: its text is an old one.
+ */
+internal fun changeOf(shown: TextFieldValue, composed: TextFieldValue, next: TextFieldValue): TextFieldValue =
+    if (shown.text == composed.text) {
+        next
+    } else {
+        when (val key = keyBetween(composed, next)) {
+            is EarlyKey.Text -> shown.typed(key.text)
+            EarlyKey.Backspace -> shown.erased()
+            else -> shown
+        }
+    }
+
+/**
+ * In a browser a key reaches a field a frame after it is pressed, through the input element behind the field. That is too
+ * late when the fields change meanwhile, and Compose mixes up characters and Backspace pressed in one frame. So every
+ * key [EarlyKey] knows is taken from the page at once and given to [onKey], until the returned function is called.
+ * [isReady] tells by its text that the focused input is the one of this field: from then on the keys pressed with
+ * another element in focus are not taken. The rest, as the cursor keys, the combinations and an input method, goes its
+ * usual way, and the keys after it wait until the field has heard it. Elsewhere the keys come as ordinary events, and
+ * nothing is done.
  */
 internal expect fun capturePageKeys(isReady: (inputText: String) -> Boolean, onKey: (EarlyKey) -> Unit): () -> Unit
+
+/**
+ * [capturePageKeys] gives every character. An ordinary event is no source of them there: the code of F5 or of a dead key
+ * in it is that of a letter.
+ */
+internal expect val capturesPageKeys: Boolean
