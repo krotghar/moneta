@@ -69,7 +69,7 @@ class AccountEditorViewModelTest {
     private val application = koinApplication { modules(databaseModule(platform)) }
     private val accounts = application.koin.get<AccountRepository>()
     private val settings = application.koin.get<SettingsRepository>()
-    private fun viewModel() = AccountEditorViewModel(accounts, settings) { flowOf(yerevanToday) }
+    private fun viewModel() = AccountEditorViewModel(accounts, settings, { flowOf(yerevanToday) })
 
     @BeforeTest
     fun setUp() {
@@ -301,7 +301,7 @@ class AccountEditorViewModelTest {
         val broken = object : AccountRepository by accounts {
             override suspend fun create(input: AccountInput, externalRef: ExternalRef?) = error("broken storage")
         }
-        val viewModel = AccountEditorViewModel(broken, settings) { flowOf(yerevanToday) }
+        val viewModel = AccountEditorViewModel(broken, settings, { flowOf(yerevanToday) })
         val results = mutableListOf<SaveResult>()
         backgroundScope.launch { viewModel.saveResults.collect { results += it } }
         val expected = listOf<SaveResult>(SaveResult.Failed(), SaveResult.Failed())

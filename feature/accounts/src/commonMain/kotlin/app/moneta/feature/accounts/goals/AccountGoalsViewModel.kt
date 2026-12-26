@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.goal.AccountGoals
@@ -87,6 +88,7 @@ internal class AccountGoalsViewModel(
     operations: OperationRepository,
     private val goals: SavingsGoalRepository,
     private val today: TodaySource,
+    private val undo: UndoHistory = UndoHistory(),
 ) : ViewModel(), GoalsActions {
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val accountFlow = accounts.observeAccount(accountId)

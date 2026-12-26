@@ -34,6 +34,7 @@ import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.component.LocalLeaveGuard
 import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.MtLeaveGuard
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.feature.accounts.card.AccountCardViewModel
 import app.moneta.feature.accounts.editor.AccountEditorViewModel
@@ -175,7 +176,7 @@ private fun allPreviews(): List<PreviewScreen> = listOf(
         AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.loan.value.toString()))
     },
     PreviewScreen("wide-new", WIDE_WIDTH, WIDE_HEIGHT, wide = true) { _, _ ->
-        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.New)
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.New())
     },
     PreviewScreen("wide-schedule", WIDE_WIDTH, WIDE_HEIGHT, wide = true) { koin, ids ->
         WithAccount(koin, ids.loan) { LoanScheduleContent(LoanScheduleMapper.map(it, PREVIEW_TODAY)) {} }
@@ -187,7 +188,8 @@ private fun allPreviews(): List<PreviewScreen> = listOf(
     // Tall enough to show the end of the wide form.
     PreviewScreen("shell-1280-edit-whole", 1280, 1500, wide = true, prepare = ::typeDeposit) { _, ids ->
         AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.deposit.value.toString()))
-    }
+    } +
+    formPreviews()
 
 /** The card layout at one width of the window: the list alone, a card, and both forms asking about the typed text. */
 private fun shellPreviews(width: Int, height: Int): List<PreviewScreen> = listOf(
@@ -196,7 +198,7 @@ private fun shellPreviews(width: Int, height: Int): List<PreviewScreen> = listOf
         AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.deposit.value.toString()))
     },
     PreviewScreen("shell-$width-new-question", width, height, wide = true, leaves = true, prepare = { koin, _ -> typeNewAccount(koin) }) { _, _ ->
-        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.New)
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.New())
     },
     PreviewScreen("shell-$width-edit-question", width, height, wide = true, leaves = true, prepare = ::typeDeposit) { _, ids ->
         AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.deposit.value.toString()))
@@ -295,6 +297,7 @@ private fun previewKoin(today: LocalDate): KoinApplication {
     val fixed = module {
         single<TodaySource> { TodaySource { flowOf(today) } }
         single<Clock> { steppingClock }
+        single { UndoHistory() }
         single {
             BudgetService(
                 settings = get(), accounts = get(), categories = get(), operations = get(), budget = get(), rates = get(),

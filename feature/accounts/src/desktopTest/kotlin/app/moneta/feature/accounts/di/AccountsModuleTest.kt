@@ -5,6 +5,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.accounts.cashAmd
 import app.moneta.feature.accounts.card.AccountCardViewModel
@@ -14,6 +15,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.koin.core.parameter.parametersOf
 import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,7 +33,7 @@ class AccountsModuleTest {
                 MonetaDatabase.Schema,
             )
         }
-        val application = koinApplication { modules(databaseModule(platform), ratesModule, accountsModule) }
+        val application = koinApplication { modules(databaseModule(platform), ratesModule, accountsModule, module { single { UndoHistory() } }) }
         val koin = application.koin
         val expected = 3
 

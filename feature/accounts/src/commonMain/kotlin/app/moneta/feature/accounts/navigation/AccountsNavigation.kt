@@ -12,8 +12,8 @@ import app.moneta.feature.accounts.editor.AccountFormScreen
 import app.moneta.feature.accounts.list.AccountsScreen
 import app.moneta.feature.accounts.schedule.LoanScheduleScreen
 
-fun NavGraphBuilder.accountsGraph(navigator: Navigator) {
-    composable<AccountsRoute> { AccountsScreen(navigator) }
+fun NavGraphBuilder.accountsGraph(navigator: Navigator, slots: AccountsSlots = AccountsSlots()) {
+    composable<AccountsRoute> { AccountsScreen(navigator, slots) }
     composable<AccountEditorRoute> { entry ->
         val accountId = entry.toRoute<AccountEditorRoute>().accountId
         if (accountId == null) AccountFormScreen(navigator) else AccountCardScreen(navigator, accountId)

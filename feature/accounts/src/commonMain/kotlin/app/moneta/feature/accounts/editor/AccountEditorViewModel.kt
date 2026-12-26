@@ -2,6 +2,7 @@ package app.moneta.feature.accounts.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.countsInSavingsByDefault
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.repository.AccountRepository
@@ -34,6 +35,7 @@ class AccountEditorViewModel(
     private val accounts: AccountRepository,
     settings: SettingsRepository,
     today: TodaySource,
+    private val undo: UndoHistory = UndoHistory(),
 ) : ViewModel() {
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val resultChannel = Channel<SaveResult>(Channel.BUFFERED)

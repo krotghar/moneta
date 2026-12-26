@@ -2,6 +2,7 @@ package app.moneta.feature.debts.person
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.debt.DebtLedger
@@ -40,6 +41,7 @@ class DebtPersonViewModel(
     private val payees: PayeeRepository,
     accounts: AccountRepository,
     today: TodaySource,
+    private val undo: UndoHistory = UndoHistory(),
 ) : ViewModel() {
 
     val state: StateFlow<DebtPersonUiState> = combine(

@@ -2,6 +2,7 @@ package app.moneta.feature.accounts.card
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
@@ -121,6 +122,7 @@ class AccountCardViewModel(
     planner: RecurringPlanner,
     private val recurring: RecurringOperationRepository,
     payees: PayeeRepository,
+    private val undo: UndoHistory = UndoHistory(),
 ) : ViewModel() {
     private val operationFilter = OperationFilter(accountId = accountId)
     private val local = MutableStateFlow(CardLocal())
@@ -241,6 +243,9 @@ class AccountCardViewModel(
             }
         }
     }
+
+    /** «Пропустить» in the card of a wide window: the skip can be taken back from the history. */
+    fun skipInCard(key: OccurrenceKey) = skip(key)
 
     /** «Вернуть» after a skip. */
     fun unskip(key: OccurrenceKey) {

@@ -115,7 +115,7 @@ class DebtsViewModelsTest {
         val account = accounts.create(cardInput)
         val person = payees.create("Арам")
         operations.create(OperationInput(today, OperationDetails.Debt(account, 80_000, DebtDirection.GIVEN, person), null, emptySet()))
-        val viewModel = DebtPersonViewModel(person, operations, payees, accounts) { flowOf(today) }
+        val viewModel = DebtPersonViewModel(person, operations, payees, accounts, { flowOf(today) })
         backgroundScope.launch { viewModel.state.collect {} }
         val messages = mutableListOf<String>()
         backgroundScope.launch { viewModel.messages.collect { messages += it } }
@@ -134,7 +134,7 @@ class DebtsViewModelsTest {
     fun `WHEN person without operations is deleted EXPECT the screen closed`() = runTest(dispatcher) {
         // Prepare
         val person = payees.create("Арам")
-        val viewModel = DebtPersonViewModel(person, operations, payees, accounts) { flowOf(today) }
+        val viewModel = DebtPersonViewModel(person, operations, payees, accounts, { flowOf(today) })
         backgroundScope.launch { viewModel.state.collect {} }
         val closed = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.closed.collect { closed += it } }
@@ -153,7 +153,7 @@ class DebtsViewModelsTest {
     fun `WHEN person is renamed EXPECT the card shows the new name`() = runTest(dispatcher) {
         // Prepare
         val person = payees.create("Арам")
-        val viewModel = DebtPersonViewModel(person, operations, payees, accounts) { flowOf(today) }
+        val viewModel = DebtPersonViewModel(person, operations, payees, accounts, { flowOf(today) })
         backgroundScope.launch { viewModel.state.collect {} }
         val expected = "Арам Г."
 

@@ -73,6 +73,7 @@ import app.moneta.feature.accounts.logic.GAP_EXPLANATION
 import app.moneta.feature.accounts.logic.capitalLine
 import app.moneta.feature.accounts.logic.equationLine
 import app.moneta.feature.accounts.logic.gapLine
+import app.moneta.feature.accounts.navigation.AccountsSlots
 import kotlinx.coroutines.delay
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -84,7 +85,8 @@ internal const val BUDGET_MONEY_TITLE = "Деньги бюджета"
 internal const val OFF_BUDGET_GROUP_TITLE = "Учёт, вне бюджета"
 
 @Composable
-fun AccountsScreen(navigator: Navigator) = AccountsScreen(navigator, initialDetail = null)
+fun AccountsScreen(navigator: Navigator, slots: AccountsSlots = AccountsSlots()) =
+    AccountsScreen(navigator, initialDetail = null, slots = slots)
 
 /**
  * On a wide window the card, the edit form or the new-account form of the selected account is at the right
@@ -92,7 +94,7 @@ fun AccountsScreen(navigator: Navigator) = AccountsScreen(navigator, initialDeta
  * Narrowing the window keeps the selection: it is not shown there and comes back with the width.
  */
 @Composable
-internal fun AccountsScreen(navigator: Navigator, initialDetail: AccountsDetail?) {
+internal fun AccountsScreen(navigator: Navigator, initialDetail: AccountsDetail?, slots: AccountsSlots = AccountsSlots()) {
     val viewModel = koinViewModel<AccountsViewModel>()
     val state by viewModel.state.collectAsState()
     val wide = isWideLayout()
@@ -107,7 +109,7 @@ internal fun AccountsScreen(navigator: Navigator, initialDetail: AccountsDetail?
             if (kept != card.shown) card.replace(kept)
         }
     }
-    val onNew: () -> Unit = { if (wide) card.show(AccountsDetail.New) else navigator.navigateTo(AccountEditorRoute()) }
+    val onNew: () -> Unit = { if (wide) card.show(AccountsDetail.New()) else navigator.navigateTo(AccountEditorRoute()) }
     MtCardLayout(
         state = card,
         main = {
@@ -133,15 +135,8 @@ internal fun AccountsScreen(navigator: Navigator, initialDetail: AccountsDetail?
                 )
             }
         },
-        card = { shown ->
-            AccountsDetailPane(
-                navigator,
-                shown,
-                onClose = { card.replace(null) },
-                onCreated = { card.replace(AccountsDetail.Card(it)) },
-            )
-        },
-        empty = { AccountsPlaceholder(onAdd = { card.show(AccountsDetail.New) }) },
+        card = { shown -> AccountsDetailPane(navigator, shown, card, slots) },
+        empty = { AccountsPlaceholder(onAdd = { card.show(AccountsDetail.New()) }) },
         minCardWidth = 360.dp,
         modifier = Modifier.background(MonetaTheme.colors.surface),
     )
