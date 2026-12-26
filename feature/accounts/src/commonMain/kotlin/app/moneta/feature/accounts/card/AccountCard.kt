@@ -341,7 +341,7 @@ private fun Planned(block: AccountPlannedBlock, navigator: Navigator, onSkip: (O
                     val rule = row.key.recurringOperationId.value.toString()
                     PlannedLine(
                         title = row.title,
-                        caption = "${row.badge} · ${row.subtitle}",
+                        caption = plannedCaption(row.badge, row.subtitle),
                         amount = row.amount,
                         kind = row.amountKind,
                         onClick = { navigator.navigateTo(RecurringFormRoute(recurringId = rule)) },
@@ -363,6 +363,10 @@ private fun Planned(block: AccountPlannedBlock, navigator: Navigator, onSkip: (O
         }
     }
 }
+
+/** The separator only when there is something on both sides of it. */
+internal fun plannedCaption(badge: String, subtitle: String): String =
+    listOf(badge, subtitle).filter { it.isNotEmpty() }.joinToString(" · ")
 
 @Composable
 private fun PlannedLine(
