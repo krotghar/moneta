@@ -9,12 +9,12 @@ import kotlinx.coroutines.launch
 
 /**
  * Browser events of a signed-in tab: sync when the tab is visible again, and the browser's «leave the page?» while
- * edits are not on the server yet (the database lives in memory, a closed tab loses them). Suspends while the app runs.
+ * edits are not on the server, unsent or rejected (the database lives in memory, a closed tab loses them). Suspends while the app runs.
  */
 suspend fun runWebSyncTriggers(scheduler: SyncScheduler, engine: SyncEngine): Nothing = coroutineScope {
     val visible = Channel<Unit>(Channel.CONFLATED)
     val onVisible = addVisibleListener { visible.trySend(Unit) }
-    val onUnload = addBeforeUnloadListener { engine.hasUnsentChanges() }
+    val onUnload = addBeforeUnloadListener { engine.closingLosesChanges() }
     try {
         launch { for (event in visible) scheduler.syncNow() }
         awaitCancellation()
