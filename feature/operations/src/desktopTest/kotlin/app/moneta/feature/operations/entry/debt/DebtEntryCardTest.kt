@@ -75,6 +75,7 @@ private class CardScreen(
 ) : AutoCloseable {
     val saved = mutableListOf<String?>()
     var closed = 0
+    var moved = false
     private var time = 0L
     private val guard = MtLeaveGuard()
     private val models = object : ViewModelStoreOwner {
@@ -134,6 +135,12 @@ private class CardScreen(
     private fun SemanticsNode.strings(): List<String> =
         config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
             config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+
+    /** The user goes elsewhere: the guard asks, if there is something to lose. */
+    fun leave() {
+        guard.leave { moved = true }
+        frames()
+    }
 
     fun has(text: String): Boolean = nodes().any { text in it.strings() }
 
@@ -719,6 +726,24 @@ class DebtEntryCardTest {
         screen.click("Отмена")
         screen.frames(60)
         val actual = screen.closed to screen.saved.size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a typed debt is saved from the question on leaving EXPECT the form closed once and the move made`() {
+        // Prepare
+        card()
+        val screen = show(person())
+        screen.type(GIVE_LABEL, "500")
+        screen.leave()
+        val expected = Triple(1, 1, true)
+
+        // Do
+        screen.click("Сохранить")
+        screen.frames(60)
+        val actual = Triple(written().size, screen.closed, screen.moved)
 
         // Check
         assertEquals(expected, actual)

@@ -207,7 +207,7 @@ private fun DebtForm(
             onSave = ::save,
             onClose = {
                 // «Отмена» while the debt is being written: closing would leave it without its undo step.
-                if (input.saving || viewModel.saving.value) return@MtCardForm
+                if (input.saving) return@MtCardForm
                 viewModel.discard()
                 onClose()
             },

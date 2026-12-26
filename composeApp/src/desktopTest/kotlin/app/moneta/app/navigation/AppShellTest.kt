@@ -668,4 +668,25 @@ class AppShellTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN a typed debt is saved on the way to another section EXPECT no form on the return to «Счета»`() {
+        // Prepare
+        seed()
+        seedDebt()
+        show(WIDE)
+        typedReturn()
+        click("Бюджет")
+        click("Сохранить")
+        await("the other section") { selected() == "Бюджет" }
+        val expected = Triple(false, true, listOf(200_00L, 500_00L))
+
+        // Do
+        click("Счета")
+        await("the accounts") { has(money(300_00), part = true) }
+        val actual = Triple(has("Что происходит"), has(money(300_00), part = true), debts())
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
