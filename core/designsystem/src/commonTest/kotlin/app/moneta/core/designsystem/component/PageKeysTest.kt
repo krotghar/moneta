@@ -311,6 +311,63 @@ class PageKeysTest {
     }
 
     @Test
+    fun `WHEN keys are held EXPECT them pressed again in their turn once the input has left the page`() {
+        // Prepare
+        val sent = mutableListOf<String>()
+        page.toCompose = { sent += it.key }
+        page.active = field
+        var ready = false
+        val expected = Triple(listOf(true, true, false), emptyList<String>(), listOf("ArrowUp", "7"))
+
+        // Do
+        holdPageKeys(isWanted = { true }, isReady = { ready })
+        // The last one is the browser's.
+        val taken = listOf(PageKey("ArrowUp"), PageKey("7"), PageKey("r", "KeyR", ctrl = true)).map { page.press(it) }
+        page.frame()
+        ready = true
+        page.frame()
+        val early = sent.toList()
+        page.active = null
+        page.frame()
+        val actual = Triple(taken, early, sent.toList())
+
+        // Check
+        assertEquals(expected, actual)
+        assertEquals(0, page.listening)
+    }
+
+    @Test
+    fun `WHEN the focus goes elsewhere while keys are held EXPECT the next ones left to the page`() {
+        // Prepare
+        page.active = field
+        var wanted = true
+        val expected = true to false
+
+        // Do
+        holdPageKeys(isWanted = { wanted })
+        val before = page.press(PageKey("7"))
+        wanted = false
+        val actual = before to page.press(PageKey("e"))
+        page.frame()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z or Cmd+Z is pressed on any platform EXPECT it known at once`() {
+        // Prepare
+        val both = arrayOf(PageKey("z", "KeyZ", ctrl = true), PageKey("z", "KeyZ", meta = true))
+        val expected = List(4) { EarlyKey.Undo }
+
+        // Do
+        val actual = heardOf(apple = true, *both) + heardOf(apple = false, *both)
+
+        // Check
+        assertEquals<List<EarlyKey>>(expected, actual)
+    }
+
+    @Test
     fun `WHEN a modifier is pressed alone EXPECT the keys after it not to wait`() {
         // Prepare
         open()

@@ -18,6 +18,7 @@ import app.moneta.core.designsystem.component.EarlyKey
 import app.moneta.core.designsystem.component.PageCapture
 import app.moneta.core.designsystem.component.capturePageKeys
 import app.moneta.core.designsystem.component.capturesPageKeys
+import app.moneta.core.designsystem.component.holdPageKeys
 import kotlin.math.floor
 
 /** What the table is showing now: set after every composition and layout. */
@@ -32,6 +33,15 @@ internal class TableView<K : Any> {
 
     /** Gives [MtShortcuts] a Ctrl/Cmd+Z the cell has no use for. */
     var passUndo: () -> Unit = {}
+
+    /** The keys go to the shell again, though the session of the field is still open. */
+    var fieldClosed: () -> Unit = {}
+
+    /** A key pressed right after a cell has closed is being heard. */
+    var replaying = false
+
+    /** The focus is somewhere in the table. */
+    var hasFocus = false
     var slots: List<ColumnSlot> = emptyList()
     var rowPx = 1f
     var gap = 0f
@@ -149,6 +159,15 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
                 field.focused = false
                 focus()
             }
+            view.fieldClosed()
+            holdPageKeys(isWanted = { view.hasFocus && view.attached && input.open == null }) { press ->
+                view.replaying = true
+                try {
+                    press()
+                } finally {
+                    view.replaying = false
+                }
+            }
         }
     }
 
@@ -185,6 +204,11 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
     }
 
     internal fun focused(now: Boolean) {
+        if (now && input.open == null) {
+            // Asked for before the cell has closed.
+            focus()
+            return
+        }
         val before = field.focused
         field.focused = now
         if (now) field.awaited = false
