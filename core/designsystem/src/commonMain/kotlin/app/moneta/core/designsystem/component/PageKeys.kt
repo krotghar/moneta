@@ -126,12 +126,10 @@ private class CapturedKeys(
 
     /** An on-screen keyboard, a dictation or a tool may type without `keydown`. A taken `keydown` has no input. */
     private fun hearInput(event: PageInput): Boolean {
-        val data = event.data.orEmpty()
+        val data = event.data.orEmpty().trim { it in LINE_BREAKS }
         val key = when {
-            // The fields are of one line.
-            event.type == PASTE -> if (data.isEmpty()) null else EarlyKey.Text(data.lines().joinToString(" ") { it.trimEnd() }.trimEnd())
-            event.composing || replacesOther() -> null
-            event.type == "insertText" -> if (data.isEmpty()) null else EarlyKey.Text(data)
+            event.type != PASTE && (event.composing || replacesOther()) -> null
+            event.type == PASTE || event.type == "insertText" -> if (data.isEmpty()) null else EarlyKey.Text(data)
             event.type == "deleteContentBackward" -> EarlyKey.Backspace
             else -> null
         }

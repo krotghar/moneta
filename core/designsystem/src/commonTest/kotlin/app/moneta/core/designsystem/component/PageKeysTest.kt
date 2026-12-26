@@ -227,15 +227,15 @@ class PageKeysTest {
     }
 
     @Test
-    fun `WHEN a text is pasted EXPECT it taken at once as one line and what follows after it`() {
+    fun `WHEN cells or lines are pasted EXPECT what parts them kept and nothing at the end`() {
         // Prepare
         open()
-        val expected = true to texts("45 000", "1")
+        val expected = texts("500\r\n300", "500\t300", "11000", "45 000", "1")
 
         // Do
-        val taken = page.paste("45\r\n000\n")
+        listOf("500\r\n300\n", "500\t300", "11000\n", "45 000").forEach { page.paste(it) }
         page.press("1")
-        val actual = taken to heard.toList()
+        val actual = heard
 
         // Check
         assertEquals(expected, actual)

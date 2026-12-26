@@ -72,6 +72,16 @@ internal fun TextFieldValue.edited(key: EarlyKey.Edit): TextFieldValue {
     return TextFieldValue(text, if (key.shift) TextRange(selection.start, moved) else TextRange(moved))
 }
 
+/** What parts copied cells and lines. The input behind a field drops some of them and joins the words or amounts. */
+internal const val LINE_BREAKS = "\t\r\n"
+
+private val LineBreaks = Regex("[$LINE_BREAKS]+")
+
+internal fun String.hasBreaks(): Boolean = any { it in LINE_BREAKS }
+
+/** For a field of words in one line. */
+internal fun String.inOneLine(): String = replace(LineBreaks, " ")
+
 /**
  * What was typed between two states of an input; `null` — only the cursor moved. The selection of [before] may be out of
  * date in a browser, so of the two readings of a longer text the one with fewer characters typed is taken.
@@ -88,6 +98,15 @@ internal fun keyBetween(before: TextFieldValue, after: TextFieldValue): EarlyKey
         !before.selection.collapsed && overSelection.isNotEmpty() -> EarlyKey.Text(overSelection)
         else -> EarlyKey.Backspace
     }
+}
+
+/** Cells or lines pasted between two states of a field; `null` — none. */
+internal fun breaksBetween(before: TextFieldValue, after: TextFieldValue): String? {
+    if (!after.text.hasBreaks()) return null
+    val start = before.selection.min
+    val caret = after.selection.end
+    val pasted = if (!before.selection.collapsed && caret > start) after.text.substring(start, caret) else (keyBetween(before, after) as? EarlyKey.Text)?.text
+    return pasted?.takeIf { it.hasBreaks() }
 }
 
 /**

@@ -1,5 +1,11 @@
 package app.moneta.core.designsystem.table
 
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.NativeClipboard
+import java.awt.datatransfer.StringSelection
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,9 +83,26 @@ class MtTableTest {
     private val dispatcher = StandardTestDispatcher()
     private var time = 0L
 
+    /** A clipboard of the test, not of the machine. */
+    private var copied = ""
+    @OptIn(ExperimentalComposeUiApi::class)
+    private val clipboard = object : Clipboard {
+        override val nativeClipboard: NativeClipboard get() = error("not for tests")
+        override suspend fun getClipEntry(): ClipEntry = ClipEntry(StringSelection(copied))
+        override suspend fun setClipEntry(clipEntry: ClipEntry?) = Unit
+    }
+
+    /** The paste of the field itself, as on Android and the desktop. */
+    private fun pasteInto(description: String, text: String) {
+        copied = text
+        val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(description) }
+        field.config[SemanticsActions.PasteText].action!!.invoke()
+        frames()
+    }
+
     private fun show(): ImageComposeScene {
         val scene = ImageComposeScene(600, TABLE_HEIGHT + 60, Density(1f), dispatcher) {
-            CompositionLocalProvider(LocalApplePlatform provides apple, LocalTouchInput provides false) {
+            CompositionLocalProvider(LocalApplePlatform provides apple, LocalTouchInput provides false, LocalClipboard provides clipboard) {
                 MonetaTheme {
                     table = rememberMtTableState()
                     val columns = listOfNotNull(
@@ -1842,6 +1865,109 @@ class MtTableTest {
         page.press("End", "ArrowLeft", "ArrowLeft")
         page.paste("77")
         page.press("Enter")
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private val severalAmounts = listOf("11000\t12000", "11000\n12000", "500\n300", "500\t300", "11 000\n120 000", "500\n+300", "500\r\n300")
+
+    @Test
+    fun `WHEN several amounts are pasted at once in a browser EXPECT the text kept and nothing written`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val kept = table.session!!.shown().text
+        val expected = severalAmounts.map { kept } to emptyList<String>()
+
+        // Do
+        val texts = severalAmounts.map {
+            page.paste(it)
+            page.press("Enter")
+            frames()
+            table.session?.shown()?.text
+        }
+        val actual = texts to writes.toList()
+
+        // Check
+        assertEquals<Pair<List<String?>, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN several amounts are pasted by the field itself EXPECT the text kept and nothing written`() {
+        // Prepare
+        show()
+        edit("r0", "sum")
+        val kept = table.session!!.shown().text
+        val expected = severalAmounts.map { kept } to emptyList<String>()
+
+        // Do
+        val texts = severalAmounts.map {
+            pasteInto("Сумма", it)
+            press(Key.Enter)
+            table.session?.shown()?.text
+        }
+        val actual = texts to writes.toList()
+
+        // Check
+        assertEquals<Pair<List<String?>, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one amount is pasted with the end of its line EXPECT it written without that`() {
+        // Prepare
+        show()
+        click(at(0))
+        val expected = listOf("sum r0 11000", "sum r1 11 000", "sum r2 1 234 567")
+
+        // Do
+        listOf("11000\n", "11 000\t", "1 234 567").forEachIndexed { index, text ->
+            edit("r$index", "sum")
+            pasteInto("Сумма", text)
+            press(Key.Enter)
+        }
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an amount is typed after a refused paste EXPECT it written`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 7")
+
+        // Do
+        page.paste("500\n300")
+        page.press("Enter", "7", "Enter")
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN lines are pasted into a cell of words EXPECT a space between them`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "name")
+        page.enterField()
+        val expected = listOf("name r0 до зарплаты", "name r1 до зарплаты")
+
+        // Do
+        page.paste("до\r\nзарплаты\n")
+        page.press("Enter")
+        frames()
+        pasteInto("Название", "до\nзарплаты\n")
+        press(Key.Enter)
         val actual = writes
 
         // Check

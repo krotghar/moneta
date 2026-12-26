@@ -323,7 +323,7 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
     }
     fun take(key: EarlyKey) {
         when (key) {
-            is EarlyKey.Text -> search(query.typed(key.text))
+            is EarlyKey.Text -> search(query.typed(key.text.inOneLine()))
             EarlyKey.Backspace -> search(query.erased())
             is EarlyKey.Edit -> search(query.edited(key))
             is EarlyKey.Enter -> matching().getOrNull(cursor)?.let(::choose)
