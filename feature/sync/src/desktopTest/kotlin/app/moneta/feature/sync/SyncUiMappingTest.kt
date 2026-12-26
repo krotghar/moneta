@@ -95,6 +95,20 @@ class SyncUiMappingTest {
     }
 
     @Test
+    fun `WHEN devices are shown EXPECT each with the day it joined`() {
+        // Prepare
+        val status = connected(Role.OWNER)
+
+        // Do
+        val screen = screenState(status, family) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.flatMap { it.devices }.map { it.id to it.createdAt }
+        val expected = listOf("d1" to 11L, "d3" to 5L, "d2" to 21L)
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a web tab has not synced yet EXPECT the subtitle says it is the web version`() {
         // Prepare
         val device = DeviceUi("d4", "Chrome · macOS", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, isWeb = true)
@@ -130,7 +144,7 @@ class SyncUiMappingTest {
         // Prepare
         val status = connected(Role.OWNER)
         val unknown = DeviceDto("d9", "m2", "Часы", createdAt = 27, kind = "watch")
-        val expected = DeviceUi("d9", "Часы", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true)
+        val expected = DeviceUi("d9", "Часы", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, createdAt = 27)
 
         // Do
         val screen = screenState(status, family.copy(devices = family.devices + unknown)) as SyncScreenState.Connected

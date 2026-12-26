@@ -56,8 +56,6 @@ import app.moneta.feature.sync.SyncUiState
 import app.moneta.feature.sync.SyncViewModel
 import app.moneta.feature.sync.deviceSubtitle
 import app.moneta.feature.sync.isWebTab
-import app.moneta.feature.sync.leaveDialogTexts
-import app.moneta.feature.sync.revokeText
 import app.moneta.feature.sync.statusLine
 import kotlinx.coroutines.delay
 import kotlinx.datetime.TimeZone
@@ -119,8 +117,7 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
     val colors = MonetaTheme.colors
     val snackbar = remember { SnackbarHostState() }
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
-    var revokeTarget by remember { mutableStateOf<DeviceUi?>(null) }
-    var confirmLeave by remember { mutableStateOf(false) }
+    val dialogs = remember { SyncDialogsState() }
     val connected = state.screen as? SyncScreenState.Connected
 
     NavigationBackHandler(
@@ -148,7 +145,7 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
                 when (val screen = state.screen) {
                     SyncScreenState.NotConnected -> NotConnectedContent(actions.onOpenForm)
                     is SyncScreenState.Connected ->
-                        ConnectedContent(screen, now, timeZone, onRevoke = { revokeTarget = it })
+                        ConnectedContent(screen, now, timeZone, onRevoke = { dialogs.revokeTarget = it })
                     SyncScreenState.Revoked -> MessageContent(
                         icon = "link_off",
                         title = "Устройство отключено",
@@ -172,7 +169,7 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
                 onMain = actions.onSync,
                 items = buildList {
                     if (connected.isOwner && !isWebTab) add(FabMenuItem("Пригласить", "person_add") { actions.onInvite() })
-                    add(FabMenuItem(if (isWebTab) "Выйти" else "Выйти из семьи", "logout", danger = true) { confirmLeave = true })
+                    add(FabMenuItem(if (isWebTab) "Выйти" else "Выйти из семьи", "logout", danger = true) { dialogs.confirmLeave = true })
                 },
                 expanded = menuExpanded,
                 onExpandedChange = { menuExpanded = it },
@@ -188,42 +185,7 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
         )
     }
 
-    when (state.form) {
-        SyncForm.Create -> CreateFamilyDialog(state, actions)
-        SyncForm.Join -> JoinFamilyDialog(state, actions)
-        null -> Unit
-    }
-    state.invite?.let { InviteDialog(it, now, timeZone, actions.onDismissInvite) }
-    revokeTarget?.let { device ->
-        ConfirmDialog(
-            title = "Отозвать «${device.name}»?",
-            text = revokeText(device),
-            confirm = "Отозвать",
-            onConfirm = {
-                revokeTarget = null
-                actions.onRevoke(device.id)
-            },
-            onCancel = { revokeTarget = null },
-        )
-    }
-    if (confirmLeave) {
-        val own = connected?.members?.flatMap { it.devices }?.firstOrNull { it.isCurrent }
-        val texts = leaveDialogTexts(
-            tab = isWebTab,
-            pending = connected?.pending ?: 0,
-            assistants = own?.assistants.orEmpty(),
-        )
-        ConfirmDialog(
-            title = texts.title,
-            text = texts.text,
-            confirm = texts.confirm,
-            onConfirm = {
-                confirmLeave = false
-                actions.onLeave()
-            },
-            onCancel = { confirmLeave = false },
-        )
-    }
+    SyncDialogsHost(dialogs, state, now, timeZone, actions)
 }
 
 @Composable

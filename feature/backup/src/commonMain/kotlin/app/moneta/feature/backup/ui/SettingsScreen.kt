@@ -27,7 +27,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -48,7 +47,6 @@ import app.moneta.core.navigation.PayeesRoute
 import app.moneta.core.navigation.RecurringRoute
 import app.moneta.core.navigation.SyncRoute
 import app.moneta.feature.backup.di.backupFilesOnPlatform
-import app.moneta.feature.backup.di.signInApprovalOnPlatform
 import app.moneta.feature.backup.di.zenmoneyImportOnPlatform
 import app.moneta.feature.backup.settings.ColorSource
 import app.moneta.feature.backup.settings.MoreLines
@@ -81,9 +79,6 @@ internal fun SettingsScreen(navigator: Navigator) {
     val reminderEnabled by settingsViewModel.reminderEnabled.collectAsState()
     val reportAvailable by settingsViewModel.reportAvailable.collectAsState()
     val reportBusy by settingsViewModel.reportBusy.collectAsState()
-    val signInIdentity by settingsViewModel.signInIdentity.collectAsState()
-    val webSignInMember by settingsViewModel.webSignInMember.collectAsState()
-    val connectorSignInMember by settingsViewModel.connectorSignInMember.collectAsState()
     val recurringLine by settingsViewModel.recurringLine.collectAsState()
     val payeesLine by settingsViewModel.payeesLine.collectAsState()
     val lastExport by settingsViewModel.lastExport.collectAsState()
@@ -91,42 +86,8 @@ internal fun SettingsScreen(navigator: Navigator) {
         settingsViewModel.refreshLastExport()
         onPauseOrDispose {}
     }
-    val uriHandler = LocalUriHandler.current
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(settingsViewModel) {
-        settingsViewModel.openUrl.collect { url ->
-            if (runCatching { uriHandler.openUri(url) }.isFailure) snackbar.showSnackbar("Не нашлось браузера, чтобы открыть форму")
-        }
-    }
-    var signInVisible by rememberSaveable { mutableStateOf(false) }
-    val identity = signInIdentity
-    if (signInVisible && identity != null) {
-        ReportSignInDialog(
-            identity = identity,
-            approve = settingsViewModel::approveSignIn,
-            onDismiss = { signInVisible = false },
-        )
-    }
-    var webSignInVisible by rememberSaveable { mutableStateOf(false) }
-    val webMember = webSignInMember
-    if (webSignInVisible && webMember != null) {
-        WebSignInDialog(
-            member = webMember,
-            inspect = settingsViewModel::inspectWebSignIn,
-            approve = settingsViewModel::approveWebSignIn,
-            onDismiss = { webSignInVisible = false },
-        )
-    }
-    var connectorSignInVisible by rememberSaveable { mutableStateOf(false) }
-    val connectorMember = connectorSignInMember
-    if (connectorSignInVisible && connectorMember != null) {
-        ConnectorSignInDialog(
-            member = connectorMember,
-            inspect = settingsViewModel::inspectConnectorSignIn,
-            approve = settingsViewModel::approveConnectorSignIn,
-            onDismiss = { connectorSignInVisible = false },
-        )
-    }
+    val signIns = settingsHost(settingsViewModel, snackbar)
     val timeZone = remember { TimeZone.currentSystemDefault() }
     val today = remember { Clock.System.now().toLocalDateTime(timeZone).date }
     SettingsContent(
@@ -136,7 +97,7 @@ internal fun SettingsScreen(navigator: Navigator) {
         onUpdateRowClick = settingsViewModel::onUpdateRowClick,
         onReportProblem = if (reportAvailable) settingsViewModel::onReportProblem else null,
         reportBusy = reportBusy,
-        onSignInToSite = if (signInApprovalOnPlatform && reportAvailable && signInIdentity != null) ({ signInVisible = true }) else null,
+        onSignInToSite = signIns.toSite,
         snackbar = snackbar,
         timeZone = timeZone,
         today = today,
@@ -159,8 +120,8 @@ internal fun SettingsScreen(navigator: Navigator) {
         onOpenBackup = if (backupFilesOnPlatform) ({ navigator.navigateTo(BackupRoute) }) else null,
         reminderEnabled = reminderEnabled,
         onReminderChange = settingsViewModel::setReminderEnabled,
-        onSignInToWeb = if (signInApprovalOnPlatform && webSignInMember != null) ({ webSignInVisible = true }) else null,
-        onConnectAssistant = if (signInApprovalOnPlatform && connectorSignInMember != null) ({ connectorSignInVisible = true }) else null,
+        onSignInToWeb = signIns.toWeb,
+        onConnectAssistant = signIns.assistant,
     )
 }
 

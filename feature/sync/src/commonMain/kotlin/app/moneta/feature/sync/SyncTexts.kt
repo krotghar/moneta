@@ -249,8 +249,11 @@ internal fun toolbarButton(status: SyncStatus, now: Instant, timeZone: TimeZone)
     }
 }
 
-/** What the side panel of a wide window says about the same [status]; `null` outside a family, as the button. */
-internal fun panelText(status: SyncStatus, now: Instant, timeZone: TimeZone): String? = when (status) {
+/**
+ * What the side panel of a wide window says about the same [status]; `null` outside a family, as the button. Unlike the
+ * button, a problem stays on screen while a retry is running.
+ */
+internal fun panelText(status: SyncStatus, now: Instant, timeZone: TimeZone, tab: Boolean = isWebTab): String? = when (status) {
     SyncStatus.NotConnected -> null
     SyncStatus.Revoked -> "Устройство отключено от семьи"
     SyncStatus.Outdated -> "Обновите приложение"
@@ -258,13 +261,24 @@ internal fun panelText(status: SyncStatus, now: Instant, timeZone: TimeZone): St
         val problem = status.problem
         val last = status.lastSyncAt
         when {
+            problem != null -> panelProblemText(problem, status.pending, tab)
             status.running -> "Синхронизация…"
-            problem is SyncProblem.Network -> "Нет связи с сервером"
-            problem != null -> problemText(problem)
             status.pending > 0 -> "В очереди: ${status.pending}"
             last != null -> "Сохранено ${savedMoment(last, now, timeZone)}"
             else -> "Ещё не синхронизировалось"
         }
+    }
+}
+
+/** A closed [tab] loses what was not sent, so it counts the edits and asks to stay open. */
+private fun panelProblemText(problem: SyncProblem, pending: Long, tab: Boolean): String {
+    val network = problem is SyncProblem.Network
+    val text = if (network) "Нет связи с сервером" else problemText(problem)
+    return when {
+        pending <= 0 -> text
+        tab -> "${if (network) "Нет связи" else text}. Не отправлено правок: $pending. Не закрывайте вкладку"
+        network -> "$text. В очереди: $pending"
+        else -> text
     }
 }
 

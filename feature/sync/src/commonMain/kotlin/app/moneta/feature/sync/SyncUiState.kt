@@ -51,6 +51,7 @@ internal data class DeviceUi(
     val isAi: Boolean = false,
     /** Names of the live assistants (Claude, Gemini) approved on this device: revoking it cuts them off too. */
     val assistants: List<String> = emptyList(),
+    val createdAt: Long = 0,
 )
 
 internal data class InviteUi(val code: String, val expiresAt: Long, val link: String)
@@ -118,6 +119,7 @@ internal fun members(
                             assistants = family.devices
                                 .filter { it.kind == DeviceKinds.AI && it.revokedAt == null && it.approvedBy == device.id }
                                 .map { it.name },
+                            createdAt = device.createdAt,
                         )
                     },
             )

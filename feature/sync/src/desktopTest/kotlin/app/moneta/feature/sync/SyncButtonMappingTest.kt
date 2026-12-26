@@ -306,4 +306,145 @@ class SyncButtonMappingTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN there is no network and a tab holds edits EXPECT the panel counts them through a retry`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Network("timeout"), pending = 3)
+        val expected = listOf(
+            "Нет связи. Не отправлено правок: 3. Не закрывайте вкладку",
+            "Нет связи. Не отправлено правок: 3. Не закрывайте вкладку",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = true) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no network and a tab holds no edits EXPECT only the connection line through a retry`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Network("timeout"), pending = 0)
+        val expected = listOf(
+            "Нет связи с сервером",
+            "Нет связи с сервером",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = true) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no network and an app holds edits EXPECT the queue named through a retry`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Network("timeout"), pending = 3)
+        val expected = listOf(
+            "Нет связи с сервером. В очереди: 3",
+            "Нет связи с сервером. В очереди: 3",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = false) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no network and an app holds no edits EXPECT only the connection line through a retry`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Network("timeout"), pending = 0)
+        val expected = listOf(
+            "Нет связи с сервером",
+            "Нет связи с сервером",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = false) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the server fails and a tab holds edits EXPECT the problem and the count through a retry`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Server(500, null), pending = 3)
+        val expected = listOf(
+            "Ошибка сервера (500). Не отправлено правок: 3. Не закрывайте вкладку",
+            "Ошибка сервера (500). Не отправлено правок: 3. Не закрывайте вкладку",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = true) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the server fails and a tab holds no edits EXPECT only the problem through a retry`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Server(500, null), pending = 0)
+        val expected = listOf(
+            "Ошибка сервера (500)",
+            "Ошибка сервера (500)",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = true) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the server fails and an app holds edits EXPECT only the problem through a retry`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Server(500, null), pending = 3)
+        val expected = listOf(
+            "Ошибка сервера (500)",
+            "Ошибка сервера (500)",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = false) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the server fails and an app holds no edits EXPECT only the problem through a retry`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Server(500, null), pending = 0)
+        val expected = listOf(
+            "Ошибка сервера (500)",
+            "Ошибка сервера (500)",
+        )
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = false) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN changes wait in a tab without a problem EXPECT the usual queue and sync lines`() {
+        // Prepare
+        val status = idle.copy(pending = 3)
+        val expected = listOf("В очереди: 3", "Синхронизация…")
+
+        // Do
+        val actual = listOf(false, true).map { panelText(status.copy(running = it), buttonNow, buttonZone, tab = true) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

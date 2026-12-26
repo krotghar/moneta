@@ -17,6 +17,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.MtButton
+import app.moneta.core.designsystem.component.MtFieldEscape
 import app.moneta.core.designsystem.component.TextInputField
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -67,30 +68,32 @@ internal fun ReportSignInDialog(
         icon = { MtIcon(if (done) "check_circle" else "login") },
         title = { Text(if (done) "Вход подтверждён" else "Вход на сайт отчётов") },
         text = {
-            Column {
-                if (done) {
-                    Text("Вернитесь в браузер — страница обновится сама.")
-                } else {
-                    Text("Введите код с сайта. Отчёты будут подписаны: $identity.")
-                    TextInputField(
-                        icon = "password",
-                        value = code,
-                        onValueChange = { input ->
-                            code = input.uppercase().filter { it.isLetterOrDigit() }.take(SIGN_IN_CODE_LENGTH)
-                            error = null
-                        },
-                        placeholder = "Код с сайта",
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Characters,
-                            autoCorrectEnabled = false,
-                            keyboardType = KeyboardType.Ascii,
-                        ),
-                        isError = error != null,
-                        modifier = Modifier.padding(top = Spacing.space3),
-                    )
-                }
-                error?.let {
-                    Text(it, color = MonetaTheme.colors.error, modifier = Modifier.padding(top = Spacing.space2))
+            MtFieldEscape { escape ->
+                Column(escape) {
+                    if (done) {
+                        Text("Вернитесь в браузер — страница обновится сама.")
+                    } else {
+                        Text("Введите код с сайта. Отчёты будут подписаны: $identity.")
+                        TextInputField(
+                            icon = "password",
+                            value = code,
+                            onValueChange = { input ->
+                                code = input.uppercase().filter { it.isLetterOrDigit() }.take(SIGN_IN_CODE_LENGTH)
+                                error = null
+                            },
+                            placeholder = "Код с сайта",
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Characters,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Ascii,
+                            ),
+                            isError = error != null,
+                            modifier = Modifier.padding(top = Spacing.space3),
+                        )
+                    }
+                    error?.let {
+                        Text(it, color = MonetaTheme.colors.error, modifier = Modifier.padding(top = Spacing.space2))
+                    }
                 }
             }
         },
