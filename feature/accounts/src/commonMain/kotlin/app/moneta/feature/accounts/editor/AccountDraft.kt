@@ -1,22 +1,64 @@
 package app.moneta.feature.accounts.editor
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.moneta.core.designsystem.component.formatShortDate
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountType
 import app.moneta.feature.accounts.logic.AccountForm
 import app.moneta.feature.accounts.logic.AccountFormError
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
+import kotlinx.datetime.LocalDate
 
 /** What is typed into the account form. Kept in a view model, so it outlives the composition of the form. */
 internal class AccountDraft {
     private var typed by mutableStateOf<AccountForm?>(null)
+    private val dates = mutableStateMapOf<String, TypedDate>()
+
+    /** The field the last save was refused for: the wide form keeps its error under it. */
+    var refused by mutableStateOf<String?>(null)
+
+    /** What stands in the date field [field] while the form holds [value] for it. */
+    fun dateText(field: String, value: LocalDate?): String =
+        dates[field]?.takeIf { it.value == value }?.text ?: value?.let(::formatShortDate).orEmpty()
+
+    /** [value] is what the form holds after the typing: the date read, or the earlier one when the text is not a date. */
+    fun typeDate(field: String, text: String, value: LocalDate?, readable: Boolean) {
+        dates[field] = TypedDate(text, value, readable)
+    }
+
+    /** Drops a date typed without a year when what it was read against has changed. */
+    fun forgetDate(field: String) {
+        if (dates[field]?.readable == true) dates.remove(field)
+    }
+
+    /** What the form would lose silently if written: it must not be saved. */
+    fun refusal(form: AccountForm): Refusal? {
+        val shown = buildList {
+            add(AccountField.START_DATE to form.startDate)
+            if (form.type == AccountType.DEPOSIT) {
+                add(AccountField.DEPOSIT_OPEN to form.depositOpen)
+                add(AccountField.DEPOSIT_END to form.depositEnd)
+            }
+        }
+        val unread = shown.firstOrNull { (field, value) -> dates[field]?.let { !it.readable && it.value == value } == true }
+        return when {
+            unread != null -> Refusal(unread.first, UNREAD_DATE)
+            // Without the amount, the rate and the term there is no loan, and a payment typed by hand would be dropped.
+            form.type == AccountType.LOAN && form.manualPayment.isNotBlank() &&
+                form.loanAmount.isBlank() && form.rate.isBlank() && form.termMonths.isBlank() ->
+                Refusal(AccountField.LOAN_AMOUNT, AccountFormError.BadLoanAmount.text)
+            else -> null
+        }
+    }
 
     /** The form to show: what was typed over the account as it is now ([initial]). */
     fun value(initial: AccountForm): AccountForm = typed?.onto(initial) ?: initial
 
-    fun dirty(initial: AccountForm): Boolean = typed?.differsFrom(initial) == true
+    fun dirty(initial: AccountForm): Boolean = typed?.differsFrom(initial) == true || refusal(value(initial)) != null
 
     /** A form typed back to [initial] is no draft: it follows the account again. */
     fun edit(form: AccountForm, initial: AccountForm) {
@@ -25,6 +67,8 @@ internal class AccountDraft {
 
     fun clear() {
         typed = null
+        dates.clear()
+        refused = null
     }
 
     /** [value] and [edit] as a variable of the form. */
@@ -38,6 +82,12 @@ internal class AccountDraft {
     private fun AccountForm.differsFrom(initial: AccountForm): Boolean =
         onto(initial).copy(archived = initial.archived, baseline = initial.baseline) != initial
 }
+
+private class TypedDate(val text: String, val value: LocalDate?, val readable: Boolean)
+
+internal class Refusal(val field: String, val text: String)
+
+private const val UNREAD_DATE = "Не похоже на дату, например 24.12"
 
 /**
  * The form as it is to be written over [current]: the fields changed since the form was opened
@@ -106,6 +156,8 @@ internal object AccountField {
     const val CURRENCY = "currency"
     const val BALANCE = "balance"
     const val RATE = "rate"
+    const val START_DATE = "startDate"
+    const val DEPOSIT_OPEN = "depositOpen"
     const val DEPOSIT_END = "depositEnd"
     const val LOAN_AMOUNT = "loanAmount"
     const val TERM = "term"
