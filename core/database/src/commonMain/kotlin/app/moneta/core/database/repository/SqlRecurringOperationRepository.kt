@@ -154,6 +154,18 @@ internal class SqlRecurringOperationRepository(
         }
     }
 
+    override suspend fun restore(id: RecurringOperationId) {
+        val key = id.value.toString()
+        writer.write {
+            val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+                ?: throw DomainException.NotFound("RecurringOperation", key)
+            if (row.deleted_at == null) return@write
+            database.validateDetails(row.toDomain().details)
+            queries.restore(now, key)
+            logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
+        }
+    }
+
     override suspend fun findByExternalRef(ref: ExternalRef): RecurringOperation? = withContext(dispatcher) {
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.toDomain()
     }

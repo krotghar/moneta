@@ -6,6 +6,9 @@ import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.common.ExternalRef
+import app.moneta.core.model.common.ExternalSource
+import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.Operation
@@ -13,10 +16,16 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.payee.PayeeUnmerge
 import app.moneta.core.model.recurring.OneTimePlan
+import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.toInput
 import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.model.tag.TagId
+import app.moneta.core.model.tag.TagInput
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.client.store.SyncStore
 import app.moneta.sync.protocol.merge.EntityType
@@ -423,6 +432,321 @@ class SyncScenarioTest {
             c.get<RecurringOperationRepository>().observeRecurringOperations().first().map { it.id to it.toInput() } to
                 c.operations.observeOperation(future).first()
         }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private val TestClient.rules: RecurringOperationRepository get() = get()
+
+    /** One live record of every kind that can be deleted and brought back; none is used by an operation. */
+    private inner class Directory(val category: CategoryId, val tag: TagId, val payee: PayeeId, val rule: RecurringOperationId) {
+        suspend fun deleteOn(client: TestClient) {
+            client.categories.delete(category)
+            client.tags.delete(tag)
+            client.payees.delete(payee)
+            client.rules.delete(rule)
+        }
+
+        suspend fun restoreOn(client: TestClient) {
+            client.categories.restore(category)
+            client.tags.restore(tag)
+            client.payees.restore(payee)
+            client.rules.restore(rule)
+        }
+
+        suspend fun renameOn(client: TestClient) {
+            client.categories.update(category, CategoryInput(null, "Gifts 2", CategoryKind.EXPENSE, archived = false, color = null, icon = null))
+            client.tags.update(tag, TagInput("trip 2", archived = false))
+            client.payees.rename(payee, "Shop 2")
+            client.rules.update(rule, client.rules.observeRecurringOperation(rule).first()!!.toInput().copy(comment = "rent 2"))
+        }
+
+        /** Names of the live ones. */
+        suspend fun liveOn(client: TestClient): List<String?> = listOf(
+            client.categories.observeCategory(category).first()?.name,
+            client.tags.observeTags().first().firstOrNull { it.id == tag }?.name,
+            client.payees.observePayees().first().firstOrNull { it.id == payee }?.name,
+            client.rules.observeRecurringOperation(rule).first()?.comment,
+        )
+    }
+
+    private suspend fun familyWithDirectory(): Directory {
+        val (account, _) = ownerWithFamily()
+        val directory = Directory(
+            category = owner.category("Gifts"),
+            tag = owner.tags.create(TagInput("trip", archived = false)),
+            payee = owner.payees.create("Shop"),
+            rule = owner.rules.create(
+                RecurringOperationInput(OperationDetails.Expense(account, 9_000, null, null), "rent", RecurrenceRule(day, null, PeriodUnit.MONTH, 1)),
+            ),
+        )
+        owner.engine.sync()
+        memberJoined()
+        return directory
+    }
+
+    private val gone = listOf<String?>(null, null, null, null)
+    private val live = listOf<String?>("Gifts", "trip", "Shop", "rent")
+    private val renamed = listOf<String?>("Gifts 2", "trip 2", "Shop 2", "rent 2")
+
+    @Test
+    fun `WHEN category, tag, payee and rule deleted and restored EXPECT each step on the other device`() = runBlocking {
+        // Prepare
+        val directory = familyWithDirectory()
+        val expected = listOf(live, gone, live, live)
+
+        // Do
+        val before = directory.liveOn(member)
+        owner.advance(1)
+        directory.deleteOn(owner)
+        owner.engine.sync()
+        member.engine.sync()
+        val deleted = directory.liveOn(member)
+        owner.advance(1)
+        directory.restoreOn(owner)
+        owner.engine.sync()
+        member.engine.sync()
+        val restored = directory.liveOn(member)
+        member.engine.sync()
+        owner.engine.sync()
+        val actual = listOf(before, deleted, restored, directory.liveOn(owner))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /**
+     * The next three play the phone on 1.2.1: its sync client, protocol and schema are the same as here, it only has no
+     * `restore` and `unmerge`, so the member never calls them.
+     */
+    @Test
+    fun `WHEN old phone edits offline what was deleted meanwhile EXPECT it stays deleted on both`() = runBlocking {
+        // Prepare
+        val directory = familyWithDirectory()
+        val expected = listOf(gone, gone)
+
+        // Do
+        owner.advance(1)
+        directory.deleteOn(owner)
+        owner.engine.sync()
+        member.advance(2)
+        directory.renameOn(member)
+        repeat(2) {
+            member.engine.sync()
+            owner.engine.sync()
+        }
+        val actual = listOf(directory.liveOn(member), directory.liveOn(owner))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN old phone missed the delete and the restore and edits offline EXPECT the records live with its edits`() = runBlocking {
+        // Prepare
+        val directory = familyWithDirectory()
+        val expected = listOf(renamed, renamed)
+
+        // Do
+        owner.advance(1)
+        directory.deleteOn(owner)
+        owner.engine.sync()
+        member.advance(2)
+        directory.renameOn(member)
+        owner.advance(2)
+        directory.restoreOn(owner)
+        owner.engine.sync()
+        repeat(2) {
+            member.engine.sync()
+            owner.engine.sync()
+        }
+        val actual = listOf(directory.liveOn(member), directory.liveOn(owner))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN old phone itself deleted and another device restored EXPECT the records live after its next edits`() = runBlocking {
+        // Prepare
+        val directory = familyWithDirectory()
+        val expected = listOf(renamed, renamed)
+
+        // Do
+        // The clock of the phone is ahead: its deletion carries a later wall time than the restore.
+        member.advance(4)
+        directory.deleteOn(member)
+        member.engine.sync()
+        owner.engine.sync()
+        owner.advance(1)
+        directory.restoreOn(owner)
+        owner.engine.sync()
+        member.engine.sync()
+        directory.renameOn(member)
+        member.engine.sync()
+        owner.engine.sync()
+        val actual = listOf(directory.liveOn(member), directory.liveOn(owner))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private suspend fun TestClient.expenseOf(id: OperationId) = operations.observeOperation(id).first()!!.details as OperationDetails.Expense
+
+    private suspend fun TestClient.changeExpense(id: OperationId, change: (OperationDetails.Expense) -> OperationDetails.Expense) =
+        edit(id) { it.input().copy(details = change(it.details as OperationDetails.Expense)) }
+
+    private suspend fun TestClient.paid(account: AccountId, payee: PayeeId): OperationId =
+        operations.create(OperationInput(day, OperationDetails.Expense(account, 1_000, null, payee), null, emptySet()))
+
+    @Test
+    fun `WHEN the other device edits between a merge and its return EXPECT its edits kept and the rest returned on both`() = runBlocking {
+        // Prepare
+        val (account, _) = ownerWithFamily()
+        val from = owner.payees.create("Shop")
+        val into = owner.payees.create("Магазин")
+        val other = owner.payees.create("Other")
+        val repriced = owner.paid(account, from)
+        val repaid = owner.paid(account, from)
+        val untouched = owner.paid(account, from)
+        owner.engine.sync()
+        memberJoined()
+        owner.advance(1)
+        val merge = owner.payees.merge(from, into)
+        owner.engine.sync()
+        member.engine.sync()
+        val state = listOf(from to 2_500L, other to 1_000L, from to 1_000L) to setOf(from, into, other)
+        val expected = PayeeUnmerge(returned = 2, skipped = 1) to listOf(state, state)
+
+        // Do
+        member.advance(2)
+        member.changeExpense(repriced) { it.copy(amountMinor = 2_500) }
+        member.changeExpense(repaid) { it.copy(payeeId = other) }
+        member.engine.sync()
+        owner.engine.sync()
+        owner.advance(2)
+        val result = owner.payees.unmerge(merge)
+        owner.engine.sync()
+        member.engine.sync()
+        val actual = result to listOf(owner, member).map { client ->
+            listOf(repriced, repaid, untouched).map { id -> client.expenseOf(id).let { it.payeeId to it.amountMinor } } to
+                client.payees.observePayees().first().map { it.id }.toSet()
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edits of an old phone arrive after the merge was returned EXPECT payee returned with its amount and name`() = runBlocking {
+        // Prepare
+        val (account, _) = ownerWithFamily()
+        val from = owner.payees.create("Shop")
+        val into = owner.payees.create("Магазин")
+        val operation = owner.paid(account, from)
+        owner.engine.sync()
+        memberJoined()
+        owner.advance(1)
+        val merge = owner.payees.merge(from, into)
+        owner.engine.sync()
+        val state = Triple(from, 2_500L, "Shop 2")
+        val expected = listOf(state, state)
+
+        // Do
+        // The phone has not seen the merge.
+        member.advance(2)
+        member.changeExpense(operation) { it.copy(amountMinor = 2_500) }
+        member.payees.rename(from, "Shop 2")
+        owner.advance(2)
+        owner.payees.unmerge(merge)
+        owner.engine.sync()
+        repeat(2) {
+            member.engine.sync()
+            owner.engine.sync()
+        }
+        val actual = listOf(owner, member).map { client ->
+            val expense = client.expenseOf(operation)
+            Triple(expense.payeeId, expense.amountMinor, client.payees.observePayees().first().firstOrNull { it.id == from }?.name)
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN old phone edits offline an operation of a payee merged meanwhile EXPECT the merge holds on both`() = runBlocking {
+        // Prepare
+        val (account, _) = ownerWithFamily()
+        val from = owner.payees.create("Shop")
+        val into = owner.payees.create("Магазин")
+        val operation = owner.paid(account, from)
+        owner.engine.sync()
+        memberJoined()
+        val state = Triple(into, 2_500L, setOf(into))
+        val expected = listOf(state, state)
+
+        // Do
+        owner.advance(1)
+        owner.payees.merge(from, into)
+        owner.engine.sync()
+        member.advance(2)
+        member.changeExpense(operation) { it.copy(amountMinor = 2_500) }
+        member.payees.rename(from, "Shop 2")
+        repeat(2) {
+            member.engine.sync()
+            owner.engine.sync()
+        }
+        val actual = listOf(owner, member).map { client ->
+            val expense = client.expenseOf(operation)
+            Triple(expense.payeeId, expense.amountMinor, client.payees.observePayees().first().map { it.id }.toSet())
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN imported payees merged and returned EXPECT the import key follows on the other device in either id order`() = runBlocking {
+        // Prepare
+        ownerWithFamily()
+        // Records are pushed by id: one pair hands the key over to a smaller id, the other to a bigger one.
+        val pairs = listOf(true, false).map { fromIsSmaller ->
+            val ref = ExternalRef(ExternalSource.ZENMONEY, "key-$fromIsSmaller")
+            var from: PayeeId
+            var into: PayeeId
+            do {
+                from = owner.payees.create("From $fromIsSmaller")
+                into = owner.payees.create("Into $fromIsSmaller")
+                val fits = (from.value.toString() < into.value.toString()) == fromIsSmaller
+                if (!fits) {
+                    owner.payees.delete(from)
+                    owner.payees.delete(into)
+                }
+            } while (!fits)
+            owner.database.payeeQueries.setExternal(ref.source.name, ref.id, owner.clock.millis, from.value.toString())
+            Triple(ref, from, into)
+        }
+        owner.engine.sync()
+        memberJoined()
+        suspend fun holders() = pairs.map { (ref, _, _) -> member.payees.findByExternalRef(ref)?.id }
+        suspend fun syncBoth() {
+            owner.engine.sync()
+            member.engine.sync()
+            assertNull((member.engine.status.value as SyncStatus.Connected).problem)
+        }
+        val expected = listOf(pairs.map { it.second }, pairs.map { it.third }, pairs.map { it.second })
+
+        // Do
+        val before = holders()
+        owner.advance(1)
+        val merges = pairs.map { (_, from, into) -> owner.payees.merge(from, into) }
+        syncBoth()
+        val merged = holders()
+        owner.advance(1)
+        merges.reversed().forEach { owner.payees.unmerge(it) }
+        syncBoth()
+        val actual = listOf(before, merged, holders())
 
         // Check
         assertEquals(expected, actual)

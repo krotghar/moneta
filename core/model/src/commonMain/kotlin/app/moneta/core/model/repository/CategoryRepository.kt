@@ -13,6 +13,16 @@ interface CategoryRepository {
     suspend fun create(input: CategoryInput, externalRef: ExternalRef? = null): CategoryId
     suspend fun update(id: CategoryId, input: CategoryInput)
     suspend fun delete(id: CategoryId)
+
+    /**
+     * Brings a soft-deleted category back with the same id, creation time and import key; a live one stays as it is.
+     *
+     * @throws app.moneta.core.model.common.DomainException.NotFound for an unknown id or a parent deleted since.
+     * @throws app.moneta.core.model.common.DomainException.NameTaken if a live category of the same level and a common
+     * kind has this name; nothing is written.
+     */
+    suspend fun restore(id: CategoryId)
+
     /**
      * Finds the record by its import key, including soft-deleted ones (check `meta.deletedAt`),
      * so that a repeated import does not recreate what the user deleted.

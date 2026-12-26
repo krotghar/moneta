@@ -234,4 +234,97 @@ class CategoryRepositoryTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    private fun everything(): List<Any> =
+        database.syncQueries.allCategories().executeAsList() + database.changeLogQueries.selectAll().executeAsList()
+
+    @Test
+    fun `WHEN deleted subcategory restored EXPECT it observed with same id, meta and import key and the change logged`() = runTest(dispatcher) {
+        // Prepare
+        repository.create(food)
+        val id = repository.create(groceries, foodRef)
+        val expected = repository.observeCategories().first() to listOf("CREATE", "CREATE", "DELETE", "UPDATE")
+        repository.delete(id)
+
+        // Do
+        repository.restore(id)
+        val actual = repository.observeCategories().first() to database.changeLogQueries.selectAll().executeAsList().map { it.change_type }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category restored twice EXPECT the second time writes nothing`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(food)
+        repository.delete(id)
+        repository.restore(id)
+        val expected = everything()
+
+        // Do
+        repository.restore(id)
+        val actual = everything()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN unknown category restored EXPECT NotFound`() = runTest(dispatcher) {
+        // Do / Check
+        assertFailsWith<DomainException.NotFound> { repository.restore(CategoryId(categoryUuid1)) }
+    }
+
+    @Test
+    fun `WHEN subcategory restored after its parent deleted EXPECT NotFound and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        val parent = repository.create(food)
+        val id = repository.create(groceries)
+        repository.delete(id)
+        repository.delete(parent)
+        val expected = everything()
+
+        // Do
+        assertFailsWith<DomainException.NotFound> { repository.restore(id) }
+        val actual = everything()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category restored after a new one of its level took its name EXPECT NameTaken and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(food, foodRef)
+        repository.delete(id)
+        repository.create(archivedFood.copy(name = "FOOD", kind = CategoryKind.BOTH))
+        val expected = "Food" to everything()
+
+        // Do
+        val error = assertFailsWith<DomainException.NameTaken> { repository.restore(id) }
+        val actual = error.name to everything()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category restored while others with its name are of another level and kind EXPECT it live`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(lateCategory)
+        val parent = repository.create(food)
+        repository.delete(id)
+        repository.create(lateCategory.copy(kind = CategoryKind.INCOME))
+        ids.addFirst(goalUuid)
+        repository.create(lateCategory.copy(parentId = parent))
+        val expected = 3
+
+        // Do
+        repository.restore(id)
+        val actual = repository.observeCategories().first().count { it.name == lateCategory.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

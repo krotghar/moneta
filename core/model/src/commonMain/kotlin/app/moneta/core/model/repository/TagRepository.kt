@@ -11,6 +11,15 @@ interface TagRepository {
     suspend fun create(input: TagInput, externalRef: ExternalRef? = null): TagId
     suspend fun update(id: TagId, input: TagInput)
     suspend fun delete(id: TagId)
+
+    /**
+     * Brings a soft-deleted tag back with the same id, creation time and import key; a live one stays as it is.
+     *
+     * @throws app.moneta.core.model.common.DomainException.NotFound for an unknown id.
+     * @throws app.moneta.core.model.common.DomainException.NameTaken if a live tag has this name; nothing is written.
+     */
+    suspend fun restore(id: TagId)
+
     /**
      * Finds the record by its import key, including soft-deleted ones (check `meta.deletedAt`),
      * so that a repeated import does not recreate what the user deleted.

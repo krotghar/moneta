@@ -40,11 +40,17 @@ WHERE id = :id;
 softDelete:
 UPDATE category SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
 
+restore:
+UPDATE category SET deleted_at = NULL, updated_at = :updatedAt WHERE id = :id;
+
 selectAll:
 SELECT * FROM category WHERE deleted_at IS NULL;
 
 selectById:
 SELECT * FROM category WHERE id = :id AND deleted_at IS NULL;
+
+selectByIdIncludingDeleted:
+SELECT * FROM category WHERE id = :id;
 
 selectByExternal:
 SELECT * FROM category
