@@ -36,6 +36,7 @@ fun main() {
                 WebSignInFlow(koin.get(), koin.get(), koin.get(), NavigatorWebTabLock(), pageOrigin(), browserDeviceName(userAgent()))
                     .also { launch { it.run() } }
             }
+            keepBrowserOffCtrlK()
             ComposeViewport(document.body!!) { WebApp(flow) }
             keepKeysOnCanvas()
         } catch (e: CancellationException) {
@@ -67,6 +68,20 @@ private fun userAgent(): String = js("window.navigator.userAgent")
 private fun hideLoadingScreen(): Unit = js("{ document.getElementById('loading')?.remove(); }")
 
 private fun showStartFailure(): Unit = js("{ monetaStartFailed(); }")
+
+/**
+ * Ctrl/Cmd+K is the app's; Chrome, Edge and Firefox would open their search bar, and a key from a text field reaches
+ * Compose too late to stop them. The event goes on: only the browser's own action is cancelled.
+ */
+private fun keepBrowserOffCtrlK(): Unit = js(
+    """{
+    window.addEventListener('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.code === 'KeyK') {
+            event.preventDefault();
+        }
+    }, true);
+}""",
+)
 
 /**
  * The keys to the canvas unless a field or something else on the page has them; a canvas raises no keyboard. Later: the

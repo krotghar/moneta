@@ -15,6 +15,9 @@ private const val MAX_INT_DIGITS = 12
 private const val MAX_FRACTION_DIGITS = 2
 private const val SIGN = '−'
 
+// The app's formatted amounts carry it, so does pasted text.
+private const val WORD_JOINER = '\u2060'
+
 /**
  * Typed arithmetic expression: `operands.size == operators.size + 1`, the last operand is empty while an operator
  * hangs at the end. An operand is digits with at most one comma; the first one may start with `−` (the sign of
@@ -25,6 +28,38 @@ internal data class CalcExpression(
     val operators: List<CalcOperator> = emptyList(),
 ) {
     val hasOperator: Boolean get() = operators.isNotEmpty()
+
+    companion object {
+        /**
+         * The expression typed as [text] key by key; `*`, `/`, `-`, `.` and spaces are understood. `null` when a
+         * character is not one, or the keys would drop or replace it: the number would differ from the text.
+         */
+        fun parse(text: String): CalcExpression? {
+            var expression = CalcExpression()
+            var afterOperator = false
+            for (char in text) {
+                if (char.isWhitespace() || char == WORD_JOINER) continue
+                val key = when (char) {
+                    in '0'..'9' -> CalcKey.Digit(char - '0')
+                    ',', '.' -> CalcKey.Comma
+                    '+' -> CalcKey.Plus
+                    '-', SIGN -> CalcKey.Minus
+                    '*', '×' -> CalcKey.Times
+                    '/', '÷' -> CalcKey.Divide
+                    else -> return null
+                }
+                val isOperator = key == CalcKey.Plus || key == CalcKey.Minus || key == CalcKey.Times || key == CalcKey.Divide
+                val leadsWithFactor = expression == CalcExpression() && (key == CalcKey.Times || key == CalcKey.Divide)
+                if (isOperator && (afterOperator || leadsWithFactor)) return null
+                val next = expression.press(key)
+                val repeatedZero = key == CalcKey.Digit(0) && expression.operands.last() == "0"
+                if (next == expression && !repeatedZero) return null
+                expression = next
+                afterOperator = isOperator
+            }
+            return expression
+        }
+    }
 
     fun press(key: CalcKey): CalcExpression = when (key) {
         is CalcKey.Digit -> appendDigits(key.value.toString())
@@ -40,7 +75,7 @@ internal data class CalcExpression(
     }
 
     fun evaluate(): CalcResult {
-        val values = operands.map { parse(it) }
+        val values = operands.map { valueOf(it) }
         val count = if (values.last() == null) values.size - 1 else values.size
         if (count == 0) return CalcResult.Empty
         // × and ÷ first, left to right: the terms are what is left between + and −.
@@ -132,7 +167,7 @@ internal data class CalcExpression(
 }
 
 /** Operand text → exact value; `null` for an empty operand, `5,` is 5. */
-private fun parse(operand: String): Rational? {
+private fun valueOf(operand: String): Rational? {
     if (operand.isEmpty() || operand == SIGN.toString()) return null
     val negative = operand.startsWith(SIGN)
     val unsigned = operand.removePrefix(SIGN.toString())

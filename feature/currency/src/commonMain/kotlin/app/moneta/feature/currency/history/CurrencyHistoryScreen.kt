@@ -43,6 +43,7 @@ import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtExtendedFab
+import app.moneta.core.designsystem.component.MtFieldEscape
 import app.moneta.core.designsystem.component.TextInputField
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.icon.MtIcon
@@ -158,18 +159,22 @@ internal fun CurrencyHistoryContent(
             scrimColor = colors.scrim,
         ) {
             DialogSystemBars()
-            ManualRateSheetBody(
-                currency = state.currency,
-                date = editDate,
-                today = state.today,
-                existing = state.rates.firstOrNull { it.date == editDate },
-                onSave = { input -> onSave(editDate, input).also { if (it == null) closeSheet() } },
-                onClear = {
-                    onClear(editDate)
-                    closeSheet()
-                },
-                onCancel = closeSheet,
-            )
+            MtFieldEscape { escape ->
+                Column(escape) {
+                    ManualRateSheetBody(
+                        currency = state.currency,
+                        date = editDate,
+                        today = state.today,
+                        existing = state.rates.firstOrNull { it.date == editDate },
+                        onSave = { input -> onSave(editDate, input).also { if (it == null) closeSheet() } },
+                        onClear = {
+                            onClear(editDate)
+                            closeSheet()
+                        },
+                        onCancel = closeSheet,
+                    )
+                }
+            }
         }
     }
 }

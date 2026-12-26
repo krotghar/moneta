@@ -346,4 +346,160 @@ class CalcExpressionTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN text with keyboard operators and spaces parsed EXPECT the same as pressed keys`() {
+        // Prepare
+        val expected = type("45×3+12−8÷2")
+
+        // Do
+        val actual = CalcExpression.parse(" 45 * 3 + 12 - 8 / 2 ")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text with a dot and typographic spaces parsed EXPECT digits joined and a comma`() {
+        // Prepare
+        val expected = CalcExpression(listOf("1234,5"))
+
+        // Do
+        val actual = CalcExpression.parse("1\u00A0\u2060234.5")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text starts with a minus EXPECT it counts from zero`() {
+        // Prepare
+        val expected = CalcExpression(listOf("0", "5"), listOf(CalcOperator.Minus))
+
+        // Do
+        val actual = CalcExpression.parse("-5")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text ends with an operator EXPECT it left hanging`() {
+        // Prepare
+        val expected = CalcExpression(listOf("45", ""), listOf(CalcOperator.Times))
+
+        // Do
+        val actual = CalcExpression.parse("45*")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text has leading zeros EXPECT the number without them`() {
+        // Prepare
+        val expected = CalcExpression(listOf("7"))
+
+        // Do
+        val actual = CalcExpression.parse("007")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN empty text parsed EXPECT empty expression`() {
+        // Prepare
+        val expected = CalcExpression()
+
+        // Do
+        val actual = CalcExpression.parse("")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text has a letter EXPECT not parsed`() {
+        // Prepare
+        val expected: CalcExpression? = null
+
+        // Do
+        val actual = CalcExpression.parse("12a")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text has a third decimal EXPECT not parsed`() {
+        // Prepare
+        val expected: CalcExpression? = null
+
+        // Do
+        val actual = CalcExpression.parse("1,234")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text has a second comma EXPECT not parsed`() {
+        // Prepare
+        val expected: CalcExpression? = null
+
+        // Do
+        val actual = CalcExpression.parse("1,2,3")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text has two operators in a row EXPECT not parsed`() {
+        // Prepare
+        val expected: CalcExpression? = null
+
+        // Do
+        val actual = CalcExpression.parse("5*-3")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text has a repeated operator EXPECT not parsed`() {
+        // Prepare
+        val expected: CalcExpression? = null
+
+        // Do
+        val actual = CalcExpression.parse("5++3")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text has a leading multiplication EXPECT not parsed`() {
+        // Prepare
+        val expected: CalcExpression? = null
+
+        // Do
+        val actual = CalcExpression.parse("*5")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text has a thirteenth integer digit EXPECT not parsed`() {
+        // Prepare
+        val expected: CalcExpression? = null
+
+        // Do
+        val actual = CalcExpression.parse("1234567890123")
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
