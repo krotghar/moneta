@@ -448,4 +448,51 @@ class DebtEntryViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN tapped inside the amount and digit typed EXPECT it inserted at the tap`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.GIVE))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.type(1, 2)
+        advanceUntilIdle()
+        val expected = 15_200L
+
+        // Do
+        viewModel.placeCaret((viewModel.state.value as DebtEntryUiState.Ready).amount.value, 1)
+        viewModel.type(5)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single().amountMinor
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN field tapped besides the amount EXPECT typing at the end again`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.GIVE))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.type(1, 2)
+        advanceUntilIdle()
+        viewModel.placeCaret((viewModel.state.value as DebtEntryUiState.Ready).amount.value, 1)
+        val expected = 12_500L
+
+        // Do
+        viewModel.openKeypad()
+        viewModel.type(5)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single().amountMinor
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

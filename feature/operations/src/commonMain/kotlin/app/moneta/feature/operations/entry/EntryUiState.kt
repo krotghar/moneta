@@ -36,6 +36,8 @@ internal data class AmountFieldUi(
     val hint: String? = null,
     /** The envelope (or free money) after saving, on the field of the budget account (8.1). */
     val envelope: EnvelopeLineUi? = null,
+    /** Position of the caret in [value]; `null` — after the last character. */
+    val caret: Int? = null,
 )
 
 /** What «Провести» adds to the entry screen. */

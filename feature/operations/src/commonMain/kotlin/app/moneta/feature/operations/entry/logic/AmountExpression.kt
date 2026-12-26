@@ -15,9 +15,24 @@ internal enum class AmountOperator(val symbol: Char) {
     Minus('−'),
 }
 
+/** What a key changed: [caret] is a position in the raw text of [amount], `null` — at the end. */
+internal data class AmountEdit(val amount: AmountExpression, val caret: Int?)
+
+/**
+ * The caret of the keypad inside the amount of [slot], a position in the raw text of [amount]. It is kept apart from the
+ * amount, so moving it changes nothing; an amount changed by anything but the keypad leaves it behind.
+ */
+internal data class AmountCaret(val slot: AmountSlot, val amount: AmountExpression, val position: Int)
+
+internal fun AmountCaret?.positionIn(slot: AmountSlot, amount: AmountExpression): Int? =
+    this?.takeIf { it.slot == slot && it.amount == amount }?.position
+
 /**
  * Amount typed on the keypad: operands with `+` and `−` between them, evaluated left to right. Always
- * `operands.size == operators.size + 1`; the last operand is empty while an operator hangs at the end.
+ * `operands.size == operators.size + 1`; the last operand is empty while an operator hangs at the end. Editing in the
+ * middle may also empty another operand, which then counts as nothing.
+ *
+ * A caret is a position in the raw text — digits, commas and operators without spaces and thousands separators.
  */
 internal data class AmountExpression(
     val operands: List<String> = listOf(""),
@@ -27,13 +42,116 @@ internal data class AmountExpression(
     val display: String
         get() {
             if (operands.all { it.isEmpty() }) return "0"
-            return buildString {
+            return buildList {
                 operands.forEachIndexed { index, operand ->
-                    if (index > 0) append(' ').append(operators[index - 1].symbol).append(' ')
-                    append(formatOperand(operand))
+                    if (index > 0) add(operators[index - 1].symbol.toString())
+                    if (operand.isNotEmpty()) add(formatOperand(operand))
                 }
-            }.trimEnd()
+            }.joinToString(" ")
         }
+
+    private val raw: String
+        get() = buildString {
+            operands.forEachIndexed { index, operand ->
+                if (index > 0) append(operators[index - 1].symbol)
+                append(operand)
+            }
+        }
+
+    /** Where the caret at [position] of the raw text stands in [display]: never inside a thousands separator or « + ». */
+    fun displayPosition(position: Int): Int {
+        if (position <= 0) return 0
+        val text = display
+        var seen = 0
+        text.forEachIndexed { index, char ->
+            if (!isTyped(char)) return@forEachIndexed
+            seen++
+            if (seen == position) {
+                return if (isOperator(char) && text.getOrNull(index + 1) == ' ') index + 2 else index + 1
+            }
+        }
+        return text.length
+    }
+
+    /** The raw position of [position] of [display]; `null` — the end. */
+    fun rawPosition(position: Int): Int? = display.take(position.coerceAtLeast(0)).count(::isTyped).takeIf { it < raw.length }
+
+    /** The caret in a field that shows [value]: [display], maybe after a sign. */
+    fun fieldPosition(value: String, caret: Int?): Int? = caret?.let { value.length - display.length + displayPosition(it) }
+
+    /** The caret after a tap at [position] of the field [value]; `null` — the end. */
+    fun caretAt(slot: AmountSlot, value: String, position: Int): AmountCaret? =
+        rawPosition(position - (value.length - display.length))?.let { AmountCaret(slot, this, it) }
+
+    /** [apply] at [caret]; a backspace removes the character before it. */
+    fun edit(key: KeypadKey, minorDigits: Int, caret: Int?): AmountEdit {
+        val text = raw
+        if (caret == null || caret >= text.length) return AmountEdit(apply(key, minorDigits), null)
+        return when (key) {
+            is KeypadKey.Digit -> insertDigit(key.value, minorDigits, caret)
+            KeypadKey.DoubleZero -> {
+                if (operandAt(text, caret).isEmpty()) return AmountEdit(this, caret)
+                val first = insertDigit(0, minorDigits, caret)
+                first.amount.edit(KeypadKey.Digit(0), minorDigits, first.caret)
+            }
+            KeypadKey.Comma -> insertComma(minorDigits, caret)
+            KeypadKey.Plus -> insertOperator(AmountOperator.Plus, caret)
+            KeypadKey.Minus -> insertOperator(AmountOperator.Minus, caret)
+            KeypadKey.Backspace -> backspaceAt(minorDigits, caret)
+        }
+    }
+
+    private fun insertDigit(digit: Int, minorDigits: Int, at: Int): AmountEdit {
+        val text = raw
+        val operand = operandAt(text, at)
+        val comma = operand.indexOf(',')
+        val fits = if (comma >= 0 && at - operandStart(text, at) > comma) {
+            operand.length - comma - 1 < minorDigits
+        } else {
+            (if (comma >= 0) comma else operand.length) < MAX_INT_DIGITS
+        }
+        return if (fits) edited(text.substring(0, at) + digit + text.substring(at), at + 1) else AmountEdit(this, at)
+    }
+
+    private fun insertComma(minorDigits: Int, at: Int): AmountEdit {
+        val text = raw
+        val operand = operandAt(text, at)
+        val local = at - operandStart(text, at)
+        if (minorDigits <= 0 || operand.contains(',') || operand.length - local > minorDigits) return AmountEdit(this, at)
+        val typed = if (local == 0) "0," else ","
+        return edited(text.substring(0, at) + typed + text.substring(at), at + typed.length)
+    }
+
+    private fun insertOperator(operator: AmountOperator, at: Int): AmountEdit {
+        val text = raw
+        return when {
+            at == 0 -> AmountEdit(this, at)
+            isOperator(text[at - 1]) -> edited(text.replaceRange(at - 1, at, operator.symbol.toString()), at)
+            isOperator(text[at]) -> edited(text.replaceRange(at, at + 1, operator.symbol.toString()), at + 1)
+            else -> edited(text.substring(0, at) + operator.symbol + text.substring(at), at + 1)
+        }
+    }
+
+    /** Removing an operator glues the numbers, removing a comma glues the parts: the result is brought to the limits. */
+    private fun backspaceAt(minorDigits: Int, at: Int): AmountEdit {
+        if (at == 0) return AmountEdit(this, at)
+        val text = raw.removeRange(at - 1, at)
+        val position = at - 1
+        val start = operandStart(text, position)
+        val operand = operandAt(text, position)
+        val comma = operand.indexOf(',')
+        val whole = if (comma < 0) operand else operand.substring(0, comma)
+        if (whole.length > MAX_INT_DIGITS) return AmountEdit(this, at)
+        val kept = if (comma < 0) operand else "$whole," + operand.substring(comma + 1).filter { it != ',' }.take(minorDigits)
+        return edited(text.replaceRange(start, start + operand.length, kept), position.coerceAtMost(start + kept.length))
+    }
+
+    private fun edited(text: String, caret: Int): AmountEdit {
+        val operands = text.split(*OPERATOR_SYMBOLS)
+        if (operands.all { it.isEmpty() }) return AmountEdit(AmountExpression(), null)
+        val operators = text.filter(::isOperator).map { symbol -> AmountOperator.entries.first { it.symbol == symbol } }
+        return AmountEdit(AmountExpression(operands, operators), caret.takeIf { it < text.length })
+    }
 
     fun cleared(): AmountExpression = AmountExpression()
 
@@ -63,9 +181,9 @@ internal data class AmountExpression(
         operands.forEachIndexed { index, operand ->
             if (operand.isEmpty()) return@forEachIndexed
             val minor = parseOperand(operand, minorDigits)
-            val previous = total
+            val previous = total ?: 0
             total = when {
-                previous == null -> minor
+                index == 0 -> minor
                 operators[index - 1] == AmountOperator.Plus -> addOrNull(previous, minor) ?: return AmountResult.TooLarge
                 else -> addOrNull(previous, -minor) ?: return AmountResult.TooLarge
             }
@@ -111,6 +229,20 @@ internal data class AmountExpression(
 
     companion object {
         private const val MAX_INT_DIGITS = 12
+        private val OPERATOR_SYMBOLS = AmountOperator.entries.map { it.symbol }.toCharArray()
+
+        private fun isOperator(char: Char): Boolean = char in OPERATOR_SYMBOLS
+
+        /** A character of the raw text, as opposed to the spaces and separators [display] adds. */
+        private fun isTyped(char: Char): Boolean = char.isDigit() || char == ',' || isOperator(char)
+
+        private fun operandStart(text: String, at: Int): Int = text.substring(0, at).indexOfLast(::isOperator) + 1
+
+        private fun operandAt(text: String, at: Int): String {
+            val start = operandStart(text, at)
+            val end = text.indexOfAny(OPERATOR_SYMBOLS, start).takeIf { it >= 0 } ?: text.length
+            return text.substring(start, end)
+        }
 
         /** [padFraction]: a non-zero fraction keeps all [minorDigits] digits (`9 687,50`), a zero one is dropped. */
         fun ofMinor(amountMinor: Long, minorDigits: Int, padFraction: Boolean = false): AmountExpression {
@@ -132,7 +264,7 @@ internal data class AmountExpression(
             val whole = if (comma < 0) operand else operand.substring(0, comma)
             val fraction = if (comma < 0) "" else operand.substring(comma + 1)
             val scaledFraction = fraction.take(minorDigits).padEnd(minorDigits, '0')
-            return (whole + scaledFraction).toLong()
+            return (whole + scaledFraction).ifEmpty { "0" }.toLong()
         }
 
         private fun addOrNull(a: Long, b: Long): Long? {

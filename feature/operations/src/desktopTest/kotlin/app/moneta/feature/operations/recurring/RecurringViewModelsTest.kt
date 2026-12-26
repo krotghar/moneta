@@ -31,6 +31,7 @@ import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.navigation.RecurringFormRoute
 import java.util.Properties
+import app.moneta.feature.operations.entry.logic.AmountSlot
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -109,6 +110,27 @@ class RecurringViewModelsTest {
         advanceUntilIdle()
         val saved = rules.observeRecurringOperations().first().single()
         val actual = RecurringOperationInput(saved.details, saved.comment, saved.rule, saved.trackFrom)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tapped inside the rule amount and digit typed EXPECT it inserted at the tap`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = formViewModel(RecurringFormRoute())
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        listOf(1, 2).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        val expected = 15_200L
+
+        // Do
+        viewModel.placeCaret(AmountSlot.From, 1)
+        viewModel.onKey(KeypadKey.Digit(5))
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = (rules.observeRecurringOperations().first().single().details as OperationDetails.Expense).amountMinor
 
         // Check
         assertEquals(expected, actual)

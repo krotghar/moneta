@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,7 +83,13 @@ internal fun secondaryAmountText(money: Money, prefix: String): String =
     "$prefix ${formatAmount(money, AmountSign.Auto, wholeUnits = prefix == "≈")}"
 
 @Composable
-internal fun AmountText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+internal fun AmountText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
+) {
     Text(
         text = withCurrencyGlyphs(text),
         modifier = modifier,
@@ -91,6 +98,7 @@ internal fun AmountText(text: String, style: TextStyle, color: Color, modifier: 
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Clip,
+        onTextLayout = onTextLayout,
     )
 }
 

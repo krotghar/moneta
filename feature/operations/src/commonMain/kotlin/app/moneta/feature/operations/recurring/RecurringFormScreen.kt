@@ -316,6 +316,11 @@ private fun FormBody(
                 compact = true,
                 focused = state.keypadVisible && form.focused == AmountSlot.From,
                 showCaret = state.keypadVisible && form.focused == AmountSlot.From,
+                caret = form.caretIn(AmountSlot.From),
+                onCaret = { position ->
+                    focusManager.clearFocus()
+                    viewModel.placeCaret(AmountSlot.From, position)
+                },
                 modifier = Modifier.clickable {
                     focusManager.clearFocus()
                     viewModel.focus(AmountSlot.From)
@@ -329,6 +334,11 @@ private fun FormBody(
                 compact = true,
                 focused = state.keypadVisible && form.focused == AmountSlot.To,
                 showCaret = state.keypadVisible && form.focused == AmountSlot.To,
+                caret = form.caretIn(AmountSlot.To),
+                onCaret = { position ->
+                    focusManager.clearFocus()
+                    viewModel.placeCaret(AmountSlot.To, position)
+                },
                 hint = AMOUNT_HINT,
                 modifier = Modifier.clickable {
                     focusManager.clearFocus()
@@ -342,6 +352,11 @@ private fun FormBody(
                 label = "Сумма",
                 kind = amountKind,
                 showCaret = state.keypadVisible,
+                caret = form.caretIn(AmountSlot.From),
+                onCaret = { position ->
+                    focusManager.clearFocus()
+                    viewModel.placeCaret(AmountSlot.From, position)
+                },
                 hint = AMOUNT_HINT,
                 modifier = Modifier.clickable {
                     focusManager.clearFocus()

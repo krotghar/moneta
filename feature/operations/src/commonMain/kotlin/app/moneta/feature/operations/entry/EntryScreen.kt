@@ -462,6 +462,12 @@ private fun EntryForm(
                     kind = state.from.kind,
                     hint = state.from.hint,
                     showCaret = state.keypadVisible,
+                    caret = state.from.caret,
+                    onCaret = { position ->
+                        focusManager.clearFocus()
+                        keysFocus.requestFocus()
+                        viewModel.placeCaret(AmountSlot.From, state.from.value, position)
+                    },
                     modifier = Modifier.clickable {
                         focusManager.clearFocus()
                         keysFocus.requestFocus()
