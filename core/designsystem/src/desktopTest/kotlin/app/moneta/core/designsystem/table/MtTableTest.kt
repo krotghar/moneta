@@ -1,0 +1,722 @@
+package app.moneta.core.designsystem.table
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.component.LocalTouchInput
+import app.moneta.core.designsystem.theme.MonetaTheme
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+private const val TABLE_HEIGHT = 300
+
+private data class Item(val id: String, val name: String, val sum: String, val group: Boolean = false)
+
+@OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
+class MtTableTest {
+
+    private var rows by mutableStateOf(List(30) { Item("r$it", "name $it", "$it", group = it == 2) })
+    private var withSum by mutableStateOf(true)
+    private val hits = mutableListOf<String>()
+    private val currents = mutableListOf<String>()
+    private val writes = mutableListOf<String>()
+    private val keys = mutableListOf<Key>()
+    private var accepts = true
+    private var apple = false
+    private lateinit var table: MtTableState<String>
+    private val outside = FocusRequester()
+    private var outsideFocused = false
+    private var scene: ImageComposeScene? = null
+    private val dispatcher = StandardTestDispatcher()
+    private var time = 0L
+
+    private fun show(): ImageComposeScene {
+        val scene = ImageComposeScene(600, TABLE_HEIGHT + 60, Density(1f), dispatcher) {
+            CompositionLocalProvider(LocalApplePlatform provides apple, LocalTouchInput provides false) {
+                MonetaTheme {
+                    table = rememberMtTableState()
+                    val columns = listOfNotNull(
+                        mtCheckColumn<Item>(MonetaTheme.colors.primary),
+                        MtTableColumn<Item>("name", "Название", 200.dp, editor = { item ->
+                            MtCellField(item.name, "Название", { write("name", item, it) })
+                        }) { text(it.name) },
+                        if (withSum) {
+                            MtTableColumn<Item>("sum", "Сумма", 100.dp, end = true, sortable = true, hint = { it.sum }, editor = { item ->
+                                MtCellField(item.sum, "Сумма", { write("sum", item, it) }, end = true)
+                            }) { text("${it.sum} ֏") }
+                        } else {
+                            null
+                        },
+                    )
+                    Column {
+                    MtTable(
+                        rows, { it.id }, columns, table, { it.name },
+                        modifier = Modifier.height(TABLE_HEIGHT.dp),
+                        kind = { if (it.group) MtRowKind.Group else MtRowKind.Row },
+                        onCurrent = { currents += it },
+                        onHit = { hits += "${it.gesture} ${it.key} ${it.column}" },
+                        onKey = { event ->
+                            if (event.type == KeyEventType.KeyDown) keys += event.key
+                            false
+                        },
+                    )
+                    Box(Modifier.size(40.dp).onFocusChanged { outsideFocused = it.isFocused }.focusRequester(outside).focusable())
+                    }
+                }
+            }
+        }
+        this.scene = scene
+        frames()
+        return scene
+    }
+
+    @AfterTest
+    fun close() {
+        scene?.close()
+    }
+
+    private fun write(column: String, item: Item, text: String): Boolean {
+        writes += "$column ${item.id} $text"
+        return accepts
+    }
+
+    private fun frames() = repeat(8) {
+        dispatcher.scheduler.runCurrent()
+        time += 16_000_000L
+        scene?.render(time)
+    }
+
+    private fun advance(millis: Long) {
+        dispatcher.scheduler.advanceTimeBy(millis)
+        frames()
+    }
+
+    private fun at(row: Int, column: String = "name"): Offset {
+        val slot = table.view.slots[table.view.columns.indexOf(column)]
+        return Offset(slot.x + slot.width / 2, table.view.origin.y + row * 36f + 18f - table.scrollPx())
+    }
+
+    private fun pointer(
+        type: PointerEventType,
+        position: Offset,
+        button: PointerButton = PointerButton.Primary,
+        ctrl: Boolean = false,
+        meta: Boolean = false,
+        shift: Boolean = false,
+        pointer: PointerType = PointerType.Mouse,
+    ) {
+        // A moving finger is still down: the scene takes that from the buttons.
+        val down = type == PointerEventType.Press || (type == PointerEventType.Move && pointer == PointerType.Touch)
+        scene!!.sendPointerEvent(
+            type,
+            position,
+            type = pointer,
+            timeMillis = time / 1_000_000,
+            buttons = PointerButtons(
+                isPrimaryPressed = down && button == PointerButton.Primary,
+                isSecondaryPressed = down && button == PointerButton.Secondary,
+            ),
+            keyboardModifiers = PointerKeyboardModifiers(isCtrlPressed = ctrl, isMetaPressed = meta, isShiftPressed = shift),
+            button = button,
+        )
+    }
+
+    private fun click(
+        position: Offset,
+        button: PointerButton = PointerButton.Primary,
+        ctrl: Boolean = false,
+        meta: Boolean = false,
+        shift: Boolean = false,
+    ) {
+        pointer(PointerEventType.Press, position, button, ctrl, meta, shift)
+        pointer(PointerEventType.Release, position, button, ctrl, meta, shift)
+        frames()
+    }
+
+    private fun send(key: Key, code: Int = 0, ctrl: Boolean = false, shift: Boolean = false): Boolean {
+        fun event(type: KeyEventType) =
+            KeyEvent(key, type, codePoint = code, isCtrlPressed = ctrl, isShiftPressed = shift)
+        val taken = scene!!.sendKeyEvent(event(KeyEventType.KeyDown))
+        scene!!.sendKeyEvent(event(KeyEventType.KeyUp))
+        return taken
+    }
+
+    private fun press(key: Key, ctrl: Boolean = false, shift: Boolean = false): Boolean =
+        send(key, ctrl = ctrl, shift = shift).also { frames() }
+
+    private fun edit(row: String, column: String, typed: String = "") {
+        table.edit(row, column, typed)
+        frames()
+    }
+
+    @Test
+    fun `WHEN a cell is clicked EXPECT the row current and the hit reported`() {
+        // Prepare
+        show()
+        val expected = Triple("r1", listOf("r1"), listOf("Click r1 sum"))
+
+        // Do
+        click(at(1, "sum"))
+        val actual = Triple(table.current, currents.toList(), hits.toList())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a cell is clicked twice EXPECT a click and a double click`() {
+        // Prepare
+        show()
+        val expected = listOf("Click r1 name", "DoubleClick r1 name")
+
+        // Do
+        click(at(1))
+        click(at(1))
+        val actual = hits
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rows are Ctrl+clicked and Shift+clicked EXPECT them marked without the group`() {
+        // Prepare
+        show()
+        val expected = setOf("r0", "r1", "r3")
+
+        // Do
+        click(at(0), ctrl = true)
+        click(at(3), shift = true)
+        val actual = table.marked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the right button is pressed EXPECT a menu`() {
+        // Prepare
+        show()
+        val expected = listOf("Menu r1 name") to "r1"
+
+        // Do
+        click(at(1), button = PointerButton.Secondary)
+        val actual = hits.toList() to table.current
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+click comes as the primary button on Apple EXPECT a menu and no mark`() {
+        // Prepare
+        apple = true
+        show()
+        val expected = listOf("Menu r1 name") to emptySet<String>()
+
+        // Do
+        click(at(1), ctrl = true)
+        val actual = hits.toList() to table.marked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a row is Cmd+clicked on Apple EXPECT it marked`() {
+        // Prepare
+        apple = true
+        show()
+        val expected = setOf("r1")
+
+        // Do
+        click(at(1), meta = true)
+        val actual = table.marked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a check box is clicked EXPECT the row marked and no hit`() {
+        // Prepare
+        show()
+        val expected = setOf("r1") to emptyList<String>()
+
+        // Do
+        click(at(1, "check"))
+        val actual = table.marked to hits.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a finger taps a row EXPECT a click`() {
+        // Prepare
+        show()
+        val expected = listOf("Click r1 name")
+
+        // Do
+        pointer(PointerEventType.Press, at(1), pointer = PointerType.Touch)
+        pointer(PointerEventType.Release, at(1), pointer = PointerType.Touch)
+        frames()
+        val actual = hits
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a finger scrolls the list EXPECT no click`() {
+        // Prepare
+        show()
+        val start = at(5)
+        val expected = emptyList<String>() to true
+
+        // Do
+        pointer(PointerEventType.Press, start, pointer = PointerType.Touch)
+        (1..6).forEach {
+            pointer(PointerEventType.Move, start - Offset(0f, it * 20f), pointer = PointerType.Touch)
+            frames()
+        }
+        pointer(PointerEventType.Release, start - Offset(0f, 120f), pointer = PointerType.Touch)
+        frames()
+        val actual = hits.toList() to (table.scrollPx() > 0f)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a finger is held on a row EXPECT a menu and no click`() {
+        // Prepare
+        show()
+        val expected = listOf("Menu r1 name")
+
+        // Do
+        pointer(PointerEventType.Press, at(1), pointer = PointerType.Touch)
+        advance(700)
+        pointer(PointerEventType.Release, at(1), pointer = PointerType.Touch)
+        frames()
+        val actual = hits
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN arrows and End are pressed EXPECT the current row to move and be shown`() {
+        // Prepare
+        show()
+        click(at(0))
+        val expected = listOf("r0", "r1", "r29", "r28") to true
+
+        // Do
+        press(Key.DirectionDown)
+        press(Key.MoveEnd)
+        press(Key.DirectionUp)
+        val actual = currents.toList() to (table.scrollPx() > 0f)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Shift+arrow and Space are pressed EXPECT the marks to follow`() {
+        // Prepare
+        show()
+        click(at(0))
+        val expected = setOf("r1")
+
+        // Do
+        press(Key.DirectionDown, shift = true)
+        press(Key.DirectionUp)
+        press(Key.Spacebar)
+        val actual = table.marked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc follows Ctrl+A EXPECT the marks dropped and only that Esc taken`() {
+        // Prepare
+        show()
+        click(at(0))
+        val expected = listOf(true, true, false)
+
+        // Do
+        press(Key.A, ctrl = true)
+        val marked = table.marked.size == 29
+        val first = press(Key.Escape)
+        val second = press(Key.Escape)
+        val actual = listOf(marked, first, second)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a key the table has no use for is pressed EXPECT it passed to the caller`() {
+        // Prepare
+        show()
+        click(at(0))
+        val expected = listOf(Key.C)
+
+        // Do
+        press(Key.C)
+        val actual = keys
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the list empties under the cursor EXPECT arrows and edit to do nothing`() {
+        // Prepare
+        show()
+        click(at(4))
+        val expected = "r5" to null
+
+        // Do
+        rows = emptyList()
+        // Before the composition has seen the change, and after it.
+        send(Key.DirectionDown)
+        table.reveal("r4")
+        frames()
+        press(Key.DirectionDown)
+        press(Key.PageDown)
+        press(Key.Spacebar)
+        edit("r4", "name")
+        val actual = table.current to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter ends a field EXPECT the text written and the field below open`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = listOf("sum r0 42") to MtCell("r1", "sum")
+
+        // Do
+        press(Key.Enter)
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Shift+Enter ends a field EXPECT the field above open`() {
+        // Prepare
+        show()
+        click(at(1))
+        edit("r1", "sum")
+        val expected = MtCell("r0", "sum")
+
+        // Do
+        press(Key.Enter, shift = true)
+        val actual = table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the text is not changed EXPECT nothing written`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "name")
+        val expected = emptyList<String>()
+
+        // Do
+        press(Key.Enter)
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Tab and Shift+Tab move between columns EXPECT each column written from its own field`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "name", typed = "a")
+        val expected = listOf("name r0 a") to MtCell("r0", "name")
+
+        // Do
+        press(Key.Tab)
+        val next = table.editing
+        press(Key.Tab, shift = true)
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(MtCell("r0", "sum"), next)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Tab is pressed on the last column of a row EXPECT the first field of the next row`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum")
+        val expected = MtCell("r1", "name")
+
+        // Do
+        press(Key.Tab)
+        val actual = table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc ends a field EXPECT nothing written and arrows to work`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(emptyList<String>(), null, "r1")
+
+        // Do
+        press(Key.Escape)
+        val editing = table.editing
+        press(Key.DirectionDown)
+        val actual = Triple(writes.toList(), editing, table.current)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the text is not accepted EXPECT the field to stay`() {
+        // Prepare
+        accepts = false
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "x")
+        val expected = MtCell("r0", "sum")
+
+        // Do
+        press(Key.Enter)
+        val actual = table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc is pressed after a rejected field lost the focus EXPECT it closed`() {
+        // Prepare
+        accepts = false
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "x")
+        click(at(3))
+        val expected = MtCell("r0", "sum") to null
+
+        // Do
+        val kept = table.editing
+        press(Key.Escape)
+        val actual = kept to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another row is clicked during an edit EXPECT the text written and arrows to work`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "name", typed = "new")
+        val expected = Triple(listOf("name r0 new"), null, "r4")
+
+        // Do
+        click(at(3))
+        val editing = table.editing
+        press(Key.DirectionDown)
+        val actual = Triple(writes.toList(), editing, table.current)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN something else takes the focus during an edit EXPECT the text written and the focus left there`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = listOf("sum r0 42") to true
+
+        // Do
+        outside.requestFocus()
+        frames()
+        val actual = writes.toList() to outsideFocused
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN keys are typed before the field has the focus EXPECT them in the field`() {
+        // Prepare
+        show()
+        click(at(0))
+        val expected = listOf("sum r0 471")
+
+        // Do
+        table.edit("r0", "sum", typed = "4")
+        send(Key.Seven, code = '7'.code)
+        send(Key.One, code = '1'.code)
+        send(Key.Enter)
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the edited row disappears EXPECT nothing written and arrows to work`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(emptyList<String>(), null, "r1")
+
+        // Do
+        rows = rows.drop(1)
+        frames()
+        val editing = table.editing
+        press(Key.DirectionDown)
+        val actual = Triple(writes.toList(), editing, table.current)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the edited column disappears EXPECT nothing written and arrows to work`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(emptyList<String>(), null, "r1")
+
+        // Do
+        withSum = false
+        frames()
+        val editing = table.editing
+        press(Key.DirectionDown)
+        val actual = Triple(writes.toList(), editing, table.current)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a field is closed before it got the focus EXPECT arrows to work`() {
+        // Prepare
+        show()
+        click(at(0))
+        val expected = "r1"
+
+        // Do
+        table.edit("r0", "sum")
+        table.closeEditor()
+        frames()
+        press(Key.DirectionDown)
+        val actual = table.current
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the caller closes a focused field EXPECT arrows to work`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum")
+        val expected = "r1"
+
+        // Do
+        table.closeEditor()
+        frames()
+        press(Key.DirectionDown)
+        val actual = table.current
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter ends the field of the last row EXPECT it closed and arrows to work`() {
+        // Prepare
+        show()
+        click(at(0))
+        press(Key.MoveEnd)
+        edit("r29", "sum")
+        val expected = null to "r28"
+
+        // Do
+        press(Key.Enter)
+        val editing = table.editing
+        press(Key.DirectionUp)
+        val actual = editing to table.current
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the bounds of a cell are asked EXPECT its place in the window or nothing`() {
+        // Prepare
+        show()
+        val expected = at(1, "sum") to null
+
+        // Do
+        val actual = table.boundsOf("r1", "sum")?.center to table.boundsOf("gone", "sum")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}
