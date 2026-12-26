@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +53,7 @@ internal val LocalCellEdit = staticCompositionLocalOf<CellEditHost?> { null }
 /**
  * The field of a cell in edit, for `MtTableColumn.editor`. Enter writes and goes down, Shift+Enter up, Tab and Shift+Tab
  * to the neighbour field, Esc cancels, a click elsewhere writes. [onCommit] is called only for a changed text; `false`
- * keeps the field, with a red frame. [arrowsMove] — Up and Down write and move too.
+ * keeps the field, with a red frame. A focused field leaving with the table writes too. [arrowsMove] — Up and Down write and move too.
  */
 @Composable
 fun MtCellField(
@@ -89,6 +90,7 @@ fun MtCellField(
     fun finish(move: CellMove) {
         host.finish(move, ::write)
     }
+    SideEffect { host.edit.write = { write() } }
 
     val style = cellTextStyle().copy(
         color = colors.onSurface,

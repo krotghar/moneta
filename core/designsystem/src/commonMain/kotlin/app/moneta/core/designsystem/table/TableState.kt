@@ -26,6 +26,9 @@ internal class CellEdit<K : Any>(val cell: MtCell<K>, val typed: String) {
 
     /** The focus is the field's, so whoever closes it gives the focus back to the table. */
     var holdsFocus = false
+
+    /** Writes the text of the field, if changed. */
+    var write: () -> Unit = {}
 }
 
 internal enum class CellMove { None, Down, Up, Next, Previous }
@@ -75,6 +78,16 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
     /** Closes the field, dropping what was typed in it. */
     fun closeEditor() {
         session = null
+    }
+
+    /** The table leaves the screen: what is typed in a focused field is written, if its cell is still there. */
+    internal fun leave() {
+        val edit = session ?: return
+        session = null
+        val alive = view.rows.indexOf(edit.cell.key) != null && view.columns.indexOf(edit.cell.column) in view.editable
+        if (!edit.holdsFocus || !alive) return
+        edit.holdsFocus = false
+        edit.write()
     }
 
     /** Scrolls the list as little as needed to have the row fully in view. */

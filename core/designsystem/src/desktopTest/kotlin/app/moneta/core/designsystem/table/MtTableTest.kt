@@ -26,6 +26,10 @@ import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.LocalTouchInput
@@ -50,6 +54,9 @@ class MtTableTest {
     private val writes = mutableListOf<String>()
     private val keys = mutableListOf<Key>()
     private var accepts = true
+    private var shown by mutableStateOf(true)
+    private var tableHeight by mutableStateOf(TABLE_HEIGHT)
+    private var arrows = false
     private var apple = false
     private lateinit var table: MtTableState<String>
     private val outside = FocusRequester()
@@ -69,17 +76,17 @@ class MtTableTest {
                             MtCellField(item.name, "Название", { write("name", item, it) })
                         }) { text(it.name) },
                         if (withSum) {
-                            MtTableColumn<Item>("sum", "Сумма", 100.dp, end = true, sortable = true, hint = { it.sum }, editor = { item ->
-                                MtCellField(item.sum, "Сумма", { write("sum", item, it) }, end = true)
+                            MtTableColumn<Item>("sum", "Сумма", 100.dp, end = true, sortable = true, hint = { "hint ${it.id}" }, editor = { item ->
+                                MtCellField(item.sum, "Сумма", { write("sum", item, it) }, end = true, arrowsMove = arrows)
                             }) { text("${it.sum} ֏") }
                         } else {
                             null
                         },
                     )
                     Column {
-                    MtTable(
+                    if (shown) MtTable(
                         rows, { it.id }, columns, table, { it.name },
-                        modifier = Modifier.height(TABLE_HEIGHT.dp),
+                        modifier = Modifier.height(tableHeight.dp),
                         kind = { if (it.group) MtRowKind.Group else MtRowKind.Row },
                         onCurrent = { currents += it },
                         onHit = { hits += "${it.gesture} ${it.key} ${it.column}" },
@@ -715,6 +722,286 @@ class MtTableTest {
 
         // Do
         val actual = table.boundsOf("r1", "sum")?.center to table.boundsOf("gone", "sum")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun nodes(): List<SemanticsNode> {
+        fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
+        return scene!!.semanticsOwners.flatMap { walk(it.unmergedRootSemanticsNode) }
+    }
+
+    private fun says(text: String): Boolean =
+        nodes().any { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true }
+
+    private fun row(description: String): SemanticsNode =
+        nodes().first { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(description) }
+
+    @Test
+    fun `WHEN a letter is typed in a field EXPECT the caller not to hear it`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "name")
+        val expected = emptyList<Key>() to MtCell("r0", "name")
+
+        // Do
+        press(Key.C)
+        press(Key.Delete)
+        press(Key.Z, ctrl = true)
+        val actual = keys.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table leaves the screen with a changed field EXPECT the text written once`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = listOf("sum r0 42") to null
+
+        // Do
+        shown = false
+        frames()
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the whole screen is disposed with a changed field EXPECT the text written once`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = listOf("sum r0 42")
+
+        // Do
+        scene!!.close()
+        scene = null
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table leaves after Esc EXPECT nothing written`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = emptyList<String>()
+
+        // Do
+        press(Key.Escape)
+        shown = false
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table leaves with an unchanged field EXPECT nothing written`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum")
+        val expected = emptyList<String>()
+
+        // Do
+        shown = false
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table leaves with a text that is not accepted EXPECT it dropped after one try`() {
+        // Prepare
+        accepts = false
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "x")
+        val expected = listOf("sum r0 x") to null
+
+        // Do
+        shown = false
+        frames()
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table leaves after Enter EXPECT the text written once`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = listOf("sum r0 42")
+
+        // Do
+        press(Key.Enter)
+        shown = false
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table gets lower during an edit EXPECT the field to stay in view`() {
+        // Prepare
+        show()
+        click(at(6))
+        edit("r6", "sum")
+        val expected = true
+
+        // Do
+        tableHeight = 150
+        frames()
+        val cell = table.boundsOf("r6", "sum")!!
+        val actual = cell.top >= table.view.origin.y && cell.bottom <= 150f
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the finger moves after a long press EXPECT the list not to scroll`() {
+        // Prepare
+        show()
+        val start = at(5)
+        val expected = 0f to listOf("Menu r5 name")
+
+        // Do
+        pointer(PointerEventType.Press, start, pointer = PointerType.Touch)
+        advance(700)
+        (1..6).forEach {
+            pointer(PointerEventType.Move, start - Offset(0f, it * 20f), pointer = PointerType.Touch)
+            frames()
+        }
+        pointer(PointerEventType.Release, start - Offset(0f, 120f), pointer = PointerType.Touch)
+        frames()
+        val actual = table.scrollPx() to hits.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN arrows move the fields EXPECT Down and Up to write and go`() {
+        // Prepare
+        arrows = true
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(listOf("sum r0 42"), MtCell("r1", "sum"), MtCell("r0", "sum"))
+
+        // Do
+        press(Key.DirectionDown)
+        val below = table.editing
+        press(Key.DirectionUp)
+        val actual = Triple(writes.toList(), below, table.editing)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the pointer rests on a cell EXPECT its hint after a delay`() {
+        // Prepare
+        show()
+        val expected = false to true
+
+        // Do
+        pointer(PointerEventType.Move, at(1, "sum"))
+        advance(400)
+        val early = says("hint r1")
+        advance(300)
+        val actual = early to says("hint r1")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the list scrolls EXPECT the hint hidden`() {
+        // Prepare
+        show()
+        pointer(PointerEventType.Move, at(1, "sum"))
+        advance(700)
+        val expected = true to false
+
+        // Do
+        val before = says("hint r1")
+        table.list.requestScrollToItem(3)
+        frames()
+        val actual = before to says("hint r1")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the button is pressed EXPECT the hint hidden until another cell`() {
+        // Prepare
+        show()
+        pointer(PointerEventType.Move, at(1, "sum"))
+        advance(700)
+        val expected = Triple(true, false, true)
+
+        // Do
+        val before = says("hint r1")
+        click(at(1, "sum"))
+        advance(700)
+        val pressed = says("hint r1")
+        pointer(PointerEventType.Move, at(2, "sum"))
+        advance(700)
+        val actual = Triple(before, pressed, says("hint r2"))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a row is clicked and long clicked by semantics EXPECT a click and a menu`() {
+        // Prepare
+        show()
+        val expected = listOf("Click r1 name", "Menu r1 name", "Menu r1 name") to "r1"
+
+        // Do
+        row("name 1").config[SemanticsActions.OnClick].action!!.invoke()
+        row("name 1").config[SemanticsActions.OnLongClick].action!!.invoke()
+        row("name 1").config[SemanticsActions.CustomActions].single { it.label == "Меню" }.action()
+        val actual = hits.toList() to table.current
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a row is marked EXPECT it selected for semantics`() {
+        // Prepare
+        show()
+        val expected = false to true
+
+        // Do
+        val before = row("name 1").config[SemanticsProperties.Selected]
+        click(at(1, "check"))
+        val actual = before to row("name 1").config[SemanticsProperties.Selected]
 
         // Check
         assertEquals(expected, actual)

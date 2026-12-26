@@ -194,7 +194,8 @@ fun <T : Any, K : Any> MtTable(
                         }
                         val taken = tableKey(state, data.value, event)
                         if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) state.view.escapeTaken = taken
-                        taken || data.value.onKey(event)
+                        // What is typed in a focused field bubbles up here: it is not for the caller.
+                        taken || (state.session?.holdsFocus != true && data.value.onKey(event))
                     }
                     .focusable()
                     .hover(pointer)
@@ -225,7 +226,7 @@ fun <T : Any, K : Any> MtTable(
             state.view.attached = true
             onDispose {
                 state.view.attached = false
-                state.closeEditor()
+                state.leave()
             }
         }
     }
@@ -236,8 +237,16 @@ fun <T : Any, K : Any> MtTable(
 private fun <T : Any, K : Any> FollowRows(state: MtTableState<K>, keys: TableRows<K>, columns: List<MtTableColumn<T>>) {
     val editing = state.editing
     LaunchedEffect(keys, columns, editing) { state.rowsChanged() }
-    // The commit before a move may have reordered the rows: the field is shown where its row is now.
-    LaunchedEffect(state.session) { state.editing?.let { state.reveal(it.key) } }
+    // The field is shown when it opens (the commit before a move may have reordered the rows) and stays in view when
+    // the table gets lower, as under a keyboard.
+    LaunchedEffect(state.session) {
+        val cell = state.editing ?: return@LaunchedEffect
+        var height = Int.MAX_VALUE
+        snapshotFlow { state.list.layoutInfo.viewportSize.height }.collect {
+            if (it < height) state.reveal(cell.key)
+            height = it
+        }
+    }
 }
 
 @Composable
@@ -640,8 +649,9 @@ private fun <T : Any, K : Any> Modifier.gestures(
             if (held) {
                 state.focus()
                 menu(down.position, shift, command)
+                // Before the list sees the finger: it would scroll under the menu.
                 do {
-                    val next = awaitPointerEvent()
+                    val next = awaitPointerEvent(PointerEventPass.Initial)
                     next.changes.forEach { it.consume() }
                 } while (next.changes.any { it.pressed })
             } else if (up != null) {
