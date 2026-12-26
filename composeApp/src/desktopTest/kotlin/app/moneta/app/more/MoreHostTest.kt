@@ -4,9 +4,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -57,6 +59,7 @@ import kotlin.test.assertEquals
 private const val WIDE = 1440
 private const val PHONE = 390
 private const val AWAIT_MILLIS = 20_000L
+private const val QUESTION = "Есть несохранённые правки"
 private val day = LocalDate(2026, 12, 1)
 
 @OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
@@ -160,6 +163,58 @@ class MoreHostTest {
         scene?.sendPointerEvent(PointerEventType.Press, at)
         scene?.sendPointerEvent(PointerEventType.Release, at)
         frames()
+    }
+
+    private fun selectedTab(): String? {
+        fun labels(node: SemanticsNode): List<String> = node.strings() + node.children.flatMap(::labels)
+        val tabs = MoreTab.entries.map { it.title }
+        return nodes().filter { it.config.getOrNull(SemanticsProperties.Selected) == true }
+            .flatMap(::labels).firstOrNull { it in tabs }
+    }
+
+    /** A new rule with an amount typed into its form, on the tab of the recurring ones. */
+    private fun typedRule() {
+        click("Ещё")
+        click("Регулярные")
+        click("Новая регулярная")
+        await("the form") { nodes().any { it.config.getOrNull(SemanticsActions.SetText) != null } }
+        // The first field is the amount.
+        nodes().firstNotNullOf { it.config.getOrNull(SemanticsActions.SetText)?.action }.invoke(AnnotatedString("700"))
+        frames()
+    }
+
+    @Test
+    fun `WHEN a tab is asked from outside EXPECT it is opened`() {
+        // Prepare
+        show(WIDE)
+        click("Ещё")
+        await("the tabs") { selectedTab() != null }
+        val expected = MoreTab.Payees.title
+
+        // Do
+        application.koin.get<MoreRequests>().open(MoreTab.Payees)
+        frames()
+        val actual = selectedTab()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another tab is clicked over a typed form EXPECT the question before the move`() {
+        // Prepare
+        show(WIDE)
+        typedRule()
+        val expected = listOf(true to MoreTab.Recurring.title, false to MoreTab.Currencies.title)
+
+        // Do
+        click(MoreTab.Currencies.title)
+        val asked = has(QUESTION) to selectedTab()
+        click("Не сохранять")
+        val actual = listOf(asked, has(QUESTION) to selectedTab())
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test

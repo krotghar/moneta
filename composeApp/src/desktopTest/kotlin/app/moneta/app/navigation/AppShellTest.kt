@@ -618,7 +618,8 @@ class AppShellTest {
         click("Разобрать операции без категории")
         click("Не сохранять")
         frames(60)
-        val actual = has("Без категории", part = true) to has("Изменения только для будущих повторов.")
+        // Only the screen of the jump says it: the feed has «Без категории» too. No budget here, so nothing to sort.
+        val actual = has("Всё разобрано: у каждой траты есть конверт.") to has("Изменения только для будущих повторов.")
 
         // Check
         assertEquals(expected, actual)
