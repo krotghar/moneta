@@ -55,6 +55,7 @@ import app.moneta.feature.operations.entry.logic.PostChange
 import app.moneta.feature.operations.entry.logic.fromMinor
 import app.moneta.feature.operations.entry.logic.payingAccount
 import app.moneta.feature.operations.entry.logic.postChange
+import app.moneta.feature.operations.picker.emptyTransferTitle
 import kotlin.math.abs
 import kotlinx.datetime.LocalDate
 
@@ -71,7 +72,6 @@ internal data class EntryData(
 internal object EntryUiMapper {
 
     const val NO_CATEGORY_KEY = "none"
-    private const val NO_CATEGORY_NAME = "Из свободных"
     private const val NO_CATEGORY_ICON = "block"
     internal const val PICKER_SLOTS = 7
 
@@ -379,7 +379,9 @@ internal object EntryUiMapper {
         if (mode == CategoryMode.None) return emptyList()
         val byId = data.categories.associateBy { it.id }
         val items = gridCategories(draft, data, mode, gridAmount, from, today).map { item(it, byId) }
-        return if (mode == CategoryMode.TransferOptional) listOf(CategoryPickerItem(NO_CATEGORY_KEY, NO_CATEGORY_NAME, NO_CATEGORY_ICON, CategoryColor.Graphite)) + items else items
+        if (mode != CategoryMode.TransferOptional) return items
+        val title = emptyTransferTitle(data.accounts.firstOrNull { it.id == draft.toAccountId })
+        return listOf(CategoryPickerItem(NO_CATEGORY_KEY, title, NO_CATEGORY_ICON, CategoryColor.Graphite)) + items
     }
 
     /** An income on an expense category returns money to its envelope (P8). */

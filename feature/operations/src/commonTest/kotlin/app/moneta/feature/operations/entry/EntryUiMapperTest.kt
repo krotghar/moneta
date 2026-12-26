@@ -189,6 +189,20 @@ class EntryUiMapperTest {
     }
 
     @Test
+    fun `WHEN transfer repays a loan EXPECT no-category tile`() {
+        // Prepare
+        val draft = gridDraft.copy(kind = EntryKind.Transfer, toAccountId = depositId, categoryId = null)
+        val loanData = gridData.copy(accounts = listOf(card, deposit.copy(type = AccountType.LOAN)))
+        val expected = "Без категории"
+
+        // Do
+        val actual = EntryUiMapper.ready(draft, loanData, false, null, date, true, gridAmount = AmountExpression()).categoryItems.first().name
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN category order pinned and grid amount matches other categories EXPECT pinned order`() {
         // Prepare
         val draft = gridDraft.copy(categoryId = gridCafe.id, categoryOrder = listOf(gridCafe.id, food.id, gridTaxi.id))

@@ -6,6 +6,7 @@ import app.moneta.core.analytics.AnalyticsWarning
 import app.moneta.core.analytics.FlowType
 import app.moneta.core.analytics.RecurringMark
 import app.moneta.core.budget.RateTable
+import app.moneta.core.budget.takesTransferFromFreeMoney
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.CategoryId
@@ -130,7 +131,7 @@ internal object FlowExtractor {
                     if (fromBudget && !toBudget && to != null) {
                         val savings = to.type != AccountType.LOAN
                         add(
-                            operation, if (savings && details.categoryId == null) FlowType.SET_ASIDE else FlowType.EXPENSE,
+                            operation, if (details.categoryId == null && to.takesTransferFromFreeMoney) FlowType.SET_ASIDE else FlowType.EXPENSE,
                             details.fromAccountId, details.fromAmountMinor,
                             details.categoryId, counter = details.toAccountId,
                             otherSideMain = details.toAmountMinor.takeIf { to.currency == input.mainCurrency },

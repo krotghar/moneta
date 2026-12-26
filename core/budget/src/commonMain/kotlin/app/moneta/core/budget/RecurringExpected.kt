@@ -2,6 +2,7 @@ package app.moneta.core.budget
 
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
@@ -15,6 +16,12 @@ import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
 
 /**
+ * A transfer from a budget account to this one without an envelope is taken from free money. A loan repayment is not:
+ * it stays spending of «Без категории».
+ */
+val Account.takesTransferFromFreeMoney: Boolean get() = !inBudget && type != AccountType.LOAN
+
+/**
  * One side of an operation that moves budget money: [accountId] is the budget account, [amountMinor] is in its
  * currency, [mainAmountMinor] is the exact amount in the main currency when the other side of a transfer has it.
  */
@@ -23,7 +30,7 @@ internal class BudgetFlow(
     val amountMinor: Long,
     val categoryId: CategoryId?,
     val mainAmountMinor: Long?,
-    /** A transfer to a tracking account without an envelope: taken from free money, not «Без категории». */
+    /** A transfer taken from free money, see [takesTransferFromFreeMoney]. */
     val fromFree: Boolean = false,
 )
 
@@ -92,7 +99,7 @@ internal class BudgetFlowRules(
                 BudgetFlow(
                     details.fromAccountId, details.fromAmountMinor, details.categoryId,
                     mainAmountOf(details.toAccountId, details.toAmountMinor),
-                    fromFree = details.categoryId == null,
+                    fromFree = details.categoryId == null && accounts[details.toAccountId]?.takesTransferFromFreeMoney == true,
                 )
             } else {
                 null

@@ -58,6 +58,7 @@ private val usdCardAccount = Account(usdCard, "USD card", AccountType.CARD, USD,
 private val depositAccount = Account(deposit, "Deposit", AccountType.DEPOSIT, AMD, false, false, Money(500_000, AMD), accountsStart, null, null, meta)
 private val usdCashAccount = Account(usdCash, "USD cash", AccountType.CASH, USD, false, false, Money(0, USD), accountsStart, null, null, meta)
 private val newCardAccount = Account(newCard, "New card", AccountType.CARD, AMD, true, false, Money(60_000, AMD), LocalDate(2026, 11, 10), null, null, meta)
+private val loan = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000017"))
 private val cashOutOfBudget = cashAccount.copy(inBudget = false)
 
 private val food = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000031"))
@@ -834,6 +835,25 @@ class BudgetCalculatorTest {
 
         // Do
         val actual = (BudgetCalculator.calculate(input, october).month(october) as BudgetMonth.Active).free
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN loan repayment has no category EXPECT it is left to categorize and free money is unchanged`() {
+        // Prepare
+        val input = baseInput.copy(
+            accounts = baseInput.accounts + depositAccount.copy(id = loan, type = AccountType.LOAN),
+            operations = listOf(
+                octoberToDepositUncategorized.copy(details = OperationDetails.Transfer(card, 20_000, loan, 20_000, null)),
+            ),
+        )
+        val expected = listOf(octoberToDepositUncategorized.id) to Money(100_000, AMD)
+
+        // Do
+        val ledger = BudgetCalculator.calculate(input, october)
+        val actual = ledger.uncategorized().map { it.operationId } to (ledger.month(october) as BudgetMonth.Active).free.total
 
         // Check
         assertEquals(expected, actual)
