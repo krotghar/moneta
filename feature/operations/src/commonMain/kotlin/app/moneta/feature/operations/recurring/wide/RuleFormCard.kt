@@ -72,6 +72,7 @@ private val units = listOf(PeriodUnit.DAY, PeriodUnit.WEEK, PeriodUnit.MONTH, Pe
 @Composable
 fun RuleFormCard(route: RecurringFormRoute, onSaved: (RecurringOperationId) -> Unit, onClosed: () -> Unit) {
     val viewModel = koinViewModel<RecurringFormViewModel> { parametersOf(route) }
+    LaunchedEffect(viewModel) { viewModel.followStored() }
     when (val state = viewModel.state.collectAsState().value) {
         RecurringFormUiState.Loading -> Column(Modifier.fillMaxSize()) { MtCardHeader(NEW_RULE_TITLE, onClosed) }
         RecurringFormUiState.NotFound -> Column(Modifier.fillMaxSize()) {

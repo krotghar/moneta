@@ -30,6 +30,14 @@ private suspend fun RecurringScreen.rent(comment: String = "Аренда"): Recu
     return koin.get<RecurringOperationRepository>().create(RecurringOperationInput(details, comment, rule))
 }
 
+private suspend fun RecurringScreen.rentAndFinished() {
+    val id = rent()
+    val rules = koin.get<RecurringOperationRepository>()
+    val details = rules.observeRecurringOperations().first().single { it.id == id }.details
+    val over = RecurrenceRule(LocalDate(2026, 6, 1), LocalDate(2026, 7, 1), PeriodUnit.MONTH, 1, monthDay = 1)
+    rules.create(RecurringOperationInput(details, "Рассрочка", over, LocalDate(2026, 8, 1)))
+}
+
 class RecurringSectionTest {
 
     @Test
@@ -175,6 +183,37 @@ class RecurringSectionTest {
         val actual = RecurringScreen(start = RecurringFormRoute(), prepare = { rent() }).use {
             it.press(Key.Escape)
             it.closed
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the finished group is clicked EXPECT no card opened`() {
+        // Prepare
+        val expected = false to true
+
+        // Do
+        val actual = RecurringScreen(prepare = { rentAndFinished() }).use {
+            it.click("Завершённые · 1")
+            it.has("Правило не найдено") to it.has("Ближайшие")
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the arrow goes onto the finished group EXPECT the card kept`() {
+        // Prepare
+        val expected = false to true
+
+        // Do
+        val actual = RecurringScreen(prepare = { rentAndFinished() }).use {
+            it.clickRow("Аренда")
+            it.press(Key.DirectionDown)
+            it.has("Правило не найдено") to it.has("Удалить")
         }
 
         // Check

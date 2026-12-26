@@ -70,6 +70,7 @@ private const val EMPTY_TEXT = "Аренда, подписки, зарплата
 fun RecurringSection(header: MtSectionHeaderSlot, start: RecurringFormRoute? = null, onStartClosed: () -> Unit = {}) {
     val list = koinViewModel<RecurringListViewModel>()
     val state by list.state.collectAsState()
+    LaunchedEffect(list) { list.wantUpcoming() }
     val load by koinViewModel<MonthlyLoadViewModel>().state.collectAsState()
     val card = rememberMtCardState(rememberSaveable { mutableStateOf(START_CARD.takeIf { start != null }) })
     val ready = (state as? RecurringListState.Ready)?.list
@@ -112,7 +113,7 @@ fun RecurringSection(header: MtSectionHeaderSlot, start: RecurringFormRoute? = n
                     }
                 } else {
                     LoadLine(load)
-                    RulesTable(ready, table, onCurrent = { if (!overlays) card.show(it) }, onClick = card::show)
+                    RulesTable(ready, table, onCurrent = { if (!overlays && it != FINISHED_GROUP) card.show(it) }, onClick = card::show)
                 }
             }
         },

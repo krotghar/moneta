@@ -10,6 +10,7 @@ import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.operations.recurring.logic.RecurringListMapper
 import app.moneta.feature.operations.recurring.logic.RecurringListUi
 import app.moneta.feature.operations.recurring.logic.RecurringRefs
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -38,12 +39,19 @@ internal class RecurringListViewModel(
         ::RecurringRefs,
     )
 
+    private val withUpcoming = MutableStateFlow(false)
+
+    /** Asked by the section of a wide window. */
+    fun wantUpcoming() {
+        withUpcoming.value = true
+    }
+
     val state: StateFlow<RecurringListState> = combine(
         recurring.observeRecurringOperations(),
         recurring.observeHandled(),
         refs,
-        today.observeToday(),
-    ) { rules, handled, references, day ->
-        RecurringListState.Ready(RecurringListMapper.map(rules, handled, references, day)) as RecurringListState
+        combine(today.observeToday(), withUpcoming, ::Pair),
+    ) { rules, handled, references, (day, upcoming) ->
+        RecurringListState.Ready(RecurringListMapper.map(rules, handled, references, day, upcoming)) as RecurringListState
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), RecurringListState.Loading)
 }

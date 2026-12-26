@@ -88,6 +88,8 @@ internal object RecurringListMapper {
         handled: Set<OccurrenceKey>,
         refs: RecurringRefs,
         today: LocalDate,
+        /** The card of a wide window shows them; the phone does not spend time on two years of dates. */
+        withUpcoming: Boolean = false,
     ): RecurringListUi {
         // One-time rules are future operations (7.6): they wait in the feed, not among the repeating ones.
         val live = rules.filter { it.meta.deletedAt == null && !it.isOneTime }
@@ -103,7 +105,8 @@ internal object RecurringListMapper {
             .map { rule -> Entry(null, title(rule, refs), row(rule, null, true, refs, today)) }
             .sortedBy { it.title.lowercase() }
             .map { it.row }
-        val upcoming = RecurringPlan.expected(live, handled, today.plus(UPCOMING_YEARS, DateTimeUnit.YEAR))
+        val awaited = if (withUpcoming) RecurringPlan.expected(live, handled, today.plus(UPCOMING_YEARS, DateTimeUnit.YEAR)) else emptyList()
+        val upcoming = awaited
             .take(UPCOMING)
             .map { occurrence ->
                 val (amount, kind) = amountOf(occurrence.rule.details, refs)

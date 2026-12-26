@@ -160,7 +160,19 @@ class RecurringListMapperTest {
         )
 
         // Do
-        val actual = RecurringListMapper.map(allRules, finishedHandled, refs, today).upcoming.map { it.date }
+        val actual = RecurringListMapper.map(allRules, finishedHandled, refs, today, withUpcoming = true).upcoming.map { it.date }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN upcoming dates are not asked for EXPECT none computed`() {
+        // Prepare
+        val expected = emptyList<UpcomingUi>()
+
+        // Do
+        val actual = RecurringListMapper.map(allRules, finishedHandled, refs, today).upcoming
 
         // Check
         assertEquals(expected, actual)
