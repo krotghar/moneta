@@ -1,11 +1,15 @@
 package app.moneta.feature.accounts.editor
 
+import androidx.lifecycle.viewModelScope
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.model.account.AccountGoal
+import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.account.LoanPlan
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.account.PaymentSystem
@@ -19,6 +23,7 @@ import app.moneta.feature.accounts.logic.PaymentChoice
 import app.moneta.feature.accounts.logic.toInput
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
@@ -55,6 +60,14 @@ private val cardForm = AccountForm(
     loanTerms = null,
 )
 
+private val fullCard = cardForm.copy(
+    rateBank = Bank.ARDSHINBANK,
+    paymentChoice = PaymentChoice.Visa,
+    countInSavings = false,
+    goalOn = true,
+    goalAmount = "50000",
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountEditorViewModelTest {
     private val dispatcher = StandardTestDispatcher()
@@ -70,6 +83,34 @@ class AccountEditorViewModelTest {
     private val accounts = application.koin.get<AccountRepository>()
     private val settings = application.koin.get<SettingsRepository>()
     private fun viewModel() = AccountEditorViewModel(accounts, settings, { flowOf(yerevanToday) })
+
+    private val failing = mutableSetOf<String>()
+    private var afterCreate: () -> Unit = {}
+    private val flaky = object : AccountRepository by accounts {
+        override suspend fun create(input: AccountInput, externalRef: ExternalRef?): AccountId =
+            accounts.create(input, externalRef).also { afterCreate() }
+
+        override suspend fun updateRateSettings(id: AccountId, rateBank: Bank?, paymentSystem: PaymentSystem?) {
+            check("rate" !in failing)
+            accounts.updateRateSettings(id, rateBank, paymentSystem)
+        }
+
+        override suspend fun updateCountInSavings(id: AccountId, countInSavings: Boolean) {
+            check("savings" !in failing)
+            accounts.updateCountInSavings(id, countInSavings)
+        }
+
+        override suspend fun updatePlanning(id: AccountId, goal: AccountGoal?, loanPlan: LoanPlan?) {
+            check("planning" !in failing)
+            accounts.updatePlanning(id, goal, loanPlan)
+        }
+
+        override suspend fun delete(id: AccountId) {
+            check("delete" !in failing)
+            accounts.delete(id)
+        }
+    }
+    private fun flakyViewModel() = AccountEditorViewModel(flaky, settings, { flowOf(yerevanToday) })
 
     @BeforeTest
     fun setUp() {
@@ -313,6 +354,155 @@ class AccountEditorViewModelTest {
         advanceUntilIdle()
         runCurrent()
         val actual = results.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN bank write fails and save is repeated EXPECT one account with every setting`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = flakyViewModel()
+        val expected = listOf(listOf(Bank.ARDSHINBANK, PaymentSystem.VISA, false, AccountGoal(5_000_000, null)))
+        failing += "rate"
+        viewModel.save(fullCard)
+        advanceUntilIdle()
+        failing.clear()
+
+        // Do
+        viewModel.save(fullCard)
+        advanceUntilIdle()
+        val actual = accounts.observeAccounts().first().map { listOf(it.rateBank, it.paymentSystem, it.countInSavings, it.goal) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN savings write fails and save is repeated EXPECT one account with every setting`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = flakyViewModel()
+        val expected = listOf(listOf(Bank.ARDSHINBANK, PaymentSystem.VISA, false, AccountGoal(5_000_000, null)))
+        failing += "savings"
+        viewModel.save(fullCard)
+        advanceUntilIdle()
+        failing.clear()
+
+        // Do
+        viewModel.save(fullCard)
+        advanceUntilIdle()
+        val actual = accounts.observeAccounts().first().map { listOf(it.rateBank, it.paymentSystem, it.countInSavings, it.goal) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN planning write fails and save is repeated EXPECT one account with every setting`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = flakyViewModel()
+        val expected = listOf(listOf(Bank.ARDSHINBANK, PaymentSystem.VISA, false, AccountGoal(5_000_000, null)))
+        failing += "planning"
+        viewModel.save(fullCard)
+        advanceUntilIdle()
+        failing.clear()
+
+        // Do
+        viewModel.save(fullCard)
+        advanceUntilIdle()
+        val actual = accounts.observeAccounts().first().map { listOf(it.rateBank, it.paymentSystem, it.countInSavings, it.goal) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN type and currency change after a failed save EXPECT one account as in the form now`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = flakyViewModel()
+        val expected = listOf(AccountInput("Карта Ameria", AccountType.CASH, EUR, true, false, 41_285_000, yerevanToday, null))
+        failing += "rate"
+        viewModel.save(fullCard)
+        advanceUntilIdle()
+        failing.clear()
+
+        // Do
+        viewModel.save(cardForm.copy(type = AccountType.CASH, currency = "EUR"))
+        advanceUntilIdle()
+        val actual = accounts.observeAccounts().first().map { it.toInput() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the half created account cannot be deleted EXPECT message to save again`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = flakyViewModel()
+        val expected = "Счёт создан, но сохранилось не всё. Нажмите «Сохранить» ещё раз"
+        failing += listOf("rate", "delete")
+
+        // Do
+        viewModel.save(fullCard)
+        val actual = viewModel.messages.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN delete failed too and save is repeated EXPECT the same account completed with the new form`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = flakyViewModel()
+        failing += listOf("rate", "delete")
+        viewModel.save(fullCard)
+        advanceUntilIdle()
+        val id = accounts.observeAccounts().first().single().id
+        failing.clear()
+        // A loan is not in savings by default, the card created before was: the flag must be written all the same.
+        val expected = listOf(listOf(id, AccountType.LOAN, "EUR", false, null, null, null))
+
+        // Do
+        viewModel.save(cardForm.copy(type = AccountType.LOAN, currency = "EUR"))
+        advanceUntilIdle()
+        val actual = accounts.observeAccounts().first()
+            .map { listOf(it.id, it.type, it.currency.value, it.countInSavings, it.rateBank, it.paymentSystem, it.goal) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the half created account is deleted between attempts EXPECT a new one with every setting`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = flakyViewModel()
+        val expected = listOf(listOf(Bank.ARDSHINBANK, PaymentSystem.VISA, false, AccountGoal(5_000_000, null)))
+        failing += listOf("planning", "delete")
+        viewModel.save(fullCard)
+        advanceUntilIdle()
+        failing.clear()
+        accounts.delete(accounts.observeAccounts().first().single().id)
+
+        // Do
+        viewModel.save(fullCard)
+        advanceUntilIdle()
+        val actual = accounts.observeAccounts().first().map { listOf(it.rateBank, it.paymentSystem, it.countInSavings, it.goal) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the form is left in the middle of the writes EXPECT the account written whole`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = flakyViewModel()
+        val expected = listOf(listOf(Bank.ARDSHINBANK, PaymentSystem.VISA, false, AccountGoal(5_000_000, null)))
+        afterCreate = { viewModel.viewModelScope.cancel() }
+
+        // Do
+        viewModel.save(fullCard)
+        advanceUntilIdle()
+        val actual = accounts.observeAccounts().first().map { listOf(it.rateBank, it.paymentSystem, it.countInSavings, it.goal) }
 
         // Check
         assertEquals(expected, actual)
