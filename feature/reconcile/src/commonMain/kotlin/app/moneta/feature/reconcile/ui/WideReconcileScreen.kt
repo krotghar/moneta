@@ -107,6 +107,15 @@ internal fun WideReconcileScreen(
     val pause = remember(clock) { ClickPause(clock) }
     var menu by remember { mutableStateOf<RowMenu?>(null) }
 
+    // Rows that moved by themselves, by a sync or a late write, put another one under the pointer too.
+    val order = result.visible.map { it.key }
+    val first = remember { order }
+    var moved by remember { mutableStateOf(false) }
+    LaunchedEffect(order) {
+        moved = moved || order != first
+        if (moved) pause.start()
+    }
+
     // The place in the table is good for this file and account only.
     val rowsOf = remember(table) { kept.state.value.let { it.file to it.accountId } }
     LaunchedEffect(table) {
@@ -142,7 +151,8 @@ internal fun WideReconcileScreen(
         }
         when (hit.gesture) {
             MtTableGesture.Menu -> open(Rect(hit.at, hit.at))
-            MtTableGesture.Click -> if (hit.column in WideColumn.actions && !pause.active) {
+            // Shift and Ctrl/Cmd pick rows out: nothing is done by such a click.
+            MtTableGesture.Click -> if (hit.column in WideColumn.actions && !hit.shift && !hit.command && !pause.active) {
                 when (hit.column) {
                     WideColumn.MAIN -> row.mainAction?.let { perform(row, it) }
                     WideColumn.SECOND -> row.secondAction?.let { perform(row, it) }

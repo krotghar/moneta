@@ -1,5 +1,9 @@
 package app.moneta.feature.reconcile.logic
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
@@ -62,8 +66,8 @@ class ReconcileMemoryTest {
         application.close()
     }
 
-    private suspend fun card() = accounts.create(
-        AccountInput("Карта", AccountType.CARD, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null),
+    private suspend fun card(name: String = "Карта") = accounts.create(
+        AccountInput(name, AccountType.CARD, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null),
     )
 
     private fun viewModel(card: AccountId, wide: Boolean) = ReconcileViewModel(
@@ -88,6 +92,12 @@ class ReconcileMemoryTest {
         viewModel.ignoreRow(2)
         advanceUntilIdle()
         return viewModel
+    }
+
+    private fun cleared(viewModel: ReconcileViewModel) {
+        val store = ViewModelStore()
+        ViewModelProvider.create(store, viewModelFactory { initializer { viewModel } })[ReconcileViewModel::class]
+        store.clear()
     }
 
     private fun TestScope.rowsOf(viewModel: ReconcileViewModel): List<Int>? {
@@ -137,6 +147,56 @@ class ReconcileMemoryTest {
 
         // Check
         val actual = viewModel.ui.value.let { it.page to it.file }
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the reconciliation was switched to another account EXPECT the route opens its own anew`() = runTest(dispatcher) {
+        // Prepare
+        val card = card()
+        val other = card("Вторая")
+        val viewModel = sorted(card)
+        viewModel.selectAccount(other)
+        advanceUntilIdle()
+        val expected = ReconcileSession(card)
+
+        // Do
+        val actual = memory.sessionOf(card, wide = true).state.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a widened narrow screen has no statement EXPECT the sorted one stays remembered`() = runTest(dispatcher) {
+        // Prepare
+        val card = card()
+        sorted(card)
+        val expected = listOf(0, 1, 3)
+
+        // Do
+        memory.keep(memory.sessionOf(card, wide = false))
+        val actual = rowsOf(viewModel(card, wide = true))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the screen goes while another file is read EXPECT the earlier one and its decisions`() = runTest(dispatcher) {
+        // Prepare
+        val card = card()
+        val viewModel = sorted(card)
+        val expected = viewModel.kept.state.value
+
+        // Do
+        viewModel.pickedFile("second.xls", SYNTHETIC_STATEMENT_FILE.encodeToByteArray())
+        viewModel.pickedFile("third.xls", SYNTHETIC_STATEMENT_FILE.encodeToByteArray())
+        cleared(viewModel)
+        advanceUntilIdle()
+
+        // Check
+        val actual = viewModel.kept.state.value
         assertEquals(expected, actual)
     }
 

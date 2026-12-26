@@ -65,7 +65,10 @@ internal class ReconcileEdits(
         }
         if (refused) messageChannel.send(CHANGED)
         if (changed.isEmpty()) return@write
-        record("Отмечено сверенными: ${changed.size}") { operations.setReconciled(changed, false) }
+        record("Отмечено сверенными: ${changed.size}") {
+            // A mark the family has put on another sum since is theirs.
+            operations.setReconciled(changed, false) { fresh -> byId[fresh.id]?.let { sameMoney(fresh, it) } == true }
+        }
     }
 
     /** Checked and written in two steps: the deletion is soft, and its step brings the operation back. */
@@ -134,7 +137,8 @@ internal class ReconcileEdits(
         change()
         val after = session.state.value
         if (before.file !is FileState.Loaded) return
-        if (before.file == after.file && before.accountId == after.accountId) return
+        // The same file picked again is another instance, and its decisions are gone all the same.
+        if (before.file === after.file && before.accountId == after.accountId) return
         record(text) {
             val now = session.state.value
             check(now.file === after.file && now.accountId == after.accountId) { "Another statement" }
@@ -220,6 +224,8 @@ internal class ReconcileEdits(
 
     private suspend fun restoreAccount(before: Operation, accountId: AccountId, target: AccountId) {
         val written = operations.change(setOf(before.id)) { fresh ->
+            // The move cleared the mark: one that is there now was put after it.
+            check(!fresh.reconciled) { "Reconciled since" }
             val details = checkNotNull(withAccount(fresh.details, target, accountId)) { "Not on that account any more" }
             fresh.toInput(details)
         }

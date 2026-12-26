@@ -351,6 +351,70 @@ class ReconcileEditsTest {
     }
 
     @Test
+    fun `WHEN the family marked another sum again EXPECT the undo of our mark leaves theirs`() = runTest(dispatcher) {
+        // Prepare
+        val card = card()
+        val ours = expense(card)
+        val changed = expense(card, 200_000)
+        val edits = edits()
+        edits.markMatched(listOf(ours, changed))
+        advanceUntilIdle()
+        family(read(changed.id), details = OperationDetails.Expense(card, 210_000, null, null))
+        operations.markReconciled(setOf(changed.id))
+        val expected = listOf(false, true)
+
+        // Do
+        history.undoLast()
+        advanceUntilIdle()
+
+        // Check
+        val actual = listOf(ours, changed).map { read(it.id).reconciled }
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the moved operation was reconciled since EXPECT the undo leaves it there with the mark`() = runTest(dispatcher) {
+        // Prepare
+        val card = card()
+        val second = card("Вторая")
+        val shown = expense(card)
+        val edits = edits()
+        edits.move(shown, card, second)
+        advanceUntilIdle()
+        operations.markReconciled(setOf(shown.id))
+        val expected = OperationDetails.Expense(second, 100_000, null, null) to true
+
+        // Do
+        history.undoLast()
+        advanceUntilIdle()
+
+        // Check
+        val actual = read(shown.id).let { it.details to it.reconciled }
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the same file is picked again EXPECT its decisions can be brought back`() = runTest(dispatcher) {
+        // Prepare
+        val session = session()
+        session.state.value = session.state.value.copy(ignored = setOf(1))
+        val again = session().state.value.file
+        val edits = edits()
+        edits.replaceSession(session, "Выписка заменена") {
+            session.state.value = session.state.value.copy(file = FileState.Loading)
+            session.state.value = session.state.value.copy(file = again, ignored = emptySet())
+        }
+        val expected = setOf(1)
+
+        // Do
+        history.undoLast()
+
+        // Check
+        val actual = session.state.value.ignored
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the deletion is undone EXPECT the operation back`() = runTest(dispatcher) {
         // Prepare
         val shown = expense(card())
