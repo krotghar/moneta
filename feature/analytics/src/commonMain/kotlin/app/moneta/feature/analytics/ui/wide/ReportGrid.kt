@@ -76,11 +76,11 @@ internal enum class GridRowKind { Row, Group, Title }
 /** A chosen place: [column] is `null` where rows are chosen whole. */
 internal data class GridSpot(val row: String, val column: Int?)
 
-/** One step of the arrows over [rows] (keys of the rows that can be chosen) and [columns] (empty — whole rows). */
-internal fun gridStep(from: GridSpot?, rows: List<String>, columns: List<Int>, down: Int, right: Int): GridSpot? {
+/** One step of the arrows over [rows] (keys of the rows that can be chosen) and [columns] (empty — whole rows), at first to [home]. */
+internal fun gridStep(from: GridSpot?, rows: List<String>, columns: List<Int>, down: Int, right: Int, home: Int? = columns.lastOrNull()): GridSpot? {
     if (rows.isEmpty()) return null
     val row = rows.indexOf(from?.row)
-    if (row < 0) return GridSpot(if (down < 0) rows.last() else rows.first(), columns.lastOrNull())
+    if (row < 0) return GridSpot(if (down < 0) rows.last() else rows.first(), home)
     val column = columns.indexOf(from?.column)
     return GridSpot(
         rows[(row + down).coerceIn(rows.indices)],
@@ -107,7 +107,7 @@ private val GridGap = 10.dp
 /**
  * A table of a report, only for reading: what is under the click opens in the card. The arrows move over the rows (and
  * the cells of `opens` columns); next to the table the card follows them, over it, or without [opensByArrows], it opens
- * by Enter. Unlike `MtTable`
+ * by Enter. [homeColumn] is chosen where a row is. Unlike `MtTable`
  * the cells are composed: they hold bars, small charts and colours.
  */
 @Composable
@@ -124,6 +124,7 @@ internal fun <T> ReportGrid(
     isOpen: (T, Int?) -> Boolean = { _, _ -> false },
     rowHeight: Dp = 36.dp,
     opensByArrows: Boolean = true,
+    homeColumn: Int? = null,
     footer: (@Composable () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -131,11 +132,12 @@ internal fun <T> ReportGrid(
     val opening = columns.indices.filter { columns[it].opens }
     var focused by remember { mutableStateOf(false) }
     val height = denseHeight(rowHeight)
+    val home = homeColumn ?: opening.lastOrNull()
 
     fun open(spot: GridSpot) = rows.firstOrNull { key(it) == spot.row }?.let { onOpen(it, spot.column) }
 
     fun move(down: Int, right: Int) {
-        val spot = gridStep(state.cursor, rows.filter(canOpen).map(key), opening, down, right) ?: return
+        val spot = gridStep(state.cursor, rows.filter(canOpen).map(key), opening, down, right, home) ?: return
         state.cursor = spot
         if (opensByArrows && !overlays) open(spot)
         val index = rows.indexOfFirst { key(it) == spot.row }
@@ -187,7 +189,7 @@ internal fun <T> ReportGrid(
                     isOpen = { column -> isOpen(row, column) },
                     onClick = if (canOpen(row)) {
                         { column ->
-                            state.cursor = GridSpot(key(row), column ?: opening.lastOrNull())
+                            state.cursor = GridSpot(key(row), column ?: home)
                             state.focus.requestFocus()
                             onOpen(row, column)
                         }

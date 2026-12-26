@@ -2,6 +2,12 @@ package app.moneta.feature.analytics.ui.wide
 
 import androidx.compose.ui.input.key.Key
 import app.moneta.core.analytics.AnalyticsPeriod
+import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsCapitalRoute
 import app.moneta.core.navigation.AnalyticsCategoriesRoute
@@ -16,9 +22,12 @@ import app.moneta.feature.analytics.preview.PreviewHistory
 import app.moneta.feature.analytics.preview.previewKoin
 import app.moneta.feature.analytics.preview.seedPreviewData
 import app.moneta.feature.analytics.state.AnalyticsSession
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import org.koin.core.KoinApplication
+import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -305,6 +314,117 @@ class WideAnalyticsTest {
         // Check
         stage.awaitText("Итоги 2026 года")
         assertEquals(YearMonth(2026, 11), windowEnd(YearMonth(2026, 12), YearMonth(2026, 11), 6))
+    }
+
+    @Test
+    fun `WHEN chosen quarter is not over EXPECT the current month in overview and calendar`() {
+        // Prepare
+        seeded().koin.get<AnalyticsSession>().setPeriod(AnalyticsPeriod.Quarter(2026, 4))
+        val stage = show()
+
+        // Do
+        stage.awaitText("Из конвертов за ноябрь")
+        stage.click("Календарь")
+
+        // Check
+        stage.awaitText("Дней без трат: 2 из 18")
+        assertTrue(stage.has("Ноябрь 2026"))
+    }
+
+    @Test
+    fun `WHEN another month and then the month of the tab are picked in the card EXPECT the card follows the tab again`() {
+        // Prepare
+        val stage = show()
+        stage.awaitText("Куда ушло")
+        stage.click("Кафе")
+        stage.awaitText("8 операций в ноябре")
+        stage.click("Октябрь: 29 138 ֏")
+        stage.awaitText("в октябре")
+        stage.click("Ноябрь: 32 734 ֏")
+        stage.awaitText("8 операций в ноябре")
+
+        // Do
+        stage.press(Key.LeftBracket)
+
+        // Check
+        stage.awaitText("в октябре")
+    }
+
+    @Test
+    fun `WHEN two subscriptions have one key EXPECT two rows and the card of the clicked one`() {
+        // Prepare
+        val app = seeded(PreviewHistory.Empty)
+        runBlocking {
+            val card = app.koin.get<AccountRepository>().observeAccounts().first().first { it.name == "Карта Ameria" }.id
+            val category = app.koin.get<CategoryRepository>().observeCategories().first().first { it.name == "Подписки" }.id
+            listOf(9, 10, 11).forEach { month ->
+                listOf(99_000L, 300_000L).forEach { amount ->
+                    app.koin.get<OperationRepository>().create(
+                        OperationInput(LocalDate(2026, month, 5), OperationDetails.Expense(card, amount, category, null), null, emptySet()),
+                    )
+                }
+            }
+        }
+        val stage = show()
+        stage.openMore(WideReport.Recurring)
+        stage.awaitText("3 000 ֏")
+
+        // Do
+        stage.click("990 ֏")
+
+        // Check
+        stage.awaitText("−990 ֏")
+        assertTrue(!stage.has("−3 000 ֏"))
+    }
+
+    @Test
+    fun `WHEN subscription is hidden and taken back EXPECT it in the list again`() {
+        // Prepare
+        val undo = UndoHistory()
+        seeded().koin.loadModules(listOf(module { single { undo } }))
+        val stage = show()
+        stage.openMore(WideReport.Recurring)
+        stage.awaitText("Кофейни / Кофейня на Абовяна")
+        val before = stage.has("Скрытые")
+
+        // Do
+        stage.click("Скрыть")
+        stage.awaitText("Скрытые")
+        stage.await("undo step") { undo.notice.value != null }
+        runBlocking { undo.undoLast() }
+        stage.await("nothing hidden") { !stage.has("Скрытые") }
+
+        // Check
+        assertEquals(false, before)
+    }
+
+    @Test
+    fun `WHEN Esc is pressed EXPECT the card closed and the report in place`() {
+        // Prepare
+        val stage = show()
+        stage.awaitText("Куда ушло")
+        stage.click("Кафе")
+        stage.awaitText("8 операций в ноябре")
+
+        // Do
+        stage.back()
+
+        // Check
+        stage.await("closed card") { !stage.has("8 операций в ноябре") }
+        assertTrue(stage.has("Куда ушло"))
+    }
+
+    @Test
+    fun `WHEN there are balances but no operations EXPECT capital shown`() {
+        // Prepare
+        val stage = show(history = PreviewHistory.Empty)
+        stage.awaitText("Пока нечего показать")
+
+        // Do
+        stage.click("Капитал")
+
+        // Check
+        stage.awaitText("Срочный вклад")
     }
 }
 

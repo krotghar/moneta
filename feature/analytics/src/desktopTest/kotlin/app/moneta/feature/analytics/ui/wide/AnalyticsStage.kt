@@ -22,6 +22,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -43,8 +44,9 @@ import org.koin.core.KoinApplication
 internal class AnalyticsStage(app: KoinApplication, width: Int = 1440, height: Int = 1000, route: Route = AnalyticsRoute) : AutoCloseable {
     val opened = mutableStateListOf<Route>()
     private var time = 0L
+    private val back = DirectNavigationEventInput()
     private val navigation = object : NavigationEventDispatcherOwner {
-        override val navigationEventDispatcher = NavigationEventDispatcher()
+        override val navigationEventDispatcher = NavigationEventDispatcher().also { it.addInput(back) }
     }
     private val models = object : ViewModelStoreOwner {
         override val viewModelStore = ViewModelStore()
@@ -119,6 +121,12 @@ internal class AnalyticsStage(app: KoinApplication, width: Int = 1440, height: I
     fun press(key: Key, shift: Boolean = false) {
         scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, isShiftPressed = shift))
         scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp, isShiftPressed = shift))
+        frames(4)
+    }
+
+    /** What the window does with Esc. */
+    fun back() {
+        back.backCompleted()
         frames(4)
     }
 

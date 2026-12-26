@@ -151,6 +151,7 @@ internal fun CategoryMonthsTable(host: WideHost) {
                         host.show(itemOf(row, month))
                     },
                     rowHeight = 30.dp,
+                    homeColumn = report.months.indexOf(current).takeIf { it >= 0 }?.plus(1),
                     footer = { TotalsRow(columns, report.totals, withAverage) },
                 )
             }
@@ -257,7 +258,7 @@ internal fun PayeesTable(host: WideHost) {
                 val number = 96.dp
                 val columns = listOfNotNull<GridColumn<PayeeShare>>(
                     GridColumn("Получатель", weight = 1.4f) { GridText(payeeName(it.payeeId, data.refs)) },
-                    GridColumn<PayeeShare>("", weight = 1f) { row -> if (row.amount.amountMinor > 0) ShareStrip(row.amount.amountMinor / max) }.takeIf { !narrow },
+                    GridColumn<PayeeShare>("", weight = 1f) { row -> if (row.amount.amountMinor > 0) ShareStrip(row.amount.amountMinor / max, kindColor(kind)) }.takeIf { !narrow },
                     GridColumn("Операций", 70.dp, end = true) { row ->
                         GridText(if (row.operationCount == 0) "возврат" else "${row.operationCount}", color = MonetaTheme.colors.onSurfaceVariant)
                     },

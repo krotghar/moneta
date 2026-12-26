@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -22,7 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.moneta.core.analytics.AnalyticsWarning
+import app.moneta.core.analytics.report.TopKind
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.RowAvatar
 import app.moneta.core.designsystem.component.denseHeight
@@ -197,8 +202,11 @@ internal fun WideTabs(options: List<String>, selected: Int?, onSelect: (Int) -> 
     ) {
         options.forEachIndexed { index, label ->
             val on = index == selected
+            val view = remember { BringIntoViewRequester() }
+            LaunchedEffect(on) { if (on) view.bringIntoView() }
             Box(
                 Modifier
+                    .bringIntoViewRequester(view)
                     .fillMaxHeight()
                     .clip(MtShapes.sm)
                     .background(if (on) colors.surface else Color.Transparent)
@@ -239,6 +247,10 @@ internal fun ShareStrip(fraction: Float, color: Color = MonetaTheme.extendedColo
             .background(color),
     )
 }
+
+@Composable
+internal fun kindColor(kind: TopKind): Color =
+    if (kind == TopKind.INCOMES) MonetaTheme.extendedColors.chartIncome else MonetaTheme.extendedColors.chartExpense
 
 private const val SHOWN_RATE_PLACES = 3
 

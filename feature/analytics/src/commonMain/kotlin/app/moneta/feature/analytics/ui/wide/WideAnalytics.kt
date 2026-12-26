@@ -159,7 +159,7 @@ internal fun WideAnalytics(nav: ReportNav, initial: WideReport = WideReport.Over
             main = {
                 CompositionLocalProvider(LocalWindowLayout provides window) {
                     Column(Modifier.fillMaxSize()) {
-                        WideHeader(report, ready?.takeIf { !it.report }, ::openReport, frame::setPeriod)
+                        WideHeader(report, ready, ::openReport, frame::setPeriod)
                         when (val now = state) {
                             ReportState.Loading -> Unit
                             ReportState.NotConfigured -> WideEmpty(
@@ -167,7 +167,7 @@ internal fun WideAnalytics(nav: ReportNav, initial: WideReport = WideReport.Over
                                 "Не выбрана основная валюта",
                                 "Отчёты считаются в ней, как и бюджет. Выберите её в разделе «Бюджет».",
                             )
-                            is ReportState.Ready -> if (now.data.report) {
+                            is ReportState.Ready -> if (now.data.report && report !in ReportsOfBalances) {
                                 WideEmpty("bar_chart", "Пока нечего показать", "Отчёты появятся после первых операций, сравнение с прошлым месяцем — через месяц.") {
                                     WideButton("Новая операция", { nav.open(OperationEditorRoute()) }, icon = "add")
                                 }
@@ -194,6 +194,9 @@ internal fun WideAnalytics(nav: ReportNav, initial: WideReport = WideReport.Over
         )
     }
 }
+
+/** They have something to show before the first operation: accounts have start balances. */
+private val ReportsOfBalances = setOf(WideReport.Capital, WideReport.Reserve)
 
 /** The entry form is made for a phone. */
 private val OperationFormWidth = 360.dp

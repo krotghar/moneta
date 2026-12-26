@@ -1,6 +1,7 @@
 package app.moneta.feature.analytics.ui.wide
 
 import androidx.compose.ui.input.key.Key
+import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.analytics.AnalyticsWarning
 import app.moneta.core.analytics.report.CalendarDay
 import app.moneta.core.analytics.report.CalendarMonth
@@ -122,13 +123,12 @@ class WideLogicTest {
     }
 
     @Test
-    fun `WHEN history starts inside the month EXPECT days before it not counted as free`() {
+    fun `WHEN period ends after today EXPECT the current month of it`() {
         // Prepare
-        val expected = listOf("Дней без трат: 8. ", "")
+        val expected = listOf(YearMonth(2026, 11), YearMonth(2026, 11), YearMonth(2026, 9))
 
         // Do
-        val month = november(mapOf(10 to 5_000L))
-        val actual = listOf(noSpendText(month, LocalDate(2026, 11, 10)), noSpendText(month, null))
+        val actual = listOf(AnalyticsPeriod.Year(2026), AnalyticsPeriod.Quarter(2026, 4), AnalyticsPeriod.Quarter(2026, 3)).map { monthOf(it, today) }
 
         // Check
         assertEquals(expected, actual)

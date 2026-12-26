@@ -299,6 +299,7 @@ internal fun PlanFactTable(host: WideHost) {
                         line.value?.let { PlanCell(it.cells[index]) }
                     }
                 }
+            val home = report.months.indexOf(data.period.lastMonth).takeIf { it >= 0 }?.plus(1)
             ReportGrid(
                 rows = lines,
                 key = { it.key },
@@ -311,8 +312,9 @@ internal fun PlanFactTable(host: WideHost) {
                     } ?: line.title
                 },
                 isOpen = { line, column -> column != null && line.value != null && host.shown == itemOf(line.value, report.months[column - 1]) },
-                onOpen = { line, column -> line.value?.let { host.show(itemOf(it, report.months[column?.minus(1) ?: report.months.lastIndex])) } },
+                onOpen = { line, column -> line.value?.let { host.show(itemOf(it, report.months[(column ?: home ?: report.months.size) - 1])) } },
                 rowHeight = 30.dp,
+                homeColumn = home,
                 footer = {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         GridText("Всего", Modifier.weight(1.8f), bold = true)
@@ -347,7 +349,7 @@ internal fun RecurringTable(host: WideHost) {
         }
         val hidden = report.hidden.map { it.key }.toSet()
         fun annual(list: List<RecurringPattern>) = Money(list.sumOf { it.annualCost?.amountMinor ?: 0L }, data.book.mainCurrency).text() + " в год"
-        val key = { pattern: RecurringPattern -> pattern.key.value + pattern.firstDate }
+        val key = { pattern: RecurringPattern -> pattern.occurrences.first().operationId.value.toString() }
         val (regular, fresh) = report.patterns.partition { it.isRegular }
         val lines = group("Не заведены регулярными", annual(fresh), fresh, null, key) +
             group("Уже регулярные", annual(regular), regular, null, key) +
@@ -389,8 +391,8 @@ internal fun RecurringTable(host: WideHost) {
                         }.takeIf { wide },
                     ),
                     describe = { "${patternTitle(it, data.refs)}, ${recurrenceText(it.period)}" },
-                    isOpen = { host.shown == CardItem.Pattern(it.key) },
-                    onOpen = { host.show(CardItem.Pattern(it.key)) },
+                    isOpen = { host.shown == CardItem.Pattern(it) },
+                    onOpen = { host.show(CardItem.Pattern(it)) },
                     rowHeight = 40.dp,
                 )
             }

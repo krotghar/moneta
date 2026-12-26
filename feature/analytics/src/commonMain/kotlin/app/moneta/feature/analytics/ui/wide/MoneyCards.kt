@@ -18,14 +18,12 @@ import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.analytics.AnalyticsWarning
 import app.moneta.core.analytics.report.CategoryDelta
 import app.moneta.core.analytics.report.CategoryShare
-import app.moneta.core.analytics.report.ComparisonBase
 import app.moneta.core.analytics.report.ReserveReport
 import app.moneta.core.analytics.report.TopOperation
 import app.moneta.core.analytics.report.ageOfMoney
-import app.moneta.core.analytics.report.categories
-import app.moneta.core.analytics.report.compare
 import app.moneta.core.analytics.report.periodReview
 import app.moneta.core.analytics.report.reserve
+import app.moneta.core.analytics.report.reviewCategories
 import app.moneta.core.analytics.report.top
 import app.moneta.core.designsystem.component.DeltaValue
 import app.moneta.core.designsystem.format.AmountSign
@@ -60,14 +58,14 @@ private class ReviewCardsData(
 
 private fun reviewCards(book: AnalyticsBook, tabPeriod: AnalyticsPeriod): ReviewCardsData {
     val period = reviewPeriod(tabPeriod, book.today)
-    val compare = book.compare(period, ComparisonBase.PREVIOUS)
+    val categories = book.reviewCategories(period)
     return ReviewCardsData(
         period = period,
         slides = reviewSlides(book.periodReview(period), book.today),
-        largest = book.categories(period).rows.filter { it.amount.amountMinor > 0 }.take(5),
-        changes = compare.increased.take(2) + compare.decreased.take(2),
+        largest = categories.largest.take(5),
+        changes = categories.rising.take(2) + categories.falling.take(2),
         // Money put aside is not a purchase: the phone's «Крупнейшая трата» leaves it out too.
-        biggest = book.top(period, limit = 10).rows.filterNot { it.flow.isSavingsTransfer }.take(3),
+        biggest = book.top(period, limit = Int.MAX_VALUE).rows.filterNot { it.flow.isSavingsTransfer }.take(3),
     )
 }
 

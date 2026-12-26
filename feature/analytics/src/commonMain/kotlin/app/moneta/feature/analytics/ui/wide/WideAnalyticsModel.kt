@@ -2,13 +2,17 @@ package app.moneta.feature.analytics.ui.wide
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
+import app.moneta.core.analytics.AnalyticsPeriod
+import app.moneta.core.analytics.report.RecurringPattern
 import app.moneta.core.analytics.report.TopKind
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.RecurringPatternKey
 import app.moneta.feature.analytics.ui.shiftedBy
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.yearMonth
 
 /**
  * A report of the wide layout. [isTab] — in the row of tabs, the others are in the menu «Ещё отчёты»; without
@@ -37,15 +41,26 @@ internal enum class WideReport(val title: String, val icon: String, val isTab: B
 
 /** What the card next to a report shows. */
 internal sealed interface CardItem {
-    /** [month] `null` — the period of the tab; [ownOnly] — without the subcategories. */
-    data class Category(val id: CategoryId, val month: YearMonth? = null, val ownOnly: Boolean = false) : CardItem
+    /**
+     * [month] `null` — the period of the tab; [ownOnly] — without the subcategories. [ofTab] — opened from a report of that
+     * period: choosing its month in the card again gives `null` back.
+     */
+    data class Category(
+        val id: CategoryId,
+        val month: YearMonth? = null,
+        val ownOnly: Boolean = false,
+        val ofTab: Boolean = month == null,
+    ) : CardItem
 
     /** [id] `null` — the operations without a payee. */
     data class Payee(val id: PayeeId?, val kind: TopKind) : CardItem
 
     data class Day(val date: LocalDate) : CardItem
 
-    data class Pattern(val key: RecurringPatternKey) : CardItem
+    /** The [key] may be of several patterns; their first operations differ. */
+    data class Pattern(val key: RecurringPatternKey, val first: OperationId) : CardItem {
+        constructor(pattern: RecurringPattern) : this(pattern.key, pattern.occurrences.first().operationId)
+    }
 
     /** The form of an operation; closed, it gives the card back to [from]. */
     data class Operation(val id: String, val from: CardItem?) : CardItem
@@ -56,6 +71,9 @@ internal class WideAnalyticsModel(initial: WideReport = WideReport.Overview, car
     val report = mutableStateOf(initial)
     val card = mutableStateOf(card)
 }
+
+/** The month a report of one month shows for [period]: its last one that has begun. */
+internal fun monthOf(period: AnalyticsPeriod, today: LocalDate): YearMonth = minOf(period.lastMonth, today.yearMonth)
 
 /**
  * The last month of a window of [size] months that has [month] in it: the current one while it can be, so choosing a

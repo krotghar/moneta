@@ -66,6 +66,7 @@ import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.LegendMark
 import app.moneta.feature.analytics.ui.NumberText
 import app.moneta.feature.analytics.ui.OverviewLegend
+import app.moneta.feature.analytics.ui.categoriesCount
 import app.moneta.feature.analytics.ui.comparisonBaseLabel
 import app.moneta.feature.analytics.ui.dayOfMonth
 import app.moneta.feature.analytics.ui.monthDayTicks
@@ -99,7 +100,7 @@ private fun overview(book: AnalyticsBook, period: AnalyticsPeriod): OverviewData
     val now = AnalyticsPeriod.Month(book.today.yearMonth)
     val usual = book.categories(period, ComparisonBase.AVERAGE_3)
     return OverviewData(
-        pace = book.pace(period),
+        pace = book.pace(AnalyticsPeriod.Month(monthOf(period, book.today))),
         months = book.incomeExpense(AnalyticsPeriod.Month(windowEnd(period.lastMonth, book.today.yearMonth, CHART_MONTHS)), CHART_MONTHS),
         totals = book.incomeExpense(period, 1),
         categories = if (usual.baseAvailable) usual else book.categories(period, ComparisonBase.PREVIOUS),
@@ -125,7 +126,7 @@ internal fun OverviewReport(host: WideHost) {
             val large = LocalWindowLayout.current.size == WideSize.ExtraLarge
             WideScroll {
                 RatePlate(data, data.book.warnings + data.report.capital.warnings, host)
-                Facts(data.report, host)
+                Facts(data.report, data.period, host)
                 val chart = if (large) 230.dp else 190.dp
                 if (chartsBeside) {
                     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(CardGap)) {
@@ -148,7 +149,7 @@ internal fun RatePlate(data: ReportData<*>, warnings: List<AnalyticsWarning>, ho
     WideRatePlate(missingRateLines(warnings, data.refs, data.today, CurrencyCode::sign), { host.open(CurrenciesRoute) }, modifier)
 
 @Composable
-private fun Facts(report: OverviewData, host: WideHost) {
+private fun Facts(report: OverviewData, period: AnalyticsPeriod, host: WideHost) {
     val share = spentShare(report.pace)
     val had = report.pace.envelopes.sumOf { it.budget.amountMinor }
     val spent = report.pace.envelopes.sumOf { it.spent.amountMinor }
@@ -157,7 +158,7 @@ private fun Facts(report: OverviewData, host: WideHost) {
     fun money(minor: Long) = Money(minor, currency).number(AmountSign.Auto)
     Row(horizontalArrangement = Arrangement.spacedBy(CardGap)) {
         Fact(
-            "Потрачено из конвертов",
+            if (period is AnalyticsPeriod.Month) "Потрачено из конвертов" else "Из конвертов за ${RuMonths.lowerNominative(report.pace.month)}",
             share?.let(::percentText) ?: "—",
             when {
                 report.pace.envelopes.isEmpty() -> "бюджет ещё не начат"
@@ -207,7 +208,7 @@ private fun PaceChartCard(report: PaceReport, height: Dp, modifier: Modifier = M
         report.cumulative.getOrNull(index)?.let { "${RuMonths.lowerNominative(report.month)} ${it.text()}" },
         report.baseCumulative.getOrNull(index)?.takeIf { hasBase }?.let { "$baseName ${it.text()}" },
     )
-    WideCard("Темп месяца", modifier) {
+    WideCard("Темп месяца", modifier, note = RuMonths.lowerNominative(report.month)) {
         WideFigure(report.spent.text())
         WideNote(paceHeadNote(report) ?: "сравнить пока не с чем", Modifier.padding(bottom = 8.dp), maxLines = 1)
         LineChart(
@@ -251,6 +252,7 @@ internal fun IncomeExpenseBars(months: List<IncomeExpenseMonth>, period: Analyti
         selectedIndex = months.indexOfFirst { period == AnalyticsPeriod.Month(it.month) }.takeIf { it >= 0 },
         onSelect = { host.setPeriod(AnalyticsPeriod.Month(months[it].month)) },
         height = height,
+        tooltip = { index -> ScrubTooltip(chartMonthTitle(months[index]), incomeExpenseLines(months[index])) },
         groupDescription = { index -> (listOf(chartMonthTitle(months[index])) + incomeExpenseLines(months[index])).joinToString(", ") },
     )
     OverviewLegend(
@@ -279,7 +281,8 @@ internal fun changeText(delta: DeltaValue?): String = when (delta) {
 @Composable
 private fun CategoriesBlock(data: ReportData<OverviewData>, two: Boolean, rows: Int, host: WideHost) {
     val report = data.report.categories
-    val shown = report.rows.filter { it.amount.amountMinor > 0 }.take(rows * 2)
+    val present = report.rows.filter { it.amount.amountMinor > 0 }
+    val shown = present.take(rows * 2)
     val against = if (report.baseAvailable) ", разница: ${comparisonBaseLabel(report.base, data.period, report.clip).lowercase()}" else ""
     WideCard(
         "Куда ушло",
@@ -298,6 +301,8 @@ private fun CategoriesBlock(data: ReportData<OverviewData>, two: Boolean, rows: 
             }
             if (two && columns.size == 1) Box(Modifier.weight(1f))
         }
+        val rest = present.size - shown.size
+        if (rest > 0) WideLink("и ещё ${categoriesCount(rest)}", { host.openReport(WideReport.Categories) })
     }
 }
 

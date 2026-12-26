@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -154,7 +155,10 @@ internal fun CategoryReportCard(item: CardItem.Category, actions: CardActions) {
                 emptyText = "Операций нет",
             ) {
                 CardFigure(signedFlowsText(card.selection.flows, data.book.mainCurrency), operationsIn(card.selection.count, card.period, data.today))
-                MonthBars(card.months, (card.period as? AnalyticsPeriod.Month)?.month) { month -> actions.show(item.copy(month = month)) }
+                MonthBars(card.months, (card.period as? AnalyticsPeriod.Month)?.month) { month ->
+                    val tabMonth = (data.period as? AnalyticsPeriod.Month)?.month
+                    actions.show(item.copy(month = month.takeUnless { item.ofTab && it == tabMonth }))
+                }
             }
         }
     }
@@ -177,12 +181,13 @@ internal fun PayeeReportCard(item: CardItem.Payee, actions: CardActions) {
                 onOpen = actions.openOperation,
                 emptyText = if (item.kind == TopKind.INCOMES) "Доходов за этот период нет" else "Расходов за этот период нет",
             ) {
+                val refunds = card.selection.flows.count { it.type == FlowType.REFUND }
                 val average = card.payee?.averageTicket?.let { ", в среднем ${it.text()}" }.orEmpty()
                 CardFigure(
                     signedFlowsText(card.selection.flows, data.book.mainCurrency),
-                    operationsIn(card.selection.count, card.period, data.today) + average,
+                    operationsIn(card.selection.count - refunds, card.period, data.today) + average + if (refunds > 0) ", возвратов: $refunds" else "",
                 )
-                MonthBars(card.months, (card.period as? AnalyticsPeriod.Month)?.month, onPick = null)
+                MonthBars(card.months, (card.period as? AnalyticsPeriod.Month)?.month, kindColor(item.kind), onPick = null)
             }
         }
     }
@@ -219,7 +224,7 @@ internal fun DayReportCard(item: CardItem.Day, actions: CardActions) {
 @Composable
 internal fun PatternReportCard(item: CardItem.Pattern, actions: CardActions) {
     val viewModel = reportViewModel("card", item) { book, _, params ->
-        book.recurring().let { it.patterns + it.hidden }.firstOrNull { it.key == params.key }
+        book.recurring().let { it.patterns + it.hidden }.firstOrNull { CardItem.Pattern(it) == params }
     }
     WideReady(viewModel) { data ->
         val pattern = data.report
@@ -269,7 +274,12 @@ private fun CardFigure(amount: String, note: String) {
 
 /** The same by month: small bars, [current] is the one in the card; a click on another one shows it. */
 @Composable
-private fun MonthBars(months: List<MonthAmount>, current: YearMonth?, onPick: ((YearMonth) -> Unit)?) {
+private fun MonthBars(
+    months: List<MonthAmount>,
+    current: YearMonth?,
+    color: Color = MonetaTheme.extendedColors.chartExpense,
+    onPick: ((YearMonth) -> Unit)?,
+) {
     if (months.all { it.amount.amountMinor <= 0 }) return
     val max = months.maxOf { it.amount.amountMinor }.coerceAtLeast(1).toFloat()
     val colors = MonetaTheme.colors
@@ -304,7 +314,7 @@ private fun MonthBars(months: List<MonthAmount>, current: YearMonth?, onPick: ((
                         .height((54 * (month.amount.amountMinor / max).coerceIn(0f, 1f)).dp.coerceAtLeast(2.dp))
                         .alpha(if (month.month == current) 1f else 0.4f)
                         .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                        .background(MonetaTheme.extendedColors.chartExpense),
+                        .background(color),
                 )
                 Text(
                     RuMonths.short(month.month),

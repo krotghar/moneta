@@ -40,9 +40,11 @@ import app.moneta.core.analytics.report.CalendarDay
 import app.moneta.core.analytics.report.CalendarMonth
 import app.moneta.core.analytics.report.CalendarYear
 import app.moneta.core.analytics.report.HeatLevel
+import app.moneta.core.analytics.report.PeriodRecords
 import app.moneta.core.analytics.report.WeekdayReport
 import app.moneta.core.analytics.report.calendarMonth
 import app.moneta.core.analytics.report.calendarYear
+import app.moneta.core.analytics.report.periodReview
 import app.moneta.core.analytics.report.weekdays
 import app.moneta.core.designsystem.chart.CalendarYearHeatmap
 import app.moneta.core.designsystem.chart.HeatMonth
@@ -64,15 +66,17 @@ import kotlinx.datetime.plus
 
 private val weekdayNames = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 
-private class CalendarData(val month: CalendarMonth?, val year: CalendarYear?, val weekdays: WeekdayReport)
+/** [records] — of the shown month, for the same count of free days as in «Итоги». */
+private class CalendarData(val month: CalendarMonth?, val records: PeriodRecords?, val year: CalendarYear?, val weekdays: WeekdayReport)
 
 @Composable
 internal fun CalendarMonthGrid(host: WideHost) {
     val viewModel = reportViewModel("wide-calendar", Unit) { book, period, _ ->
         if (period is AnalyticsPeriod.Year) {
-            CalendarData(null, book.calendarYear(period.year), book.weekdays(period))
+            CalendarData(null, null, book.calendarYear(period.year), book.weekdays(period))
         } else {
-            CalendarData(book.calendarMonth(period.lastMonth), null, book.weekdays(AnalyticsPeriod.Month(period.lastMonth)))
+            val month = AnalyticsPeriod.Month(monthOf(period, book.today))
+            CalendarData(book.calendarMonth(month.month), book.periodReview(month).records, null, book.weekdays(month))
         }
     }
     WideReady(viewModel) { data ->
@@ -80,8 +84,9 @@ internal fun CalendarMonthGrid(host: WideHost) {
         WideScroll {
             RatePlate(data, data.book.warnings, host)
             if (month != null) {
+                if (data.period !is AnalyticsPeriod.Month) WideNote("${RuMonths.nominative(month.month)} ${month.month.year}", color = MonetaTheme.colors.onSurface)
                 MonthDays(month, data.today, host)
-                WideNote(noSpendText(month, data.book.historyStart) + "Чем насыщеннее цвет, тем дороже день.")
+                WideNote(noSpendText(data.report.records) + "Чем насыщеннее цвет, тем дороже день.")
             }
             data.report.year?.let { year ->
                 Box(Modifier.widthIn(max = MaxGridWidth)) {
@@ -110,11 +115,9 @@ internal fun CalendarMonthGrid(host: WideHost) {
 
 private val MaxGridWidth = 1100.dp
 
-/** «Дней без трат: 6. », counted from the first operation on; empty while there is nothing to count. */
-internal fun noSpendText(month: CalendarMonth, historyStart: LocalDate?): String {
-    val days = month.days.filter { !it.isFuture && historyStart != null && it.date >= historyStart }
-    return if (days.isEmpty()) "" else "Дней без трат: ${days.count { it.amount.amountMinor == 0L }}. "
-}
+/** «Дней без трат: 6 из 24. »; empty while there is nothing to count. */
+internal fun noSpendText(records: PeriodRecords?): String =
+    if (records == null || records.elapsedDays == 0) "" else "Дней без трат: ${records.noSpendDays} из ${records.elapsedDays}. "
 
 /** The day [step] days from [from] within the month up to [today]; nothing chosen — the last one there is. */
 internal fun stepDay(from: LocalDate?, step: Int, month: CalendarMonth, today: LocalDate): LocalDate? {
