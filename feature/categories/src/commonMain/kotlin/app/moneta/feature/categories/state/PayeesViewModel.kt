@@ -10,6 +10,7 @@ import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.categories.logic.CategoryMessages
 import app.moneta.feature.categories.logic.PayeeRowUi
+import app.moneta.feature.categories.logic.PayeeSpending
 import app.moneta.feature.categories.logic.PayeesList
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -35,6 +37,7 @@ class PayeesViewModel(
     operations: OperationRepository,
     recurring: RecurringOperationRepository,
     categories: CategoryRepository,
+    spending: Flow<PayeeSpending?> = flowOf(null),
 ) : ViewModel() {
     private val query = MutableStateFlow("")
     private val messageChannel = Channel<String>(Channel.BUFFERED)
@@ -45,6 +48,7 @@ class PayeesViewModel(
         operations.observeOperations(),
         recurring.observeRecurringOperations(),
         categories.observeCategories(includeArchived = true),
+        spending,
         PayeesList::build,
     )
 

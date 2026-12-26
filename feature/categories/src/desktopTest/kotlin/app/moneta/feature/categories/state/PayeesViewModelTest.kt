@@ -8,16 +8,25 @@ import app.moneta.core.database.databaseModule
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.FixedDecimal
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.rate.ExchangeRateInput
+import app.moneta.core.model.rate.RateSource
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.model.repository.SettingsRepository
+import app.moneta.core.rates.RateConverter
+import app.moneta.core.rates.di.ratesModule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -100,6 +109,47 @@ class PayeesViewModelTest {
         viewModel.delete(shop)
         advanceUntilIdle()
         val actual = messages.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN payee spent in a foreign currency EXPECT it counted by the rate that arrives later`() = runTest(dispatcher) {
+        // Prepare
+        val rates = koinApplication { modules(databaseModule(platform), ratesModule) }
+        val exchangeRates = rates.koin.get<ExchangeRateRepository>()
+        val ratedAccounts = rates.koin.get<AccountRepository>()
+        val ratedPayees = rates.koin.get<PayeeRepository>()
+        val ratedOperations = rates.koin.get<OperationRepository>()
+        val card = ratedAccounts.create(walletInput.copy(currency = CurrencyCode("USD")))
+        val shop = ratedPayees.create("Shop")
+        ratedOperations.create(OperationInput(LocalDate(2026, 3, 1), OperationDetails.Expense(card, 1_000, null, shop), null, emptySet()))
+        val spending = observePayeeSpending(
+            ratedAccounts,
+            rates.koin.get<SettingsRepository>(),
+            exchangeRates,
+            rates.koin.get<RateConverter>(),
+            { flowOf(LocalDate(2026, 3, 10)) },
+        )
+        val viewModel = PayeesViewModel(
+            ratedPayees,
+            ratedOperations,
+            rates.koin.get<RecurringOperationRepository>(),
+            rates.koin.get<CategoryRepository>(),
+            spending,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = listOf(Money(400_000, CurrencyCode("AMD")))
+
+        // Do
+        exchangeRates.upsert(
+            ExchangeRateInput(LocalDate(2026, 3, 1), CurrencyCode("USD"), CurrencyCode("AMD"), FixedDecimal.parse("400"), RateSource.CBA),
+        )
+        advanceUntilIdle()
+        val actual = viewModel.state.value.rows.map { it.spent }
+        rates.close()
 
         // Check
         assertEquals(expected, actual)

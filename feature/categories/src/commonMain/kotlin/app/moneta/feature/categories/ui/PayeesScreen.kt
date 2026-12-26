@@ -48,6 +48,7 @@ import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.DialogSystemBars
 import app.moneta.core.designsystem.component.MtButton
+import app.moneta.core.designsystem.component.MtFieldEscape
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.CategoryColor
@@ -264,7 +265,11 @@ private fun RenameDialog(payee: PayeeRowUi, onSave: (String) -> Unit, onDismiss:
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Переименовать") },
-        text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название") }, singleLine = true) },
+        text = {
+            MtFieldEscape { escape ->
+                OutlinedTextField(value = name, onValueChange = { name = it }, modifier = escape, label = { Text("Название") }, singleLine = true)
+            }
+        },
         confirmButton = { MtButton("Сохранить", { onSave(name) }, variant = ButtonVariant.Text, enabled = name.isNotBlank()) },
         dismissButton = { MtButton("Отмена", onDismiss, variant = ButtonVariant.Text) },
     )
@@ -290,7 +295,9 @@ private fun TargetSheet(from: PayeeRowUi, candidates: List<PayeeRowUi>, onPick: 
             color = colors.onSurface,
             modifier = Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space2),
         )
-        SearchField(query, { query = it }, "Найти", Modifier.fillMaxWidth().padding(horizontal = Spacing.space4, vertical = Spacing.space2))
+        MtFieldEscape { escape ->
+            SearchField(query, { query = it }, "Найти", escape.fillMaxWidth().padding(horizontal = Spacing.space4, vertical = Spacing.space2))
+        }
         LazyColumn(Modifier.fillMaxWidth()) {
             items(shown, key = { it.id.value.toString() }) { row -> PayeeRow(row) { onPick(row) } }
             item { Spacer(Modifier.height(Spacing.space6)) }

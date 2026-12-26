@@ -15,6 +15,7 @@ import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.categories.logic.CategoryForm
+import app.moneta.feature.categories.logic.CategoryFormError
 import app.moneta.feature.categories.logic.CategoryFormResult
 import app.moneta.feature.categories.logic.CategoryMessages
 import app.moneta.feature.categories.logic.PLACEHOLDER_ICON
@@ -56,9 +57,17 @@ sealed interface CategoryEditorState {
     ) : CategoryEditorState
 }
 
+/** The answer to [CategoryEditorViewModel.submit]. */
+sealed interface CategoryOutcome {
+    data class Saved(val id: CategoryId) : CategoryOutcome
+    /** [field] is [CategoryEditorViewModel.NAME_FIELD] or [CategoryEditorViewModel.PARENT_FIELD]. */
+    data class Invalid(val field: String, val text: String) : CategoryOutcome
+    data class Failed(val text: String) : CategoryOutcome
+}
+
 /**
  * Create (`categoryId == null`, optionally with [presetParent]/[presetKind]) or edit a category. The form
- * stays in memory until [save]; the screen leaves on [closed].
+ * stays in memory until [save] or [submit]; the screen leaves on [closed].
  */
 class CategoryEditorViewModel(
     private val categories: CategoryRepository,
@@ -71,7 +80,11 @@ class CategoryEditorViewModel(
     private val release: EnvelopeRelease = EnvelopeRelease.None,
 ) : ViewModel() {
     private val form = MutableStateFlow<CategoryForm?>(null)
+    private val initial = MutableStateFlow<CategoryForm?>(null)
     private val notFound = MutableStateFlow(false)
+    /** Id of the edited category, or of the new one once it is written. */
+    private var writtenId: CategoryId? = categoryId
+    private var written = false
     private var originalParentId: CategoryId? = null
     private var originalKind: CategoryKind? = null
     private var originalArchived = false
@@ -90,7 +103,7 @@ class CategoryEditorViewModel(
         }
     }
 
-    /** Set when a save starts; cleared only if it failed, so a repeat during or after a successful save is ignored. */
+    /** Set while a save runs and left set by a successful archiving, so a repeat meanwhile is ignored. */
     private var saving = false
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
@@ -100,7 +113,7 @@ class CategoryEditorViewModel(
             val all = categories.observeCategories(includeArchived = true).first()
             if (categoryId == null) {
                 val parent = all.firstOrNull { it.id == presetParent }
-                form.value = CategoryForm(kind = parent?.kind?.takeIf { it != CategoryKind.BOTH } ?: presetKind ?: CategoryKind.EXPENSE, parentId = parent?.id)
+                load(CategoryForm(kind = parent?.kind?.takeIf { it != CategoryKind.BOTH } ?: presetKind ?: CategoryKind.EXPENSE, parentId = parent?.id))
             } else {
                 val category = all.firstOrNull { it.id == categoryId && !it.isSystem }
                 if (category == null) {
@@ -109,13 +122,15 @@ class CategoryEditorViewModel(
                     originalParentId = category.parentId
                     originalKind = category.kind
                     originalArchived = category.archived
-                    form.value = CategoryForm(
-                        name = category.name,
-                        kind = category.kind,
-                        parentId = category.parentId,
-                        colorIndex = categoryColorOf(category.color, category.id).ordinal,
-                        icon = category.icon?.takeUnless { category.parentId != null && it == PLACEHOLDER_ICON },
-                        archived = category.archived,
+                    load(
+                        CategoryForm(
+                            name = category.name,
+                            kind = category.kind,
+                            parentId = category.parentId,
+                            colorIndex = categoryColorOf(category.color, category.id).ordinal,
+                            icon = category.icon?.takeUnless { category.parentId != null && it == PLACEHOLDER_ICON },
+                            archived = category.archived,
+                        ),
                     )
                 }
             }
@@ -148,6 +163,10 @@ class CategoryEditorViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), CategoryEditorState.Loading)
 
+    /** Whether the form differs from what was opened or last written. */
+    val dirty: StateFlow<Boolean> = combine(form, initial) { current, start -> current != start }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val messages: Flow<String> = messageChannel.receiveAsFlow()
     val closed: Flow<Unit> = closedChannel.receiveAsFlow()
 
@@ -169,28 +188,54 @@ class CategoryEditorViewModel(
     fun setArchived(value: Boolean) = change { it.copy(archived = value) }
 
     fun save() {
+        if (written) return
+        submit { outcome ->
+            when (outcome) {
+                is CategoryOutcome.Saved -> closedChannel.trySend(Unit)
+                is CategoryOutcome.Invalid -> messageChannel.trySend(outcome.text)
+                is CategoryOutcome.Failed -> messageChannel.trySend(outcome.text)
+            }
+        }
+    }
+
+    /** Writes the form and answers once; a call while the previous one runs is ignored without an answer. */
+    fun submit(onResult: (CategoryOutcome) -> Unit) {
         val current = form.value ?: return
         if (saving) return
         saving = true
         viewModelScope.launch {
-            val all = categories.observeCategories(includeArchived = true).first()
-            when (val result = current.validate(all, categoryId, keptParent(current.kind))) {
-                is CategoryFormResult.Invalid -> {
-                    saving = false
-                    messageChannel.send(result.error.text)
-                }
-                is CategoryFormResult.Valid -> try {
-                    if (categoryId != null && !originalArchived && result.input.archived && !releaseEnvelope(categoryId)) {
-                        saving = false
-                        return@launch
-                    }
-                    if (categoryId == null) categories.create(result.input) else categories.update(categoryId, result.input)
-                    closedChannel.send(Unit)
-                } catch (error: DomainException) {
-                    saving = false
-                    messageChannel.send(CategoryMessages.saveCategory(error, hasParent = current.parentId != null))
-                }
+            val outcome = write(current)
+            saving = false
+            onResult(outcome)
+        }
+    }
+
+    private suspend fun write(current: CategoryForm): CategoryOutcome {
+        val all = categories.observeCategories(includeArchived = true).first()
+        val id = writtenId
+        val input = when (val result = current.validate(all, id, keptParent(current.kind))) {
+            is CategoryFormResult.Invalid -> {
+                val field = if (result.error == CategoryFormError.NoName) NAME_FIELD else PARENT_FIELD
+                return CategoryOutcome.Invalid(field, result.error.text)
             }
+            is CategoryFormResult.Valid -> result.input
+        }
+        return try {
+            if (id != null && !originalArchived && input.archived && !releaseEnvelope(id)) {
+                return CategoryOutcome.Failed(CategoryMessages.RELEASE_FAILED)
+            }
+            val saved = if (id == null) categories.create(input) else id.also { categories.update(it, input) }
+            writtenId = saved
+            written = true
+            originalParentId = input.parentId
+            originalKind = input.kind
+            originalArchived = input.archived
+            val stored = current.copy(name = input.name)
+            initial.value = stored
+            form.update { if (it == current) stored else it }
+            CategoryOutcome.Saved(saved)
+        } catch (error: DomainException) {
+            CategoryOutcome.Failed(CategoryMessages.saveCategory(error, hasParent = current.parentId != null))
         }
     }
 
@@ -223,6 +268,7 @@ class CategoryEditorViewModel(
             }
             try {
                 if (!category.archived && !releaseEnvelope(id)) {
+                    messageChannel.send(CategoryMessages.RELEASE_FAILED)
                     saving = false
                     return@launch
                 }
@@ -235,23 +281,29 @@ class CategoryEditorViewModel(
         }
     }
 
-    /** `false` (with a message) when the money could not be returned: the category is then not archived. */
+    /** `false` when the money could not be returned: the category is then not archived. */
     private suspend fun releaseEnvelope(id: CategoryId): Boolean = try {
         release.releaseToFree(id)
         true
     } catch (error: DomainException) {
-        messageChannel.send(CategoryMessages.RELEASE_FAILED)
         false
     }
 
     /** The parent the category already has is exempt from the kind check only while the kind stays the original one. */
     private fun keptParent(kind: CategoryKind): CategoryId? = originalParentId.takeIf { kind == originalKind }
 
+    private fun load(value: CategoryForm) {
+        initial.value = value
+        form.value = value
+    }
+
     private fun change(transform: (CategoryForm) -> CategoryForm) {
         form.update { it?.let(transform) }
     }
 
-    private companion object {
-        const val STOP_TIMEOUT_MILLIS = 5_000L
+    companion object {
+        const val NAME_FIELD = "name"
+        const val PARENT_FIELD = "parent"
+        private const val STOP_TIMEOUT_MILLIS = 5_000L
     }
 }

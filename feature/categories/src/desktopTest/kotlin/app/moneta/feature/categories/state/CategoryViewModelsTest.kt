@@ -747,4 +747,176 @@ class CategoryViewModelsTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN opened form is edited and reverted EXPECT dirty only while it differs`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        advanceUntilIdle()
+        val expected = listOf(false, true, false)
+
+        // Do
+        val actual = mutableListOf(viewModel.dirty.value)
+        viewModel.setName("Meals")
+        advanceUntilIdle()
+        actual += viewModel.dirty.value
+        viewModel.setName("Food")
+        advanceUntilIdle()
+        actual += viewModel.dirty.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new category is submitted EXPECT saved answer with its id and a clean form`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, null, null)
+        advanceUntilIdle()
+        viewModel.setName(" Snacks ")
+        val answers = mutableListOf<CategoryOutcome>()
+
+        // Do
+        viewModel.submit { answers += it }
+        advanceUntilIdle()
+        val id = categories.observeCategories().first().single { !it.isSystem }.id
+        val actual = answers to viewModel.dirty.value
+
+        // Check
+        assertEquals(listOf<CategoryOutcome>(CategoryOutcome.Saved(id)) to false, actual)
+    }
+
+    @Test
+    fun `WHEN new category is submitted again EXPECT the same category updated`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, null, null)
+        advanceUntilIdle()
+        viewModel.setName("Snacks")
+        viewModel.submit {}
+        advanceUntilIdle()
+        viewModel.setName("Sweets")
+        val expected = listOf("Sweets")
+
+        // Do
+        viewModel.submit {}
+        advanceUntilIdle()
+        val actual = categories.observeCategories().first().filter { !it.isSystem }.map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN blank name is submitted EXPECT invalid name field`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, null, null)
+        advanceUntilIdle()
+        val answers = mutableListOf<CategoryOutcome>()
+        val expected = listOf<CategoryOutcome>(CategoryOutcome.Invalid("name", "Введите название"))
+
+        // Do
+        viewModel.submit { answers += it }
+        advanceUntilIdle()
+        val actual = answers.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category is submitted as its own subcategory EXPECT invalid parent field`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        advanceUntilIdle()
+        viewModel.setParent(food)
+        val answers = mutableListOf<CategoryOutcome>()
+        val expected = listOf<CategoryOutcome>(CategoryOutcome.Invalid("parent", "Категория не может быть подкатегорией самой себя"))
+
+        // Do
+        viewModel.submit { answers += it }
+        advanceUntilIdle()
+        val actual = answers.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN release fails on a submit EXPECT failed answer and no message`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        releaseFails = true
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null, release)
+        val messages = mutableListOf<String>()
+        backgroundScope.launch { viewModel.messages.collect { messages += it } }
+        advanceUntilIdle()
+        viewModel.setArchived(true)
+        val answers = mutableListOf<CategoryOutcome>()
+        val expected = listOf<CategoryOutcome>(CategoryOutcome.Failed("Не удалось вернуть остаток в Свободные")) to emptyList<String>()
+
+        // Do
+        viewModel.submit { answers += it }
+        advanceUntilIdle()
+        val actual = answers.toList() to messages.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN blank tag is submitted EXPECT invalid name field`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = TagEditorViewModel(tags, null)
+        viewModel.setName("  ")
+        val answers = mutableListOf<TagOutcome>()
+        val expected = listOf<TagOutcome>(TagOutcome.Invalid("name", "Введите название"))
+
+        // Do
+        viewModel.submit { answers += it }
+        advanceUntilIdle()
+        val actual = answers.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new tag is submitted twice EXPECT one tag with the last name and a clean form`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = TagEditorViewModel(tags, null)
+        viewModel.setName("Trip")
+        viewModel.submit {}
+        advanceUntilIdle()
+        viewModel.setName("Travel ")
+        val expected = listOf("Travel") to false
+
+        // Do
+        viewModel.submit {}
+        advanceUntilIdle()
+        val actual = tags.observeTags(includeArchived = true).first().map { it.name } to viewModel.dirty.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tag hidden while its form is open is renamed EXPECT it stays hidden`() = runTest(dispatcher) {
+        // Prepare
+        val trip = tags.create(TagInput("Trip", archived = false))
+        val viewModel = TagEditorViewModel(tags, trip)
+        advanceUntilIdle()
+        viewModel.setName("Travel")
+        tags.update(trip, TagInput("Trip", archived = true))
+        val expected = listOf("Travel" to true)
+
+        // Do
+        viewModel.submit {}
+        advanceUntilIdle()
+        val actual = tags.observeTags(includeArchived = true).first().map { it.name to it.archived }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

@@ -5,11 +5,13 @@ import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.RecurringOperation
+import kotlinx.datetime.LocalDate
 
 /**
  * A row of «Получатели»: [subtitle] is `212 операций · Продукты`, with `· 1 регулярный платёж` when rules name it;
@@ -22,6 +24,10 @@ data class PayeeRowUi(
     val operationCount: Int,
     val ruleCount: Int,
     val visual: CategoryVisual?,
+    /** The latest operation that is not planned. */
+    val lastDate: LocalDate? = null,
+    /** Expenses of the last half year in the main currency; `null` when there are none with a known rate. */
+    val spent: Money? = null,
 ) {
     /** Deletion keeps no dangling reference: nothing, not even a recurring rule, points at the payee. */
     val deletable: Boolean get() = operationCount == 0 && ruleCount == 0
@@ -31,7 +37,14 @@ internal object PayeesList {
     const val NO_OPERATIONS = "нет операций"
 
     /** Payees by the number of their operations (debts included), then by name. */
-    fun build(payees: List<Payee>, operations: List<Operation>, rules: List<RecurringOperation>, categories: List<Category>): List<PayeeRowUi> {
+    fun build(
+        payees: List<Payee>,
+        operations: List<Operation>,
+        rules: List<RecurringOperation>,
+        categories: List<Category>,
+        spending: PayeeSpending? = null,
+    ): List<PayeeRowUi> {
+        val byPayee = operations.groupBy { payeeOf(it.details) }
         val byCategory = categories.associateBy { it.id }
         val used = operations.mapNotNull { operation -> payeeOf(operation.details)?.let { it to categoryOf(operation.details) } }
             .groupBy({ it.first }, { it.second })
@@ -49,6 +62,10 @@ internal object PayeesList {
                     operationCount = count,
                     ruleCount = ruleCount,
                     visual = frequent?.let { categoryVisualOf(it, byCategory) },
+                    lastDate = byPayee[payee.id].orEmpty()
+                        .filter { spending == null || it.date <= spending.today }
+                        .maxOfOrNull { it.date },
+                    spent = spending?.of(byPayee[payee.id].orEmpty()),
                 )
             }
             .sortedWith(compareByDescending<PayeeRowUi> { it.operationCount }.thenBy { it.name.lowercase() })

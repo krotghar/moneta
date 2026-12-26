@@ -9,6 +9,7 @@ import app.moneta.feature.categories.logic.CategorySegment
 import app.moneta.feature.categories.state.CategoriesViewModel
 import app.moneta.feature.categories.state.CategoryEditorViewModel
 import app.moneta.feature.categories.state.PayeesViewModel
+import app.moneta.feature.categories.state.TagEditorViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.koin.core.parameter.parametersOf
@@ -32,13 +33,14 @@ class CategoriesModuleTest {
         }
         val application = koinApplication { modules(databaseModule(platform), categoriesModule) }
         val koin = application.koin
-        val expected = 3
+        val expected = 4
 
         // Do
         val resolved = listOf(
             koin.get<CategoriesViewModel> { parametersOf(CategorySegment.Tags) },
             koin.get<CategoryEditorViewModel> { parametersOf(null, null, null) },
             koin.get<PayeesViewModel>(),
+            koin.get<TagEditorViewModel> { parametersOf(null) },
         )
         val actual = resolved.size
         application.close()
