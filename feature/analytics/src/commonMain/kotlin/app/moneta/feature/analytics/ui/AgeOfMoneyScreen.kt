@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,7 +52,7 @@ internal fun AgeOfMoneyScreen(nav: ReportNav) {
 }
 
 @Composable
-private fun AgeHead(report: AgeOfMoneyReport) {
+internal fun AgeHead(report: AgeOfMoneyReport) {
     val colors = MonetaTheme.colors
     val typography = MonetaTheme.typography
     val days = report.current.days
@@ -78,7 +79,7 @@ private fun AgeHead(report: AgeOfMoneyReport) {
 }
 
 @Composable
-private fun AgeChart(all: List<AgeOfMoneyPoint>) {
+internal fun AgeChart(all: List<AgeOfMoneyPoint>, height: Dp = 124.dp) {
     val points = all.dropWhile { it.days == null }
     if (points.size < 2) return
     val values = points.map { it.days?.toLong() }
@@ -92,7 +93,7 @@ private fun AgeChart(all: List<AgeOfMoneyPoint>) {
             series = listOf(LineSeries(values, MonetaTheme.colors.primary)),
             contentDescription = "Возраст денег в днях с ${RuMonths.lowerNominative(first)} ${first.year} по ${RuMonths.lowerNominative(last)} ${last.year}",
             xLabels = listOf(AxisLabel(0, "${RuMonths.short(first)} ${first.year}"), AxisLabel(points.lastIndex, RuMonths.short(last))),
-            height = 124.dp,
+            height = height,
             todayIndex = points.lastIndex.takeIf { values.last() != null },
             yMin = range.first,
             yMax = range.last,
@@ -106,7 +107,7 @@ private fun AgeChart(all: List<AgeOfMoneyPoint>) {
 private fun pointText(point: AgeOfMoneyPoint): String = point.days?.let(::ageDaysText) ?: "не посчитать"
 
 @Composable
-private fun HowItCounts() {
+internal fun HowItCounts() {
     MoneyCard {
         Text("Как считается", style = MonetaTheme.typography.titleSmall, color = MonetaTheme.colors.onSurface)
         Text(

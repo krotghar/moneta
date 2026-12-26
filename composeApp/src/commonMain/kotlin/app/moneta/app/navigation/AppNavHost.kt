@@ -18,6 +18,7 @@ import app.moneta.feature.categories.navigation.categoriesGraph
 import app.moneta.feature.currency.navigation.currencyGraph
 import app.moneta.feature.debts.navigation.debtsGraph
 import app.moneta.feature.operations.navigation.operationsGraph
+import app.moneta.feature.operations.table.OperationEditorCard
 import app.moneta.feature.reconcile.navigation.reconcileGraph
 import app.moneta.feature.sync.navigation.syncGraph
 
@@ -34,7 +35,7 @@ internal fun NavGraphBuilder.appDestinations(navigator: Navigator) {
     categoriesGraph(navigator)
     currencyGraph(navigator)
     budgetGraph(navigator)
-    analyticsGraph(navigator)
+    analyticsGraph(navigator) { operationId, onClose -> OperationEditorCard(navigator, operationId, onClose) }
     reconcileGraph(navigator)
     backupGraph(navigator)
     syncGraph(navigator)

@@ -96,7 +96,7 @@ fun AnalyticsBook.capital(period: AnalyticsPeriod, months: Int = 12): CapitalRep
     val monthList = monthRange(lastMonth.plusMonths(-(months - 1)), lastMonth)
     val dateOf = { month: YearMonth -> if (month == today.yearMonth || month.lastDay > asOf) asOf else month.lastDay }
     val before = snapshot(monthList.first().plusMonths(-1).lastDay)
-    val warnings = LinkedHashSet<AnalyticsWarning>()
+    val warnings = LinkedHashSet(before.warnings)
     var previous = before.total
     val points = monthList.map { month ->
         val snap = snapshot(dateOf(month))
