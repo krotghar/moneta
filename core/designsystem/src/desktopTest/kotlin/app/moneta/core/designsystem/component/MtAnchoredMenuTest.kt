@@ -260,7 +260,9 @@ class MtAnchoredMenuTest {
     @Test
     fun `WHEN the pointer rests over the menu EXPECT Enter to take the best match`() {
         // Prepare
+        // The search takes the header away, and the first item comes under the pointer by itself.
         val ofGroups = listOf(
+            MtMenuEntry.Header("Транспорт"),
             MtMenuEntry.Item("Такси", keywords = "Транспорт") { log += "taxi" },
             MtMenuEntry.Item("Бензин", keywords = "Транспорт") { log += "fuel" },
             MtMenuEntry.Item("Спорт") { log += "sport" },
@@ -273,15 +275,11 @@ class MtAnchoredMenuTest {
                 if (open) MtAnchoredMenu(Rect(10f, 10f, 100f, 40f), ofGroups, { open = false }, "Категория")
             }
         }.use {
-            // Where the first item is going to be.
-            it.move(60f, 110f)
             open = true
             it.frames()
-            it.move(60f, 110f)
-            "спорт".forEach { char ->
-                it.type(char, Key.T)
-                it.move(60f, 110f)
-            }
+            it.moveTo("Транспорт")
+            it.insert("Категория", "спорт")
+            it.frames()
             it.press(Key.Enter)
         }
         val actual = log
@@ -331,14 +329,14 @@ class MtAnchoredMenuTest {
     fun `WHEN a character comes to the input before the last keys of the page EXPECT all in the search`() {
         // Prepare
         val page = FakePage().also { keyPage = it }
-        val expected = listOf("dismissed", "food")
+        val expected = listOf("dismissed", "taxi")
 
         // Do
         screen(search = "Категория").use {
             it.openMenu()
-            page.press("п", "р")
+            page.press("т", "а")
             // The input is still empty.
-            it.insert("Категория", "о")
+            it.insert("Категория", "к")
             page.press("Enter")
             it.frames()
         }

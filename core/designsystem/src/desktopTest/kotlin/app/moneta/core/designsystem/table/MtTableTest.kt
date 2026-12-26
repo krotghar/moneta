@@ -1931,6 +1931,27 @@ class MtTableTest {
     }
 
     @Test
+    fun `WHEN the column goes away with keys waiting EXPECT them in the text written`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 15")
+
+        // Do
+        page.press("1")
+        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press("5")
+        withSum = false
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN Esc is among the waiting keys EXPECT nothing written`() {
         // Prepare
         val page = paged()

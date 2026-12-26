@@ -322,7 +322,6 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
         item.onClick()
     }
     fun take(key: EarlyKey) {
-        if (state.closed) return
         when (key) {
             is EarlyKey.Text -> search(query.typed(key.text))
             EarlyKey.Backspace -> search(query.erased())
