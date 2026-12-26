@@ -42,6 +42,7 @@ import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import app.moneta.core.designsystem.component.LocalLeaveGuard
+import app.moneta.core.designsystem.component.LocalTouchInput
 import app.moneta.core.designsystem.component.MtLeaveGuard
 import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.MtShortcutRoot
@@ -65,7 +66,7 @@ private object NoNavigator : Navigator {
 
 /** The section of [stand] offscreen, [width] dp wide (density 1), with what the shell gives it: the guard and the keys. */
 @OptIn(InternalComposeUiApi::class)
-internal class TableScreen(private val stand: TableStand, private val width: Int = 1440, height: Int = 800, start: FeedDetail? = null) : AutoCloseable {
+internal class TableScreen(private val stand: TableStand, private val width: Int = 1440, height: Int = 800, start: FeedDetail? = null, touch: Boolean = false) : AutoCloseable {
     val guard = MtLeaveGuard()
     private var time = 0L
     private var shown by mutableStateOf(true)
@@ -88,6 +89,7 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
             LocalViewModelStoreOwner provides models,
             LocalLifecycleOwner provides life,
             LocalLeaveGuard provides guard,
+            LocalTouchInput provides touch,
         ) {
             KoinIsolatedContext(stand.application) {
                 MonetaTheme(darkTheme = false) {
@@ -165,6 +167,21 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
     private fun fieldNode(description: String): SemanticsNode? = nodes().firstOrNull {
         it.config.getOrNull(SemanticsProperties.EditableText) != null &&
             it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(description) == true
+    }
+
+    /** The comment of the row the table begins with, of [comments]. */
+    fun firstRow(comments: List<String>): String? = comments.filter { rowNode(it) != null }.minByOrNull { rowNode(it)!!.boundsInWindow.top }
+
+    /** The height of the smallest button that says [text]. */
+    fun buttonHeight(text: String): Float {
+        var node: SemanticsNode? = nodes().last { text in it.strings() }
+        while (node != null && node.config.getOrNull(SemanticsActions.OnClick) == null) node = node.parent
+        return checkNotNull(node) { "«$text» is no button" }.boundsInWindow.height
+    }
+
+    fun wheel(ticks: Float) {
+        scene.sendPointerEvent(PointerEventType.Scroll, Offset(600f, 400f), scrollDelta = Offset(0f, ticks), timeMillis = time / 1_000_000)
+        frames(60)
     }
 
     /** The text of the open field, or `null`. */

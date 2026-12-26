@@ -82,6 +82,7 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.operation.OperationKind
+import app.moneta.feature.operations.table.logic.TableFilter
 import app.moneta.feature.operations.table.logic.TableSort
 import app.moneta.feature.operations.table.logic.TableSortKey
 import app.moneta.feature.operations.table.logic.TableTotals
@@ -105,8 +106,22 @@ internal fun OperationsTable(host: TableHost, state: TableUiState, onRecurring: 
     Column(modifier.fillMaxSize()) {
         TableTitle(host, content, onRecurring)
         if (content == null) return@Column
+        FollowFilter(host, content.filter)
         TableFilters(host, content)
         if (content.rows.isEmpty()) EmptyTable(host.model, content) else Rows(host, content)
+    }
+}
+
+/** Not for the filter the table is opened with: its place is restored with the screen. */
+@Composable
+private fun FollowFilter(host: TableHost, filter: TableFilter) {
+    var followed by remember(host) { mutableStateOf(filter) }
+    // Before the new rows are laid out: the list would first keep the row it stood at.
+    SideEffect {
+        if (filter != followed) {
+            followed = filter
+            host.onFilterChanged(filter)
+        }
     }
 }
 
@@ -282,7 +297,7 @@ private fun SearchBox(host: TableHost, modifier: Modifier) {
             }
             BasicTextField(
                 value = model.query,
-                onValueChange = model::type,
+                onValueChange = host::search,
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(host.searchFocus)
@@ -291,7 +306,7 @@ private fun SearchBox(host: TableHost, modifier: Modifier) {
                         val down = event.type == KeyEventType.KeyDown
                         when (event.key) {
                             Key.Escape -> {
-                                if (down) model.type("")
+                                if (down) host.search("")
                                 host.leaveSearch(byEscape = down)
                                 true
                             }
@@ -312,7 +327,7 @@ private fun SearchBox(host: TableHost, modifier: Modifier) {
         }
         when {
             model.query.isNotEmpty() -> WideIconButton("close", "Очистить", {
-                model.type("")
+                host.search("")
                 host.searchFocus.requestFocus()
             })
             !LocalTouchInput.current -> KeyName("/")

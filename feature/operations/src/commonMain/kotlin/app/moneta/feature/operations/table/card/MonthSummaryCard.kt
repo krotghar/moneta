@@ -2,10 +2,12 @@ package app.moneta.feature.operations.table.card
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,8 +18,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.moneta.core.designsystem.component.LocalTouchInput
 import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.WideSize
+import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
@@ -31,6 +35,8 @@ import app.moneta.feature.operations.table.monthTitle
 import app.moneta.feature.operations.table.operationCount
 
 private const val TOP = 9
+private const val HOW = "Категория ставится прямо в таблице: щелчком по ней или клавишей C."
+private const val HOW_TOUCH = "Категория ставится прямо в таблице: коснитесь её."
 private const val TOP_EXTRA_LARGE = 14
 
 /** The card with nothing chosen: what the shown operations come to and where the money went. */
@@ -52,7 +58,7 @@ internal fun MonthSummaryCard(content: TableUiState.Content, host: TableHost) {
         if (uncategorized > 0 && content.filter.view != TableView.Uncategorized) {
             CardBox {
                 CardText("${operationCount(uncategorized)} без категории")
-                CardText("Категория ставится прямо в таблице: щелчком по ней или клавишей C.", color = colors.onSurfaceVariant, maxLines = 3)
+                CardText(if (LocalTouchInput.current) HOW_TOUCH else HOW, color = colors.onSurfaceVariant, maxLines = 3)
                 CardButton("Разнести", "help") { host.showUncategorized() }
             }
         }
@@ -90,7 +96,10 @@ private fun Top(lines: List<MonthSummary.Line>, sums: FeedSums, host: TableHost)
                     .clickable(role = Role.Button) {
                         if (line.categoryId == null) host.showUncategorized() else host.setCategory(line.categoryId)
                     }
+                    // The lines are higher than this for a mouse.
+                    .heightIn(min = denseHeight(36.dp))
                     .padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.Center,
             ) {
                 CardLine(line.name, sums.text(line.total, AmountSign.None), colors.onSurface, colors.onSurface)
                 CardMeter(

@@ -35,6 +35,7 @@ import app.moneta.feature.operations.feed.afterDelete
 import app.moneta.feature.operations.table.logic.EditAccess
 import app.moneta.feature.operations.table.logic.EditField
 import app.moneta.feature.operations.table.logic.PostWay
+import app.moneta.feature.operations.table.logic.TableFilter
 import app.moneta.feature.operations.table.logic.TableRow
 import app.moneta.feature.operations.table.logic.TableView
 import kotlinx.coroutines.CoroutineScope
@@ -172,6 +173,26 @@ internal class TableHost(
                 if (!opened) card.show(hit.key)
             }
         }
+    }
+
+    /** Where the table stood under [filter]. */
+    private class Place(val filter: TableFilter, val index: Int, val offset: Int)
+
+    private var beforeSearch: Place? = null
+
+    fun search(text: String) {
+        val shown = (model.state.value as? TableUiState.Content)?.filter
+        if (model.query.isBlank() && text.isNotBlank() && shown?.query?.isBlank() == true) {
+            beforeSearch = Place(shown.copy(query = ""), table.list.firstVisibleItemIndex, table.list.firstVisibleItemScrollOffset)
+        }
+        model.type(text)
+    }
+
+    /** Other rows are shown from their start; the ones left for a search — from where they were left. */
+    fun onFilterChanged(filter: TableFilter) {
+        val left = beforeSearch?.takeIf { it.filter == filter.copy(query = "") && filter.query.isBlank() }
+        if (filter.query.isBlank()) beforeSearch = null
+        table.list.requestScrollToItem(left?.index ?: 0, left?.offset ?: 0)
     }
 
     /** The search gives the keyboard to the table; without rows there is none, and the field keeps it. */
