@@ -33,6 +33,11 @@ internal data class RecurringRowUi(
     val amountKind: AmountKind,
     /** The second line under the amount: `ждёт с 28 ноя`, `сегодня`, `завтра`, `5 дек`, `завершена`. */
     val next: String,
+    val schedule: String,
+    /** The account the money leaves or comes to; of a transfer — the source. */
+    val account: String,
+    /** An occurrence of an earlier day still waits. */
+    val overdue: Boolean,
 )
 
 internal data class RecurringListUi(
@@ -111,6 +116,9 @@ internal object RecurringListMapper {
             amount = amount,
             amountKind = kind,
             next = RecurrenceText.nextLabel(next, today, finished),
+            schedule = schedule,
+            account = refs.accountName(rule.details.primaryAccountId()),
+            overdue = next != null && next < today,
         )
     }
 
