@@ -137,8 +137,18 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     // Every tab gets its graph and restored stack now, not when its NavHost is first composed: after the activity is
     // recreated on another tab, «Операции» would have no stack for its first frame, and so no FAB.
     val viewModelStore = checkNotNull(LocalViewModelStoreOwner.current).viewModelStore
+    val feedRequests = koinInject<FeedRequests>()
+    // The operations of an account, asked for by «Счета».
+    val openOperations = remember(guard, stacks, feedRequests) {
+        { id: AccountId ->
+            guard.leave {
+                stacks.showFeed()
+                feedRequests.selectAccount(id)
+            }
+        }
+    }
     controllers.forEachIndexed { index, controller ->
-        controller.ensureGraph(viewModelStore, tabs[index].route) { appDestinations(navigators[index]) }
+        controller.ensureGraph(viewModelStore, tabs[index].route) { appDestinations(navigators[index], openOperations) }
     }
     // Keyed by the tab: unkeyed, the collected state keeps the previous tab's stack for a frame after a switch (FAB blink).
     val screens = key(stacks.current) { stacks.current.currentBackStack.collectAsState().value }.screens
@@ -150,7 +160,6 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val pending by deletion.pending.collectAsState()
     val shellSnackbar = remember { SnackbarHostState() }
     val undo = koinInject<UndoHistory>()
-    val feedRequests = koinInject<FeedRequests>()
     viewModel<ScreenExitGuard>(factory = viewModelFactory { initializer { ScreenExitGuard(deletion, feedRequests) } })
     val scope = rememberCoroutineScope()
     LaunchedEffect(deletion) { deletion.messages.collect { shellSnackbar.showSnackbar(it) } }
@@ -319,7 +328,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                     ) { padding ->
                         Box(Modifier.padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.safeDrawing)) {
                             tabStates.SaveableStateProvider(stacks.selected) {
-                                AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route)
+                                AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route, openOperations)
                             }
                             // The FAB stands above the snackbar, as on the canvas (the M3 Scaffold slots put the snackbar above the FAB).
                             Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(), horizontalAlignment = Alignment.End) {
