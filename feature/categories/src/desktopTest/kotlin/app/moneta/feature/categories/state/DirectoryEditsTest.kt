@@ -289,4 +289,39 @@ class DirectoryEditsTest {
         // Check
         assertEquals(("Не вернуть: «Shop 2», «Shop 1» уже есть" to true) to setOf<PayeeId?>(first, second), actual)
     }
+
+    @Test
+    fun `WHEN family changed kind and colour after an edit EXPECT the undo to keep theirs`() = runTest(dispatcher) {
+        // Prepare
+        val before = food.copy(color = 1)
+        val after = before.copy(name = "Meals", kind = CategoryKind.BOTH, color = 2)
+        val id = categories.create(before)
+        edits.updateCategory(id, before, after)
+        categories.update(id, after.copy(kind = CategoryKind.INCOME, color = 3))
+
+        // Do
+        history.undoLast()
+        val actual = categories.observeCategory(id).first()?.toInput()
+
+        // Check
+        assertEquals(before.copy(kind = CategoryKind.INCOME, color = 3), actual)
+    }
+
+    @Test
+    fun `WHEN family moved the category to another group after an edit EXPECT the undo to keep the group`() = runTest(dispatcher) {
+        // Prepare
+        val home = categories.create(food.copy(name = "Home"))
+        val car = categories.create(food.copy(name = "Car"))
+        val id = categories.create(food)
+        val after = food.copy(parentId = home, name = "Meals")
+        edits.updateCategory(id, food, after)
+        categories.update(id, after.copy(parentId = car))
+
+        // Do
+        history.undoLast()
+        val actual = categories.observeCategory(id).first()?.toInput()
+
+        // Check
+        assertEquals(food.copy(parentId = car), actual)
+    }
 }

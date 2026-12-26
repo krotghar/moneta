@@ -163,14 +163,17 @@ class WideSectionsTest {
         node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith("$start, ") } && node.size.width > 500
     }.boundsInWindow
 
-    private fun click(at: Offset) {
+    private fun click(at: Offset, button: PointerButton = PointerButton.Primary) {
         scene.sendPointerEvent(PointerEventType.Move, at, timeMillis = time / 1_000_000)
         listOf(PointerEventType.Press, PointerEventType.Release).forEach { type ->
             scene.sendPointerEvent(
                 type, at,
                 timeMillis = time / 1_000_000,
-                buttons = PointerButtons(isPrimaryPressed = type == PointerEventType.Press),
-                button = PointerButton.Primary,
+                buttons = PointerButtons(
+                    isPrimaryPressed = type == PointerEventType.Press && button == PointerButton.Primary,
+                    isSecondaryPressed = type == PointerEventType.Press && button == PointerButton.Secondary,
+                ),
+                button = button,
             )
         }
         frames(30)
@@ -196,6 +199,10 @@ class WideSectionsTest {
     private fun type(text: String) {
         checkNotNull(focused()) { "No focused field" }.config[SemanticsActions.SetText].action?.invoke(AnnotatedString(text))
         frames()
+    }
+
+    private fun nameField() = nodes().first {
+        it.config.getOrNull(SemanticsProperties.EditableText) != null && "Название" in it.strings()
     }
 
     private fun payeeNames() = read { payees.observePayees().first().map { it.name }.sorted() }
@@ -302,5 +309,37 @@ class WideSectionsTest {
 
         // Check
         assertEquals(true to listOf("Food"), actual)
+    }
+
+    @Test
+    fun `WHEN another payee deleted from its menu EXPECT the name typed in the card kept`() {
+        // Prepare
+        read { listOf("Shop", "Store").forEach { payees.create(it) } }
+        open { PayeesSection(header) }
+        click(row("Shop").center)
+        nameField().config[SemanticsActions.SetText].action?.invoke(AnnotatedString("Shop on the corner"))
+        frames()
+
+        // Do
+        click(row("Store").center, PointerButton.Secondary)
+        click("Удалить")
+        val actual = nameField().config[SemanticsProperties.EditableText].text to payeeNames()
+
+        // Check
+        assertEquals("Shop on the corner" to listOf("Shop"), actual)
+    }
+
+    @Test
+    fun `WHEN a payee is marked EXPECT no card opened`() {
+        // Prepare
+        read { payees.create("Shop") }
+        open { PayeesSection(header) }
+
+        // Do
+        mark("Shop")
+        val actual = has("Выбрано 1") to has("Название")
+
+        // Check
+        assertEquals(true to false, actual)
     }
 }

@@ -135,14 +135,18 @@ fun PayeesSection(header: MtSectionHeaderSlot) {
     fun guarded(gone: Collection<String>, write: () -> Unit) {
         if (guard != null && card.shown in gone) guard.leave(write) else write()
     }
-    fun merge(from: Collection<String>, into: String) = guarded(from) {
+    fun merge(from: Collection<String>, into: String) {
+        // Read before the question: «Не сохранять» closes the card.
         val showing = card.shown in from
-        viewModel.merge(from.map(::payeeId), payeeId(into)) {
-            table.clearMarks()
-            if (showing) card.replace(into)
+        guarded(from) {
+            viewModel.merge(from.map(::payeeId), payeeId(into)) {
+                table.clearMarks()
+                if (showing && (card.shown == null || card.shown in from)) card.replace(into)
+            }
         }
     }
-    fun delete(key: String) = guarded(listOf(key)) { viewModel.delete(payeeId(key)) { card.replace(null) } }
+    // The card of a payee that is gone closes by itself, above.
+    fun delete(key: String) = guarded(listOf(key)) { viewModel.delete(payeeId(key)) }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -176,9 +180,12 @@ fun PayeesSection(header: MtSectionHeaderSlot) {
                                     columns = columns(state),
                                     state = table,
                                     rowDescription = { "${it.name}, ${it.subtitle}" },
-                                    onCurrent = { key -> if (!overlays) card.show(key) },
+                                    // A check box moves the cursor too: while rows are marked the card does not follow it.
+                                    onCurrent = { key -> if (!overlays && table.marked.isEmpty()) card.show(key) },
                                     onHit = { hit ->
                                         if (hit.gesture == MtTableGesture.Menu) {
+                                            // The cursor has moved to the row: a menu is no reason to leave the card.
+                                            if (guard?.asking == true) guard.stay()
                                             menu = PayeeMenu.Row(hit.key, Rect(hit.at, hit.at))
                                         } else {
                                             renaming = null

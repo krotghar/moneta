@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -42,7 +43,13 @@ internal fun CardHint(text: String) {
 internal fun CardLine(label: String, value: String) {
     val colors = MonetaTheme.colors
     Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, Modifier.weight(1f), style = MonetaTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-        Text(withCurrencyGlyphs(value), style = MonetaTheme.typography.bodyMedium, color = colors.onSurface)
+        Text(label, style = MonetaTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        Text(
+            withCurrencyGlyphs(value),
+            Modifier.weight(1f),
+            style = MonetaTheme.typography.bodyMedium,
+            color = colors.onSurface,
+            textAlign = TextAlign.End,
+        )
     }
 }

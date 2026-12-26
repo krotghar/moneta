@@ -27,6 +27,7 @@ import app.moneta.core.rates.di.ratesModule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -157,4 +158,50 @@ class PayeesViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN merge asked twice in a row EXPECT it written once and no message`() = runTest(dispatcher) {
+        // Prepare
+        val shop = payees.create("Shop")
+        val double = payees.create("Shop 1")
+        val viewModel = tableViewModel()
+        val messages = mutableListOf<String>()
+        backgroundScope.launch { viewModel.messages.collect { messages += it } }
+        var done = 0
+
+        // Do
+        viewModel.merge(listOf(double), shop) { done++ }
+        viewModel.merge(listOf(double), shop) { done++ }
+        advanceUntilIdle()
+        val actual = done to messages.toList()
+
+        // Check
+        assertEquals(1 to emptyList<String>(), actual)
+    }
+
+    @Test
+    fun `WHEN the kept payee is among the merged ones EXPECT the others merged into it`() = runTest(dispatcher) {
+        // Prepare
+        val shop = payees.create("Shop")
+        val double = payees.create("Shop 1")
+        val viewModel = tableViewModel()
+
+        // Do
+        viewModel.merge(listOf(shop, double), shop)
+        advanceUntilIdle()
+        val actual = payees.observePayees().first().map { it.name }
+
+        // Check
+        assertEquals(listOf("Shop"), actual)
+    }
+
+    private fun tableViewModel() = PayeeTableViewModel(
+        payees,
+        operations,
+        recurring,
+        categories,
+        flowOf(null),
+        { flowOf(LocalDate(2026, 3, 10)) },
+        DirectoryEdits(categories, application.koin.get(), payees, UndoHistory()),
+    )
 }
