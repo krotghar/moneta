@@ -1,0 +1,253 @@
+package app.moneta.feature.operations.table
+
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.model.account.Account
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.category.Category
+import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.common.DomainException
+import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.operation.primaryAccountId
+import app.moneta.core.model.payee.Payee
+import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.model.recurring.PlannedOccurrence
+import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.model.repository.SavingsGoalRepository
+import app.moneta.feature.operations.entry.logic.CategoryMode
+import app.moneta.feature.operations.entry.logic.CategoryRule
+import app.moneta.feature.operations.entry.logic.postDate
+import app.moneta.feature.operations.table.logic.EditAccess
+import app.moneta.feature.operations.table.logic.EditField
+import app.moneta.feature.operations.table.logic.EditRules
+import app.moneta.feature.operations.table.logic.FieldEdit
+import app.moneta.feature.operations.table.logic.PostWay
+import app.moneta.feature.operations.table.logic.current
+import app.moneta.feature.operations.table.logic.normalized
+import app.moneta.feature.operations.table.logic.postInput
+import app.moneta.feature.operations.table.logic.with
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.LocalDate
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * Writes the edits of the operations table and of its card, one field at a time, and records how to take each back. One
+ * per app: an edit outlives the card it was typed in. [scope] runs on the main thread, as [undo] wants.
+ */
+internal class OperationEdits(
+    private val operations: OperationRepository,
+    private val accounts: AccountRepository,
+    private val categories: CategoryRepository,
+    private val payees: PayeeRepository,
+    private val goals: SavingsGoalRepository,
+    private val recurring: RecurringOperationRepository,
+    private val today: TodaySource,
+    private val undo: UndoHistory,
+    private val scope: CoroutineScope,
+) {
+    private val mutex = Mutex()
+    private val messageChannel = Channel<String>(Channel.BUFFERED)
+
+    /** Why an edit was not written. */
+    val messages: Flow<String> = messageChannel.receiveAsFlow()
+
+    fun apply(id: OperationId, edit: FieldEdit) = launchEdit(EDIT_NOT_FOUND) {
+        val asked = edit.normalized()
+        val references = references(id, asked)
+        val previous = write(id, asked, references) ?: return@launchEdit
+        undo.record(textOf(asked, previous, references)) { mutex.withLock { takeBack(id, asked, previous) } }
+    }
+
+    /** Blank — no payee; a name nobody has yet makes a new one, which goes away with the undo. */
+    fun setPayee(id: OperationId, name: String) = launchEdit(EDIT_NOT_FOUND) {
+        val typed = name.trim()
+        val existing = if (typed.isEmpty()) null else payees.findByName(typed)
+        val created = if (typed.isEmpty() || existing != null) null else payees.create(typed)
+        val edit = FieldEdit.SetPayee(existing ?: created)
+        var previous: Operation? = null
+        val references: References
+        try {
+            references = references(id, edit)
+            previous = write(id, edit, references)
+        } finally {
+            if (created != null && previous == null) deleteUnused(created)
+        }
+        val before = previous ?: return@launchEdit
+        undo.record(if (created != null) "Новый получатель: $typed" else textOf(edit, before, references)) {
+            mutex.withLock {
+                takeBack(id, edit, before)
+                created?.let { deleteUnused(it) }
+            }
+        }
+    }
+
+    /**
+     * «Провести» without the form, dated [date] or, without it, as the form would date it. [onForm] is called instead when
+     * the occurrence needs the form after all ([PostWay.Form]).
+     */
+    fun post(key: OccurrenceKey, date: LocalDate? = null, onForm: () -> Unit = {}, onPosted: (OperationId) -> Unit = {}) =
+        launchEdit(POST_NOT_FOUND, conflict = ALREADY_POSTED) {
+            val rule = recurring.observeRecurringOperation(key.recurringOperationId).first()
+                ?: throw DomainException.NotFound("RecurringOperation", key.recurringOperationId.value.toString())
+            val day = today.observeToday().first()
+            val accountList = accounts.observeAccounts(includeArchived = true).first()
+            val goalAccounts = goals.observeGoals().first().filter { it.closedAt == null }.mapTo(mutableSetOf()) { it.accountId }
+            val chosen = date ?: postDate(rule, key.date, day)
+            val input = postInput(rule, chosen, accountList)
+            if (input == null || chosen > day || PostWay.of(PlannedOccurrence(rule, key.date), accountList, day, goalAccounts) == PostWay.Form) {
+                onForm()
+                return@launchEdit
+            }
+            val posted = recurring.post(key.recurringOperationId, key.date, input)
+            undo.record("Проведено ${RuDates.dayMonthShort(chosen, day)}") { mutex.withLock { operations.delete(posted) } }
+            onPosted(posted)
+        }
+
+    /** «Пропустить этот раз». */
+    fun skip(key: OccurrenceKey) = launchEdit(POST_NOT_FOUND, conflict = ALREADY_POSTED) {
+        val day = today.observeToday().first()
+        recurring.skip(key.recurringOperationId, key.date)
+        undo.record("Пропущено ${RuDates.dayMonthShort(key.date, day)}") {
+            mutex.withLock { recurring.unskip(key.recurringOperationId, key.date) }
+        }
+    }
+
+    private fun launchEdit(notFound: String, conflict: String = FAILED, block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                mutex.withLock { block() }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                // Throwable: a failure in the browser's database is not an Exception.
+                messageChannel.send(
+                    when (error) {
+                        is DomainException.NotFound -> notFound
+                        is DomainException.Conflict -> conflict
+                        else -> FAILED
+                    },
+                )
+            }
+        }
+    }
+
+    /**
+     * What the checks and the texts need, read before the transaction: inside it nothing can be waited for, and between
+     * the write and the undo step nothing may fail.
+     */
+    private class References(
+        val accounts: Map<AccountId, Account>,
+        val categories: List<Category>,
+        val payees: List<Payee>,
+        val today: LocalDate,
+        val linkedToGoal: Boolean,
+    ) {
+        fun access(operation: Operation, edit: FieldEdit): EditAccess = EditRules.access(operation, edit.field, accounts, today, linkedToGoal)
+    }
+
+    private suspend fun references(id: OperationId, edit: FieldEdit) = References(
+        accounts = accounts.observeAccounts(includeArchived = true).first().associateBy { it.id },
+        categories = if (edit is FieldEdit.SetCategory) categories.observeCategories(includeArchived = true).first() else emptyList(),
+        payees = if (edit is FieldEdit.SetPayee) payees.observePayees().first() else emptyList(),
+        today = today.observeToday().first(),
+        linkedToGoal = edit.field == EditField.Account && goals.goalOf(id) != null,
+    )
+
+    /** The operation as it was before [edit]; `null` when nothing was written, with a message unless the value is the same. */
+    private suspend fun write(id: OperationId, edit: FieldEdit, references: References): Operation? {
+        var refusal: String? = GONE
+        val written = operations.change(setOf(id)) { fresh ->
+            val access = references.access(fresh, edit)
+            refusal = when {
+                access is EditAccess.InForm -> access.reason
+                access is EditAccess.None -> access.reason ?: FAILED
+                fresh.current(edit) == edit -> null
+                else -> refusalOf(fresh, edit, references)
+            }
+            if (refusal != null || fresh.current(edit) == edit) null else fresh.with(edit)
+        }
+        refusal?.let { messageChannel.send(it) }
+        return written.singleOrNull()
+    }
+
+    private fun refusalOf(fresh: Operation, edit: FieldEdit, references: References): String? = when (edit) {
+        is FieldEdit.SetCategory -> edit.id?.let { id ->
+            val category = references.categories.firstOrNull { it.id == id }
+            when {
+                category == null -> EDIT_NOT_FOUND
+                category.archived || category.isSystem || !suits(category, EditRules.categoryMode(fresh.details, references.accounts)) ->
+                    "Эта категория операции не подходит"
+                else -> null
+            }
+        }
+        is FieldEdit.SetAccount -> {
+            val target = references.accounts[edit.id]
+            when {
+                target == null -> EDIT_NOT_FOUND
+                target.archived || target.currency != references.accounts[fresh.details.primaryAccountId()]?.currency ->
+                    "Этот счёт операции не подходит"
+                else -> null
+            }
+        }
+        is FieldEdit.SetDate -> if (edit.date > references.today) "Дату позже сегодняшней ставят в форме" else null
+        is FieldEdit.SetAmount, is FieldEdit.SetComment, is FieldEdit.SetPayee, is FieldEdit.SetTag -> null
+    }
+
+    /** An income may also take an expense category: a refund. */
+    private fun suits(category: Category, mode: CategoryMode): Boolean =
+        CategoryRule.allows(mode, category) || (mode == CategoryMode.Income && category.kind == CategoryKind.EXPENSE)
+
+    /** Only the field of [edit], and only while it still holds what we wrote: a later edit matters more. */
+    private suspend fun takeBack(id: OperationId, edit: FieldEdit, previous: Operation) {
+        val references = references(id, edit)
+        val written = operations.change(setOf(id)) { fresh ->
+            check(fresh.current(edit) == edit && references.access(fresh, edit) == EditAccess.Allowed) { "The field was changed since" }
+            fresh.with(previous.current(edit))
+        }
+        check(written.isNotEmpty()) { "The operation is gone" }
+    }
+
+    private suspend fun deleteUnused(id: PayeeId) {
+        try {
+            payees.delete(id)
+        } catch (_: DomainException) {
+            // Another operation took this payee meanwhile, or it is deleted already.
+        }
+    }
+
+    private fun textOf(edit: FieldEdit, previous: Operation, references: References): String = when (edit) {
+        is FieldEdit.SetCategory -> "Категория: ${references.categories.firstOrNull { it.id == edit.id }?.name ?: "Без категории"}"
+        is FieldEdit.SetPayee -> references.payees.firstOrNull { it.id == edit.id }?.let { "Получатель: ${it.name}" } ?: "Получатель убран"
+        is FieldEdit.SetComment -> if (edit.text == null) "Комментарий убран" else "Комментарий изменён"
+        is FieldEdit.SetAmount -> references.accounts[previous.details.primaryAccountId()]
+            ?.let { "Сумма: ${formatAmount(Money(edit.minor, it.currency), AmountSign.None)}" } ?: "Сумма изменена"
+        is FieldEdit.SetDate -> "Дата: ${RuDates.dayMonthShort(edit.date, references.today)}"
+        is FieldEdit.SetAccount -> "Счёт: ${references.accounts[edit.id]?.name.orEmpty()}"
+        is FieldEdit.SetTag -> if (edit.on) "Метка добавлена" else "Метка снята"
+    }
+
+    private companion object {
+        const val GONE = "Операции больше нет"
+        const val FAILED = "Не удалось сохранить"
+        const val EDIT_NOT_FOUND = "Счёт, категория или метка были удалены"
+        const val POST_NOT_FOUND = "Правило, счёт или категория были удалены"
+        const val ALREADY_POSTED = "Уже проведена"
+    }
+}
