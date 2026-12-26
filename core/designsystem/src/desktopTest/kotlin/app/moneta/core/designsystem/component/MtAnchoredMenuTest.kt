@@ -186,4 +186,68 @@ class MtAnchoredMenuTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the menu is opened again right after a choice EXPECT an empty search and its own choice`() {
+        // Prepare
+        val expected = listOf("dismissed", "taxi", "reopened", "dismissed", "food")
+        val screen = TestScreen {
+            CompositionLocalProvider(LocalTouchInput provides true) {
+                if (open) {
+                    MtAnchoredMenu(
+                        Rect(10f, 10f, 100f, 40f), entries,
+                        {
+                            log += "dismissed"
+                            open = false
+                        },
+                        "Категория",
+                    )
+                }
+            }
+        }
+
+        // Do
+        screen.use {
+            open = true
+            it.frames()
+            "такс".forEach { char -> it.type(char, Key.T) }
+            it.keyDownAtOnce(Key.Enter)
+            // Closed and opened before a frame: the composition never sees it closed.
+            open = true
+            log += "reopened"
+            it.frames()
+            "прод".forEach { char -> it.type(char, Key.G) }
+            it.press(Key.Enter)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the query is a name and a part of a group above it EXPECT Enter to take the name`() {
+        // Prepare
+        val ofGroups = listOf(
+            MtMenuEntry.Item("Такси", keywords = "Транспорт") { log += "taxi" },
+            MtMenuEntry.Item("Спорт") { log += "sport" },
+        )
+        val expected = listOf("sport")
+
+        // Do
+        TestScreen {
+            CompositionLocalProvider(LocalTouchInput provides true) {
+                if (open) MtAnchoredMenu(Rect(10f, 10f, 100f, 40f), ofGroups, { open = false }, "Категория")
+            }
+        }.use {
+            open = true
+            it.frames()
+            "спорт".forEach { char -> it.type(char, Key.T) }
+            it.press(Key.Enter)
+        }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

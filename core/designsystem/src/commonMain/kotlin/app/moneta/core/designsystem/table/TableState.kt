@@ -13,13 +13,29 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.input.TextFieldValue
+import app.moneta.core.designsystem.component.EarlyKey
+import app.moneta.core.designsystem.component.capturePageKeys
+import app.moneta.core.designsystem.component.keyBetween
+import app.moneta.core.designsystem.component.typed
 import kotlin.math.floor
 
 /** One opening of a field: a new one for every [MtTableState.edit]. */
 internal class CellEdit<K : Any>(val cell: MtCell<K>, val typed: String) {
-    /** Typed between opening the field and its focus: the focus comes a frame or two later, the keys go to the table. */
-    val early = StringBuilder()
-    var earlyEnter = false
+    /** Pressed between opening the field and its focus, which comes a frame or more later. */
+    val early = ArrayDeque<EarlyKey>()
+
+    /** The field takes keys: set once it has asked for the focus. */
+    var receive: ((EarlyKey) -> Unit)? = null
+
+    /** What the field shows. */
+    var text: () -> String? = { null }
+
+    /** What the input behind the field holds: the last text composed or typed there. */
+    var input = TextFieldValue()
+
+    /** The user has typed, or placed the cursor. Until then the first character replaces the whole text. */
+    var touched = typed.isNotEmpty()
 
     /** The field has had the focus: from now on the keys are its own. */
     var reached = false
@@ -72,14 +88,60 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
         val index = view.columns.indexOf(column)
         if (view.columns.isNotEmpty() && index !in view.editable) return
         if (view.rows.indexOf(key)?.let { view.editableCell(it, index) } == false) return
-        session = CellEdit(MtCell(key, column), typed)
+        open(CellEdit(MtCell(key, column), typed))
         select(selection.focus(view.rows, key))
         reveal(key)
     }
 
     /** Closes the field, dropping what was typed in it. */
-    fun closeEditor() {
-        session = null
+    fun closeEditor() = open(null)
+
+    private var stopCapture: () -> Unit = {}
+
+    private fun open(edit: CellEdit<K>?) {
+        stopCapture()
+        session = edit
+        stopCapture = if (edit == null) ({}) else capturePageKeys({ edit.early.isEmpty() && it == edit.text() }, ::press)
+    }
+
+    /** A key for the field that is opening. Without one there is nobody to take it. */
+    internal fun press(key: EarlyKey) {
+        val edit = session ?: return
+        edit.early += key
+        deliver(edit)
+    }
+
+    /**
+     * Gives the field what was pressed before it could take it. A key that ends the field leaves the rest to the next
+     * one; without a next one the rest is dropped.
+     */
+    internal fun deliver(edit: CellEdit<K>) {
+        while (session === edit && edit.early.isNotEmpty()) (edit.receive ?: return)(edit.early.removeFirst())
+        if (session === edit) return
+        session?.early?.addAll(edit.early)
+        edit.early.clear()
+    }
+
+    /**
+     * What the input of the field of [edit] says it holds now; returns what the field shall show, `null` — nothing new.
+     * A closed field takes nothing: what was typed is for the one that opens after it, as with the characters a browser
+     * sends right after Enter. The first characters typed into a field nobody touched replace its text whole, whatever
+     * the input has selected: its selection may come later than the characters.
+     */
+    internal fun hear(edit: CellEdit<K>, next: TextFieldValue): TextFieldValue? {
+        val key = keyBetween(edit.input, next)
+        edit.input = next
+        if (session !== edit) {
+            key?.let(::press)
+            return null
+        }
+        if (edit.touched || key == null) return next
+        edit.touched = true
+        return when {
+            key !is EarlyKey.Text -> TextFieldValue()
+            next.text == key.text -> next
+            else -> TextFieldValue().typed(key.text)
+        }
     }
 
     /** Makes the row current and scrolls to it, if it is in the list. The caller knows the row: `onCurrent` is not called. */
@@ -95,7 +157,7 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
      */
     internal fun leave() {
         val edit = session ?: return
-        session = null
+        closeEditor()
         if (!edit.holdsFocus) return
         edit.holdsFocus = false
         if (canEdit(edit.cell) || lostColumn(edit.cell)) edit.write()

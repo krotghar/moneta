@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.AnnotatedString
 import app.moneta.core.designsystem.component.LocalTouchInput
 import app.moneta.core.designsystem.theme.MonetaTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1349,6 +1350,215 @@ class MtTableTest {
         // Do
         table.select("gone")
         val actual = table.current
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** Without a frame between the keys: «⏎» — Enter, «⇥» — Tab, «⌫» — Backspace, «⎋» — Esc, «↓» — the arrow. */
+    private fun sendAtOnce(text: String) = text.forEach { char ->
+        val key = when (char) {
+            '⏎' -> Key.Enter
+            '⇥' -> Key.Tab
+            '⌫' -> Key.Backspace
+            '⎋' -> Key.Escape
+            '↓' -> Key.DirectionDown
+            else -> null
+        }
+        if (key != null) send(key) else send(Key.A, char.code)
+    }
+
+    @Test
+    fun `WHEN five digits follow Enter without a frame EXPECT all of them in the next cell`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(listOf("sum r0 42"), MtCell("r1", "sum"), "12345")
+
+        // Do
+        sendAtOnce("⏎12345")
+        frames()
+        val actual = Triple(writes.toList(), table.editing, fieldText())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun fieldText(): String? = nodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.EditableText)?.text }
+
+    @Test
+    fun `WHEN two amounts are typed without a frame EXPECT each written once and whole`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum")
+        val expected = Triple(listOf("sum r0 450", "sum r1 +5000", "sum r2 30000/2"), MtCell("r3", "sum"), "1,5")
+
+        // Do
+        sendAtOnce("⏎")
+        writes.clear()
+        table.edit("r0", "sum")
+        sendAtOnce("450⏎+5000⏎30000/2⏎17⌫,5")
+        // Each field takes some frames to open and to pass the rest on.
+        repeat(4) { frames() }
+        val actual = Triple(writes.toList(), table.editing, fieldText())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Backspace comes first after Enter EXPECT the old text of the next cell gone`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "name", typed = "a")
+        val expected = "bc"
+
+        // Do
+        sendAtOnce("⏎⌫bc")
+        frames()
+        val actual = fieldText()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Tab and an arrow end the text typed after Enter EXPECT it written to its own cells`() {
+        // Prepare
+        arrows = true
+        show()
+        click(at(0))
+        edit("r0", "name", typed = "a")
+        val expected = Pair(listOf("name r0 a", "name r1 b", "sum r1 7", "sum r2 8"), MtCell("r3", "sum"))
+
+        // Do
+        sendAtOnce("⏎b⇥7↓8⏎")
+        frames()
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc follows Enter at once EXPECT the next cell closed and nothing typed after it written`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(listOf("sum r0 42"), null, "r1")
+
+        // Do
+        sendAtOnce("⏎99⎋5⏎")
+        frames()
+        val actual = Triple(writes.toList(), table.editing, table.current)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no next cell EXPECT the digits after Enter written nowhere`() {
+        // Prepare
+        rows = rows.take(2)
+        show()
+        click(at(1))
+        edit("r1", "sum", typed = "42")
+        val expected = listOf("sum r1 42") to null
+
+        // Do
+        sendAtOnce("⏎12345⏎")
+        frames()
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the closed field gets the characters after Enter EXPECT them in the next cell`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        // The input of a browser: a change of text for every character, no key events.
+        val input = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Сумма") }
+            .config[SemanticsActions.InsertTextAtCursor].action!!
+        val expected = listOf("sum r0 42") to "+50"
+
+        // Do
+        sendAtOnce("⏎")
+        "+50".forEach { input(AnnotatedString(it.toString())) }
+        frames()
+        val actual = writes.toList() to fieldText()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN characters come to an open cell whose text is not selected yet EXPECT the first to replace it`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        press(Key.Enter)
+        val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Сумма") }
+        field.config[SemanticsActions.SetSelection].action!!(1, 1, false)
+        frames()
+        val expected = listOf("sum r0 42", "sum r1 534")
+
+        // Do
+        "534".forEach {
+            field.config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString(it.toString()))
+            frames()
+        }
+        press(Key.Enter)
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the cursor is placed in an open cell EXPECT what is typed to go there`() {
+        // Prepare
+        rows = rows.map { if (it.id == "r1") it.copy(sum = "100") else it }
+        show()
+        click(at(0))
+        edit("r1", "sum")
+        press(Key.MoveEnd)
+        val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Сумма") }
+        val expected = "1005"
+
+        // Do
+        field.config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString("5"))
+        frames()
+        val actual = fieldText()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a closed field is typed into EXPECT it to write nothing more`() {
+        // Prepare
+        rows = rows.take(2)
+        show()
+        click(at(1))
+        edit("r1", "sum", typed = "42")
+        val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Сумма") }
+        val expected = listOf("sum r1 42")
+
+        // Do
+        sendAtOnce("⏎")
+        field.config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString("9"))
+        field.config[SemanticsActions.OnImeAction].action!!()
+        frames()
+        val actual = writes
 
         // Check
         assertEquals(expected, actual)
