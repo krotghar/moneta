@@ -48,6 +48,8 @@ import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.navigation.Navigator
+import app.moneta.core.navigation.Route
 import app.moneta.feature.operations.table.OperationEdits
 import app.moneta.feature.operations.table.TableStand
 import app.moneta.feature.operations.table.standToday
@@ -673,6 +675,116 @@ class DebtEntryCardTest {
             screen.frames(60)
             screen.save()
         }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the form is cancelled while the debt is written EXPECT it kept until the answer`() {
+        // Prepare
+        card()
+        val screen = show(person())
+        screen.type(GIVE_LABEL, "500")
+        val expected = 0 to 1
+
+        // Do
+        screen.down(Key.Enter)
+        screen.click("Отмена")
+        screen.frames(60)
+        val actual = screen.closed to screen.saved.size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** Fails [PayeeRepository.findByName] while [fails] says so. */
+    private fun breakPayees(fails: suspend () -> Boolean) {
+        val real = stand.koin.get<PayeeRepository>()
+        val broken = object : PayeeRepository by real {
+            override suspend fun findByName(name: String): PayeeId? {
+                check(!fails()) { "The disk is broken" }
+                return real.findByName(name)
+            }
+        }
+        stand.koin.loadModules(listOf(module { single<PayeeRepository> { broken } }), allowOverride = true)
+    }
+
+    @Test
+    fun `WHEN the database fails on a new person EXPECT the failure said and the next save working`() {
+        // Prepare
+        card()
+        var broken = true
+        breakPayees { broken }
+        val screen = show(null)
+        screen.type("Имя", "Нарек")
+        screen.type(GIVE_LABEL, "300")
+        val expected = true to 1
+
+        // Do
+        screen.save()
+        val said = screen.has("Не удалось сохранить долг")
+        broken = false
+        screen.save()
+        val actual = said to written().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the person cannot be read after the save EXPECT the form answered without them`() {
+        // Prepare
+        card()
+        breakPayees { stand.operations.observeOperations().first().isNotEmpty() }
+        val screen = show(null)
+        screen.type("Имя", "Нарек")
+        screen.type(GIVE_LABEL, "300")
+        val expected = listOf<String?>(null)
+
+        // Do
+        screen.save()
+        val actual = screen.saved.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun hostSaves(width: Int): Boolean {
+        card()
+        val person = person()
+        val navigator = object : Navigator {
+            override fun navigateTo(route: Route) = Unit
+            override fun navigateBack() = Unit
+        }
+        val screen = CardScreen(stand, null, null, width) { DebtEntryHost(navigator, person.value.toString(), "GIVE") }
+            .also { screen = it }
+        screen.click("5")
+        screen.click("Сохранить")
+        screen.frames(60)
+        check(written().size == 1)
+        return stand.undo.notice.value != null
+    }
+
+    @Test
+    fun `WHEN the full screen debt is saved on a wide window EXPECT its undo step`() {
+        // Prepare
+        val expected = true
+
+        // Do
+        val actual = hostSaves(1280)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the full screen debt is saved on a phone EXPECT no undo step`() {
+        // Prepare
+        val expected = false
+
+        // Do
+        val actual = hostSaves(390)
 
         // Check
         assertEquals(expected, actual)

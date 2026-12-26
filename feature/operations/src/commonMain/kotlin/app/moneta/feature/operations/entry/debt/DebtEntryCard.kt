@@ -65,6 +65,7 @@ import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.table.OperationEdits
 import app.moneta.feature.operations.table.logic.CategoryMenu
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -81,6 +82,7 @@ private const val AMOUNT_FIELD = "amount"
 private const val DATE_FIELD = "date"
 private const val ACCOUNT_FIELD = "account"
 private const val BAD_AMOUNT = "Не похоже на сумму, например 1500,50 или 100+50"
+private const val SAVE_FAILED = "Не удалось сохранить долг"
 private const val NO_DATE = "Введите дату, например 24.12"
 
 /** What a number or an expression may end with halfway through the typing. */
@@ -218,8 +220,14 @@ private fun DebtForm(
         }
         launch {
             viewModel.closed.collect {
-                val id = latest.people.firstOrNull { it.selected }?.id
-                    ?: (input.newName?.trim() ?: latest.newPerson)?.let { payees.findByName(it) }
+                // The debt is written: a failure to tell whose it is must not keep the form.
+                val id = latest.people.firstOrNull { it.selected }?.id ?: try {
+                    (input.newName?.trim() ?: latest.newPerson)?.let { payees.findByName(it) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Throwable) {
+                    null
+                }
                 input.saving = false
                 form.saved { latestSaved(id?.value?.toString()) }
             }
@@ -253,7 +261,7 @@ private fun DebtForm(
                 account?.let { input.apply(viewModel, it) }
                 keepSide(account)
                 viewModel.setDate(date)
-                input.save(viewModel, payees, now, name.takeIf { typed })
+                input.save(viewModel, payees, now, name.takeIf { typed }) { form.failed() }
             }
         }
     }
@@ -276,6 +284,8 @@ private fun DebtForm(
             dirty = input.touched || input.amount.isNotBlank() || !input.newName.isNullOrBlank() || input.dateText != null,
             onSave = ::save,
             onClose = {
+                // «Отмена» while the debt is being written: closing would leave it without its undo step.
+                if (input.saving || viewModel.saving.value) return@MtCardForm
                 viewModel.discard()
                 onClose()
             },
@@ -493,21 +503,34 @@ internal class DebtCardInput : ViewModel() {
     }
 
     /** [name] — of the person typed in the form, `null` when one is chosen by a chip. */
-    fun save(viewModel: DebtEntryViewModel, payees: PayeeRepository, state: DebtEntryUiState.Ready, name: String?) {
+    fun save(viewModel: DebtEntryViewModel, payees: PayeeRepository, state: DebtEntryUiState.Ready, name: String?, onFailed: () -> Unit) {
         saving = true
         if (name == null) {
             viewModel.save()
             return
         }
         viewModelScope.launch {
-            val known = state.people.firstOrNull { it.name.sameName(name) }?.id ?: payees.findByName(name)
-            if (known != null) {
-                viewModel.selectPerson(known)
-            } else {
-                viewModel.addPerson(name)
-                viewModel.state.first { (it as? DebtEntryUiState.Ready)?.newPerson == name }
+            try {
+                val known = state.people.firstOrNull { it.name.sameName(name) }?.id ?: payees.findByName(name)
+                if (known != null) {
+                    viewModel.selectPerson(known)
+                } else {
+                    viewModel.addPerson(name)
+                    // Or chosen: someone of this name may have appeared meanwhile.
+                    viewModel.state.first { ready ->
+                        ready is DebtEntryUiState.Ready &&
+                            (ready.newPerson == name || ready.people.any { it.selected && it.name.sameName(name) })
+                    }
+                }
+                viewModel.save()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                // Throwable: a failure in the browser's database is not an Exception.
+                saving = false
+                fail(null, SAVE_FAILED)
+                onFailed()
             }
-            viewModel.save()
         }
     }
 }
