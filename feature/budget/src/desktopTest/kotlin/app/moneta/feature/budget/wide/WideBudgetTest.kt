@@ -307,6 +307,17 @@ class WideBudgetTest {
     private fun label(text: String): SemanticsNode? =
         nodes().firstOrNull { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true }
 
+    /**
+     * The button that says [text] pressed as a screen reader presses it: no pointer and no move of the focus, so an open
+     * field learns of it from the screen alone.
+     */
+    private fun activate(text: String) {
+        fun says(node: SemanticsNode): Boolean =
+            node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true || node.children.any(::says)
+        nodes().last { SemanticsActions.OnClick in it.config && says(it) }.config[SemanticsActions.OnClick].action!!.invoke()
+        frames()
+    }
+
     private fun clickText(text: String) = click(label(text)!!.boundsInWindow)
 
     private fun rightClick(description: String) {
@@ -1038,6 +1049,62 @@ class WideBudgetTest {
 
         // Check
         assertEquals<Pair<Map<CategoryId, Long>, Map<CategoryId, Long>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN cover pressed with an amount in an open field EXPECT it written first and the plan made with it`() {
+        // Prepare
+        seed()
+        money()
+        allocate(december, food, -700)
+        allocate(december, rent, -300)
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        press(Key.Enter)
+        type("100")
+        val expected = listOf(
+            mapOf(food to 10_000L, rent to 0L),
+            mapOf(food to 10_000L, rent to -300L),
+            mapOf(food to -700L, rent to -300L),
+        )
+
+        // Do
+        activate("Покрыть")
+        val covered = allocations(december)
+        await { undo.undoLast() }
+        val once = allocations(december)
+        await { undo.undoLast() }
+        val actual = listOf(covered, once, allocations(december))
+
+        // Check
+        assertEquals<List<Map<CategoryId, Long>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a quick amount of the card pressed with another in its open field EXPECT the card's kept and the typed one a step back`() {
+        // Prepare
+        seed()
+        money()
+        allocate(november, food, 30_000)
+        allocate(december, food, 100)
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        press(Key.Enter)
+        type("100")
+        val expected = listOf<Long?>(30_000, 10_000, 100)
+
+        // Do
+        activate("Как в ноябре")
+        val written = allocations(december)[food]
+        await { undo.undoLast() }
+        val once = allocations(december)[food]
+        await { undo.undoLast() }
+        val actual = listOf(written, once, allocations(december)[food])
+
+        // Check
+        assertEquals<List<Long?>>(expected, actual)
     }
 
     @Test
