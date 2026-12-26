@@ -182,6 +182,17 @@ internal fun WideBudget(
 
     fun show(sheet: BudgetSheet) = leaving { card.show(sheet) }
 
+    /** The card beside the table follows the cursor. */
+    fun follow(key: BudgetRowKey) {
+        if (size == WideSize.Compact) return
+        when (key) {
+            is BudgetRowKey.Group -> card.show(BudgetSheet.Envelope(key.id))
+            is BudgetRowKey.Envelope -> card.show(BudgetSheet.Envelope(key.id))
+            BudgetRowKey.Total -> card.replace(null)
+            BudgetRowKey.Uncategorized -> Unit
+        }
+    }
+
     fun toggle(key: BudgetRowKey?) {
         val id = (key as? BudgetRowKey.Group)?.id ?: return
         leaveCell()
@@ -215,7 +226,11 @@ internal fun WideBudget(
             null -> return false
             is BudgetKeyAction.Edit -> currentRow()?.let { edit(it.key, action.typed) }
             BudgetKeyAction.StartEdit -> startEdit()
-            BudgetKeyAction.SelectStart -> startKey(latestRows)?.let(table::select)
+            // The table does not report a cursor put by the caller.
+            BudgetKeyAction.SelectStart -> startKey(latestRows)?.let {
+                table.select(it)
+                follow(it)
+            }
             BudgetKeyAction.ToggleFold -> toggle(table.current)
             BudgetKeyAction.OpenUncategorized -> onOpenUncategorized()
             BudgetKeyAction.PreviousMonth -> if (pending == null) leaving(onPrevious)
@@ -424,16 +439,7 @@ internal fun WideBudget(
                             if (canFill) previous = fillButton else if (state.overspent.isNotEmpty()) previous = coverButton
                         },
                     kind = { if (it.key == BudgetRowKey.Total || it.collapsed != null) MtRowKind.Group else MtRowKind.Row },
-                    onCurrent = { key ->
-                        if (size != WideSize.Compact) {
-                            when (key) {
-                                is BudgetRowKey.Group -> card.show(BudgetSheet.Envelope(key.id))
-                                is BudgetRowKey.Envelope -> card.show(BudgetSheet.Envelope(key.id))
-                                BudgetRowKey.Total -> card.replace(null)
-                                BudgetRowKey.Uncategorized -> Unit
-                            }
-                        }
-                    },
+                    onCurrent = ::follow,
                     onHit = { hit ->
                         val row = latestRows.firstOrNull { it.key == hit.key }
                         when {

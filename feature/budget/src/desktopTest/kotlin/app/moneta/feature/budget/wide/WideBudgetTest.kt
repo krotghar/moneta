@@ -1695,4 +1695,62 @@ class WideBudgetTest {
         // Check
         assertEquals<Pair<Map<CategoryId, Long>, String?>>(expected, actual)
     }
+
+    @Test
+    fun `WHEN the cursor is put after a gone row EXPECT the card of the row it went to`() {
+        // Prepare
+        goneInJanuary()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        press(Key.RightBracket, ']')
+        val expected = 1 to 0
+
+        // Do
+        val before = texts().count { it == "Rent" }
+        press(Key.Enter)
+        val actual = (texts().count { it == "Rent" } - before).coerceAtMost(1) to before
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the cursor is put after a gone row on a narrow window EXPECT no card opened`() {
+        // Prepare
+        goneInJanuary()
+        show(window = 1024)
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        press(Key.RightBracket, ']')
+        val expected = false
+
+        // Do
+        press(Key.Enter)
+        val actual = "Rent" in texts()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an amount erased and entered for a gone row EXPECT the zero told as not written`() {
+        // Prepare
+        goneInJanuary()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = emptyMap<CategoryId, Long>() to true
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tap(Key.Five, '5')
+        tap(Key.Backspace)
+        tap(Key.Enter)
+        frames()
+        val actual = allocations(january) to ("Не записано: 0 \u2014 Food" in texts())
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Boolean>>(expected, actual)
+    }
 }

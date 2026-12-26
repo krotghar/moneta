@@ -104,7 +104,8 @@ internal class PendingEntry(val month: YearMonth, val key: BudgetRowKey?) {
         for (field in finished) {
             val row = rowsFor(field.row).firstOrNull { it.key == field.row }
             if (abandoned || stopped || row?.editable != true) {
-                unwritten += Unwritten(row, field.text, field.row)
+                // Erased and finished is a zero meant to be written.
+                unwritten += Unwritten(row, field.text.ifEmpty { "0" }, field.row)
                 continue
             }
             val input = AllocationInput.parse(field.text, digits)

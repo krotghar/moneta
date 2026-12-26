@@ -38,11 +38,6 @@ import app.moneta.feature.budget.state.RowMark
 import app.moneta.feature.budget.state.allocationPreview
 import app.moneta.feature.budget.ui.RuDates
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
@@ -295,15 +290,7 @@ private fun AllocatedField(
             if (!cancelled && text != opened && AllocationInput.parse(text, digits) == null) onRejected(latestRow, text)
         }
     }
-    Box(
-        Modifier.fillMaxSize()
-            .onSizeChanged { height = it.height }
-            // Before the field: it closes on this very press.
-            .onPreviewKeyEvent {
-                if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) cancelled = true
-                false
-            },
-    ) {
+    Box(Modifier.fillMaxSize().onSizeChanged { height = it.height }) {
         MtCellField(
             initial = opened,
             description = "Распределено: ${row.name}",
@@ -316,6 +303,7 @@ private fun AllocatedField(
             end = true,
             arrowsMove = true,
             onText = { text = it },
+            onCancel = { cancelled = true },
         )
         val preview = allocationPreview(text, row.allocated, digits) ?: return@Box
         val colors = MonetaTheme.colors

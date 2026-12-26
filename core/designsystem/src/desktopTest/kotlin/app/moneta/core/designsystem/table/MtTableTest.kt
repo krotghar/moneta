@@ -75,6 +75,7 @@ class MtTableTest {
     /** «column row» of the cells that cannot be edited. */
     private var locked by mutableStateOf(emptySet<String>())
     private var apple = false
+    private val cancels = mutableListOf<String>()
     /** Under a root of the shell's keyboard, whose handler keeps what reaches it in [passed]. */
     private var rooted = false
     private val passed = mutableListOf<MtShortcut>()
@@ -100,7 +101,10 @@ class MtTableTest {
                         }, editable = { !it.closed && "name ${it.id}" !in locked }) { text(it.name) },
                         if (withSum) {
                             MtTableColumn<Item>("sum", "Сумма", 100.dp, end = true, sortable = true, hint = { "hint ${it.id}" }, editor = { item ->
-                                MtCellField(item.sum, "Сумма", { write("sum", item, it) }, end = true, arrowsMove = arrows)
+                                MtCellField(
+                                    item.sum, "Сумма", { write("sum", item, it) }, end = true, arrowsMove = arrows,
+                                    onCancel = { cancels += item.id },
+                                )
                             }, editable = { !it.closed && "sum ${it.id}" !in locked }) { text("${it.sum} ֏") }
                         } else {
                             null
@@ -1676,6 +1680,26 @@ class MtTableTest {
 
         // Check
         assertEquals<List<MtShortcut>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc reaches the field in any way EXPECT the cancel told once for each`() {
+        // Prepare
+        show()
+        click(at(0))
+        val expected = listOf("r0", "r1") to emptyList<String>()
+
+        // Do
+        // Into a focused field, then one taken before the next field got the focus.
+        edit("r0", "sum", typed = "12+")
+        press(Key.Escape)
+        edit("r0", "sum", typed = "42")
+        sendAtOnce("⏎12+⎋")
+        frames()
+        val actual = cancels.toList() to writes.filterNot { it == "sum r0 42" }
+
+        // Check
+        assertEquals<Pair<List<String>, List<String>>>(expected, actual)
     }
 
     private fun fieldText(): String? = nodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.EditableText)?.text }

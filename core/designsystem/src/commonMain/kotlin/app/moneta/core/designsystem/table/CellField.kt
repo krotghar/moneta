@@ -71,7 +71,8 @@ internal val LocalCellEdit = staticCompositionLocalOf<CellEditHost?> { null }
  * to the neighbour field, Esc cancels, a click elsewhere writes. [onCommit] is called only for a text the user has
  * changed; `false` keeps the field, with a red frame. Ctrl/Cmd+Z in a field showing the text it opened with closes it and
  * reaches [MtShortcuts]; with another text it stays the field's. A focused field leaving with the table writes too. [arrowsMove] — Up and Down write and move too.
- * [onText] follows the text of the field, from the one it opens with.
+ * [onText] follows the text of the field, from the one it opens with. [onCancel] is called before Esc closes the field,
+ * however the key has reached it.
  */
 @Composable
 fun MtCellField(
@@ -83,6 +84,7 @@ fun MtCellField(
     end: Boolean = false,
     arrowsMove: Boolean = false,
     onText: (String) -> Unit = {},
+    onCancel: () -> Unit = {},
 ) {
     val host = LocalCellEdit.current ?: return
     val colors = MonetaTheme.colors
@@ -111,6 +113,11 @@ fun MtCellField(
 
     fun finish(move: CellMove) {
         host.finish(move, ::write)
+    }
+    val cancelled by rememberUpdatedState(onCancel)
+    fun cancel() {
+        cancelled()
+        host.cancel()
     }
     fun change(next: TextFieldValue) {
         if (next.text != value.text) rejected = false
@@ -170,7 +177,7 @@ fun MtCellField(
                     else -> return@onPreviewKeyEvent false
                 }
                 if (event.type == KeyEventType.KeyDown) {
-                    if (move == null) host.cancel() else finish(move)
+                    if (move == null) cancel() else finish(move)
                 }
                 true
             }
@@ -202,7 +209,7 @@ fun MtCellField(
                 is EarlyKey.Tab -> finish(if (key.shift) CellMove.Previous else CellMove.Next)
                 EarlyKey.Up -> if (arrowsMove) finish(CellMove.Up)
                 EarlyKey.Down -> if (arrowsMove) finish(CellMove.Down)
-                EarlyKey.Escape -> host.cancel()
+                EarlyKey.Escape -> cancel()
                 EarlyKey.Undo -> if (value.text == opened) host.undo()
             }
         }
