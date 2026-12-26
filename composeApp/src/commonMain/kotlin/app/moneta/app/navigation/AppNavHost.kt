@@ -53,7 +53,7 @@ internal fun NavGraphBuilder.appDestinations(navigator: Navigator, openOperation
 }
 
 /** What «Счета» shows of the debts: feature modules do not know each other. */
-private fun accountsSlots(navigator: Navigator, openOperations: (AccountId) -> Unit) = AccountsSlots(
+internal fun accountsSlots(navigator: Navigator, openOperations: (AccountId) -> Unit) = AccountsSlots(
     person = { payeeId, onClose, onGone, onDebt ->
         DebtPersonCard(
             payeeId,
