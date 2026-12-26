@@ -44,6 +44,7 @@ import app.moneta.core.designsystem.component.MtTextFormField
 import app.moneta.core.designsystem.component.RuDatePickerDialog
 import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.component.formField
+import app.moneta.core.designsystem.component.formatShortDate
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
@@ -89,26 +90,27 @@ internal fun AccountFormFields(
     hasOperations: Boolean = false,
 ) {
     val form = draft.value(initial)
-    fun set(next: AccountForm) = draft.edit(next, initial)
+    // Over what is typed now, not over the form of the last frame: two fields may change before the next one.
+    fun set(change: AccountForm.() -> AccountForm) = draft.edit(draft.value(initial).change(), initial)
     val errors = (form.validate() as? AccountFormResult.Invalid)?.errors.orEmpty()
     fun error(field: String): String? {
         if (draft.refused != field) return null
-        return errors.firstOrNull { it.field == field }?.text ?: draft.refusal(form)?.takeIf { it.field == field }?.text
+        return errors.firstOrNull { it.field == field }?.text ?: draft.refusal(form, wide = true)?.takeIf { it.field == field }?.text
     }
 
     MtTextFormField(
         "Название",
         form.name,
-        { set(form.copy(name = it)) },
+        { set { copy(name = it) } },
         Modifier.formField(formState, AccountField.NAME, first = true),
         placeholder = "Например, Карта для покупок",
         error = error(AccountField.NAME),
     )
-    MtChipsFormField("Тип", wideTypes, form.type, { set(form.copy(type = it)) }, ::typeLabel)
+    MtChipsFormField("Тип", wideTypes, form.type, { set { copy(type = it) } }, ::typeLabel)
     MtTextFormField(
         "Валюта",
         form.currency,
-        { set(form.copy(currency = it.uppercase().take(3))) },
+        { set { copy(currency = it.uppercase().take(3)) } },
         Modifier.formField(formState, AccountField.CURRENCY),
         placeholder = "AMD",
         error = error(AccountField.CURRENCY),
@@ -116,7 +118,7 @@ internal fun AccountFormFields(
         enabled = !hasOperations,
     )
     if (!hasOperations) {
-        MtChipsFormField("Частые валюты", SUGGESTED_CURRENCIES, form.currency, { set(form.copy(currency = it)) }, { it })
+        MtChipsFormField("Частые валюты", SUGGESTED_CURRENCIES, form.currency, { set { copy(currency = it) } }, { it })
     }
     if (form.type == AccountType.CARD) {
         BankFields(form, ::set)
@@ -125,10 +127,11 @@ internal fun AccountFormFields(
         MtTextFormField(
             "Начальный остаток",
             form.startBalance,
-            { set(form.copy(startBalance = it)) },
+            { set { copy(startBalance = it) } },
             Modifier.weight(1f).formField(formState, AccountField.BALANCE),
             placeholder = "0",
             error = error(AccountField.BALANCE),
+            hint = loanBalanceNote(form),
             keyboardType = KeyboardType.Decimal,
         )
         DateField(
@@ -140,10 +143,10 @@ internal fun AccountFormFields(
             formState,
             error = error(AccountField.START_DATE),
             modifier = Modifier.weight(1f),
-        ) { date -> date?.let { set(form.copy(startDate = it)) } }
+        ) { date -> date?.let { set { copy(startDate = it) } } }
     }
     val budgetOn = form.budgetOn()
-    MtSwitchFormField("Учитывать в бюджете", budgetOn, { set(form.copy(inBudget = it)) }, hint = budgetFormHint(budgetOn))
+    MtSwitchFormField("Учитывать в бюджете", budgetOn, { set { copy(inBudget = it) } }, hint = budgetFormHint(budgetOn))
     if (hasOperations && budgetOn != initial.budgetOn()) {
         Text(BUDGET_RECOUNT_NOTE, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.extendedColors.budgetWarn)
     }
@@ -152,7 +155,7 @@ internal fun AccountFormFields(
         MtSwitchFormField(
             "Учитывать в сбережениях",
             on,
-            { set(form.copy(countInSavings = it)) },
+            { set { copy(countInSavings = it) } },
             hint = if (on) "Остаток входит в «Запас» в аналитике" else "В «Запас» не входит — по умолчанию так у кредита",
         )
     }
@@ -197,15 +200,15 @@ private fun DateField(
 }
 
 @Composable
-private fun BankFields(form: AccountForm, set: (AccountForm) -> Unit) {
+private fun BankFields(form: AccountForm, set: (AccountForm.() -> AccountForm) -> Unit) {
     val none = "Не задан — по курсу ЦБ Армении"
     MtMenuFormField(
         "Банк для курса покупок в валюте",
         form.rateBank?.let { "${bankName(it)} · ${bankSourceLabel(it).substringBefore(" · ")}" } ?: none,
         buildList {
-            add(MtMenuEntry.Item(none, selected = form.rateBank == null) { set(form.copy(rateBank = null)) })
+            add(MtMenuEntry.Item(none, selected = form.rateBank == null) { set { copy(rateBank = null) } })
             FORM_BANKS.forEach { bank ->
-                add(MtMenuEntry.Item(bankName(bank), selected = form.rateBank == bank) { set(form.copy(rateBank = bank)) })
+                add(MtMenuEntry.Item(bankName(bank), selected = form.rateBank == bank) { set { copy(rateBank = bank) } })
             }
         },
     )
@@ -214,7 +217,7 @@ private fun BankFields(form: AccountForm, set: (AccountForm) -> Unit) {
         "Платёжная система",
         listOf(PaymentChoice.Visa, PaymentChoice.Mastercard, PaymentChoice.Other),
         form.paymentChoice,
-        { set(form.copy(paymentChoice = it)) },
+        { set { copy(paymentChoice = it) } },
         { if (it == PaymentChoice.Other) "Другая" else it.name },
         hint = "Покупку не в долларах Visa сначала переводит в доллары и добавляет 2 % — учтём при пересчёте.",
     )
@@ -242,14 +245,14 @@ private fun DepositFields(
     today: LocalDate,
     formState: MtFormState,
     error: (String) -> String?,
-    set: (AccountForm) -> Unit,
+    set: (AccountForm.() -> AccountForm) -> Unit,
 ) {
     MtFormHeader("Вклад")
     MtFormPair {
         MtTextFormField(
             "Ставка, % годовых",
             form.rate,
-            { set(form.copy(rate = it)) },
+            { set { copy(rate = it) } },
             Modifier.weight(1f).formField(formState, AccountField.RATE),
             placeholder = "9",
             error = error(AccountField.RATE),
@@ -267,7 +270,7 @@ private fun DepositFields(
         ) { date ->
             date?.let {
                 draft.forgetDate(AccountField.DEPOSIT_END)
-                set(form.copy(depositOpen = it))
+                set { copy(depositOpen = it) }
             }
         }
     }
@@ -283,13 +286,13 @@ private fun DepositFields(
         allowed = { it > form.depositOpen || it == initial.depositEnd },
         placeholder = "Без срока",
         clearLabel = "Без срока",
-    ) { set(form.copy(depositEnd = it)) }
+    ) { set { copy(depositEnd = it) } }
     val day = if (form.payoff == PayoffChoice.AtEnd) null else "${form.depositOpen.day}-го числа"
     MtChipsFormField(
         "Проценты",
         PayoffChoice.entries,
         form.payoff,
-        { set(form.copy(payoff = it)) },
+        { set { copy(payoff = it) } },
         ::payoffText,
         hint = day,
     )
@@ -298,7 +301,7 @@ private fun DepositFields(
             "Куда приходят",
             listOf(true, false),
             form.capitalize,
-            { set(form.copy(capitalize = it)) },
+            { set { copy(capitalize = it) } },
             { if (it) "На этот вклад" else "На другой счёт" },
         )
     }
@@ -317,14 +320,14 @@ private fun LoanFields(
     today: LocalDate,
     formState: MtFormState,
     error: (String) -> String?,
-    set: (AccountForm) -> Unit,
+    set: (AccountForm.() -> AccountForm) -> Unit,
 ) {
     MtFormHeader("Кредит")
     MtFormPair {
         MtTextFormField(
             "Сумма кредита",
             form.loanAmount,
-            { set(form.copy(loanAmount = it)) },
+            { set { copy(loanAmount = it) } },
             Modifier.weight(1f).formField(formState, AccountField.LOAN_AMOUNT),
             placeholder = "0",
             error = error(AccountField.LOAN_AMOUNT),
@@ -333,19 +336,19 @@ private fun LoanFields(
         MtTextFormField(
             "Ставка, % годовых",
             form.rate,
-            { set(form.copy(rate = it)) },
+            { set { copy(rate = it) } },
             Modifier.weight(1f).formField(formState, AccountField.RATE),
             placeholder = "14",
             error = error(AccountField.RATE),
             keyboardType = KeyboardType.Decimal,
         )
     }
-    IssuedField(form.issued) { set(form.copy(issued = it)) }
+    IssuedField(form.issued) { set { copy(issued = it) } }
     MtFormPair {
         MtTextFormField(
             "Срок, мес.",
             form.termMonths,
-            { set(form.copy(termMonths = it)) },
+            { set { copy(termMonths = it) } },
             Modifier.weight(1f).formField(formState, AccountField.TERM),
             placeholder = "мес.",
             error = error(AccountField.TERM),
@@ -355,7 +358,7 @@ private fun LoanFields(
             "День платежа",
             "${form.payDay}-го",
             (1..AccountForm.MAX_PAY_DAY).map { day ->
-                MtMenuEntry.Item("$day-го", selected = day == form.payDay) { set(form.copy(payDay = day)) }
+                MtMenuEntry.Item("$day-го", selected = day == form.payDay) { set { copy(payDay = day) } }
             },
             Modifier.weight(1f),
         )
@@ -364,19 +367,28 @@ private fun LoanFields(
         "Платёж",
         LoanPaymentKind.entries,
         form.paymentKind,
-        { set(form.copy(paymentKind = it)) },
+        { set { copy(paymentKind = it) } },
         { if (it == LoanPaymentKind.ANNUITY) "Аннуитет" else "Дифференцированный" },
     )
     MtTextFormField(
         "Платёж вручную",
         form.manualPayment,
-        { set(form.copy(manualPayment = it)) },
+        { set { copy(manualPayment = it) } },
         Modifier.formField(formState, AccountField.PAYMENT),
         placeholder = "По графику",
         error = error(AccountField.PAYMENT),
         hint = listOfNotNull(form.paymentHint(today), loanTotals(form)).joinToString("\n").ifEmpty { null },
         keyboardType = KeyboardType.Decimal,
     )
+}
+
+/** A new loan with no balance typed is written with the debt of the loan, not the zero the empty field shows. */
+private fun loanBalanceNote(form: AccountForm): String? {
+    if (form.type != AccountType.LOAN || form.startBalance.isNotBlank()) return null
+    val valid = form.copy(name = "-").validate() as? AccountFormResult.Valid ?: return null
+    if (valid.loanPlan == null) return null
+    val balance = formatAmount(Money(valid.input.startBalanceMinor, valid.input.currency), AmountSign.Auto)
+    return "Запишется $balance на ${formatShortDate(valid.input.startDate)}"
 }
 
 /** «Платежей: 60 · переплата …» of the schedule the form would save; `null` while there is none. */

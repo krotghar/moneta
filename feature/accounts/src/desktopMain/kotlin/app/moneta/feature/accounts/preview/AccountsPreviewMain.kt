@@ -52,6 +52,7 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.accounts.card.AccountCardScreen
+import app.moneta.feature.accounts.card.AccountCardViewModel
 import app.moneta.feature.accounts.card.CardPlan
 import app.moneta.feature.accounts.card.CardPlanMapper
 import app.moneta.feature.accounts.card.DepositBlock
@@ -192,7 +193,7 @@ private fun allPreviews(): List<PreviewScreen> = listOf(
     },
 ) + listOf(1024, 1280, 1440, 1920).flatMap { width -> shellPreviews(width, if (width == 1920) 1080 else 800) } +
     // Tall enough to show the end of the wide form.
-    PreviewScreen("shell-1280-edit-whole", 1280, 1500, wide = true) { _, ids ->
+    PreviewScreen("shell-1280-edit-whole", 1280, 1500, wide = true, prepare = ::typeDeposit) { _, ids ->
         AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Edit(ids.deposit.value.toString()))
     } +
     PreviewScreen("shell-1280-deposit-whole", 1280, 1300, wide = true) { _, ids ->
@@ -212,7 +213,7 @@ private fun shellPreviews(width: Int, height: Int): List<PreviewScreen> = listOf
     PreviewScreen("shell-$width-new-question", width, height, wide = true, leaves = true, prepare = { koin, _ -> typeNewAccount(koin) }) { _, _ ->
         AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.New())
     },
-    PreviewScreen("shell-$width-edit-question", width, height, wide = true, leaves = true) { _, ids ->
+    PreviewScreen("shell-$width-edit-question", width, height, wide = true, leaves = true, prepare = ::typeDeposit) { _, ids ->
         AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Edit(ids.deposit.value.toString()))
     },
     PreviewScreen("shell-$width-loan", width, height, wide = true) { _, ids ->
@@ -232,7 +233,23 @@ private fun typeNewAccount(koin: Koin) {
     koin.loadModules(
         listOf(
             module {
-                viewModel { AccountEditorViewModel(get(), get(), get()).also { it.draft.edit(blank.copy(name = "Копилка на отпуск"), blank) } }
+                viewModel { AccountEditorViewModel(get(), get(), get(), get()).also { it.draft.edit(blank.copy(name = "Копилка на отпуск"), blank) } }
+            },
+        ),
+    )
+}
+
+/** The edit form of the deposit opens with a changed name. */
+private suspend fun typeDeposit(koin: Koin, ids: PreviewIds) {
+    val opened = AccountForm.of(checkNotNull(koin.get<AccountRepository>().observeAccount(ids.deposit).first()))
+    koin.loadModules(
+        listOf(
+            module {
+                viewModel { (accountId: AccountId) ->
+                    AccountCardViewModel(accountId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()).also {
+                        it.draft.edit(opened.copy(name = "Вклад на ремонт"), opened)
+                    }
+                }
             },
         ),
     )

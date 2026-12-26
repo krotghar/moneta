@@ -113,6 +113,9 @@ internal class AccountGoalsViewModel(
     var writing = false
         private set
 
+    /** The card closes after a write; a key that lands before it has must not write again. */
+    private var submitted = false
+
     /** One answer per [submit]: whether it was written. */
     val results: Flow<Boolean> = resultChannel.receiveAsFlow()
 
@@ -199,9 +202,9 @@ internal class AccountGoalsViewModel(
         write { goals.move(today.observeToday().first(), amounts) }
     }
 
-    /** A write of a wide card. A call while another one writes writes nothing and is answered `false`. */
+    /** The write of a wide card. A call while it runs or after it went through writes nothing and is answered `false`. */
     fun submit(write: GoalWrite) {
-        if (writing) {
+        if (writing || submitted) {
             resultChannel.trySend(false)
             return
         }
@@ -220,6 +223,7 @@ internal class AccountGoalsViewModel(
                     false
                 }
                 writing = false
+                submitted = written
                 resultChannel.send(written)
             }
         }

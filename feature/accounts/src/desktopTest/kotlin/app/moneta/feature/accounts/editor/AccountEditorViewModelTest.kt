@@ -15,6 +15,12 @@ import app.moneta.core.model.account.LoanPlan
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.account.PaymentSystem
+import app.moneta.core.model.account.goal.SavingsGoalInput
+import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.SavingsGoalRepository
+import app.moneta.feature.accounts.goals.AccountGoalsViewModel
+import app.moneta.feature.accounts.goals.GoalWrite
+import app.moneta.feature.accounts.logic.PayoffChoice
 import app.moneta.core.model.rate.Bank
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.SettingsRepository
@@ -84,7 +90,9 @@ class AccountEditorViewModelTest {
     private val application = koinApplication { modules(databaseModule(platform)) }
     private val accounts = application.koin.get<AccountRepository>()
     private val settings = application.koin.get<SettingsRepository>()
-    private fun viewModel() = AccountEditorViewModel(accounts, settings, { flowOf(yerevanToday) })
+    private val goals = application.koin.get<SavingsGoalRepository>()
+    private val operations = application.koin.get<OperationRepository>()
+    private fun viewModel() = AccountEditorViewModel(accounts, settings, goals, { flowOf(yerevanToday) })
 
     private val failing = mutableSetOf<String>()
     private var afterCreate: () -> Unit = {}
@@ -112,7 +120,7 @@ class AccountEditorViewModelTest {
             accounts.delete(id)
         }
     }
-    private fun flakyViewModel() = AccountEditorViewModel(flaky, settings, { flowOf(yerevanToday) })
+    private fun flakyViewModel() = AccountEditorViewModel(flaky, settings, goals, { flowOf(yerevanToday) })
 
     @BeforeTest
     fun setUp() {
@@ -344,7 +352,7 @@ class AccountEditorViewModelTest {
         val broken = object : AccountRepository by accounts {
             override suspend fun create(input: AccountInput, externalRef: ExternalRef?) = error("broken storage")
         }
-        val viewModel = AccountEditorViewModel(broken, settings, { flowOf(yerevanToday) })
+        val viewModel = AccountEditorViewModel(broken, settings, goals, { flowOf(yerevanToday) })
         val results = mutableListOf<SaveResult>()
         backgroundScope.launch { viewModel.saveResults.collect { results += it } }
         val expected = listOf<SaveResult>(SaveResult.Failed(), SaveResult.Failed())
@@ -514,7 +522,7 @@ class AccountEditorViewModelTest {
     fun `WHEN account added from the card and taken back EXPECT no account`() = runTest(dispatcher) {
         // Prepare
         val undo = UndoHistory()
-        val viewModel = AccountEditorViewModel(accounts, settings, { flowOf(yerevanToday) }, undo)
+        val viewModel = AccountEditorViewModel(accounts, settings, goals, { flowOf(yerevanToday) }, undo)
         viewModel.saveInCard(fullCard)
         advanceUntilIdle()
         val expected = emptyList<Account>()
@@ -531,7 +539,7 @@ class AccountEditorViewModelTest {
     fun `WHEN the family renamed the new account EXPECT undo refused and the account kept`() = runTest(dispatcher) {
         // Prepare
         val undo = UndoHistory()
-        val viewModel = AccountEditorViewModel(accounts, settings, { flowOf(yerevanToday) }, undo)
+        val viewModel = AccountEditorViewModel(accounts, settings, goals, { flowOf(yerevanToday) }, undo)
         viewModel.saveInCard(cardForm)
         advanceUntilIdle()
         val account = accounts.observeAccounts().first().single()
@@ -572,6 +580,61 @@ class AccountEditorViewModelTest {
         viewModel.saveInCard(cardForm.copy(type = AccountType.LOAN, manualPayment = "64300"))
         advanceUntilIdle()
         val actual = viewModel.saveResults.first() to accounts.observeAccounts().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new deposit with goals is taken back step by step EXPECT the account and the goal kept`() = runTest(dispatcher) {
+        // Prepare
+        val undo = UndoHistory()
+        val viewModel = AccountEditorViewModel(accounts, settings, goals, { flowOf(yerevanToday) }, undo)
+        viewModel.saveInCard(cardForm.copy(type = AccountType.DEPOSIT, inBudget = false))
+        advanceUntilIdle()
+        val id = accounts.observeAccounts().first().single().id
+        val cards = AccountGoalsViewModel(id, accounts, operations, goals, { flowOf(yerevanToday) }, undo)
+        cards.submit(GoalWrite.Create(SavingsGoalInput("Отпуск", 1_000_000, null)))
+        advanceUntilIdle()
+        // A view model of a card writes once, the next card has its own.
+        val split = AccountGoalsViewModel(id, accounts, operations, goals, { flowOf(yerevanToday) }, undo)
+        val goal = goals.observeGoals().first().single().id
+        split.submit(GoalWrite.Move("Разложено по целям", mapOf(goal to 500_000L)) { null })
+        advanceUntilIdle()
+        val expected = listOf("Карта Ameria") to listOf("Отпуск")
+
+        // Do
+        repeat(3) { undo.undoLast() }
+        val actual = accounts.observeAccounts().first().map { it.name } to goals.observeGoals().first().map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a deposit with a term and no rate is saved from the card EXPECT the rate named and nothing created`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        val expected = SaveResult.Failed("rate") to emptyList<Account>()
+
+        // Do
+        viewModel.saveInCard(cardForm.copy(type = AccountType.DEPOSIT, depositEnd = LocalDate(2027, 11, 30)))
+        advanceUntilIdle()
+        val actual = viewModel.saveResults.first() to accounts.observeAccounts().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a deposit paid quarterly has no rate EXPECT the save from the card refused`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        val expected = SaveResult.Failed("rate")
+
+        // Do
+        viewModel.saveInCard(cardForm.copy(type = AccountType.DEPOSIT, payoff = PayoffChoice.Quarterly))
+        val actual = viewModel.saveResults.first()
 
         // Check
         assertEquals(expected, actual)

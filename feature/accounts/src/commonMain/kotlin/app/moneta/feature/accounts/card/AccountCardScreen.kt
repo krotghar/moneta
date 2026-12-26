@@ -191,6 +191,7 @@ fun AccountCardScreen(navigator: Navigator, accountId: String, onClose: (() -> U
                     onDelete = viewModel::delete,
                     draft = viewModel.draft,
                     formState = formState,
+                    hasOperations = current.hasOperations,
                 )
             } else {
                 CardContent(

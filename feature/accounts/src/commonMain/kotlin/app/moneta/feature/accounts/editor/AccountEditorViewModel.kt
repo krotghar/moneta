@@ -7,6 +7,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.countsInSavingsByDefault
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.accounts.logic.AccountErrors
@@ -39,6 +40,7 @@ sealed interface AccountEditorUiState {
 class AccountEditorViewModel(
     private val accounts: AccountRepository,
     settings: SettingsRepository,
+    private val goals: SavingsGoalRepository,
     today: TodaySource,
     private val undo: UndoHistory = UndoHistory(),
 ) : ViewModel() {
@@ -79,7 +81,7 @@ class AccountEditorViewModel(
             return
         }
         draft.refused = null
-        draft.refusal(form)?.let {
+        draft.refusal(form, wide = undoable)?.let {
             messageChannel.trySend(it.text)
             refuse(it.field)
             return
@@ -99,7 +101,7 @@ class AccountEditorViewModel(
                             val id = write(form, result)
                             if (undoable) {
                                 val written = accountState(result.input, form.rateSettings(), form.savingsOn(), result.goal, result.loanPlan)
-                                undo.record("Счёт добавлен: ${result.input.name}") { undoAccountCreate(accounts, id, written) }
+                                undo.record("Счёт добавлен: ${result.input.name}") { undoAccountCreate(accounts, goals, id, written) }
                             }
                             writing = false
                             draft.clear()

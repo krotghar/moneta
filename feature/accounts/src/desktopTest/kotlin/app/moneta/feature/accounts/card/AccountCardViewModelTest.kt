@@ -14,6 +14,11 @@ import app.moneta.core.model.account.LoanPlan
 import app.moneta.core.model.account.LoanTerms
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.account.PaymentSystem
+import androidx.lifecycle.viewModelScope
+import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.feature.accounts.logic.state
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.yield
 import app.moneta.core.model.rate.Bank
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.model.money.FixedDecimal
@@ -83,6 +88,9 @@ private val yesterday = today.minus(DatePeriod(days = 1))
 private val tomorrow = today.plus(DatePeriod(days = 1))
 private val depositInput = AccountInput("Вклад", AccountType.DEPOSIT, AMD, true, false, 0, today, null)
 
+private fun rentInput(account: AccountId) =
+    RecurringOperationInput(OperationDetails.Expense(account, 8_000, null, null), null, RecurrenceRule(today, today, PeriodUnit.MONTH, 1))
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountCardViewModelTest {
     private val dispatcher = StandardTestDispatcher()
@@ -115,7 +123,12 @@ class AccountCardViewModelTest {
 
     private val undo = UndoHistory()
 
-    private fun viewModel(id: AccountId, day: Flow<LocalDate> = flowOf(today), repo: AccountRepository = accounts) =
+    private fun viewModel(
+        id: AccountId,
+        day: Flow<LocalDate> = flowOf(today),
+        repo: AccountRepository = accounts,
+        rules: RecurringOperationRepository = recurringRules,
+    ) =
         AccountCardViewModel(
             id,
             repo,
@@ -127,7 +140,7 @@ class AccountCardViewModelTest {
             fixedClock,
             { day },
             RecurringPlanner(recurringRules, { day }),
-            recurringRules,
+            rules,
             application.koin.get<PayeeRepository>(),
             undo,
         )
@@ -1234,6 +1247,110 @@ class AccountCardViewModelTest {
         // Do
         undo.undoLast()
         val actual = accounts.observeAccount(id).first()!!.archived
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an edit fails halfway and is saved again EXPECT the steps to put the account back whole`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(cardUsdInput)
+        var broken = true
+        val flaky = object : AccountRepository by accounts {
+            override suspend fun updateRateSettings(id: AccountId, rateBank: Bank?, paymentSystem: PaymentSystem?) {
+                check(!broken) { "The disk is full" }
+                accounts.updateRateSettings(id, rateBank, paymentSystem)
+            }
+        }
+        val viewModel = viewModel(id, repo = flaky)
+        val expected = accounts.observeAccount(id).first()!!.state()
+        val form = AccountForm.of(accounts.observeAccount(id).first()!!)
+            .copy(name = "Новое имя", rateBank = Bank.ARDSHINBANK, paymentChoice = PaymentChoice.Visa)
+        viewModel.saveInCard(form)
+        advanceUntilIdle()
+        broken = false
+        viewModel.saveInCard(form)
+        advanceUntilIdle()
+
+        // Do
+        undo.undoLast()
+        undo.undoLast()
+        val actual = accounts.observeAccount(id).first()!!.state()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the card is left right after the first write EXPECT all written and a step for it`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(cardUsdInput)
+        lateinit var viewModel: AccountCardViewModel
+        val leaving = object : AccountRepository by accounts {
+            override suspend fun update(id: AccountId, input: AccountInput) {
+                accounts.update(id, input)
+                viewModel.viewModelScope.cancel()
+            }
+        }
+        viewModel = viewModel(id, repo = leaving)
+        val form = AccountForm.of(accounts.observeAccount(id).first()!!).copy(name = "Новое имя", rateBank = Bank.ARDSHINBANK)
+        val expected = Bank.ARDSHINBANK to "Счёт изменён"
+
+        // Do
+        viewModel.saveInCard(form)
+        advanceUntilIdle()
+        val actual = accounts.observeAccount(id).first()!!.rateBank to undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the card is left right after a skip EXPECT a step for it`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(cardUsdInput)
+        val rule = recurringRules.create(rentInput(id))
+        lateinit var viewModel: AccountCardViewModel
+        val leaving = object : RecurringOperationRepository by recurringRules {
+            override suspend fun skip(id: RecurringOperationId, date: LocalDate) {
+                recurringRules.skip(id, date)
+                viewModel.viewModelScope.cancel()
+                yield()
+            }
+        }
+        viewModel = viewModel(id, rules = leaving)
+        val expected = "Пропущено"
+
+        // Do
+        viewModel.skipInCard(OccurrenceKey(rule, today))
+        advanceUntilIdle()
+        val actual = undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN skip is pressed twice in the card EXPECT it written once`() = runTest(dispatcher) {
+        // Prepare
+        val id = accounts.create(cardUsdInput)
+        val rule = recurringRules.create(rentInput(id))
+        var skips = 0
+        val counting = object : RecurringOperationRepository by recurringRules {
+            override suspend fun skip(id: RecurringOperationId, date: LocalDate) {
+                skips++
+                recurringRules.skip(id, date)
+            }
+        }
+        val viewModel = viewModel(id, rules = counting)
+        val expected = 1
+
+        // Do
+        viewModel.skipInCard(OccurrenceKey(rule, today))
+        viewModel.skipInCard(OccurrenceKey(rule, today))
+        advanceUntilIdle()
+        val actual = skips
 
         // Check
         assertEquals(expected, actual)
