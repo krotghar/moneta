@@ -52,6 +52,15 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import app.moneta.core.model.operation.NewOperation
+import app.moneta.core.model.operation.Operation
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationFilter
+import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.core.model.repository.OperationRepository
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -706,6 +715,43 @@ class SettingsViewModelTest {
         viewModel.setDefaultAccount(poundAccount.id)
         advanceUntilIdle()
         val actual = chosenAccount.value to (viewModel.state.value as SettingsUiState.Loaded).defaultAccount
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing chosen and another account is spent from more EXPECT it shown as the default`() = runTest {
+        // Prepare
+        accounts.value = listOf(euroAccount, poundAccount)
+        val expense = Operation(
+            OperationId(Uuid.fromLongs(4, 1)), LocalDate(2023, 11, 14), OperationDetails.Expense(poundAccount.id, 1_000, null, null),
+            null, emptySet(), null, null, null, meta,
+        )
+        val operations = object : OperationRepository {
+            override fun observeOperations(filter: OperationFilter): Flow<List<Operation>> = flowOf(listOf(expense))
+            override fun observeOperation(id: OperationId) = error("unexpected")
+            override suspend fun create(
+                input: OperationInput, externalRef: ExternalRef?, originalPayee: String?, recurringOperationId: RecurringOperationId?,
+            ) = error("unexpected")
+            override suspend fun createAll(items: List<NewOperation>) = error("unexpected")
+            override suspend fun update(id: OperationId, input: OperationInput) = error("unexpected")
+            override suspend fun delete(id: OperationId) = error("unexpected")
+            override suspend fun restore(id: OperationId) = error("unexpected")
+            override suspend fun markReconciled(ids: Set<OperationId>) = error("unexpected")
+            override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")
+        }
+        val viewModel = SettingsViewModel(
+            settingsRepository, accountRepository, categoryRepository, tagRepository, themePreference, colorSourcePreference, trackedCurrencies, exchangeRates, clock,
+            defaultAccountPreference = defaultAccountPreference,
+            operations = operations,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = poundAccount
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as SettingsUiState.Loaded).defaultAccount
 
         // Check
         assertEquals(expected, actual)

@@ -37,7 +37,7 @@ data class IncomeExpenseReport(
     val firstMonth: YearMonth?,
 )
 
-private class Tot(var income: Long = 0, var expenseNet: Long = 0, var savingsOut: Long = 0, var savingsBack: Long = 0)
+private class Tot(var income: Long = 0, var expenseNet: Long = 0, var savingsOut: Long = 0, var savingsBack: Long = 0, var setAside: Long = 0)
 
 private fun AnalyticsBook.totals(from: LocalDate, to: LocalDate): Tot {
     val tot = Tot()
@@ -48,11 +48,13 @@ private fun AnalyticsBook.totals(from: LocalDate, to: LocalDate): Tot {
             tot.expenseNet += agg.expenseNet
             tot.savingsOut += agg.savingsOut
             tot.savingsBack += agg.savingsBack
+            tot.setAside += agg.setAside
         } else {
             for (flow in agg.flows) {
                 if (flow.date < from || flow.date > to) continue
                 tot.expenseNet += flow.signedExpense()
                 when {
+                    flow.type == FlowType.SET_ASIDE -> tot.setAside += flow.amount.amountMinor
                     flow.isSavingsTransfer && flow.type == FlowType.EXPENSE -> tot.savingsOut += flow.amount.amountMinor
                     flow.isSavingsTransfer -> tot.savingsBack += flow.amount.amountMinor
                     flow.type == FlowType.INCOME -> tot.income += flow.amount.amountMinor
@@ -69,7 +71,7 @@ private fun AnalyticsBook.values(tot: Tot): IncomeExpense {
     return IncomeExpense(
         income = money(tot.income),
         expense = money(expense),
-        savingsTransfers = money(tot.savingsOut - tot.savingsBack),
+        savingsTransfers = money(tot.savingsOut + tot.setAside - tot.savingsBack),
         savings = money(savings),
         savingsRate = if (tot.income > 0) savings.toDouble() / tot.income else null,
     )

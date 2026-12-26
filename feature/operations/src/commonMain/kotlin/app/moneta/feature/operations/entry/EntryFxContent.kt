@@ -42,6 +42,12 @@ internal fun ColumnScope.EntryFxContent(state: EntryUiState.Ready, viewModel: En
         compact = true,
         focused = state.keypadVisible && state.focused == AmountSlot.From,
         showCaret = state.keypadVisible && state.focused == AmountSlot.From,
+        caret = state.from.caret,
+        onCaret = { position ->
+            focusManager.clearFocus()
+            keysFocus.requestFocus()
+            viewModel.placeCaret(AmountSlot.From, state.from.value, position)
+        },
         modifier = Modifier.clickable {
             focusManager.clearFocus()
             keysFocus.requestFocus()
@@ -63,6 +69,12 @@ internal fun ColumnScope.EntryFxContent(state: EntryUiState.Ready, viewModel: En
         compact = true,
         focused = state.keypadVisible && state.focused == AmountSlot.To,
         showCaret = state.keypadVisible && state.focused == AmountSlot.To,
+        caret = to.caret,
+        onCaret = { position ->
+            focusManager.clearFocus()
+            keysFocus.requestFocus()
+            viewModel.placeCaret(AmountSlot.To, to.value, position)
+        },
         hint = state.dayHint,
         modifier = Modifier.clickable {
             focusManager.clearFocus()

@@ -61,7 +61,11 @@ internal data class EntryDraft(
      * amount.
      */
     val categoryOrder: List<CategoryId>? = null,
+    /** `null` — the keypad types at the end of the amount. */
+    val caret: AmountCaret? = null,
 ) {
+
+    fun amountOf(slot: AmountSlot): AmountExpression = if (slot == AmountSlot.From) amount else toAmount
 
     /**
      * [isEdit]: tags the operation already has are kept even when the tags row is switched off by

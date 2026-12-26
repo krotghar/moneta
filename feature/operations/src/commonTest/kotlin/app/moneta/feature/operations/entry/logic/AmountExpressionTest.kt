@@ -440,4 +440,452 @@ class AmountExpressionTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN digit typed at the caret EXPECT it inserted there and caret after it`() {
+        // Prepare
+        val start = AmountExpression(listOf("1200"))
+        val expected = AmountEdit(AmountExpression(listOf("15200")), 2)
+
+        // Do
+        val actual = start.edit(five, 2, 1)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN backspace pressed at the caret EXPECT the digit on the left removed`() {
+        // Prepare
+        val start = AmountExpression(listOf("1234"))
+        val expected = AmountEdit(AmountExpression(listOf("134")), 1)
+
+        // Do
+        val actual = start.edit(backspace, 2, 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN backspace pressed at the left edge EXPECT nothing changed`() {
+        // Prepare
+        val start = AmountExpression(listOf("12"))
+        val expected = AmountEdit(AmountExpression(listOf("12")), 0)
+
+        // Do
+        val actual = start.edit(backspace, 2, 0)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN key pressed with the caret at the end EXPECT it behaving as without a caret`() {
+        // Prepare
+        val start = AmountExpression(listOf("0"))
+        val expected = AmountEdit(AmountExpression(listOf("5")), null)
+
+        // Do
+        val actual = start.edit(five, 2, 1)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN thirteenth integer digit typed in the middle EXPECT it ignored`() {
+        // Prepare
+        val start = AmountExpression(listOf("999999999999"))
+        val expected = AmountEdit(AmountExpression(listOf("999999999999")), 3)
+
+        // Do
+        val actual = start.edit(one, 2, 3)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN extra fraction digit typed in the middle EXPECT it ignored`() {
+        // Prepare
+        val start = AmountExpression(listOf("1,25"))
+        val expected = AmountEdit(AmountExpression(listOf("1,25")), 3)
+
+        // Do
+        val actual = start.edit(nine, 2, 3)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN integer digit typed before a full fraction EXPECT it inserted`() {
+        // Prepare
+        val start = AmountExpression(listOf("1,25"))
+        val expected = AmountEdit(AmountExpression(listOf("19,25")), 2)
+
+        // Do
+        val actual = start.edit(nine, 2, 1)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN comma typed in the middle EXPECT fraction split at the caret`() {
+        // Prepare
+        val start = AmountExpression(listOf("1200"))
+        val expected = AmountEdit(AmountExpression(listOf("12,00")), 3)
+
+        // Do
+        val actual = start.edit(comma, 2, 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN comma typed where the fraction would be too long EXPECT it ignored`() {
+        // Prepare
+        val start = AmountExpression(listOf("1200"))
+        val expected = AmountEdit(AmountExpression(listOf("1200")), 1)
+
+        // Do
+        val actual = start.edit(comma, 2, 1)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN comma typed before the first digit EXPECT zero comma`() {
+        // Prepare
+        val start = AmountExpression(listOf("5"))
+        val expected = AmountEdit(AmountExpression(listOf("0,5")), 2)
+
+        // Do
+        val actual = start.edit(comma, 2, 0)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN double zero typed in the middle EXPECT two zeros inserted`() {
+        // Prepare
+        val start = AmountExpression(listOf("15"))
+        val expected = AmountEdit(AmountExpression(listOf("1005")), 3)
+
+        // Do
+        val actual = start.edit(doubleZero, 2, 1)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operator typed inside a number EXPECT the number split`() {
+        // Prepare
+        val start = AmountExpression(listOf("1200"))
+        val expected = AmountEdit(AmountExpression(listOf("12", "00"), listOf(AmountOperator.Plus)), 3)
+
+        // Do
+        val actual = start.edit(plus, 2, 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operator typed before an operator EXPECT it replaced`() {
+        // Prepare
+        val start = AmountExpression(listOf("5", "3"), listOf(AmountOperator.Plus))
+        val expected = AmountEdit(AmountExpression(listOf("5", "3"), listOf(AmountOperator.Minus)), 2)
+
+        // Do
+        val actual = start.edit(minus, 2, 1)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operator typed after an operator EXPECT it replaced`() {
+        // Prepare
+        val start = AmountExpression(listOf("5", "3"), listOf(AmountOperator.Plus))
+        val expected = AmountEdit(AmountExpression(listOf("5", "3"), listOf(AmountOperator.Minus)), 2)
+
+        // Do
+        val actual = start.edit(minus, 2, 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operator typed at the start EXPECT it ignored`() {
+        // Prepare
+        val start = AmountExpression(listOf("12"))
+        val expected = AmountEdit(AmountExpression(listOf("12")), 0)
+
+        // Do
+        val actual = start.edit(plus, 2, 0)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operator between numbers erased EXPECT numbers glued`() {
+        // Prepare
+        val start = AmountExpression(listOf("12", "3"), listOf(AmountOperator.Plus))
+        val expected = AmountEdit(AmountExpression(listOf("123")), 2)
+
+        // Do
+        val actual = start.edit(backspace, 2, 3)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN glued numbers have two commas EXPECT first kept and fraction cut`() {
+        // Prepare
+        val start = AmountExpression(listOf("1,5", "2,25"), listOf(AmountOperator.Plus))
+        val expected = AmountEdit(AmountExpression(listOf("1,52")), 3)
+
+        // Do
+        val actual = start.edit(backspace, 2, 4)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN glued numbers exceed twelve integer digits EXPECT backspace ignored`() {
+        // Prepare
+        val start = AmountExpression(listOf("9999999", "999999"), listOf(AmountOperator.Plus))
+        val expected = AmountEdit(AmountExpression(listOf("9999999", "999999"), listOf(AmountOperator.Plus)), 8)
+
+        // Do
+        val actual = start.edit(backspace, 2, 8)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN erasing the comma would exceed twelve integer digits EXPECT it ignored`() {
+        // Prepare
+        val start = AmountExpression(listOf("999999999999,5"))
+        val expected = AmountEdit(AmountExpression(listOf("999999999999,5")), 13)
+
+        // Do
+        val actual = start.edit(backspace, 2, 13)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN first digit of a round number erased EXPECT zeros kept`() {
+        // Prepare
+        val start = AmountExpression(listOf("100"))
+        val expected = AmountEdit(AmountExpression(listOf("00")), 0)
+
+        // Do
+        val actual = start.edit(backspace, 2, 1)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN digit typed before kept zeros EXPECT round number again`() {
+        // Prepare
+        val start = AmountExpression(listOf("00"))
+        val expected = AmountEdit(AmountExpression(listOf("200")), 1)
+
+        // Do
+        val actual = start.edit(two, 2, 0)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the number before an operator erased EXPECT the operator kept`() {
+        // Prepare
+        val start = AmountExpression(listOf("5", "3"), listOf(AmountOperator.Minus))
+        val expected = AmountEdit(AmountExpression(listOf("", "3"), listOf(AmountOperator.Minus)), 0)
+
+        // Do
+        val actual = start.edit(backspace, 2, 1)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the only number left of a hanging operator erased EXPECT empty expression`() {
+        // Prepare
+        val start = AmountExpression(listOf("5", ""), listOf(AmountOperator.Plus))
+        val expected = AmountEdit(AmountExpression(), null)
+
+        // Do
+        val actual = start.edit(backspace, 2, 1)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing stands before a minus EXPECT it subtracted from nothing`() {
+        // Prepare
+        val expression = AmountExpression(listOf("", "3"), listOf(AmountOperator.Minus))
+        val expected = "$MINUS_SIGN 3" to AmountResult.NotPositive
+
+        // Do
+        val actual = expression.let { it.display to it.evaluate(2) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN caret stands next to a thousands separator EXPECT display position before it`() {
+        // Prepare
+        val expression = AmountExpression(listOf("1200"))
+        val expected = 1
+
+        // Do
+        val actual = expression.displayPosition(1)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tapped inside a thousands separator EXPECT caret after the digit on the left`() {
+        // Prepare
+        val expression = AmountExpression(listOf("1200"))
+        val expected = listOf(1, 1)
+
+        // Do
+        val actual = listOf(2, 3).map(expression::rawPosition)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN caret stands around an operator EXPECT display position outside its spaces`() {
+        // Prepare
+        val expression = AmountExpression(listOf("5", "3"), listOf(AmountOperator.Plus))
+        val expected = listOf(1, 4)
+
+        // Do
+        val actual = listOf(1, 2).map(expression::displayPosition)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tapped around an operator EXPECT caret before or after the operator`() {
+        // Prepare
+        val expression = AmountExpression(listOf("5", "3"), listOf(AmountOperator.Plus))
+        val expected = listOf(1, 1, 2, 2, null)
+
+        // Do
+        val actual = listOf(1, 2, 3, 4, 5).map(expression::rawPosition)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tapped on the zero of an empty field EXPECT caret at the end`() {
+        // Prepare
+        val expected = null
+
+        // Do
+        val actual = AmountExpression().rawPosition(0)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN field shows a sign before the amount EXPECT caret shifted by it`() {
+        // Prepare
+        val expression = AmountExpression(listOf("12"))
+        val expected = 2 to AmountCaret(AmountSlot.From, expression, 1)
+
+        // Do
+        val actual = expression.fieldPosition("+12", 1) to expression.caretAt(AmountSlot.From, "+12", 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN amount changed by not the keypad EXPECT the caret left behind`() {
+        // Prepare
+        val caret = AmountCaret(AmountSlot.From, AmountExpression(listOf("12")), 1)
+        val expected = listOf(1, null, null)
+
+        // Do
+        val actual = listOf(
+            caret.positionIn(AmountSlot.From, AmountExpression(listOf("12"))),
+            caret.positionIn(AmountSlot.From, AmountExpression(listOf("13"))),
+            caret.positionIn(AmountSlot.To, AmountExpression(listOf("12"))),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN backspace at the end leaves only signs EXPECT empty expression`() {
+        // Prepare
+        val starts = listOf(
+            AmountExpression(listOf("", "3"), listOf(AmountOperator.Minus)),
+            AmountExpression(listOf("", "", "3"), listOf(AmountOperator.Plus, AmountOperator.Minus)),
+        )
+        val expected = listOf(AmountExpression(), AmountExpression())
+
+        // Do
+        val actual = starts.map { it.apply(backspace, 2) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN backspace at the end leaves a sign after a number EXPECT the sign kept`() {
+        // Prepare
+        val start = AmountExpression(listOf("5", "3"), listOf(AmountOperator.Minus))
+        val expected = AmountExpression(listOf("5", ""), listOf(AmountOperator.Minus))
+
+        // Do
+        val actual = start.apply(backspace, 2)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN truncation leaves only signs EXPECT empty expression`() {
+        // Prepare
+        val start = AmountExpression(listOf("", ",5"), listOf(AmountOperator.Minus))
+        val expected = AmountExpression()
+
+        // Do
+        val actual = start.truncated(0)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

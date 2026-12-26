@@ -203,7 +203,8 @@ class AnalyticsPerformanceTest {
                 is OperationDetails.Expense -> if (details.accountId in budget) details.amountMinor else 0L
                 is OperationDetails.Income -> if (details.accountId in budget && details.categoryId in expenseCategories) -details.amountMinor else 0L
                 is OperationDetails.Transfer ->
-                    if (details.fromAccountId in budget && details.toAccountId !in budget) details.fromAmountMinor else 0L
+                    // Without a category only a loan payment is spending: savings from free money are not.
+                    if (details.fromAccountId in budget && details.toAccountId == loanId) details.fromAmountMinor else 0L
                 is OperationDetails.Debt -> 0L
             }
         }

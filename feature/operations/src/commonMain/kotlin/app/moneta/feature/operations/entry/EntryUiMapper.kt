@@ -28,6 +28,7 @@ import app.moneta.core.model.recurring.isOneTime
 import app.moneta.core.model.tag.Tag
 import app.moneta.core.rates.PrefillDirection
 import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryGrid
@@ -54,6 +55,7 @@ import app.moneta.feature.operations.entry.logic.PostChange
 import app.moneta.feature.operations.entry.logic.fromMinor
 import app.moneta.feature.operations.entry.logic.payingAccount
 import app.moneta.feature.operations.entry.logic.postChange
+import app.moneta.feature.operations.picker.emptyTransferTitle
 import kotlin.math.abs
 import kotlinx.datetime.LocalDate
 
@@ -70,7 +72,6 @@ internal data class EntryData(
 internal object EntryUiMapper {
 
     const val NO_CATEGORY_KEY = "none"
-    private const val NO_CATEGORY_NAME = "Без категории"
     private const val NO_CATEGORY_ICON = "block"
     internal const val PICKER_SLOTS = 7
 
@@ -176,7 +177,18 @@ internal object EntryUiMapper {
             },
             post = post?.let { postUi(it, draft, data, mode) },
             envelopeSpec = envelopeSpec,
-        )
+        ).withCaret(draft)
+    }
+
+    private fun EntryUiState.Ready.withCaret(draft: EntryDraft): EntryUiState.Ready {
+        val amount = draft.amountOf(focused)
+        val position = draft.caret.positionIn(focused, amount) ?: return this
+        fun AmountFieldUi.placed() = copy(caret = amount.fieldPosition(value, position))
+        return if (focused == AmountSlot.From) {
+            copy(from = from.placed(), foreign = foreign?.let { it.copy(original = it.original.placed()) })
+        } else {
+            copy(to = to?.placed(), foreign = foreign?.let { it.copy(account = it.account.placed()) })
+        }
     }
 
     private const val POST_TITLE = "Провести"
@@ -367,7 +379,9 @@ internal object EntryUiMapper {
         if (mode == CategoryMode.None) return emptyList()
         val byId = data.categories.associateBy { it.id }
         val items = gridCategories(draft, data, mode, gridAmount, from, today).map { item(it, byId) }
-        return if (mode == CategoryMode.TransferOptional) listOf(CategoryPickerItem(NO_CATEGORY_KEY, NO_CATEGORY_NAME, NO_CATEGORY_ICON, CategoryColor.Graphite)) + items else items
+        if (mode != CategoryMode.TransferOptional) return items
+        val title = emptyTransferTitle(data.accounts.firstOrNull { it.id == draft.toAccountId })
+        return listOf(CategoryPickerItem(NO_CATEGORY_KEY, title, NO_CATEGORY_ICON, CategoryColor.Graphite)) + items
     }
 
     /** An income on an expense category returns money to its envelope (P8). */

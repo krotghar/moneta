@@ -31,10 +31,12 @@ internal class MonthAgg(val month: YearMonth) {
     /** Moved into savings (expense flows marked as savings transfers) and brought back from it. */
     var savingsOut = 0L
     var savingsBack = 0L
+    /** Moved into savings straight from free money: in no expense figure. */
+    var setAside = 0L
     /** Net expense of the month: expenses minus refunds, savings transfers included. */
     var expenseNet = 0L
     /** Moved into savings minus brought back; negative when more came back. */
-    val savingsNet: Long get() = savingsOut - savingsBack
+    val savingsNet: Long get() = savingsOut + setAside - savingsBack
     /** Net expense by day of month, index = day - 1. */
     val dailyExpense = LongArray(month.lastDay.day)
     val flows = ArrayList<AnalyticsFlow>()
@@ -73,17 +75,18 @@ class AnalyticsBook internal constructor(
             val agg = months.getOrPut(flow.date.yearMonth) { MonthAgg(flow.date.yearMonth) }
             agg.flows += flow
             val signed = flow.signedExpense()
-            if (flow.type != FlowType.INCOME) {
+            if (flow.isEnvelopeFlow) {
                 agg.expenseByCategory.merge(flow.categoryId, signed, Long::plus)
                 agg.expenseByTop.merge(flow.topCategoryId, signed, Long::plus)
                 agg.dailyExpense[flow.date.day - 1] += signed
                 agg.expenseNet += signed
             }
             if (flow.type == FlowType.EXPENSE) agg.expenseCountByCategory.merge(flow.categoryId, 1, Int::plus)
-            if (flow.isSavingsTransfer) {
-                if (flow.type == FlowType.EXPENSE) agg.savingsOut += flow.amount.amountMinor else agg.savingsBack += flow.amount.amountMinor
-            } else if (flow.type == FlowType.INCOME) {
-                agg.income += flow.amount.amountMinor
+            when {
+                flow.type == FlowType.SET_ASIDE -> agg.setAside += flow.amount.amountMinor
+                flow.isSavingsTransfer && flow.type == FlowType.EXPENSE -> agg.savingsOut += flow.amount.amountMinor
+                flow.isSavingsTransfer -> agg.savingsBack += flow.amount.amountMinor
+                flow.type == FlowType.INCOME -> agg.income += flow.amount.amountMinor
             }
         }
         byMonth = months
@@ -106,7 +109,7 @@ class AnalyticsBook internal constructor(
                     }
                 } else {
                     for (flow in agg.flows) {
-                        if (flow.date < from || flow.date > to || flow.type == FlowType.INCOME) continue
+                        if (flow.date < from || flow.date > to || !flow.isEnvelopeFlow) continue
                         if (tagId != null && tagId !in flow.tagIds) continue
                         result.merge(if (byTop) flow.topCategoryId else flow.categoryId, flow.signedExpense(), Long::plus)
                     }

@@ -184,7 +184,7 @@ internal fun signedFlowsText(flows: List<AnalyticsFlow>, currency: CurrencyCode)
     var expense = 0L
     for (flow in flows) {
         expense += when (flow.type) {
-            FlowType.EXPENSE -> flow.amount.amountMinor
+            FlowType.EXPENSE, FlowType.SET_ASIDE -> flow.amount.amountMinor
             FlowType.REFUND, FlowType.INCOME -> -flow.amount.amountMinor
         }
     }
