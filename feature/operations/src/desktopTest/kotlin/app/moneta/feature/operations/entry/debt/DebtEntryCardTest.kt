@@ -42,21 +42,15 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
-import app.moneta.core.model.operation.OperationFilter
-import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.repository.AccountRepository
-import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
 import app.moneta.feature.operations.table.OperationEdits
 import app.moneta.feature.operations.table.TableStand
 import app.moneta.feature.operations.table.standToday
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import org.koin.compose.KoinIsolatedContext
@@ -142,6 +136,8 @@ private class CardScreen(
             config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
 
     fun has(text: String): Boolean = nodes().any { text in it.strings() }
+
+    fun hasPart(text: String): Boolean = nodes().any { node -> node.strings().any { text in it } }
 
     fun selected(text: String): Boolean = nodes().any {
         it.config.getOrNull(SemanticsProperties.Selected) == true && (text in it.strings() || it.children.any { child -> text in child.strings() })
@@ -559,7 +555,7 @@ class DebtEntryCardTest {
         // Do
         val actual = written(listOf(drams, dollars)) {
             screen.choose("Карта")
-            screen.type(GIVE_LABEL, "40000")
+            screen.type(I_RETURN_LABEL, "40000")
             screen.save()
         }
 
@@ -580,7 +576,7 @@ class DebtEntryCardTest {
         // Do
         val actual = written(listOf(drams, dollars)) {
             screen.choose("Карта")
-            screen.type("Берёте в долг", "40000")
+            screen.type(THEY_RETURN_LABEL, "40000")
             screen.save()
         }
 
@@ -589,19 +585,60 @@ class DebtEntryCardTest {
     }
 
     @Test
-    fun `WHEN the account of the debt currency is chosen again EXPECT the return again`() {
+    fun `WHEN an account of another currency is chosen EXPECT the return of the button kept`() {
         // Prepare
         card()
         val dollars = dollars()
         val person = person()
         debt(dollars, person, 10_000, DebtDirection.RECEIVED)
         val screen = show(person, DebtEntryKind.RETURN)
-        screen.choose("Карта")
         val expected = true
 
         // Do
-        screen.choose("Доллары")
+        screen.choose("Карта")
         val actual = screen.selected("Вернул")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account does not close the debt EXPECT the card saying so`() {
+        // Prepare
+        card()
+        val dollars = dollars()
+        val person = person()
+        debt(dollars, person, 10_000, DebtDirection.RECEIVED)
+        val screen = show(person, DebtEntryKind.RETURN)
+        val expected = true
+
+        // Do
+        screen.choose("Карта")
+        val debt = formatAmount(Money(10_000, CurrencyCode("USD")), AmountSign.None)
+        val actual = screen.hasPart("Долг $debt так не закроется — выберите счёт «Доллары»")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a dollar debt was returned in drams once EXPECT the next return still of the user`() {
+        // Prepare
+        val drams = card()
+        val dollars = dollars()
+        val person = person()
+        // The older debt: it says whose the return is.
+        stand.run { stand.add(LocalDate(2026, 11, 1), OperationDetails.Debt(dollars, 10_000, DebtDirection.RECEIVED, person)) }
+        debt(drams, person, 4_000_000, DebtDirection.GIVEN)
+        val screen = show(person, DebtEntryKind.RETURN)
+        screen.choose("Карта")
+        val expected = listOf(Triple(DebtDirection.GIVEN, drams, -1))
+
+        // Do
+        val actual = written(listOf(drams, dollars)) {
+            screen.type(I_RETURN_LABEL, "500")
+            screen.save()
+        }
 
         // Check
         assertEquals(expected, actual)
@@ -619,7 +656,7 @@ class DebtEntryCardTest {
 
         // Do
         val actual = written(listOf(drams)) {
-            screen.type(GIVE_LABEL, "40000")
+            screen.type(I_RETURN_LABEL, "40000")
             screen.save()
         }
 
@@ -650,32 +687,20 @@ class DebtEntryCardTest {
     }
 
     @Test
-    fun `WHEN the amount is typed before the account is picked EXPECT the money going the way of the button`() {
+    fun `WHEN the account is picked at opening EXPECT the typed amount written in its currency`() {
         // Prepare
         val drams = card()
         val dollars = dollars()
         val person = person()
         debt(drams, person, 50_000, DebtDirection.RECEIVED)
         stand.run { stand.koin.get<DefaultAccountPreference>().set(dollars) }
-        val gate = CompletableDeferred<Unit>()
-        val real = stand.koin.get<OperationRepository>()
-        val gated = object : OperationRepository by real {
-            override fun observeOperations(filter: OperationFilter) =
-                if (filter.kind == OperationKind.DEBT) flow { gate.await(); emitAll(real.observeOperations(filter)) } else real.observeOperations(filter)
-        }
-        stand.koin.loadModules(listOf(module { single<OperationRepository> { gated } }), allowOverride = true)
         val screen = show(person, DebtEntryKind.RETURN)
-        val expected = listOf(Triple(DebtDirection.GIVEN, dollars, -1))
+        val expected = listOf(OperationDetails.Debt(drams, 2_000, DebtDirection.GIVEN, person))
 
         // Do
-        val actual = written(listOf(drams, dollars)) {
-            // Before the debt is read the form cannot know the side yet.
-            screen.type(THEY_RETURN_LABEL, "20")
-            screen.enter()
-            gate.complete(Unit)
-            screen.frames(60)
-            screen.save()
-        }
+        screen.type(I_RETURN_LABEL, "20")
+        screen.enter()
+        val actual = written().filter { it.amountMinor == 2_000L }
 
         // Check
         assertEquals(expected, actual)

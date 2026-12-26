@@ -208,6 +208,27 @@ class DebtsViewModelsTest {
     }
 
     @Test
+    fun `WHEN a dollar debt was returned in drams once EXPECT the button of the card still the return of the user`() = runTest(dispatcher) {
+        // Prepare
+        val drams = accounts.create(cardInput)
+        val dollars = accounts.create(cardInput.copy(name = "Доллары", currency = CurrencyCode("USD")))
+        val person = payees.create("Арам")
+        // The older debt: it says whose the return is.
+        operations.create(OperationInput(LocalDate(2026, 11, 1), OperationDetails.Debt(dollars, 10_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        operations.create(OperationInput(today, OperationDetails.Debt(drams, 4_000_000, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = cardViewModel(person, UndoHistory())
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = "Вернул"
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtPersonUiState.Content).person.returnLabel
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the old name is taken before the undo EXPECT no second person with it`() = runTest(dispatcher) {
         // Prepare
         val person = payees.create("Арам")
