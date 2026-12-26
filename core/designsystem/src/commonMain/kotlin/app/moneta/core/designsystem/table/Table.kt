@@ -515,8 +515,16 @@ private fun <T : Any, K : Any> CellEditor(
                 }
                 .pointerInput(edit) {
                     awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        edit.touched = true
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        if (state.view.isExtraClick(down.uptimeMillis)) {
+                            down.consume()
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                event.changes.forEach { it.consume() }
+                            } while (event.changes.any { it.pressed })
+                        } else {
+                            edit.touched = true
+                        }
                     }
                 },
         ) {
@@ -634,6 +642,7 @@ private fun <T : Any, K : Any> Modifier.gestures(
                 else -> selection.focus(rows, target.key)
             },
         )
+        state.view.clickedAt = change.uptimeMillis
         val before = last
         val plain = !shift && !command && !check
         val double = plain && before != null && before.key == target.key && before.column == target.column &&

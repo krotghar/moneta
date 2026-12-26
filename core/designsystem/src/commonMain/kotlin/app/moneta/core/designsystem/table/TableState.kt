@@ -75,6 +75,20 @@ internal class TableView<K : Any> {
 
     /** The table took the press of Esc: the release is its too, or it would go «back». */
     var escapeTaken = false
+
+    /** When the table was clicked last: a click in the field that opens right after it belongs to the same series. */
+    var clickedAt: Long? = null
+
+    /** An extra click of a double or a triple one: it would put the cursor inside the number, and what is typed too. */
+    fun isExtraClick(time: Long): Boolean {
+        val extra = clickedAt?.let { time - it <= CLICK_SERIES } == true
+        clickedAt = time.takeIf { extra }
+        return extra
+    }
+
+    private companion object {
+        const val CLICK_SERIES = 400L
+    }
 }
 
 /** The cursor, the marks and the open field of an [MtTable]. All by row key. */

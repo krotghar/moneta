@@ -54,6 +54,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 private const val TABLE_HEIGHT = 300
 
@@ -2113,5 +2115,73 @@ class MtTableTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    /** Clicks open the cell of 115000, one more click comes in its field after [millis], then an amount is typed. */
+    private fun writtenAfterExtraClick(millis: Long, pointer: PointerType = PointerType.Mouse): List<String> {
+        rows = rows.map { if (it.id == "r1") it.copy(sum = "115000") else it }
+        writes.clear()
+        frames()
+        val inside = at(1, "sum") + Offset(25f, 0f)
+        fun tap() {
+            pointer(PointerEventType.Press, inside, pointer = pointer)
+            pointer(PointerEventType.Release, inside, pointer = pointer)
+        }
+        tap()
+        val clicked = time
+        table.edit("r1", "sum")
+        frames()
+        time = maxOf(time, clicked + millis * 1_000_000)
+        scene!!.render(time)
+        tap()
+        frames()
+        pageKeys(EarlyKey.Text("7"), EarlyKey.Text("7"), EarlyKey.Text("0"))
+        frames()
+        press(Key.Enter)
+        table.closeEditor()
+        time += 2_000_000_000
+        frames()
+        return writes.toList()
+    }
+
+    @Test
+    fun `WHEN an extra click comes in the field that a click has opened EXPECT the amount typed over whole`() {
+        // Prepare
+        show()
+        val expected = List(4) { listOf("sum r1 770") }
+
+        // Do
+        val actual = listOf(130L, 250L, 400L).map { writtenAfterExtraClick(it) } + listOf(writtenAfterExtraClick(200, PointerType.Touch))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the field is clicked later EXPECT the cursor placed inside the amount`() {
+        // Prepare
+        show()
+        val whole = listOf("sum r1 770")
+
+        // Do
+        val actual = writtenAfterExtraClick(600)
+
+        // Check
+        assertTrue(actual.size == 1 && actual != whole && "770" in actual.single(), "$actual")
+    }
+
+    @Test
+    fun `WHEN a closed field reports a text EXPECT it not taken`() {
+        // Prepare
+        show()
+        edit("r0", "sum")
+        val closed = table.session!!
+        table.closeEditor()
+
+        // Do
+        val actual = table.hear(closed, TextFieldValue("16", TextRange(2)))
+
+        // Check
+        assertNull(actual)
     }
 }
