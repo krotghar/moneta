@@ -6,6 +6,10 @@ import app.moneta.core.model.common.DomainException
 object CategoryMessages {
     const val ENTER_NAME = "Введите название"
     const val RELEASE_FAILED = "Не удалось вернуть остаток в Свободные"
+    const val NOT_SAVED = "Не удалось сохранить"
+    const val CATEGORY_GONE = "Категория уже удалена"
+
+    fun nameTaken(name: String): String = "Не вернуть: «$name» уже есть"
 
     fun saveCategory(error: DomainException, hasParent: Boolean): String = when (error) {
         is DomainException.Conflict ->

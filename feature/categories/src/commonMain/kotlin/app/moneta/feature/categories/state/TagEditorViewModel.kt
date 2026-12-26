@@ -5,8 +5,8 @@ import androidx.lifecycle.viewModelScope
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.TagId
-import app.moneta.core.model.tag.TagInput
 import app.moneta.feature.categories.logic.CategoryMessages
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 sealed interface TagEditorState {
     data object Loading : TagEditorState
@@ -32,11 +34,12 @@ sealed interface TagOutcome {
 class TagEditorViewModel(
     private val tags: TagRepository,
     tagId: TagId?,
+    private val edits: DirectoryEdits,
 ) : ViewModel() {
     private val form = MutableStateFlow<TagEditorState>(TagEditorState.Loading)
     private val initial = MutableStateFlow("")
     private var writtenId = tagId
-    private var saving = false
+    private val writing = Mutex()
 
     val state: StateFlow<TagEditorState> = form
 
@@ -63,16 +66,10 @@ class TagEditorViewModel(
         if (form.value is TagEditorState.Ready) form.value = TagEditorState.Ready(value)
     }
 
-    /** Writes the name and answers once; a call while the previous one runs is ignored without an answer. */
+    /** Writes a changed name. Every call is answered once; calls made while a write runs wait for it. */
     fun submit(onResult: (TagOutcome) -> Unit) {
-        val current = form.value as? TagEditorState.Ready ?: return
-        if (saving) return
-        saving = true
-        viewModelScope.launch {
-            val outcome = write(current)
-            saving = false
-            onResult(outcome)
-        }
+        val current = form.value as? TagEditorState.Ready ?: return onResult(TagOutcome.Failed(TAG_GONE))
+        viewModelScope.launch { onResult(writing.withLock { write(current) }) }
     }
 
     private suspend fun write(current: TagEditorState.Ready): TagOutcome {
@@ -81,11 +78,10 @@ class TagEditorViewModel(
         return try {
             val id = writtenId
             val saved = if (id == null) {
-                tags.create(TagInput(name, archived = false))
+                edits.createTag(name)
             } else {
-                // Hidden or shown meanwhile stays so.
-                val archived = tags.observeTags(includeArchived = true).first().firstOrNull { it.id == id }?.archived ?: false
-                tags.update(id, TagInput(name, archived))
+                // An untouched name is not written over one changed meanwhile.
+                if (current.name != initial.value) edits.renameTag(id, name)
                 id
             }
             writtenId = saved
@@ -94,10 +90,15 @@ class TagEditorViewModel(
             TagOutcome.Saved(saved)
         } catch (error: DomainException) {
             TagOutcome.Failed(CategoryMessages.saveTag(error))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            TagOutcome.Failed(CategoryMessages.NOT_SAVED)
         }
     }
 
     companion object {
         const val NAME_FIELD = "name"
+        private const val TAG_GONE = "Метка уже удалена"
     }
 }

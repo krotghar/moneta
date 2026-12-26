@@ -5,6 +5,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.CategoryId
@@ -25,6 +26,7 @@ import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.TagInput
 import app.moneta.feature.categories.logic.CategorySegment
@@ -868,7 +870,7 @@ class CategoryViewModelsTest {
     @Test
     fun `WHEN blank tag is submitted EXPECT invalid name field`() = runTest(dispatcher) {
         // Prepare
-        val viewModel = TagEditorViewModel(tags, null)
+        val viewModel = TagEditorViewModel(tags, null, edits())
         viewModel.setName("  ")
         val answers = mutableListOf<TagOutcome>()
         val expected = listOf<TagOutcome>(TagOutcome.Invalid("name", "Введите название"))
@@ -885,7 +887,7 @@ class CategoryViewModelsTest {
     @Test
     fun `WHEN new tag is submitted twice EXPECT one tag with the last name and a clean form`() = runTest(dispatcher) {
         // Prepare
-        val viewModel = TagEditorViewModel(tags, null)
+        val viewModel = TagEditorViewModel(tags, null, edits())
         viewModel.setName("Trip")
         viewModel.submit {}
         advanceUntilIdle()
@@ -905,7 +907,7 @@ class CategoryViewModelsTest {
     fun `WHEN tag hidden while its form is open is renamed EXPECT it stays hidden`() = runTest(dispatcher) {
         // Prepare
         val trip = tags.create(TagInput("Trip", archived = false))
-        val viewModel = TagEditorViewModel(tags, trip)
+        val viewModel = TagEditorViewModel(tags, trip, edits())
         advanceUntilIdle()
         viewModel.setName("Travel")
         tags.update(trip, TagInput("Trip", archived = true))
@@ -919,4 +921,82 @@ class CategoryViewModelsTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN family changes another field while the form is open EXPECT submit keeps it`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null)
+        advanceUntilIdle()
+        viewModel.setName("Meals")
+        categories.update(food, foodInput.copy(kind = CategoryKind.BOTH, color = 5, icon = "pets"))
+        val expected = foodInput.copy(name = "Meals", kind = CategoryKind.BOTH, color = 5, icon = "pets")
+
+        // Do
+        viewModel.submit {}
+        advanceUntilIdle()
+        val actual = categories.observeCategory(food).first()?.toInput()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN submitted again while the first write runs EXPECT both answered and one category`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, null, null)
+        advanceUntilIdle()
+        viewModel.setName("Snacks")
+        val answers = mutableListOf<CategoryOutcome>()
+
+        // Do
+        viewModel.submit { answers += it }
+        viewModel.submit { answers += it }
+        advanceUntilIdle()
+        val id = categories.observeCategories().first().single { !it.isSystem }.id
+        val actual = answers.toList()
+
+        // Check
+        assertEquals(listOf<CategoryOutcome>(CategoryOutcome.Saved(id), CategoryOutcome.Saved(id)), actual)
+    }
+
+    @Test
+    fun `WHEN submitted and taken back EXPECT the previous name`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(foodInput)
+        val history = UndoHistory()
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, food, null, null, edits = edits(history))
+        advanceUntilIdle()
+        viewModel.setName("Meals")
+        viewModel.submit {}
+        advanceUntilIdle()
+
+        // Do
+        history.undoLast()
+        advanceUntilIdle()
+        val actual = categories.observeCategory(food).first()?.name
+
+        // Check
+        assertEquals("Food", actual)
+    }
+
+    @Test
+    fun `WHEN the phone form is saved EXPECT nothing recorded for undo`() = runTest(dispatcher) {
+        // Prepare
+        val history = UndoHistory()
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, null, null, null, edits = edits(history))
+        advanceUntilIdle()
+        viewModel.setName("Snacks")
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = history.notice.value
+
+        // Check
+        assertEquals(null, actual)
+    }
+
+    private fun edits(history: UndoHistory = UndoHistory()) =
+        DirectoryEdits(categories, tags, application.koin.get<PayeeRepository>(), history)
 }

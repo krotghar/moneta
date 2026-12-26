@@ -5,6 +5,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.money.CurrencyCode
@@ -132,12 +133,14 @@ class PayeesViewModelTest {
             rates.koin.get<RateConverter>(),
             { flowOf(LocalDate(2026, 3, 10)) },
         )
-        val viewModel = PayeesViewModel(
+        val viewModel = PayeeTableViewModel(
             ratedPayees,
             ratedOperations,
             rates.koin.get<RecurringOperationRepository>(),
             rates.koin.get<CategoryRepository>(),
             spending,
+            { flowOf(LocalDate(2026, 3, 10)) },
+            DirectoryEdits(rates.koin.get(), rates.koin.get(), ratedPayees, UndoHistory()),
         )
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()

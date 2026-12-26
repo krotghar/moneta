@@ -28,6 +28,8 @@ data class PayeeRowUi(
     val lastDate: LocalDate? = null,
     /** Expenses of the last half year in the main currency; `null` when there are none with a known rate. */
     val spent: Money? = null,
+    /** Name of the frequent category. */
+    val category: String? = null,
 ) {
     /** Deletion keeps no dangling reference: nothing, not even a recurring rule, points at the payee. */
     val deletable: Boolean get() = operationCount == 0 && ruleCount == 0
@@ -66,6 +68,7 @@ internal object PayeesList {
                         .filter { spending == null || it.date <= spending.today }
                         .maxOfOrNull { it.date },
                     spent = spending?.of(byPayee[payee.id].orEmpty()),
+                    category = frequent?.name,
                 )
             }
             .sortedWith(compareByDescending<PayeeRowUi> { it.operationCount }.thenBy { it.name.lowercase() })
