@@ -341,6 +341,7 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
                 if (searchHint == null || fieldFocused || event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val early = earlyKeyOf(event)
                 if (early !is EarlyKey.Text && early != EarlyKey.Backspace) return@onKeyEvent false
+                if (capturesPageKeys && !touch) return@onKeyEvent false
                 take(early)
                 true
             }
@@ -369,9 +370,10 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
             ) {
                 val style = MonetaTheme.typography.bodyMedium
                 if (query.text.isEmpty()) Text(searchHint, style = style, color = colors.onSurfaceVariant, maxLines = 1)
+                val composed = query
                 BasicTextField(
-                    value = query,
-                    onValueChange = ::search,
+                    value = composed,
+                    onValueChange = { search(changeOf(query, composed, it)) },
                     singleLine = true,
                     textStyle = style.copy(color = colors.onSurface),
                     cursorBrush = SolidColor(colors.primary),

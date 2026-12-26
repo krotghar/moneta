@@ -33,6 +33,9 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import app.moneta.core.designsystem.component.EarlyKey
 import app.moneta.core.designsystem.component.LocalTouchInput
 import app.moneta.core.designsystem.theme.MonetaTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1478,22 +1481,214 @@ class MtTableTest {
         assertEquals(expected, actual)
     }
 
+    /** The input behind the field of «Сумма»: it changes the text without any key event. */
+    private fun sumInput(): (String) -> Unit {
+        val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Сумма") }
+        return { field.config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString(it)) }
+    }
+
+    /** What Compose in a browser does as a field goes away in the frame of its last characters: reports its first text. */
+    private fun reportLate(closed: CellEdit<String>, text: String) {
+        table.hear(closed, closed.input)
+        table.hear(closed, TextFieldValue(text, TextRange(text.length)))
+    }
+
     @Test
-    fun `WHEN the closed field gets the characters after Enter EXPECT them in the next cell`() {
+    fun `WHEN the closed field reports its old text EXPECT the next cell whole and nothing of it written`() {
+        // Prepare
+        rows = rows.map { it.copy(sum = "${it.id.drop(1)}5500") }
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "12")
+        val closed = table.session!!
+        val expected = Triple("15500", listOf("sum r0 12"), MtCell("r3", "sum"))
+
+        // Do
+        sendAtOnce("⏎")
+        reportLate(closed, "05500")
+        frames()
+        val opened = fieldText()
+        press(Key.Enter)
+        press(Key.Enter)
+        val actual = Triple(opened, writes.toList(), table.editing)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the closed field gets characters after Enter EXPECT none of them in the next cell`() {
         // Prepare
         show()
         click(at(0))
         edit("r0", "sum", typed = "42")
-        // The input of a browser: a change of text for every character, no key events.
-        val input = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Сумма") }
-            .config[SemanticsActions.InsertTextAtCursor].action!!
-        val expected = listOf("sum r0 42") to "+50"
+        val input = sumInput()
+        val expected = listOf("sum r0 42") to "1"
 
         // Do
         sendAtOnce("⏎")
-        "+50".forEach { input(AnnotatedString(it.toString())) }
+        "+50".forEach { input(it.toString()) }
         frames()
         val actual = writes.toList() to fieldText()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** A text the user has not typed must not be written, however it came to the field. */
+    private fun foreignText() {
+        show()
+        click(at(0))
+        edit("r1", "sum")
+        sumInput()("7")
+        frames()
+        table.session!!.changed = false
+    }
+
+    @Test
+    fun `WHEN Enter or Tab leaves a cell the user has not changed EXPECT nothing written`() {
+        // Prepare
+        foreignText()
+        val expected = Triple("7", emptyList<String>(), MtCell("r3", "sum"))
+
+        // Do
+        val text = fieldText()
+        press(Key.Enter)
+        press(Key.Enter)
+        val editing = table.editing
+        press(Key.Tab)
+        val actual = Triple(text, writes.toList(), editing)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a cell the user has not changed loses the focus EXPECT nothing written`() {
+        // Prepare
+        foreignText()
+        val expected = emptyList<String>() to null
+
+        // Do
+        outside.requestFocus()
+        frames()
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table goes away over a cell the user has not changed EXPECT nothing written`() {
+        // Prepare
+        foreignText()
+        val expected = emptyList<String>()
+
+        // Do
+        shown = false
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the column goes away over a cell the user has not changed EXPECT nothing written`() {
+        // Prepare
+        foreignText()
+        val expected = emptyList<String>()
+
+        // Do
+        withSum = false
+        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a text is pasted into an untouched cell EXPECT it written whole`() {
+        // Prepare
+        rows = rows.map { if (it.id == "r2") it.copy(sum = "15200") else it }
+        show()
+        click(at(0))
+        edit("r1", "sum")
+        val expected = listOf("sum r1 1500", "sum r2 15201")
+
+        // Do
+        // Both begin as the old text does.
+        sumInput()("1500")
+        frames()
+        press(Key.Enter)
+        sumInput()("15201")
+        frames()
+        press(Key.Enter)
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** As a page gives the keys: one after another, with no frame between. */
+    private fun pageKeys(vararg keys: EarlyKey) = keys.forEach(table::press)
+
+    @Test
+    fun `WHEN the keys of the page come with no frame between EXPECT every text in its own cell`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum")
+        val expected = Triple(listOf("sum r0 4504", "sum r1 78"), MtCell("r2", "sum"), "3")
+
+        // Do
+        pageKeys(
+            EarlyKey.Text("4"), EarlyKey.Text("5"), EarlyKey.Text("8"), EarlyKey.Backspace, EarlyKey.Text("0"), EarlyKey.Text("4"),
+            EarlyKey.Enter(shift = false), EarlyKey.Text("7"), EarlyKey.Text("8"), EarlyKey.Enter(shift = false), EarlyKey.Text("3"),
+        )
+        repeat(4) { frames() }
+        val actual = Triple(writes.toList(), table.editing, fieldText())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the text is refused EXPECT the keys after Enter in the same cell`() {
+        // Prepare
+        accepts = false
+        show()
+        click(at(0))
+        edit("r0", "sum")
+        val expected = MtCell("r0", "sum") to "+50077"
+
+        // Do
+        pageKeys(EarlyKey.Text("+500"), EarlyKey.Enter(shift = false), EarlyKey.Text("7"), EarlyKey.Text("7"), EarlyKey.Enter(shift = false))
+        frames()
+        val actual = table.editing to fieldText()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the input reports before it was given the last keys EXPECT them kept`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r1", "sum")
+        val edit = table.session!!
+        val expected = listOf("sum r1 456")
+
+        // Do
+        pageKeys(EarlyKey.Text("4"), EarlyKey.Text("5"))
+        // The cursor moves, and a character comes from an on-screen keyboard: both know only the old text.
+        val moved = table.hear(edit, TextFieldValue("1", TextRange(1)))
+        val typed = table.hear(edit, TextFieldValue("16", TextRange(2)))
+        assertEquals("45" to "456", moved?.text to typed?.text)
+        pageKeys(EarlyKey.Text("6"), EarlyKey.Enter(shift = false))
+        val actual = writes
 
         // Check
         assertEquals(expected, actual)
