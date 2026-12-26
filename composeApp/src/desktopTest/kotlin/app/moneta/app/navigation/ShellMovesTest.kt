@@ -10,6 +10,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.operation.OperationId
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.feed.FeedRequests
+import app.moneta.feature.reconcile.logic.ReconcileMemory
 import app.moneta.sync.client.engine.SyncStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -234,7 +235,7 @@ class ShellMovesTest {
         assertEquals(listOf(first, second), deletion.settled)
     }
 
-    private fun familyScope(history: UndoHistory, requests: FeedRequests) = FamilyScope(history, requests).apply {
+    private fun familyScope(history: UndoHistory, requests: FeedRequests) = FamilyScope(history, requests, ReconcileMemory()).apply {
         onSync(connected("one"))
         history.record("edit") {}
         requests.selectAccount(account)

@@ -95,7 +95,6 @@ private val panellessRoutes = listOf(
     OperationEditorRoute::class,
     DebtEntryRoute::class,
     ImportRoute::class,
-    ReconcileRoute::class,
     RecurringFormRoute::class,
 )
 

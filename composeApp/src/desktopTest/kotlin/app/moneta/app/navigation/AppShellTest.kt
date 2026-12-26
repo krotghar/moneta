@@ -4,6 +4,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -47,6 +49,7 @@ import app.moneta.sync.client.InMemorySyncTokenStore
 import app.moneta.sync.client.PlatformSync
 import app.moneta.sync.client.SyncTokenStore
 import app.moneta.sync.client.di.syncModule
+import app.moneta.sync.client.engine.SyncStatus
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -129,6 +132,14 @@ class AppShellTest {
         while (!job.isCompleted) dispatcher.scheduler.runCurrent()
     }
 
+    private fun addBankAccount() {
+        val accounts = koin.get<AccountRepository>()
+        val job = CoroutineScope(dispatcher).async {
+            accounts.create(AccountInput("Зарплатная", AccountType.BANK_ACCOUNT, AMD, true, false, 0, day, null))
+        }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+    }
+
     private suspend fun fill() {
         val accounts = koin.get<AccountRepository>()
         val card = accounts.create(AccountInput("Карта", AccountType.CARD, AMD, true, false, 100_000_00, day, null))
@@ -190,9 +201,11 @@ class AppShellTest {
 
     private fun has(text: String, part: Boolean = false): Boolean = texts().any { if (part) text in it else it == text }
 
-    private fun click(text: String, part: Boolean = false, atStart: Boolean = false) {
+    /** [last] — the one drawn last: in the content, not in the side panel. */
+    private fun click(text: String, part: Boolean = false, atStart: Boolean = false, last: Boolean = false) {
         await("«$text»") { has(text, part) }
-        val bounds = nodes().first { node -> node.strings().any { if (part) text in it else it == text } }.boundsInWindow
+        val matching = nodes().filter { node -> node.strings().any { if (part) text in it else it == text } }
+        val bounds = (if (last) matching.last() else matching.first()).boundsInWindow
         val at = Offset(if (atStart) bounds.left + 1 else bounds.center.x, bounds.center.y)
         scene?.sendPointerEvent(PointerEventType.Move, at)
         scene?.sendPointerEvent(PointerEventType.Press, at)
@@ -247,6 +260,69 @@ class AppShellTest {
         }
 
         // Check
+        assertEquals(expected, actual)
+    }
+
+    /** The card «Карта», a bank account beside it and the reconciliation of the card, opened from «Счета». */
+    private fun openReconciliation() {
+        click("Счета")
+        click("Карта", last = true)
+        click("Ещё действия", last = true)
+        click("Сверить с выпиской")
+        await("the reconciliation") { has("Сверка с выпиской") }
+    }
+
+    /** The chips of the accounts tell nothing to semantics: the chosen one is the filled one. */
+    private fun chosen(account: String): Boolean {
+        scene?.sendPointerEvent(PointerEventType.Move, Offset.Zero)
+        frames()
+        val name = nodes().last { account in it.strings() }.boundsInWindow
+        val pixels = checkNotNull(scene).render(time).toComposeImageBitmap().toPixelMap()
+        val inside = pixels[name.right.toInt() + 4, name.center.y.toInt()]
+        val beside = pixels[name.right.toInt() + 4, name.top.toInt() - 14]
+        return inside != beside
+    }
+
+    @Test
+    fun `WHEN the reconciliation is left and opened again EXPECT the choice kept and the panel shown`() {
+        // Prepare
+        seed()
+        addBankAccount()
+        show(WIDE)
+        openReconciliation()
+        click("Зарплатная", last = true)
+        val expected = listOf(true, true)
+
+        // Do
+        click("Счета")
+        click("Счета")
+        openReconciliation()
+
+        // Check
+        val actual = listOf(chosen("Зарплатная"), has("Аналитика"))
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family is left over the reconciliation EXPECT it back at its start`() {
+        // Prepare
+        seed()
+        addBankAccount()
+        show(WIDE)
+        openReconciliation()
+        val family = koin.get<FamilyScope>()
+        family.onSync(SyncStatus.Connected("Family", null, "one", null, 0, false, null, 0))
+        click("Зарплатная", last = true)
+        // The card of the route is asked about: the clicked chip keeps the focus, which paints it too.
+        val expected = false to true
+
+        // Do
+        val before = chosen("Карта")
+        family.onSync(SyncStatus.NotConnected)
+        frames()
+
+        // Check
+        val actual = before to chosen("Карта")
         assertEquals(expected, actual)
     }
 
