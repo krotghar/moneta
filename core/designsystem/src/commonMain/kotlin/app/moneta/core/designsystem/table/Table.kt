@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -53,6 +54,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -85,7 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.component.UndoShortcut
-import app.moneta.core.designsystem.component.rememberShortcutPass
+import app.moneta.core.designsystem.component.currentShortcuts
 import app.moneta.core.designsystem.component.shortcutOf
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -169,7 +171,7 @@ fun <T : Any, K : Any> MtTable(
     val data = rememberUpdatedState(latest)
     val current by rememberUpdatedState(onCurrent)
     val pointer = remember { Pointer() }
-    val pass = rememberShortcutPass()
+    val shortcuts = currentShortcuts()
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val total = constraints.maxWidth
@@ -190,7 +192,8 @@ fun <T : Any, K : Any> MtTable(
             view.editable = columns.indices.filter { columns[it].edit != null }
             view.editableCell = latest::canEdit
             view.editOf = latest::editOf
-            view.passUndo = { pass(UndoShortcut) }
+            view.passUndo = { shortcuts?.pass(UndoShortcut) }
+            view.fieldClosed = { shortcuts?.fieldClosed() }
             view.slots = slots
             view.rowPx = with(density) { height.roundToPx().toFloat() }
             view.gap = with(density) { TableMetrics.Gap.toPx() }
@@ -205,6 +208,7 @@ fun <T : Any, K : Any> MtTable(
                 Modifier.fillMaxSize()
                     .clipToBounds()
                     .onGloballyPositioned { state.view.origin = it.positionInWindow() }
+                    .onFocusChanged { state.view.hasFocus = it.hasFocus }
                     .focusRequester(state.focusRequester)
                     .onKeyEvent { event ->
                         if (event.key == Key.Escape && event.type == KeyEventType.KeyUp && state.view.escapeTaken) {
@@ -214,7 +218,8 @@ fun <T : Any, K : Any> MtTable(
                         val taken = tableKey(state, data.value, event)
                         if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) state.view.escapeTaken = taken
                         // What is typed in a focused field bubbles up here: it is not for the caller.
-                        taken || (state.editing == null && data.value.onKey(event))
+                        // A digit typed on by heart is a part of an amount: it must not open another section.
+                        taken || (state.editing == null && data.value.onKey(event)) || (state.view.replaying && event.isDigit)
                     }
                     .focusable()
                     .hover(pointer)
@@ -649,6 +654,8 @@ private suspend fun AwaitPointerEventScope.awaitRelease(down: PointerInputChange
     }
 }
 
+private val KeyEvent.isDigit: Boolean get() = utf16CodePoint in '0'.code..'9'.code
+
 /** The keys the table takes itself. */
 private fun <T : Any, K : Any> tableKey(state: MtTableState<K>, data: TableData<T, K>, event: KeyEvent): Boolean {
     val down = event.type == KeyEventType.KeyDown
@@ -657,10 +664,6 @@ private fun <T : Any, K : Any> tableKey(state: MtTableState<K>, data: TableData<
         if (state.field.awaited) return down && state.typed(event)
         // Keys of the field bubble up here: they stay its own.
         if (state.field.focused) return false
-    } else if (down && state.field.shown && shortcutOf(event) == UndoShortcut) {
-        // Right after the cell has closed the shell still takes the field for open.
-        state.view.passUndo()
-        return true
     }
     if (!down) return false
     if (event.key == Key.Escape) {

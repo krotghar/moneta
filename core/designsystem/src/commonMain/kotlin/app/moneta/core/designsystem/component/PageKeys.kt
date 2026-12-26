@@ -40,6 +40,9 @@ internal interface KeyPage {
     fun listen(onKey: (PageKey) -> Boolean, onInput: (PageInput) -> Boolean, onCursor: () -> Boolean, onOther: () -> Unit): () -> Unit
 
     fun onFrame(action: () -> Unit)
+
+    /** Presses [key] again, for whoever has the focus now. */
+    fun send(key: PageKey)
 }
 
 /** `null` where the keys come as ordinary events. */
@@ -176,6 +179,60 @@ private class CapturedKeys(
     }
 }
 
+/**
+ * For a field that has just closed. Its input leaves the page a frame or more later, and what is pressed meanwhile goes to
+ * nobody. So the keys are kept while [isWanted], and pressed again in their turn once [isReady] and no input has the
+ * focus: then the table or the section hears of them as usual. [send] presses one again.
+ */
+internal fun holdPageKeys(isWanted: () -> Boolean, isReady: () -> Boolean = { true }, send: (press: () -> Unit) -> Unit = { it() }) {
+    val page = keyPage ?: return
+    if (isWanted()) HeldKeys(page, isWanted, isReady, send)
+}
+
+private class HeldKeys(
+    private val page: KeyPage,
+    private val isWanted: () -> Boolean,
+    private val isReady: () -> Boolean,
+    private val send: (press: () -> Unit) -> Unit,
+) {
+    private val held = mutableListOf<PageKey>()
+    private var frames = 0
+    private val forget = page.listen(::hear, { false }, { false }, {})
+
+    init {
+        watch()
+    }
+
+    private fun hear(key: PageKey): Boolean {
+        if (!isWanted() || !isForApp(key)) return false
+        held += key
+        return true
+    }
+
+    private fun watch(): Unit = page.onFrame {
+        val wanted = isWanted()
+        if (wanted && ++frames < LONGEST_HOLD && !(isReady() && page.active?.text == null)) return@onFrame watch()
+        forget()
+        // One of them may open a field or close it again: the rest is for whoever listens then.
+        if (wanted) held.forEach { key -> send { page.send(key) } }
+    }
+}
+
+/** In frames: whatever keeps the input on the page, the keys are not kept for ever. */
+private const val LONGEST_HOLD = 10
+
+private val NAMED_KEYS = setOf(
+    "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", "Escape", "Tab", "Delete", "Backspace",
+)
+private val COMMAND_CODES = setOf("KeyZ", "KeyA", "KeyF", "Backspace")
+
+/** The rest is the browser's: pressed again by a script it would do nothing. */
+private fun isForApp(key: PageKey): Boolean = when {
+    key.composing || key.keyCode == IN_COMPOSITION || key.alt -> false
+    key.ctrl || key.meta -> key.code in COMMAND_CODES
+    else -> key.key in NAMED_KEYS || key.key.length == 1
+}
+
 /** The type of a [PageInput] that is a `paste`. */
 internal const val PASTE = "paste"
 
@@ -196,6 +253,8 @@ private fun earlyKeyOf(event: PageKey, apple: Boolean): EarlyKey? {
         event.composing || event.keyCode == IN_COMPOSITION -> null
         modifiers == 0 -> plainKeyOf(event)
         modifiers > 1 -> null
+        // Either of the two on every platform, as in the shortcuts of the shell.
+        event.code == "KeyZ" && !event.alt && !event.shift -> EarlyKey.Undo
         else -> (if (command) commandOf(event) else null) ?: (if (apple && command) lineKeyOf(event) else null) ?: if (byWord) wordKeyOf(event) else null
     }
 }
@@ -204,7 +263,6 @@ private fun earlyKeyOf(event: PageKey, apple: Boolean): EarlyKey? {
 private fun commandOf(event: PageKey): EarlyKey? = when {
     event.shift -> null
     event.code == "KeyA" -> EarlyKey.Edit(EditAction.SelectAll)
-    event.code == "KeyZ" -> EarlyKey.Undo
     else -> null
 }
 

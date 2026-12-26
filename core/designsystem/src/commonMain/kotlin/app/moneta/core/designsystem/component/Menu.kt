@@ -267,6 +267,10 @@ private class MenuState {
     /** The search has had the focus: until then what is typed is for it, wherever the focus is. */
     var reached = false
 
+    /** The menu has left the screen. */
+    var gone = false
+    var keys: PageCapture = PageCapture.None
+
     var place: LayoutCoordinates? = null
 
     /** The last event came with the pointer at another point of the window. When the rows move under it, one comes too. */
@@ -311,6 +315,9 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
     fun close() {
         if (state.closed) return
         state.closed = true
+        state.keys.stop()
+        // What is pressed after a choice is for what is under the menu.
+        if (searchHint != null && !touch) holdPageKeys(isWanted = { true }, isReady = { state.gone })
         onDismiss()
     }
     fun choose(item: MtMenuEntry.Item) {
@@ -333,8 +340,11 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
     }
     if (searchHint != null && !touch) {
         DisposableEffect(Unit) {
-            val keys = capturePageKeys({ fieldFocused || !state.reached }, { query }, ::take)
-            onDispose { keys.stop() }
+            state.keys = capturePageKeys({ fieldFocused || !state.reached }, { query }, ::take)
+            onDispose {
+                state.keys.stop()
+                state.gone = true
+            }
         }
     } else {
         HoldPageKeys()

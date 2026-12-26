@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
@@ -66,9 +65,6 @@ internal class CellFocus {
 
     /** A cell has opened and the field has not got the focus yet: what is typed is for the cell already. */
     var awaited = false
-
-    /** The field is composed. */
-    var shown = false
 
     /** What the field holds: the text it was last composed with, or its own change since. */
     var given = TextFieldValue()
@@ -207,9 +203,6 @@ private fun <K : Any> CellText(state: MtTableState<K>, open: OpenCell<K>, onFocu
             ) { Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { field() } }
         },
     )
-    LaunchedEffect(edit) { if (!state.field.focused) requester.requestFocus() }
-    DisposableEffect(Unit) {
-        state.field.shown = true
-        onDispose { state.field.shown = false }
-    }
+    // The cell may have closed since: the focus is the table's again.
+    LaunchedEffect(edit) { if (!state.field.focused && state.input.open != null) requester.requestFocus() }
 }
