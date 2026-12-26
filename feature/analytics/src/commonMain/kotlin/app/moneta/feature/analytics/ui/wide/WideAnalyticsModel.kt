@@ -1,0 +1,65 @@
+package app.moneta.feature.analytics.ui.wide
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.ViewModel
+import app.moneta.core.analytics.report.TopKind
+import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.RecurringPatternKey
+import app.moneta.feature.analytics.ui.shiftedBy
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
+
+/**
+ * A report of the wide layout. [isTab] — in the row of tabs, the others are in the menu «Ещё отчёты»; without
+ * [byPeriod] the report is always about now, so there is no month to choose.
+ */
+internal enum class WideReport(val title: String, val icon: String, val isTab: Boolean = false, val byPeriod: Boolean = true) {
+    Overview("Обзор", "dashboard", isTab = true),
+    Categories("Категории", "category", isTab = true),
+    IncomeExpense("Доходы и расходы", "bar_chart", isTab = true),
+    Payees("Получатели", "storefront", isTab = true),
+    Capital("Капитал", "account_balance", isTab = true, byPeriod = false),
+    Calendar("Календарь", "calendar_month", isTab = true),
+    Review("Итоги", "auto_awesome"),
+    Compare("Сравнение с обычным", "compare_arrows"),
+    Trends("Тренды", "trending_up", byPeriod = false),
+    PlanFact("План и факт", "fact_check"),
+    Recurring("Подписки", "event_repeat", byPeriod = false),
+    Top("Крупнейшие", "format_list_numbered"),
+    Reserve("Запас", "savings", byPeriod = false),
+    AgeOfMoney("Возраст денег", "hourglass", byPeriod = false),
+    ;
+
+    /** The report [steps] further in the order of the tabs and the menu, around the ends. */
+    fun next(steps: Int): WideReport = entries[(ordinal + steps).mod(entries.size)]
+}
+
+/** What the card next to a report shows. */
+internal sealed interface CardItem {
+    /** [month] `null` — the period of the tab; [ownOnly] — without the subcategories. */
+    data class Category(val id: CategoryId, val month: YearMonth? = null, val ownOnly: Boolean = false) : CardItem
+
+    /** [id] `null` — the operations without a payee. */
+    data class Payee(val id: PayeeId?, val kind: TopKind) : CardItem
+
+    data class Day(val date: LocalDate) : CardItem
+
+    data class Pattern(val key: RecurringPatternKey) : CardItem
+
+    /** The form of an operation; closed, it gives the card back to [from]. */
+    data class Operation(val id: String, val from: CardItem?) : CardItem
+}
+
+/** The open report and its card, kept while the user is in another section. */
+internal class WideAnalyticsModel(initial: WideReport = WideReport.Overview, card: CardItem? = null) : ViewModel() {
+    val report = mutableStateOf(initial)
+    val card = mutableStateOf(card)
+}
+
+/**
+ * The last month of a window of [size] months that has [month] in it: the current one while it can be, so choosing a
+ * month of the window does not move it.
+ */
+internal fun windowEnd(month: YearMonth, current: YearMonth, size: Int): YearMonth =
+    if (month > current.shiftedBy(-size)) current else month

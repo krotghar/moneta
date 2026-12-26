@@ -28,6 +28,7 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.analytics.AnalyticsState
+import app.moneta.core.analytics.report.TopKind
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
@@ -59,14 +60,16 @@ import app.moneta.feature.analytics.di.analyticsFeatureModule
 import app.moneta.feature.analytics.navigation.AnalyticsScreen
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.state.AnalyticsSession
-import app.moneta.feature.analytics.ui.DefaultPaneReport
-import app.moneta.feature.analytics.ui.SummaryScreen
+import app.moneta.feature.analytics.ui.wide.CardItem
+import app.moneta.feature.analytics.ui.wide.WideAnalytics
+import app.moneta.feature.analytics.ui.wide.WideReport
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
 import org.jetbrains.skia.EncodedImageFormat
@@ -109,7 +112,7 @@ fun main(args: Array<String>) {
             }
             PreviewFrame(app, dark) {
                 Box(Modifier.fillMaxSize()) {
-                    // Widen the window for the summary with the report at the right.
+                    // Widen the window for the wide layout.
                     MtWindowLayout { AnalyticsScreen(stack.last(), nav) }
                     Switch(checked = dark, onCheckedChange = { dark = it }, modifier = Modifier.align(Alignment.BottomEnd))
                 }
@@ -167,17 +170,26 @@ private fun previewKoin(url: String = JdbcSqliteDriver.IN_MEMORY): KoinApplicati
 }
 
 /**
- * What the snapshot renders: name → route and window height (the summary is one long feed). A [wide] shot is the
- * content area of a 1280×800 window next to the rail; [AnalyticsRoute] there is the summary with [pane] at the right.
+ * What the snapshot renders: name → route and window height (the summary is one long feed). A shot with a [window] width
+ * is the place of the section in such a window, next to the side panel, with [report] and [card] open.
  */
 private class Shot(
     val name: String,
     val route: Route,
     val height: Int = 844,
     val period: AnalyticsPeriod? = null,
-    val wide: Boolean = false,
-    val pane: Route = DefaultPaneReport,
+    val window: Int? = null,
+    val report: WideReport = WideReport.Overview,
+    val card: CardItem? = null,
 )
+
+private val WINDOWS = mapOf(1024 to 768, 1280 to 800, 1440 to 900, 1920 to 1080)
+
+/** Every report of the wide layout in every window; some with what a click opens. */
+private fun wideShots(prefix: String, reports: List<WideReport>, windows: Collection<Int>, card: (WideReport) -> CardItem? = { null }): List<Shot> =
+    windows.flatMap { window ->
+        reports.map { Shot("wide-$prefix$window-${it.name.lowercase()}", AnalyticsRoute, WINDOWS.getValue(window), window = window, report = it, card = card(it)) }
+    }
 
 private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
     val october = AnalyticsPeriod.Month(YearMonth(2026, 10))
@@ -214,16 +226,10 @@ private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
             Shot("review-year", AnalyticsReviewRoute(page = 0), period = AnalyticsPeriod.Year(2026)),
             Shot("review-year-4", AnalyticsReviewRoute(page = 4), period = AnalyticsPeriod.Year(2026)),
             Shot("review-year-2025", AnalyticsReviewRoute(), period = AnalyticsPeriod.Year(2025)),
-            Shot("wide-pace", AnalyticsRoute, WIDE_HEIGHT, wide = true),
-            Shot("wide-categories", AnalyticsRoute, WIDE_HEIGHT, wide = true, pane = AnalyticsCategoriesRoute),
-            Shot("wide-months", AnalyticsRoute, WIDE_HEIGHT, wide = true, pane = AnalyticsIncomeExpenseRoute),
-            Shot("wide-capital", AnalyticsRoute, WIDE_HEIGHT, wide = true, pane = AnalyticsCapitalRoute),
-            Shot("wide-review", AnalyticsRoute, WIDE_HEIGHT, period = october, wide = true, pane = AnalyticsReviewRoute()),
-            Shot("wide-subs", AnalyticsRoute, WIDE_HEIGHT, wide = true, pane = AnalyticsRecurringRoute),
-            Shot("wide-age", AnalyticsRoute, WIDE_HEIGHT, wide = true, pane = AnalyticsAgeOfMoneyRoute),
-            Shot("wide-pace-alone", AnalyticsPaceRoute(), WIDE_HEIGHT, wide = true),
-            Shot("wide-review-alone", AnalyticsReviewRoute(), WIDE_HEIGHT, period = october, wide = true),
-        )
+        ) + wideShots("", WideReport.entries, listOf(1280, 1440, 1920)) +
+            wideShots("card-", CardShots.keys.toList(), listOf(1024, 1280, 1440, 1920)) { CardShots.getValue(it)(ids) } +
+            Shot("wide-1280-year-calendar", AnalyticsRoute, 800, AnalyticsPeriod.Year(2026), 1280, WideReport.Calendar) +
+            Shot("wide-1280-year-review", AnalyticsRoute, 800, AnalyticsPeriod.Year(2026), 1280, WideReport.Review)
         PreviewHistory.Short -> listOf(
             Shot("summary-short", AnalyticsRoute, 2200),
             Shot("trends-short", AnalyticsTrendsRoute),
@@ -233,14 +239,21 @@ private fun shotsOf(history: PreviewHistory, ids: PreviewIds): List<Shot> {
             Shot("subs-short", AnalyticsRecurringRoute),
             Shot("review-first", AnalyticsReviewRoute(), period = AnalyticsPeriod.Month(YearMonth(2026, 9))),
             Shot("review-year-short", AnalyticsReviewRoute(), period = AnalyticsPeriod.Year(2026)),
-        )
+        ) + wideShots("short-", WideReport.entries, listOf(1280))
         PreviewHistory.Empty -> listOf(
             Shot("summary-empty", AnalyticsRoute),
             Shot("review-empty", AnalyticsReviewRoute()),
-            Shot("wide-empty", AnalyticsRoute, WIDE_HEIGHT, wide = true),
-        )
+        ) + wideShots("empty-", listOf(WideReport.Overview), listOf(1280))
     }
 }
+
+/** What a click in the report opens. */
+private val CardShots: Map<WideReport, (PreviewIds) -> CardItem> = mapOf(
+    WideReport.Overview to { CardItem.Category(it.cafe) },
+    WideReport.Categories to { CardItem.Category(it.restaurants, YearMonth(2026, 10)) },
+    WideReport.Payees to { CardItem.Payee(it.city, TopKind.EXPENSES) },
+    WideReport.Calendar to { CardItem.Day(LocalDate(2026, 11, 15)) },
+)
 
 private fun snapshot(dir: File, only: Set<String>) {
     dir.mkdirs()
@@ -253,13 +266,12 @@ private fun snapshot(dir: File, only: Set<String>) {
         listOf(false to "light", true to "dark").forEach { (dark, themeName) ->
             shotsOf(history, ids).filter { only.isEmpty() || it.name in only }.forEach { shot ->
                 app.koin.get<AnalyticsSession>().setPeriod(shot.period ?: AnalyticsPeriod.Month(PREVIEW_TODAY.yearMonth))
-                val width = if (shot.wide) WIDE_WIDTH else 390
+                val window = shot.window?.let { WindowLayout(it.dp, shot.height.dp) }
+                val width = window?.let { (it.width - checkNotNull(it.size).sidebarWidth).value.toInt() } ?: 390
                 ImageComposeScene(width = (width * scale).toInt(), height = (shot.height * scale).toInt(), density = Density(scale)) {
                     PreviewFrame(app, dark) {
-                        if (shot.wide) {
-                            CompositionLocalProvider(LocalWindowLayout provides WindowLayout(1280.dp, WIDE_HEIGHT.dp)) {
-                                if (shot.route == AnalyticsRoute) SummaryScreen(nav, shot.pane) else AnalyticsScreen(shot.route, nav)
-                            }
+                        if (window != null) {
+                            CompositionLocalProvider(LocalWindowLayout provides window) { WideAnalytics(nav, shot.report, shot.card) }
                         } else {
                             AnalyticsScreen(shot.route, nav)
                         }
@@ -286,9 +298,6 @@ private fun warmUp(koin: Koin) = runBlocking {
     withTimeout(30_000) { koin.get<AnalyticsSession>().book.first { it is AnalyticsState.Ready } }
 }
 
-/** The content area of a 1280×800 window: the 80 dp rail is the shell's. */
-private const val WIDE_WIDTH = 1200
-private const val WIDE_HEIGHT = 800
 private const val PREVIEW_CLOCK_START_MILLIS = 1_795_000_000_000L
 private const val SETTLE_FRAMES = 40
 private const val FRAME_NANOS = 50_000_000L

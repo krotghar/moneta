@@ -56,8 +56,7 @@ import kotlinx.coroutines.delay
 /**
  * Common frame of the analytics screens: header (title-large with «назад», or headline-small for the tab root when
  * [onBack] is null), the tab [PeriodBar] with the «Период» sheet when [onPeriodChange] is given, and the
- * [content] list once the report is ready. In the report column of a wide window the period bar is left to the
- * summary next to it; on a wide window the report is at most [maxContentWidth] wide, in the middle.
+ * [content] list once the report is ready. On a wide window the report is at most [maxContentWidth] wide, in the middle.
  */
 @Composable
 internal fun <T> ReportScaffold(
@@ -74,8 +73,6 @@ internal fun <T> ReportScaffold(
     belowPeriod: (@Composable (ReportData<T>) -> Unit)? = null,
     content: LazyListScope.(ReportData<T>) -> Unit,
 ) {
-    val inPane = LocalInReportPane.current
-    val periodChange = onPeriodChange.takeUnless { inPane }
     val wide = isWideLayout()
     val direction = LocalLayoutDirection.current
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -83,9 +80,9 @@ internal fun <T> ReportScaffold(
         val side = if (wide && maxContentWidth != Dp.Unspecified) ((maxWidth - maxContentWidth) / 2).coerceAtLeast(0.dp) else 0.dp
         val bounded = Modifier.padding(horizontal = side)
         Column(Modifier.fillMaxSize()) {
-            ReportHeader(title, onBack, titleLeading, rootStyle = onBack == null && !inPane, bounded)
+            ReportHeader(title, onBack, titleLeading, rootStyle = onBack == null, bounded)
             when (state) {
-                ReportState.Loading -> ReportSkeleton(withPeriodBar = periodChange != null, contentPadding, bounded)
+                ReportState.Loading -> ReportSkeleton(withPeriodBar = onPeriodChange != null, contentPadding, bounded)
                 ReportState.NotConfigured -> CenteredNote(
                     icon = "currency_exchange",
                     title = "Нет основной валюты",
@@ -94,7 +91,7 @@ internal fun <T> ReportScaffold(
                 )
                 is ReportState.Ready -> {
                     val data = state.data
-                    if (periodChange != null) TabPeriodBar(data, periodChange, bounded)
+                    if (onPeriodChange != null) TabPeriodBar(data, onPeriodChange, bounded)
                     if (belowPeriod != null) Box(bounded) { belowPeriod(data) }
                     LazyColumn(
                         Modifier.fillMaxWidth().weight(1f),

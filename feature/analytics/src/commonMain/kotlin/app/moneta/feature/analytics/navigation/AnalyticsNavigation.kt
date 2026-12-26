@@ -49,11 +49,17 @@ import app.moneta.feature.analytics.ui.TrendsScreen
 import app.moneta.feature.analytics.ui.WhyScreen
 import org.koin.compose.koinInject
 
-/** What a report screen may do outside itself; [back] is null where the screen has nowhere to go back to. */
-internal class ReportNav(val back: (() -> Unit)?, val open: (Route) -> Unit)
+/** The form of the operation with this id, for a card; the last argument closes it. */
+typealias OperationForm = @Composable (operationId: String, onClose: () -> Unit) -> Unit
 
-fun NavGraphBuilder.analyticsGraph(navigator: Navigator) {
-    val nav = ReportNav(back = navigator::navigateBack, open = navigator::navigateTo)
+/**
+ * What a report screen may do outside itself; [back] is null where the screen has nowhere to go back to. Without
+ * [operationForm] an operation of the wide layout opens as a screen.
+ */
+internal class ReportNav(val back: (() -> Unit)?, val operationForm: OperationForm? = null, val open: (Route) -> Unit)
+
+fun NavGraphBuilder.analyticsGraph(navigator: Navigator, operationForm: OperationForm? = null) {
+    val nav = ReportNav(back = navigator::navigateBack, operationForm = operationForm, open = navigator::navigateTo)
     composable<AnalyticsRoute> { AnalyticsScreen(AnalyticsRoute, nav) }
     composable<AnalyticsReviewRoute> { AnalyticsScreen(it.toRoute<AnalyticsReviewRoute>(), nav) }
     composable<AnalyticsPaceRoute> { AnalyticsScreen(it.toRoute<AnalyticsPaceRoute>(), nav) }
@@ -80,9 +86,6 @@ internal fun AnalyticsScreen(route: Route, nav: ReportNav) {
     val screen = screenOf(route) ?: error("Not an analytics route: $route")
     screen(nav)
 }
-
-/** A report of the tab (not its root): on a wide window it opens in the report column of the summary. */
-internal fun Route.isAnalyticsReport(): Boolean = this != AnalyticsRoute && screenOf(this) != null
 
 private fun screenOf(route: Route): (@Composable (ReportNav) -> Unit)? = when (route) {
     AnalyticsRoute -> { nav -> SummaryScreen(nav) }
