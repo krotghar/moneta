@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +35,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -51,7 +55,8 @@ internal class CellEditHost(
 internal val LocalCellEdit = staticCompositionLocalOf<CellEditHost?> { null }
 
 /**
- * The field of a cell in edit, for `MtTableColumn.editor`. Enter writes and goes down, Shift+Enter up, Tab and Shift+Tab
+ * The field of a cell in edit, for `MtTableColumn.editor`. Enter (and the action key of an
+ * on-screen keyboard) writes and goes down, Shift+Enter up, Tab and Shift+Tab
  * to the neighbour field, Esc cancels, a click elsewhere writes. [onCommit] is called only for a changed text; `false`
  * keeps the field, with a red frame. A focused field leaving with the table writes too. [arrowsMove] — Up and Down write and move too.
  */
@@ -61,6 +66,7 @@ fun MtCellField(
     description: String,
     onCommit: (String) -> Boolean,
     modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
     end: Boolean = false,
     arrowsMove: Boolean = false,
 ) {
@@ -133,6 +139,9 @@ fun MtCellField(
             }
             .semantics { contentDescription = description },
         textStyle = style,
+        // The action key of an on-screen keyboard is its Enter: write and go down.
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Next),
+        keyboardActions = KeyboardActions(onNext = { finish(CellMove.Down) }),
         singleLine = true,
         cursorBrush = SolidColor(colors.primary),
         decorationBox = { field ->

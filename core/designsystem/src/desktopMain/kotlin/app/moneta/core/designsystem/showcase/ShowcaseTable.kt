@@ -19,6 +19,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.shortcutOf
@@ -107,6 +108,7 @@ internal fun TableShowcase(state: MtTableState<String> = rememberMtTableState(),
                     (sums[row.id] ?: row.sum).toString(),
                     "Сумма",
                     { text -> text.toLongOrNull()?.let { sums[row.id] = it } != null },
+                    keyboardType = KeyboardType.Decimal,
                     end = true,
                     arrowsMove = true,
                 )

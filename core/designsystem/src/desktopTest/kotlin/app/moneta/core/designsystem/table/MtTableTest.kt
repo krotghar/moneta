@@ -1006,4 +1006,25 @@ class MtTableTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the action key of the keyboard is pressed EXPECT the text written once and the field below open`() {
+        // Prepare
+        show()
+        click(at(0))
+        edit("r0", "sum", typed = "42")
+        val expected = listOf("sum r0 42") to MtCell("r1", "sum")
+        val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Сумма") }
+        val action = field.config[SemanticsActions.OnImeAction].action!!
+
+        // Do
+        action.invoke()
+        // Again, before the old field has left.
+        action.invoke()
+        frames()
+        val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
