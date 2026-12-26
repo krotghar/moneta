@@ -68,8 +68,8 @@ internal class TableView<K : Any> {
 
 /** The cursor, the marks and the open field of an [MtTable]. All by row key. */
 @Stable
-class MtTableState<K : Any> internal constructor(val list: LazyListState) {
-    internal var selection by mutableStateOf(TableSelection<K>())
+class MtTableState<K : Any> internal constructor(val list: LazyListState, marks: Set<K> = emptySet()) {
+    internal var selection by mutableStateOf(TableSelection(base = marks, marked = marks))
         private set
     internal val input = CellInput(
         object : CellTable<K> {
@@ -269,12 +269,16 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
         if (after != null && after != before) view.onCurrent(after)
     }
 
+    /** Until the first rows come the list is loading: an empty one says nothing about the marks. */
+    private var hadRows = false
+
     /**
      * The rows or the columns changed: marks of the gone rows are dropped, and so is a field whose row is gone or closed
      * to edits; a field that lost its column writes.
      */
     internal fun rowsChanged() {
-        selection = selection.retain(view.rows)
+        if (view.rows.size > 0) hadRows = true
+        if (hadRows) selection = selection.retain(view.rows)
         val cell = editing ?: return
         if (lostColumn(cell) || !canEdit(cell)) {
             pageKeys.flush()
@@ -305,8 +309,9 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
     }
 }
 
+/** [marks] — marked from the start, even before their rows come; read once. */
 @Composable
-fun <K : Any> rememberMtTableState(): MtTableState<K> {
+fun <K : Any> rememberMtTableState(marks: Set<K> = emptySet()): MtTableState<K> {
     val list = rememberLazyListState()
-    return remember(list) { MtTableState(list) }
+    return remember(list) { MtTableState(list, marks) }
 }

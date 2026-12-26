@@ -94,6 +94,7 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal object TableMetrics {
@@ -103,6 +104,7 @@ internal object TableMetrics {
     val Header = 30.dp
     val Scrollbar = 10.dp
     val FieldPadding = 7.dp
+    val CheckTouch = 44.dp
     const val HINT_DELAY = 600L
 }
 
@@ -548,6 +550,14 @@ private fun <T : Any, K : Any> Modifier.gestures(
         return Target(row, key, columnAt(state.view.slots, at.x, state.view.gap))
     }
 
+    fun touched(at: Offset): Target<K>? {
+        val target = target(at) ?: return null
+        val check = data.value.columns.indexOfFirst { it.checkColor != null }
+        val slot = state.view.slots.getOrNull(check) ?: return target
+        val near = abs(at.x - slot.x - slot.width / 2) <= TableMetrics.CheckTouch.toPx() / 2
+        return if (near) Target(target.row, target.key, check) else target
+    }
+
     fun hit(gesture: MtTableGesture, target: Target<K>, at: Offset, shift: Boolean, command: Boolean) {
         val column = data.value.columns.getOrNull(target.column) ?: return
         val slot = state.view.slots.getOrNull(target.column) ?: return
@@ -630,7 +640,7 @@ private fun <T : Any, K : Any> Modifier.gestures(
                 } while (next.changes.any { it.pressed })
             } else if (up != null) {
                 state.focus()
-                target(up.position)?.let { click(it, up, shift, command) }
+                touched(up.position)?.let { click(it, up, shift, command) }
             }
         }
     }
