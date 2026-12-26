@@ -22,6 +22,7 @@ import app.moneta.core.designsystem.component.MtAnchoredMenu
 import app.moneta.core.designsystem.component.RuDatePickerDialog
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
@@ -91,6 +92,10 @@ class MtTableTest {
     private var onWrite: () -> Unit = {}
     private var shown by mutableStateOf(true)
     private var onState: (MtTableState<String>) -> Unit = {}
+    /** `null` — the state is made without the parameter. */
+    private var marks: Set<String>? = null
+    /** Another one makes the state anew, as after a return to the section. */
+    private var visit by mutableStateOf(0)
     private var failOnClose = false
     private var tableHeight by mutableStateOf(TABLE_HEIGHT)
     private var arrows = false
@@ -141,8 +146,8 @@ class MtTableTest {
         val scene = ImageComposeScene(600, TABLE_HEIGHT + 60, Density(1f), dispatcher) {
             CompositionLocalProvider(LocalApplePlatform provides apple, LocalTouchInput provides false, LocalClipboard provides clipboard) {
                 MonetaTheme { Root {
-                    table = rememberMtTableState()
-                    remember { onState(table) }
+                    table = key(visit) { marks?.let { rememberMtTableState(it) } ?: rememberMtTableState() }
+                    remember(table) { onState(table) }
                     val columns = listOfNotNull(
                         mtCheckColumn<Item>(MonetaTheme.colors.primary),
                         MtTableColumn<Item>("name", "Название", 200.dp, edit = { item ->
@@ -3080,6 +3085,133 @@ class MtTableTest {
         // Do
         edit("r3", "sum")
         val actual = table.editing to closes.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the state is made with marks EXPECT them there before any row and no row current`() {
+        // Prepare
+        rows = emptyList()
+        marks = setOf("r1", "r3")
+        val atOnce = mutableListOf<Set<String>>()
+        onState = { atOnce += it.marked }
+        val expected = Triple(listOf(setOf("r1", "r3")), null, emptyList<String>())
+
+        // Do
+        show()
+        val actual = Triple(atOnce.toList(), table.current, currents.toList())
+
+        // Check
+        assertEquals<Triple<List<Set<String>>, String?, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the rows come after an empty list EXPECT the given marks kept`() {
+        // Prepare
+        val loaded = rows
+        rows = emptyList()
+        marks = setOf("r1", "r3")
+        show()
+        val expected = setOf("r1", "r3")
+
+        // Do
+        rows = loaded
+        frames()
+        val actual = table.marked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the first rows come without a marked one EXPECT its mark dropped`() {
+        // Prepare
+        val loaded = rows
+        rows = emptyList()
+        marks = setOf("r1", "gone")
+        show()
+        val expected = setOf("r1")
+
+        // Do
+        rows = loaded
+        frames()
+        val actual = table.marked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the list empties after its rows were shown EXPECT the given marks dropped`() {
+        // Prepare
+        val loaded = rows
+        marks = setOf("r1", "r3")
+        show()
+        val expected = emptySet<String>()
+
+        // Do
+        rows = emptyList()
+        frames()
+        rows = loaded
+        frames()
+        val actual = table.marked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the state is made anew with the marks of the old one EXPECT the same rows marked`() {
+        // Prepare
+        show()
+        click(at(1), ctrl = true)
+        click(at(3), ctrl = true)
+        val old = table
+        val expected = setOf("r1", "r3") to true
+
+        // Do
+        marks = table.marked
+        visit++
+        frames()
+        val actual = table.marked to (table !== old)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a range is made with Shift after the marks were given EXPECT it added to them`() {
+        // Prepare
+        marks = setOf("r5")
+        show()
+        val expected = setOf("r5", "r0", "r1")
+
+        // Do
+        click(at(0), shift = true)
+        click(at(3), shift = true)
+        click(at(1), shift = true)
+        val actual = table.marked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the state is made without marks EXPECT nothing marked and marks dropped with their rows`() {
+        // Prepare
+        val atOnce = mutableListOf<Set<String>>()
+        onState = { atOnce += it.marked }
+        show()
+        click(at(0), ctrl = true)
+        click(at(1), ctrl = true)
+        val expected = listOf(emptySet<String>()) to setOf("r0")
+
+        // Do
+        rows = rows.filter { it.id != "r1" }
+        frames()
+        val actual = atOnce.toList() to table.marked
 
         // Check
         assertEquals(expected, actual)
