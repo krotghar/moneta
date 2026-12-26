@@ -16,6 +16,9 @@ interface MtGuardedForm {
 
     /** Closes the editor, dropping what was typed. */
     fun close()
+
+    /** A write the editor started itself is under way: moves wait for it, see [MtLeaveGuard.written]. */
+    val writing: Boolean get() = false
 }
 
 /**
@@ -69,7 +72,7 @@ class MtLeaveGuard {
         }
         pending = move
         // A save under way answers for itself: the move follows it.
-        if (!saving) asking = true
+        if (!saving && form?.writing != true) asking = true
     }
 
     /** Runs [move] without asking, as do the calls of [leave] made from inside it. */
@@ -107,6 +110,18 @@ class MtLeaveGuard {
                 form.close()
                 move()
             }
+        }
+    }
+
+    /**
+     * The write of an editor that saves on its own is over: [close] closes it, then the move that waited, if any, runs.
+     */
+    fun written(close: () -> Unit) {
+        val move = pending
+        reset()
+        pass {
+            close()
+            move?.invoke()
         }
     }
 

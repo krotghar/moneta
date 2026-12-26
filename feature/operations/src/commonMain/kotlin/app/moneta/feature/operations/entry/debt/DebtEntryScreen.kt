@@ -102,7 +102,7 @@ internal fun DebtEntryScreen(navigator: Navigator, target: DebtEntryTarget, onCl
     val close = onClose ?: navigator::navigateBack
     val state by viewModel.state.collectAsState()
     val edited by viewModel.edited.collectAsState()
-    LeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null })
+    LeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null }, viewModel.saving)
     val done = rememberDone(close)
     var page by rememberSaveable { mutableStateOf(DebtPage.Main) }
     val snackbar = remember { SnackbarHostState() }

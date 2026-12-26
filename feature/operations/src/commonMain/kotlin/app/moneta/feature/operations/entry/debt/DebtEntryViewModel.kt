@@ -89,13 +89,22 @@ internal class DebtEntryViewModel(
     private val today = MutableStateFlow<LocalDate?>(null)
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
-    private var busy = false
+    private val writing = MutableStateFlow(false)
+
+    /** A save or a deletion is under way, or done: the screen is about to close. */
+    val saving: StateFlow<Boolean> = writing
+
+    private var busy: Boolean
+        get() = writing.value
+        set(value) {
+            writing.value = value
+        }
 
     /** The draft as loaded, defaults included: [edited] is the difference from it. */
     private val loadedDraft = MutableStateFlow<DebtDraft?>(null)
 
     /** Something typed or chosen would be lost on leaving. */
-    val edited: StateFlow<Boolean> = combine(draft, loadedDraft) { current, loaded -> current != null && loaded != null && current != loaded }
+    val edited: StateFlow<Boolean> = combine(draft, loadedDraft) { current, loaded -> current != null && loaded != null && current.copy(caret = null) != loaded.copy(caret = null) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val data: StateFlow<DebtEntryData?> = combine(

@@ -632,4 +632,45 @@ class DebtEntryViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN only the cursor is moved inside a debt amount EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 2_300, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.placeCaret((viewModel.state.value as DebtEntryUiState.Ready).amount.value, 1)
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a digit is typed in the middle of a debt amount EXPECT it would be lost`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 2_300, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = "253" to true
+
+        // Do
+        viewModel.placeCaret((viewModel.state.value as DebtEntryUiState.Ready).amount.value, 1)
+        viewModel.type(5)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtEntryUiState.Ready).amount.value to viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

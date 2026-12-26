@@ -32,7 +32,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -93,16 +92,6 @@ import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
-/**
- * Lives as long as the app screen, not through a rotation: when it is cleared (the activity is finishing, the window
- * is closed) the snackbar «Вернуть» is gone for good, so the pending deletion is settled and does not pop up later.
- */
-private class DeletionExitGuard(private val deletion: OperationDeletion) : ViewModel() {
-    override fun onCleared() {
-        deletion.pending.value?.let(deletion::settle)
-    }
-}
-
 private class Tab(val item: NavItem, val route: Route)
 
 /** The count of occurrences that wait for «Провести» (7.6): one-time and repeating rules alike. */
@@ -158,11 +147,11 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val liftSnackbar = destination?.let { current -> ownFabRoutes.any { route -> current.hierarchy.any { it.hasRoute(route) } } } == true
     val tabStates = rememberSaveableStateHolder()
     val deletion = koinInject<OperationDeletion>()
-    viewModel<DeletionExitGuard>(factory = viewModelFactory { initializer { DeletionExitGuard(deletion) } })
     val pending by deletion.pending.collectAsState()
     val shellSnackbar = remember { SnackbarHostState() }
     val undo = koinInject<UndoHistory>()
     val feedRequests = koinInject<FeedRequests>()
+    viewModel<ScreenExitGuard>(factory = viewModelFactory { initializer { ScreenExitGuard(deletion, feedRequests) } })
     val scope = rememberCoroutineScope()
     LaunchedEffect(deletion) { deletion.messages.collect { shellSnackbar.showSnackbar(it) } }
     val updates = koinInject<UpdateController>()
@@ -221,9 +210,10 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
         stacks.showFeed()
         feedRequests.newOperation()
     }
+    // The feed is what the user sees: its section is open and nothing lies over it.
+    val onFeed = stacks.selected == FIRST_TAB && screens.size <= 1
     fun openAccount(id: AccountId) = guard.leave {
-        // The second click takes the filter off; from another section it only leads to the account.
-        val onFeed = stacks.selected == FIRST_TAB
+        // The second click takes the filter off; from elsewhere it only leads to the account.
         stacks.showFeed()
         if (onFeed) feedRequests.toggleAccount(id) else feedRequests.selectAccount(id)
     }
@@ -305,7 +295,6 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                     if (sidebar) {
                         val sync by koinViewModel<SyncButtonViewModel>().state.collectAsState()
                         val account by feedRequests.account.collectAsState()
-                        val onFeed = stacks.selected == FIRST_TAB
                         MtSidebar(
                             items = navItems,
                             selectedIndex = stacks.selected,

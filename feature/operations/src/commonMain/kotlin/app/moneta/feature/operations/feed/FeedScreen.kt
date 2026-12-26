@@ -176,8 +176,8 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
     val newPending by viewModel.requests.newOperationPending.collectAsState()
     LaunchedEffect(newPending, wide) {
         if (!newPending || !viewModel.requests.takeNewOperation()) return@LaunchedEffect
-        // The shell has already asked about unsaved text.
-        if (wide) card.replace(FeedDetail.New.encode()) else navigator.navigateTo(OperationEditorRoute())
+        // `show`, not `replace`: the shell could not ask about an editor that another screen kept out of sight.
+        if (wide) card.show(FeedDetail.New.encode()) else navigator.navigateTo(OperationEditorRoute())
     }
     MtCardLayout(
         state = card,

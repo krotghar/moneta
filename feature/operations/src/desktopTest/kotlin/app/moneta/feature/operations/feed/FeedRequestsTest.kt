@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.feed
 
+import kotlin.test.assertNull
 import app.moneta.core.model.account.AccountId
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -37,5 +38,52 @@ class FeedRequestsTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new app screen appears EXPECT it starts without the account filter`() {
+        // Prepare
+        val requests = FeedRequests()
+        requests.enterScreen("old")
+        requests.selectAccount(card)
+
+        // Do
+        requests.enterScreen("new")
+        val actual = requests.account.value
+
+        // Check
+        assertNull(actual)
+    }
+
+    @Test
+    fun `WHEN the old screen goes after the new one appeared EXPECT the new filter kept`() {
+        // Prepare
+        val requests = FeedRequests()
+        requests.enterScreen("old")
+        requests.enterScreen("new")
+        requests.selectAccount(card)
+        val expected = card
+
+        // Do
+        requests.leaveScreen("old")
+        val actual = requests.account.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the screen is gone for good EXPECT no account filter left`() {
+        // Prepare
+        val requests = FeedRequests()
+        requests.enterScreen("only")
+        requests.selectAccount(card)
+
+        // Do
+        requests.leaveScreen("only")
+        val actual = requests.account.value
+
+        // Check
+        assertNull(actual)
     }
 }

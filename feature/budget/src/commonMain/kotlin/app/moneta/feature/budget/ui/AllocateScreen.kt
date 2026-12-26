@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import app.moneta.core.designsystem.component.KeypadKey
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +66,7 @@ import androidx.compose.runtime.withFrameNanos
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.Keypad
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
+import app.moneta.core.designsystem.component.MtLeaveQuestion
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.keypadHardwareKeys
 import app.moneta.core.designsystem.component.rememberKeypadFocus
@@ -318,6 +320,13 @@ internal fun AllocateScreen(
         onClear = onClear,
         onDismiss = onClose,
     )
+    // To the shell «Распределить» is an open editor: a digit of an amount must not switch the section.
+    MtLeaveQuestion(dirty = false, onDiscard = {})
+    // Opening a breakdown takes the focus away from the amounts.
+    LaunchedEffect(breakdownKey) {
+        withFrameNanos {}
+        keys.requestFocus()
+    }
     val window = LocalWindowInfo.current.containerSize
     val windowHeight = with(LocalDensity.current) { window.height.toDp() }
     val breakdownId = breakdownKey?.let { CategoryId(Uuid.parse(it)) }

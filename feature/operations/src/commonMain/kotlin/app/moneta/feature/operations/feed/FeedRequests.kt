@@ -19,6 +19,24 @@ class FeedRequests {
     /** The account the feed is filtered by: the feed's chip and the side panel show the same. */
     val account: StateFlow<AccountId?> = accountFilter.asStateFlow()
 
+    private var screen: Any? = null
+
+    /**
+     * [owner] stands for a new app screen (an activity), which starts without the filter of the one before. The new
+     * screen may appear before the old one is gone.
+     */
+    fun enterScreen(owner: Any) {
+        if (screen != null && screen !== owner) accountFilter.value = null
+        screen = owner
+    }
+
+    /** The screen of [owner] is gone for good. Ignored when a newer one has taken its place. */
+    fun leaveScreen(owner: Any) {
+        if (screen !== owner) return
+        screen = null
+        accountFilter.value = null
+    }
+
     fun newOperation() {
         newPending.value = true
     }

@@ -3245,6 +3245,83 @@ class EntryViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN only the cursor is moved inside the amount EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 2_300, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.placeCaret(AmountSlot.From, (viewModel.state.value as EntryUiState.Ready).from.value, 1)
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a digit is typed in the middle of the amount EXPECT it would be lost`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 2_300, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = "253" to true
+
+        // Do
+        viewModel.placeCaret(AmountSlot.From, (viewModel.state.value as EntryUiState.Ready).from.value, 1)
+        viewModel.onKey(KeypadKey.Digit(5))
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.value to viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new entry starts on the default account EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher, defaultAccount = FixedDefaultAccount(cash))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.openKeypad()
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a save is under way EXPECT the screen told`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = true
+
+        // Do
+        viewModel.onKey(KeypadKey.Digit(5))
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = viewModel.saving.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
 
 private class FixedDefaultAccount(private val id: AccountId) : DefaultAccountPreference {

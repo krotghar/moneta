@@ -336,4 +336,57 @@ class LeaveGuardTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the editor is writing EXPECT no question and no move yet`() {
+        // Prepare
+        val form = WritingForm()
+        guard.attach(form)
+        val expected = false to emptyList<String>()
+
+        // Do
+        guard.leave(move)
+        val actual = guard.asking to log.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the write is over EXPECT the editor closed and then the waiting move`() {
+        // Prepare
+        guard.attach(WritingForm())
+        guard.leave(move)
+        val expected = listOf("close", "move")
+
+        // Do
+        guard.written { log += "close" }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the write failed EXPECT the waiting move dropped`() {
+        // Prepare
+        guard.attach(WritingForm())
+        guard.leave(move)
+        val expected = listOf("close")
+
+        // Do
+        guard.stay()
+        guard.written { log += "close" }
+        val actual = log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private class WritingForm : MtGuardedForm {
+        override val dirty = true
+        override val writing = true
+        override fun save() = Unit
+        override fun close() = Unit
+    }
 }

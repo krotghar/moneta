@@ -106,6 +106,7 @@ import app.moneta.feature.operations.picker.CategoryPickMode
 import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
 import app.moneta.feature.operations.picker.PayeePickerPage
 import app.moneta.feature.operations.picker.TagPickerPage
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -153,7 +154,7 @@ internal fun EntryScreen(navigator: Navigator, target: EntryTarget, onClose: (()
         return
     }
     val edited by viewModel.edited.collectAsState()
-    LeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null })
+    LeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null }, viewModel.saving)
     val done = rememberDone(close)
     var page by rememberSaveable { mutableStateOf(EntryPage.Main) }
     val snackbar = remember { SnackbarHostState() }
@@ -266,9 +267,17 @@ private fun EntryMain(
  * with something typed goes through it (and so asks) instead of popping the screen silently.
  */
 @Composable
-internal fun LeaveEditor(edited: Boolean, onDiscard: () -> Unit, onBack: (() -> Unit)?) {
-    MtLeaveQuestion(edited, onDiscard)
+internal fun LeaveEditor(edited: Boolean, onDiscard: () -> Unit, onBack: (() -> Unit)?, saving: StateFlow<Boolean>) {
+    MtLeaveQuestion(edited, writing = { saving.value }, onDiscard = onDiscard)
     val guard = LocalLeaveGuard.current
+    // A failed write: the user stays with the error, the move that waited is dropped.
+    LaunchedEffect(guard, saving) {
+        var was = saving.value
+        saving.collect { now ->
+            if (was && !now) guard?.stay()
+            was = now
+        }
+    }
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = guard != null && edited && onBack != null,
@@ -281,7 +290,7 @@ internal fun LeaveEditor(edited: Boolean, onDiscard: () -> Unit, onBack: (() -> 
 internal fun rememberDone(close: () -> Unit): () -> Unit {
     val guard by rememberUpdatedState(LocalLeaveGuard.current)
     val current by rememberUpdatedState(close)
-    return remember { { guard?.pass(current) ?: current() } }
+    return remember { { guard?.written(current) ?: current() } }
 }
 
 /**

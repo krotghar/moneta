@@ -196,7 +196,16 @@ internal class EntryViewModel(
     /** The operation an edit was loaded from: [refreshIfChanged] compares it with the stored one. */
     private var loadedOperation: Operation? = null
     private val refreshedBanks = mutableSetOf<Bank>()
-    private var busy = false
+    private val writing = MutableStateFlow(false)
+
+    /** A save or a deletion is under way, or done: the screen is about to close. */
+    val saving: StateFlow<Boolean> = writing
+
+    private var busy: Boolean
+        get() = writing.value
+        set(value) {
+            writing.value = value
+        }
 
     private val data: StateFlow<EntryData?> = combine(
         combine(
@@ -460,6 +469,8 @@ internal class EntryViewModel(
         categoryOrder = null,
         pristine = false,
         conversionSource = null,
+        // Where the cursor stands is not an edit.
+        caret = null,
         toAccountId = toAccountId.takeIf { kind == EntryKind.Transfer },
         toAmount = if (currency != null && !accountAmountManual) AmountExpression() else toAmount,
     )

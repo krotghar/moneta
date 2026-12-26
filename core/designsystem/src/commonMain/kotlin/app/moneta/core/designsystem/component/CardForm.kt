@@ -267,14 +267,19 @@ private fun Question(focus: FocusRequester, guard: MtLeaveGuard) {
 /**
  * For an editor not built on [MtCardForm]: while composed it counts as an open form (letters and digits are silent),
  * and leaving it with something typed ([dirty]) asks in a dialog. «Не сохранять» calls [onDiscard] and then the waiting
- * move, so [onDiscard] only drops what was typed and does not navigate. Does nothing without a guard above.
+ * move, so [onDiscard] only drops what was typed and does not navigate. While [writing] is true a move asks nothing and
+ * waits for [MtLeaveGuard.written]; a failed write drops it with [MtLeaveGuard.stay]. Does nothing without a guard
+ * above.
  */
 @Composable
-fun MtLeaveQuestion(dirty: Boolean, onDiscard: () -> Unit) {
+fun MtLeaveQuestion(dirty: Boolean, writing: () -> Boolean = { false }, onDiscard: () -> Unit) {
     val guard = LocalLeaveGuard.current ?: return
     val form = remember { OutsideForm() }
     form.dirty = dirty
-    SideEffect { form.onDiscard = onDiscard }
+    SideEffect {
+        form.onDiscard = onDiscard
+        form.isWriting = writing
+    }
     DisposableEffect(guard, form) {
         guard.attach(form)
         onDispose { guard.detach(form) }
@@ -290,10 +295,16 @@ fun MtLeaveQuestion(dirty: Boolean, onDiscard: () -> Unit) {
 
 private class OutsideForm : MtGuardedForm {
     var onDiscard: () -> Unit = {}
+    var isWriting: () -> Boolean = { false }
     override var dirty = false
+    override val writing: Boolean get() = isWriting()
 
     /** There is no «Сохранить» in this question. */
     override fun save() = Unit
 
-    override fun close() = onDiscard()
+    override fun close() {
+        // Now, not at the next composition: a move right after the answer must not ask again.
+        dirty = false
+        onDiscard()
+    }
 }
