@@ -1650,6 +1650,23 @@ class MtTableTest {
     }
 
     @Test
+    fun `WHEN Ctrl+Z follows a change before the field took the focus EXPECT it left to the field`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(listOf("sum r0 42"), MtCell("r1", "sum") to "5", emptyList<MtShortcut>())
+
+        // Do
+        sendAtOnce("⏎5")
+        sendUndo()
+        frames()
+        val actual = Triple(writes.toList(), table.editing to fieldText(), passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, Pair<MtCell<String>?, String?>, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
     fun `WHEN Ctrl+Z pressed with a Russian letter on the key EXPECT it passed on`() {
         // Prepare
         showRooted()
