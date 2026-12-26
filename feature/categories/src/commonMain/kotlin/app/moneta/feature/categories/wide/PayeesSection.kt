@@ -149,94 +149,95 @@ fun PayeesSection(header: MtSectionHeaderSlot) {
     fun delete(key: String) = guarded(listOf(key)) { viewModel.delete(payeeId(key)) }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            header {}
-            if (!state.isLoading && state.all.isEmpty()) {
+        if (!state.isLoading && state.all.isEmpty()) {
+            Column(Modifier.fillMaxSize()) {
+                header {}
                 MtSectionEmpty("storefront", "Получателей пока нет", "Они появляются сами, когда их указывают в операции.")
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Search(state.query, searchFocus, viewModel::setQuery) { byEscape ->
-                        releaseDue = byEscape
-                        table.focus()
-                    }
-                    Text(
-                        "Отметьте двух и объедините, если это одно и то же",
-                        style = MonetaTheme.typography.bodySmall,
-                        color = MonetaTheme.colors.onSurfaceVariant,
-                    )
-                }
-                MtCardLayout(
-                    state = card,
-                    main = {
-                        Column(Modifier.fillMaxSize()) {
-                            Box(Modifier.weight(1f)) {
-                                MtTable(
-                                    rows = state.rows,
-                                    key = { it.key },
-                                    columns = columns(state),
-                                    state = table,
-                                    rowDescription = { "${it.name}, ${it.subtitle}" },
-                                    // A check box moves the cursor too: while rows are marked the card does not follow it.
-                                    onCurrent = { key -> if (!overlays && table.marked.isEmpty()) card.show(key) },
-                                    onHit = { hit ->
-                                        if (hit.gesture == MtTableGesture.Menu) {
-                                            // The cursor has moved to the row: a menu is no reason to leave the card.
-                                            if (guard?.asking == true) guard.stay()
-                                            menu = PayeeMenu.Row(hit.key, Rect(hit.at, hit.at))
-                                        } else {
-                                            renaming = null
-                                            card.show(hit.key)
-                                        }
-                                    },
-                                    onKey = { event ->
-                                        if (event.key != Key.Escape) {
-                                            false
-                                        } else {
-                                            val taken = event.type == KeyEventType.KeyUp && releaseDue
-                                            releaseDue = false
-                                            taken
-                                        }
-                                    },
-                                    sort = MtSort(state.sort.key, state.descending),
-                                    onSort = { sort ->
-                                        PayeeSort.entries.firstOrNull { it.key == sort.column }?.let { viewModel.setSort(it, sort.descending) }
-                                    },
-                                )
-                                // Over the table, so it keeps the focus the search gives back to it.
-                                if (!state.isLoading && state.rows.isEmpty()) {
-                                    Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
-                                        MtSectionEmpty("search_off", "Никого не нашлось", "")
-                                    }
-                                }
+            }
+        } else {
+            MtCardLayout(
+                state = card,
+                main = {
+                    Column(Modifier.fillMaxSize()) {
+                        header {}
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Search(state.query, searchFocus, viewModel::setQuery) { byEscape ->
+                                releaseDue = byEscape
+                                table.focus()
                             }
-                            if (table.marked.isNotEmpty()) {
-                                MarkedBar(table.marked.size, onMerge = { menu = PayeeMenu.Keep(table.marked, it) }, onClear = table::clearMarks)
-                            }
-                        }
-                    },
-                    card = { key ->
-                        val row = byKey[key]
-                        if (row != null) {
-                            PayeeCard(
-                                row = row,
-                                renaming = renaming == key,
-                                onClose = {
-                                    renaming = null
-                                    card.replace(null)
-                                },
-                                onMerge = { menu = PayeeMenu.Target(key, it) },
-                                onDelete = { delete(key) },
-                                onFailed = { scope.launch { snackbar.showSnackbar(it) } },
+                            Text(
+                                "Отметьте двух и объедините, если это одно и то же",
+                                style = MonetaTheme.typography.bodySmall,
+                                color = MonetaTheme.colors.onSurfaceVariant,
                             )
                         }
-                    },
-                    empty = { CardHint("Щёлкните по строке, чтобы переименовать получателя или объединить его с другим.") },
-                )
-            }
+                        Box(Modifier.weight(1f)) {
+                            MtTable(
+                                rows = state.rows,
+                                key = { it.key },
+                                columns = columns(state),
+                                state = table,
+                                rowDescription = { "${it.name}, ${it.subtitle}" },
+                                // A check box moves the cursor too: while rows are marked the card does not follow it.
+                                onCurrent = { key -> if (!overlays && table.marked.isEmpty()) card.show(key) },
+                                onHit = { hit ->
+                                    if (hit.gesture == MtTableGesture.Menu) {
+                                        // The cursor has moved to the row: a menu is no reason to leave the card.
+                                        if (guard?.asking == true) guard.stay()
+                                        menu = PayeeMenu.Row(hit.key, Rect(hit.at, hit.at))
+                                    } else {
+                                        renaming = null
+                                        card.show(hit.key)
+                                    }
+                                },
+                                onKey = { event ->
+                                    if (event.key != Key.Escape) {
+                                        false
+                                    } else {
+                                        val taken = event.type == KeyEventType.KeyUp && releaseDue
+                                        releaseDue = false
+                                        taken
+                                    }
+                                },
+                                sort = MtSort(state.sort.key, state.descending),
+                                onSort = { sort ->
+                                    PayeeSort.entries.firstOrNull { it.key == sort.column }?.let { viewModel.setSort(it, sort.descending) }
+                                },
+                            )
+                            // Over the table, so it keeps the focus the search gives back to it.
+                            if (!state.isLoading && state.rows.isEmpty()) {
+                                Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
+                                    MtSectionEmpty("search_off", "Никого не нашлось", "")
+                                }
+                            }
+                        }
+                        if (table.marked.isNotEmpty()) {
+                            MarkedBar(table.marked.size, onMerge = { menu = PayeeMenu.Keep(table.marked, it) }, onClear = table::clearMarks)
+                        }
+                    }
+                },
+                card = { key ->
+                    val row = byKey[key]
+                    if (row != null) {
+                        PayeeCard(
+                            row = row,
+                            renaming = renaming == key,
+                            onClose = {
+                                renaming = null
+                                card.replace(null)
+                            },
+                            onMerge = { menu = PayeeMenu.Target(key, it) },
+                            onDelete = { delete(key) },
+                            onFailed = { scope.launch { snackbar.showSnackbar(it) } },
+                        )
+                    }
+                },
+                empty = { CardHint("Щёлкните по строке, чтобы переименовать получателя или объединить его с другим.") },
+            )
         }
         SectionMessages(snackbar, viewModel.messages, edits.notices)
     }

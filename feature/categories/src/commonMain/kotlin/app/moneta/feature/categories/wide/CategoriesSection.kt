@@ -107,16 +107,19 @@ fun CategoriesSection(header: MtSectionHeaderSlot, start: CategoryEditorRoute? =
     fun newCategory() = card.show(Card.newCategory(null, CategoryKind.EXPENSE))
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            header { AddButton(card, state) }
-            if (!state.isLoading && state.items.isEmpty() && card.shown == null) {
+        if (!state.isLoading && state.items.isEmpty() && card.shown == null) {
+            Column(Modifier.fillMaxSize()) {
+                header { AddButton(card, state) }
                 MtSectionEmpty("category", "Справочники пусты", "Категории и метки можно завести здесь или на телефоне.") {
                     WideButton("Категория", ::newCategory, icon = "add")
                 }
-            } else {
-                MtCardLayout(
-                    state = card,
-                    main = {
+            }
+        } else {
+            MtCardLayout(
+                state = card,
+                main = {
+                    Column(Modifier.fillMaxSize()) {
+                        header { AddButton(card, state) }
                         MtTable(
                             rows = state.rows,
                             key = { it.key },
@@ -135,13 +138,13 @@ fun CategoriesSection(header: MtSectionHeaderSlot, start: CategoryEditorRoute? =
                                 }
                             },
                         )
-                    },
-                    card = { shown ->
-                        SectionCard(shown, state, viewModel, card, fromStart = start != null, onArchive = { archiving = it })
-                    },
-                    empty = { CardHint(HINT) },
-                )
-            }
+                    }
+                },
+                card = { shown ->
+                    SectionCard(shown, state, viewModel, card, fromStart = start != null, onArchive = { archiving = it })
+                },
+                empty = { CardHint(HINT) },
+            )
         }
         SectionMessages(snackbar, viewModel.messages, edits.notices)
     }
