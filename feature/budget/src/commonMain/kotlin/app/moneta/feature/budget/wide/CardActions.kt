@@ -1,5 +1,6 @@
 package app.moneta.feature.budget.wide
 
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.RecurringOperationId
@@ -17,5 +18,7 @@ internal class CardActions(
     val coverAll: () -> Unit,
     val show: (BudgetSheet) -> Unit,
     val openOperation: (OperationId) -> Unit,
+    /** The operations of the category in the month of the screen, in the table. */
+    val openTable: (CategoryId) -> Unit,
     val postRecurring: (RecurringOperationId, LocalDate) -> Unit,
 )

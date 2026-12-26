@@ -64,7 +64,7 @@ internal class FamilyScope(private val history: UndoHistory, private val feed: F
         val now = (status as? SyncStatus.Connected)?.deviceId
         if (seen && now != device) {
             history.clear()
-            feed.selectAccount(null)
+            feed.forget()
         }
         seen = true
         device = now

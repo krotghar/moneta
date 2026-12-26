@@ -3,6 +3,7 @@ package app.moneta.feature.budget.wide
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -117,6 +118,23 @@ internal fun CardTitle(text: String) {
         style = MonetaTheme.typography.labelMedium,
         color = MonetaTheme.colors.onSurfaceVariant,
     )
+}
+
+@Composable
+internal fun CardTitle(text: String, action: String, actionHint: String, onAction: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(end = CardSide), verticalAlignment = Alignment.Bottom) {
+        Box(Modifier.weight(1f)) { CardTitle(text) }
+        Text(
+            action,
+            Modifier.clickable(onClickLabel = actionHint, role = Role.Button, onClick = onAction)
+                .heightIn(min = denseHeight(24.dp))
+                .padding(top = 10.dp, bottom = 4.dp),
+            style = MonetaTheme.typography.labelMedium,
+            color = MonetaTheme.colors.primary,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
 }
 
 @Composable

@@ -128,6 +128,7 @@ class WideBudgetTest {
     )
     private val undo = UndoHistory()
     private var shellUndoes = false
+    private val openedTables = mutableListOf<Pair<CategoryId, YearMonth>>()
 
     /** Stands still unless a test moves it: the pause between two actions on money never ends by itself. */
     private val clock = TestTimeSource()
@@ -209,6 +210,7 @@ class WideBudgetTest {
                             tableViewModel = { tables },
                             initialAllocate = initialAllocate,
                             timeSource = clock,
+                            onOpenOperations = { category, month -> openedTables += category to month },
                         )
                     }
                 }
@@ -868,6 +870,42 @@ class WideBudgetTest {
 
         // Check
         assertEquals<Pair<Long?, Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table is asked from the card of an envelope EXPECT its category and the month shown`() {
+        // Prepare
+        seed()
+        spend(money(), LocalDate(2026, 12, 3), 100)
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = listOf(food to december)
+
+        // Do
+        clickText("Открыть таблицей")
+        val actual = openedTables
+
+        // Check
+        assertEquals<List<Pair<CategoryId, YearMonth>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table is asked from the card of a group EXPECT the group`() {
+        // Prepare
+        seed()
+        val account = money()
+        await { operations.create(OperationInput(LocalDate(2026, 12, 3), OperationDetails.Expense(account, 100, rent, null), null, emptySet())) }
+        show()
+        click("Home")
+        val expected = listOf(home to december)
+
+        // Do
+        clickText("Открыть таблицей")
+        val actual = openedTables
+
+        // Check
+        assertEquals<List<Pair<CategoryId, YearMonth>>>(expected, actual)
     }
 
     @Test
