@@ -47,13 +47,13 @@ internal data class BudgetRow(
 
 /**
  * The rows of the month: the total, then every group with its own money and subcategories. [collapsed] holds the ids of
- * folded groups; [current] — the current row of the table: the own money of its group is shown even when empty.
+ * folded groups; [openedOwn] — the groups whose own money is shown even when empty.
  */
 internal fun budgetRows(
     state: BudgetUiState.Ready,
     collapsed: Set<String>,
     currentMonth: YearMonth,
-    current: BudgetRowKey?,
+    openedOwn: Set<CategoryId>,
     /** The past months are on the screen: a row with figures there is listed too, without edits if only for them. */
     showsPast: Boolean = false,
 ): List<BudgetRow> {
@@ -152,13 +152,11 @@ internal fun budgetRows(
         if (folded) continue
         val own = group.own
         // An archived parent takes no new money: its own row is there only as any archived one, with something in the month.
-        // Any row of the group keeps it: the rows under the pointer move less.
-        val asked = current == BudgetRowKey.Group(id) || current == BudgetRowKey.Envelope(id) ||
-            group.envelopes.any { current == BudgetRowKey.Envelope(it.categoryId) }
         if (own != null) {
-            val listed = own.isOfMonth() && (own.archived || asked || own.hasMonthFigures())
+            val listed = own.isOfMonth() && (own.archived || id in openedOwn || own.hasMonthFigures())
             if (listed || hadFigures(own)) {
-                rows += envelopeRow(own, BudgetRowKey.Envelope(id), "Свои деньги", null, child = true, ofThisMonth = listed)
+                // Once on the screen it takes amounts as any live row of the month, whatever put it there.
+                rows += envelopeRow(own, BudgetRowKey.Envelope(id), "Свои деньги", null, child = true, ofThisMonth = own.isOfMonth())
             }
         }
         group.envelopes.filter { it.isOfMonth() || hadFigures(it) }.forEach {

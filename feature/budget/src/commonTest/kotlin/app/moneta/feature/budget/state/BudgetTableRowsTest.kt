@@ -204,7 +204,7 @@ class BudgetTableRowsTest {
         val expected = allRows
 
         // Do
-        val actual = budgetRows(state, emptySet(), december, null).map { it.key }
+        val actual = budgetRows(state, emptySet(), december, emptySet()).map { it.key }
 
         // Check
         assertEquals(expected, actual)
@@ -216,7 +216,7 @@ class BudgetTableRowsTest {
         val expected = allRows.size
 
         // Do
-        val actual = budgetRows(state, emptySet(), december, null).map { it.key.toString() }.toSet().size
+        val actual = budgetRows(state, emptySet(), december, emptySet()).map { it.key.toString() }.toSet().size
 
         // Check
         assertEquals(expected, actual)
@@ -228,7 +228,7 @@ class BudgetTableRowsTest {
         val expected = allRows.filterIsInstance<BudgetRowKey.Envelope>()
 
         // Do
-        val actual = budgetRows(state, emptySet(), december, null).filter { it.editable }.map { it.key }
+        val actual = budgetRows(state, emptySet(), december, emptySet()).filter { it.editable }.map { it.key }
 
         // Check
         assertEquals<List<BudgetRowKey>>(expected, actual)
@@ -246,23 +246,21 @@ class BudgetTableRowsTest {
         )
 
         // Do
-        val actual = budgetRows(state, setOf(home.value.toString()), december, null).map { it.key to it.collapsed }
+        val actual = budgetRows(state, setOf(home.value.toString()), december, emptySet()).map { it.key to it.collapsed }
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN group has no own money EXPECT its own row only while a row of the group is current`() {
+    fun `WHEN group has no own money EXPECT its own row only once opened`() {
         // Prepare
-        val currents = listOf(
-            null, BudgetRowKey.Envelope(food), BudgetRowKey.Envelope(rent), BudgetRowKey.Group(home), BudgetRowKey.Envelope(home),
-        )
-        val expected = listOf(false, false, true, true, true)
+        val opened = listOf(emptySet(), setOf(rent), setOf(home))
+        val expected = listOf(false, false, true)
 
         // Do
-        val actual = currents.map { current ->
-            budgetRows(withoutOwnMoney, emptySet(), december, current).any { it.key == BudgetRowKey.Envelope(home) }
+        val actual = opened.map { ids ->
+            budgetRows(withoutOwnMoney, emptySet(), december, ids).any { it.key == BudgetRowKey.Envelope(home) }
         }
 
         // Check
@@ -280,7 +278,7 @@ class BudgetTableRowsTest {
         val expected = listOf<Pair<BudgetRowKey, Boolean>>(BudgetRowKey.Envelope(CategoryId.UNCATEGORIZED) to true)
 
         // Do
-        val actual = budgetRows(listed, emptySet(), december, null)
+        val actual = budgetRows(listed, emptySet(), december, emptySet())
             .filter { it.name == "Без категории" }.map { it.key to it.editable }
 
         // Check
@@ -296,7 +294,7 @@ class BudgetTableRowsTest {
         val expected = emptyList<BudgetRow>()
 
         // Do
-        val rows = budgetRows(before, emptySet(), december, null)
+        val rows = budgetRows(before, emptySet(), december, emptySet())
         val actual = rows.filter { it.editable || it.carryover != null || it.available != null }
 
         // Check
@@ -310,7 +308,7 @@ class BudgetTableRowsTest {
             BudgetRowKey.Total to state.envelopes,
             BudgetRowKey.Group(home) to state.envelopes.filter { it.categoryId == home || it.parentId == home },
         )
-        val rows = budgetRows(state, emptySet(), december, null)
+        val rows = budgetRows(state, emptySet(), december, emptySet())
         val expected = rows.map { it.available }
 
         // Do
@@ -327,7 +325,7 @@ class BudgetTableRowsTest {
     @Test
     fun `WHEN rows built EXPECT the top rows adding up to the total`() {
         // Prepare
-        val rows = budgetRows(state, emptySet(), december, null)
+        val rows = budgetRows(state, emptySet(), december, emptySet())
         val total = rows.first()
         val top = rows.drop(1).filterNot { it.child }
         val expected = listOf(total.carryover, total.allocated, total.spent, total.expense, total.refunds, total.available)
@@ -352,7 +350,7 @@ class BudgetTableRowsTest {
         )
 
         // Do
-        val rows = budgetRows(state, emptySet(), december, null)
+        val rows = budgetRows(state, emptySet(), december, emptySet())
         val actual = listOf(BudgetRowKey.Envelope(utilities), BudgetRowKey.Group(home), BudgetRowKey.Total)
             .map { key -> rows.first { it.key == key }.let { Triple(it.spent, it.expense, it.refunds) } }
 
@@ -366,7 +364,7 @@ class BudgetTableRowsTest {
         val expected = Money(6_000, AMD) to listOf(null, null, Money(6_000, AMD))
 
         // Do
-        val row = budgetRows(state, emptySet(), december, null).first { it.key == BudgetRowKey.Envelope(food) }
+        val row = budgetRows(state, emptySet(), december, emptySet()).first { it.key == BudgetRowKey.Envelope(food) }
         val actual = row.usual to row.past.map { it?.spent?.takeIf { spent -> !spent.isZero } }
 
         // Check
@@ -374,12 +372,12 @@ class BudgetTableRowsTest {
     }
 
     @Test
-    fun `WHEN parent archived with no money of its own EXPECT no own row even while the group is current`() {
+    fun `WHEN parent archived with no money of its own EXPECT no own row even when opened`() {
         // Prepare
         val expected = listOf(BudgetRowKey.Total, BudgetRowKey.Group(home), BudgetRowKey.Envelope(rent))
 
         // Do
-        val actual = budgetRows(archivedParent, emptySet(), december, BudgetRowKey.Group(home)).map { it.key }
+        val actual = budgetRows(archivedParent, emptySet(), december, setOf(home)).map { it.key }
             .filter { it != BudgetRowKey.Envelope(food) && it != BudgetRowKey.Envelope(utilities) }
 
         // Check
@@ -392,7 +390,7 @@ class BudgetTableRowsTest {
         val expected = listOf<Pair<BudgetRowKey, Boolean>>(BudgetRowKey.Envelope(old) to false)
 
         // Do
-        val actual = budgetRows(oldSpentOut, emptySet(), december, null)
+        val actual = budgetRows(oldSpentOut, emptySet(), december, emptySet())
             .filter { it.key == BudgetRowKey.Envelope(old) }.map { it.key to it.editable }
 
         // Check
@@ -405,7 +403,7 @@ class BudgetTableRowsTest {
         val expected = null to "перерасход"
 
         // Do
-        val row = budgetRows(state, emptySet(), december, null).first { it.key == BudgetRowKey.Uncategorized }
+        val row = budgetRows(state, emptySet(), december, emptySet()).first { it.key == BudgetRowKey.Uncategorized }
         val actual = row.mark to row.note
 
         // Check
@@ -415,7 +413,7 @@ class BudgetTableRowsTest {
     @Test
     fun `WHEN past months shown EXPECT the top rows adding up to the total in each of them`() {
         // Prepare
-        val rows = budgetRows(withPastOnly, emptySet(), december, null, showsPast = true)
+        val rows = budgetRows(withPastOnly, emptySet(), december, emptySet(), showsPast = true)
         val top = rows.drop(1).filterNot { it.child }
         val expected = rows.first().past.map { Triple(it!!.allocated, it.spent, it.available ?: Money(0, AMD)) }
 
@@ -438,15 +436,15 @@ class BudgetTableRowsTest {
         val keys = listOf(
             BudgetRowKey.Envelope(gone), BudgetRowKey.Envelope(utilities), BudgetRowKey.Envelope(home), BudgetRowKey.Uncategorized,
         )
-        // «Utilities» is a live envelope of December: listed and editable either way.
+        // «Utilities» is a live envelope of December, listed and editable either way; so is the own money, once listed.
         val expected = listOf(
             listOf(null, true, null, null),
-            listOf(false, true, false, false),
+            listOf(false, true, true, false),
         )
 
         // Do
         val actual = listOf(false, true).map { shows ->
-            val rows = budgetRows(withPastOnly, emptySet(), december, null, showsPast = shows)
+            val rows = budgetRows(withPastOnly, emptySet(), december, emptySet(), showsPast = shows)
             keys.map { key -> rows.firstOrNull { it.key == key }?.editable }
         }
 

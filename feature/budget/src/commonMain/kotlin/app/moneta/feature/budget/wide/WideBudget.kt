@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,9 +105,16 @@ internal fun WideBudget(
     val past = pastChosen && !state.isBeforeStart
     val table = rememberMtTableState<BudgetRowKey>()
     var pending by remember { mutableStateOf<PendingEntry?>(null) }
-    // The own money of a group is listed while a row of the group is current, the row in edit first of all.
-    val current = table.editing?.key ?: pending?.key ?: table.current
-    val rows = remember(state, collapsed, currentMonth, current, past) { budgetRows(state, collapsed, currentMonth, current, past) }
+    // The press of Esc dropped what was waiting: its release must not go on as «back».
+    var escapeTaken by remember { mutableStateOf(false) }
+    // Empty own money of a group opens under its row once that row is current, or for its own field, and then stays for
+    // the month: a row that came and went with the cursor would move the one under the pointer.
+    var openedBefore by remember(state.month) { mutableStateOf(emptySet<CategoryId>()) }
+    fun ownOf(key: BudgetRowKey?) = (key as? BudgetRowKey.Envelope)?.id
+    val openedOwn = openedBefore +
+        listOfNotNull((table.current as? BudgetRowKey.Group)?.id, ownOf(table.editing?.key), ownOf(pending?.key))
+    SideEffect { openedBefore = openedOwn }
+    val rows = remember(state, collapsed, currentMonth, openedOwn, past) { budgetRows(state, collapsed, currentMonth, openedOwn, past) }
     val latestRows by rememberUpdatedState(rows)
     val latestState by rememberUpdatedState(state)
     val digits = CurrencyMinorUnits.of(state.mainCurrency)
@@ -148,10 +156,11 @@ internal fun WideBudget(
 
     /**
      * A change of money from the strip, a card or a menu. It belongs to the month on the screen: none while another one
-     * is on its way, nor right after the one before.
+     * is on its way. One of a card or a menu also waits out [paused] after the one before; the bulk ones are counted
+     * anew each time and may come again at once.
      */
-    fun changing(action: () -> Unit) {
-        if (awaiting() || !pause.take()) return
+    fun changing(paused: Boolean = true, action: () -> Unit) {
+        if (awaiting() || paused && !pause.take()) return
         leaveCell()
         action()
         table.focus()
@@ -168,6 +177,7 @@ internal fun WideBudget(
     fun toggle(key: BudgetRowKey?) {
         val id = (key as? BudgetRowKey.Group)?.id ?: return
         leaveCell()
+        openedBefore = openedBefore - id
         onToggleGroup(id)
     }
 
@@ -215,7 +225,8 @@ internal fun WideBudget(
         when {
             event.key == Key.Escape -> {
                 pending = null
-                return held != null
+                escapeTaken = held != null
+                return escapeTaken
             }
             shortcut?.command == true -> return perform(budgetKey(shortcut, null, currentRow()))
             held != null -> held.press(event.key, char, event.isShiftPressed)
@@ -226,7 +237,9 @@ internal fun WideBudget(
     }
 
     fun resolve(held: PendingEntry, abandoned: Boolean): PendingOutcome {
-        fun rowsFor(key: BudgetRowKey?) = budgetRows(latestState, collapsed, currentMonth, key, past)
+        // The row the typing stands in is one in edit: its field needs it listed.
+        fun rowsFor(key: BudgetRowKey?) =
+            budgetRows(latestState, collapsed, currentMonth, openedOwn + listOfNotNull(ownOf(key)), past)
         return held.resolve(startKey(rowsFor(held.key)), digits, abandoned, ::rowsFor)
     }
 
@@ -243,8 +256,11 @@ internal fun WideBudget(
     fun replay(held: PendingEntry) {
         val outcome = resolve(held, abandoned = false)
         outcome.writes.forEach { (row, input) -> write(row, latestState.month, input) }
-        outcome.open?.let { table.edit(it.key, ALLOCATED_COLUMN, outcome.openText) }
-        tellUnwritten(outcome.unwritten)
+        val open = outcome.open
+        if (open != null) table.edit(open.key, ALLOCATED_COLUMN, outcome.openText)
+        // The column may have left the table while the month was on its way.
+        val closed = open != null && table.editing == null && outcome.openText.isNotEmpty()
+        tellUnwritten(outcome.unwritten + listOfNotNull(if (closed) Unwritten(open, outcome.openText) else null))
     }
     // Another section or a narrower window before the month came.
     DisposableEffect(Unit) {
@@ -287,6 +303,8 @@ internal fun WideBudget(
     // The row whose menu is open and where, and the envelope whose card is asked to expand «Взять из…».
     var menu by remember { mutableStateOf<Pair<CategoryId, Offset>?>(null) }
     var takeFor by remember { mutableStateOf(initialTake) }
+    // A menu belongs to the month it was asked in.
+    LaunchedEffect(state.month) { menu = null }
     val take = TakeRequest(takeFor) { takeFor = null }
     val actions = CardActions(
         write = { envelope, input ->
@@ -306,7 +324,7 @@ internal fun WideBudget(
             }
         },
         release = { envelope -> changing { tableViewModel.release(envelope.categoryId, envelope.name) } },
-        coverAll = { changing { tableViewModel.coverAll(latestState.month) } },
+        coverAll = { changing(paused = false) { tableViewModel.coverAll(latestState.month) } },
         show = { show(it) },
         openOperation = { leaveCell(); onOpenOperation(it) },
         postRecurring = { id, date -> leaveCell(); onPostRecurring(id, date) },
@@ -363,8 +381,8 @@ internal fun WideBudget(
                         val single = state.overspent.singleOrNull()
                         show(if (single != null) BudgetSheet.Envelope(single.categoryId) else BudgetSheet.Overspent)
                     },
-                    onCover = { changing { tableViewModel.coverAll(state.month) } },
-                    onFill = { changing { tableViewModel.fillAsLastMonth(state.month) } },
+                    onCover = { changing(paused = false) { tableViewModel.coverAll(state.month) } },
+                    onFill = { changing(paused = false) { tableViewModel.fillAsLastMonth(state.month) } },
                     onOpenUncategorized = { leaveCell(); onOpenUncategorized() },
                     onOpenExpected = { show(BudgetSheet.Expected) },
                 )
@@ -377,7 +395,14 @@ internal fun WideBudget(
                     modifier = Modifier.weight(1f)
                         // The text of the table starts under the header and the strip.
                         .padding(start = 10.dp)
-                        .onPreviewKeyEvent { awaiting() && hold(it) }
+                        .onPreviewKeyEvent {
+                            if (escapeTaken && it.key == Key.Escape && it.type == KeyEventType.KeyUp) {
+                                escapeTaken = false
+                                true
+                            } else {
+                                awaiting() && hold(it)
+                            }
+                        }
                         // Shift+Tab goes to the buttons of the strip, not to the links under it.
                         .focusProperties {
                             if (canFill) previous = fillButton else if (state.overspent.isNotEmpty()) previous = coverButton
@@ -453,7 +478,10 @@ internal fun WideBudget(
             null
         }
         val openCard: (() -> Unit)? = if (size == WideSize.Compact) ({ show(BudgetSheet.Envelope(id)) }) else null
-        if (envelope != null && (edit != null || quick.isNotEmpty() || takeFrom != null || openCard != null)) {
+        if (envelope == null || edit == null && quick.isEmpty() && takeFrom == null && openCard == null) {
+            // Nothing to offer: not kept for a later month or view that would have something.
+            SideEffect { menu = null }
+        } else {
             RowMenu(
                 at = at,
                 quick = quick,

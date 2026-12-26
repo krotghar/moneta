@@ -19,51 +19,35 @@ internal data class PendingOutcome(
 
 /**
  * All the rules of typing while [month] is on its way, starting at the row [key] (`null` — where the month starts
- * from). The keys are kept as the fields they would have been: finished ones and the open one.
+ * from). The keys and clicks are kept as they came and read over the rows of the month once it is known.
  */
 internal class PendingEntry(val month: YearMonth, val key: BudgetRowKey?) {
-    /**
-     * A field: [row] — set by a click, `null` — where the field before led; [text] — `null` while nothing is typed;
-     * [step] — the way it was finished to, 0 for a click.
-     */
-    private data class Field(val row: BudgetRowKey?, val text: String?, val step: Int)
+    private sealed interface Step {
+        data class Press(val pressed: Key, val char: Char?, val shift: Boolean) : Step
 
-    private val finished = mutableListOf<Field>()
-    private var row: BudgetRowKey? = null
-    private var text: String? = null
+        data class Click(val row: BudgetRowKey) : Step
 
-    /** A key without Ctrl or Cmd, with its character if it has one. Keys of no use here are dropped. */
+        data object Undo : Step
+    }
+
+    /** A field finished with something typed in it. */
+    private data class Field(val row: BudgetRowKey?, val text: String)
+
+    private val steps = mutableListOf<Step>()
+
+    /** A key without Ctrl or Cmd, with its character if it has one. */
     fun press(pressed: Key, char: Char?, shift: Boolean) {
-        when (pressed) {
-            Key.Enter, Key.NumPadEnter, Key.Tab -> finish(if (shift) -1 else 1)
-            Key.DirectionDown -> finish(1)
-            Key.DirectionUp -> finish(-1)
-            Key.Backspace -> text = text.orEmpty().dropLast(1)
-            else -> if (char != null) text = text.orEmpty() + char
-        }
+        steps += Step.Press(pressed, char, shift)
     }
 
     /** A click on the row [clicked]: what is typed stays with its row, the typing goes on in that one. */
     fun click(clicked: BudgetRowKey) {
-        if (clicked == row || (finished.isEmpty() && row == null && clicked == key)) return
-        finish(0)
-        row = clicked
+        steps += Step.Click(clicked)
     }
 
     /** Ctrl/Cmd+Z: drops the open text, or without one the text of the last finished field. */
     fun undo() {
-        if (text != null) {
-            text = null
-            return
-        }
-        val last = finished.indexOfLast { it.text != null }
-        if (last >= 0) finished[last] = finished[last].copy(text = null)
-    }
-
-    private fun finish(step: Int) {
-        if (text != null || step != 0) finished += Field(row, text, step)
-        row = null
-        text = null
+        steps += Step.Undo
     }
 
     /**
@@ -71,46 +55,73 @@ internal class PendingEntry(val month: YearMonth, val key: BudgetRowKey?) {
      * and nothing after it is written; [abandoned] — the month is not going to be shown, nothing is written at all.
      */
     fun resolve(start: BudgetRowKey?, digits: Int, abandoned: Boolean, rowsFor: (BudgetRowKey?) -> List<BudgetRow>): PendingOutcome {
+        val finished = mutableListOf<Field>()
+        var cursor = key ?: start
+        var text: String? = null
+
+        fun close() {
+            text?.let { finished += Field(cursor, it) }
+            text = null
+        }
+
+        fun finish(step: Int) {
+            close()
+            val rows = rowsFor(cursor)
+            val position = rows.indexOfFirst { it.key == cursor }
+            // From a row that takes nothing there is no saying where the next amount was meant for.
+            cursor = if (rows.getOrNull(position)?.editable != true) {
+                null
+            } else {
+                generateSequence(position + step) { it + step }.takeWhile { it in rows.indices }
+                    .firstOrNull { rows[it].editable }?.let { rows[it].key }
+            }
+        }
+
+        steps.forEach { step ->
+            when (step) {
+                is Step.Press -> when (step.pressed) {
+                    Key.Enter, Key.NumPadEnter, Key.Tab -> finish(if (step.shift) -1 else 1)
+                    Key.DirectionDown -> finish(1)
+                    Key.DirectionUp -> finish(-1)
+                    Key.Backspace -> text = text.orEmpty().dropLast(1)
+                    // Keys of no use here are dropped.
+                    else -> if (step.char != null) text = text.orEmpty() + step.char
+                }
+                // A click on the row the typing stands in changes nothing: it is the same field.
+                is Step.Click -> if (step.row != cursor) {
+                    close()
+                    cursor = step.row
+                }
+                Step.Undo -> if (text != null) text = null else finished.removeLastOrNull()
+            }
+        }
+
         val writes = mutableListOf<Pair<BudgetRow, AllocationInput>>()
         val unwritten = mutableListOf<Unwritten>()
-        var cursor = key ?: start
         var open: BudgetRow? = null
         var openText = ""
         var stopped = false
-        val fields = finished + Field(row, text, 0)
-        fields.forEachIndexed { index, field ->
-            if (field.row != null) cursor = field.row
-            val rows = rowsFor(cursor)
-            val position = rows.indexOfFirst { it.key == cursor }
-            val target = rows.getOrNull(position)?.takeIf { it.editable }
-            val last = index == fields.lastIndex
-            val typed = field.text
-            when {
-                abandoned || stopped || target == null -> if (typed != null) unwritten += Unwritten(rows.getOrNull(position), typed)
-                last -> {
-                    open = target
-                    openText = typed.orEmpty()
-                }
-                typed != null -> {
-                    val input = AllocationInput.parse(typed, digits)
-                    if (input == null) {
-                        open = target
-                        openText = typed
-                        stopped = true
-                    } else {
-                        writes += target to input
-                    }
-                }
+        for (field in finished) {
+            val row = rowsFor(field.row).firstOrNull { it.key == field.row }
+            if (abandoned || stopped || row?.editable != true) {
+                unwritten += Unwritten(row, field.text)
+                continue
             }
-            if (field.step != 0) {
-                // From a row that takes nothing there is no saying where the next amount was meant for.
-                cursor = if (target == null) {
-                    null
-                } else {
-                    generateSequence(position + field.step) { it + field.step }.takeWhile { it in rows.indices }
-                        .firstOrNull { rows[it].editable }?.let { rows[it].key }
-                }
+            val input = AllocationInput.parse(field.text, digits)
+            if (input == null) {
+                open = row
+                openText = field.text
+                stopped = true
+            } else {
+                writes += row to input
             }
+        }
+        val standing = rowsFor(cursor).firstOrNull { it.key == cursor }
+        if (!abandoned && !stopped && standing?.editable == true) {
+            open = standing
+            openText = text.orEmpty()
+        } else {
+            text?.let { unwritten += Unwritten(standing, it) }
         }
         return PendingOutcome(writes, open, openText, unwritten)
     }
@@ -124,7 +135,7 @@ internal class PendingEntry(val month: YearMonth, val key: BudgetRowKey?) {
             pressed == Key.Enter || pressed == Key.NumPadEnter || pressed == Key.F2 ->
                 if (current == null || current is BudgetRowKey.Envelope) PendingEntry(month, current) else null
             char != null && char in AMOUNT_STARTS && current is BudgetRowKey.Envelope ->
-                PendingEntry(month, current).also { it.text = char.toString() }
+                PendingEntry(month, current).also { it.press(pressed, char, shift = false) }
             else -> null
         }
     }

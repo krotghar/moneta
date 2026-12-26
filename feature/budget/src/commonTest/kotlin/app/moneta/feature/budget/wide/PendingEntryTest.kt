@@ -210,4 +210,26 @@ class PendingEntryTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the row the typing already stands in is clicked EXPECT one amount, undone as a whole`() {
+        // Prepare
+        type("5")
+        press(Key.Enter)
+        type("7")
+        entry.click(rent)
+        type("8")
+        val expected = listOf(
+            PendingOutcome(listOf(foodRow to AllocationInput.Set(5)), rentRow, "78", emptyList()),
+            PendingOutcome(listOf(foodRow to AllocationInput.Set(5)), rentRow, "", emptyList()),
+        )
+
+        // Do
+        val typed = resolve()
+        entry.undo()
+        val actual = listOf(typed, resolve())
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

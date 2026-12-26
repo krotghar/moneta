@@ -130,6 +130,7 @@ class WideBudgetTest {
     private val shell = mutableListOf<MtShortcut>()
     private var width by mutableStateOf(1440)
     private var scene: ImageComposeScene? = null
+    private lateinit var shown: BudgetViewModel
     private var time = 0L
 
     private var food = CategoryId.UNCATEGORIZED
@@ -181,6 +182,7 @@ class WideBudgetTest {
             application.koin.get<RecurringOperationRepository>(), december,
         )
         val tables = BudgetTableViewModel(service, categories, undo)
+        shown = viewModel
         scene = ImageComposeScene(1440, 900, Density(1f), dispatcher) {
             CompositionLocalProvider(
                 LocalWindowLayout provides WindowLayout(width.dp, 900.dp),
@@ -1196,6 +1198,8 @@ class WideBudgetTest {
         type("20000")
         press(Key.Enter)
         press(Key.Escape)
+        // Up from «Rent»: the group, then «Food».
+        press(Key.DirectionUp)
         press(Key.DirectionUp)
         shell.clear()
         val expected = Triple(mapOf(food to 2_000_000L), emptyMap<CategoryId, Long>(), emptyList<MtShortcut>())
@@ -1338,6 +1342,164 @@ class WideBudgetTest {
         width = 1440
         frames()
         val actual = "Не записано: 45,000 \u2014 Food" in texts()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the column goes before the month came EXPECT the open amount told as not written`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val chip = label("Прошлые месяцы")!!.boundsInWindow.center
+        val expected = emptyMap<CategoryId, Long>() to true
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tapDigits("45000")
+        tapAt(chip)
+        frames()
+        val actual = allocations(january) to ("Не записано: 45000 \u2014 Food" in texts())
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Boolean>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN filled and then covered from the keyboard at once EXPECT both done`() {
+        // Prepare
+        seed()
+        money()
+        allocate(november, rent, 300)
+        allocate(december, food, -700)
+        show()
+        val expected = mapOf(food to 0L, rent to 300L)
+
+        // Do
+        press(Key.Tab, shift = true)
+        press(Key.Enter)
+        press(Key.Tab, shift = true)
+        press(Key.Enter)
+        val actual = allocations(december)
+
+        // Check
+        assertEquals<Map<CategoryId, Long>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a menu asked on a row with nothing to offer EXPECT none to appear in another month`() {
+        // Prepare
+        seed()
+        // Money in October, spent in November: only October has something to do with the envelope.
+        spend(money(), LocalDate(2026, 11, 5), 500)
+        allocate(october, food, 500)
+        await { categories.update(food, foodInput.copy(archived = true)) }
+        show(window = 1300)
+        clickText("Прошлые месяцы")
+        rightClick("Food")
+        val expected = false to false
+
+        // Do
+        val atOnce = label("Изменить сумму") != null
+        press(Key.LeftBracket, '[')
+        press(Key.LeftBracket, '[')
+        val actual = atOnce to (label("Изменить сумму") != null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc drops what waits for its month EXPECT its release taken too`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        tap(Key.RightBracket, ']')
+        tapDigits("5")
+        val expected = true to true
+
+        // Do
+        val actual = scene!!.sendKeyEvent(KeyEvent(Key.Escape, KeyEventType.KeyDown)) to
+            scene!!.sendKeyEvent(KeyEvent(Key.Escape, KeyEventType.KeyUp))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the month changes under an open field EXPECT the amount in the month the field was opened in`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.Enter)
+        type("7")
+        val expected = mapOf(food to 700L) to emptyMap<CategoryId, Long>()
+
+        // Do
+        // No click and no focus lost: only the model turns the page.
+        shown.showNextMonth()
+        frames()
+        press(Key.Enter)
+        val actual = allocations(december) to allocations(january)
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Map<CategoryId, Long>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the amount changed under a field entered untouched EXPECT the new amount kept and no step`() {
+        // Prepare
+        seed()
+        allocate(december, food, 100)
+        show()
+        press(Key.Enter)
+        await { service.setAllocated(food, december, Money(900, AMD)) }
+        frames()
+        val expected = mapOf(food to 900L) to null
+
+        // Do
+        press(Key.Enter)
+        val actual = allocations(december) to undo.notice.value
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Any?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a cell of a subcategory clicked twice in one spot EXPECT that envelope written`() {
+        // Prepare
+        seed()
+        show()
+        val spot = cell("Rent").center
+        val expected = mapOf(rent to 500L)
+
+        // Do
+        click(Rect(spot, spot))
+        click(Rect(spot, spot))
+        type("5")
+        press(Key.Enter)
+        val actual = allocations(december)
+
+        // Check
+        assertEquals<Map<CategoryId, Long>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the cursor leaves a group with empty own money EXPECT the rows below where they were`() {
+        // Prepare
+        seed()
+        show()
+        repeat(3) { press(Key.DirectionDown) }
+        val expected = described("Utilities")!!.boundsInWindow to true
+
+        // Do
+        click("Food")
+        val actual = described("Utilities")!!.boundsInWindow to (described("Свои деньги") != null)
 
         // Check
         assertEquals(expected, actual)
