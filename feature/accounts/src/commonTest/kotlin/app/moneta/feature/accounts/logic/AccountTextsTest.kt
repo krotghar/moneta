@@ -171,9 +171,9 @@ class AccountTextsTest {
     }
 
     @Test
-    fun `WHEN transfer from budget to off-budget without category EXPECT no-category envelope`() {
+    fun `WHEN transfer from budget to off-budget without category EXPECT spending of free money`() {
         // Prepare
-        val expected = "расход бюджета из конверта «Без категории»"
+        val expected = "расход бюджета из «Свободных»"
 
         // Do
         val actual = budgetMeaning(transferToOffBudgetNoCategory, accounts, categories)

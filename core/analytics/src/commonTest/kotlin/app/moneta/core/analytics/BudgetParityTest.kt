@@ -104,9 +104,9 @@ class BudgetParityTest {
         val book = AnalyticsBook.build(parityInput)
         val actual = listOf(september, october, november).associateWith { month ->
             val spending: Map<CategoryId, Long> = book.byMonth[month]?.expenseByCategory.orEmpty().filterValues { it != 0L }
-            val inflow = book.flows
-                .filter { it.type == FlowType.INCOME && it.date.let { d -> YearMonth(d.year, d.month.ordinal + 1) } == month }
-                .sumOf { it.amount.amountMinor }
+            val ofMonth = book.flows.filter { it.date.let { d -> YearMonth(d.year, d.month.ordinal + 1) } == month }
+            val inflow = ofMonth.filter { it.type == FlowType.INCOME }.sumOf { it.amount.amountMinor } -
+                ofMonth.filter { it.type == FlowType.SET_ASIDE }.sumOf { it.amount.amountMinor }
             spending to inflow
         }
 

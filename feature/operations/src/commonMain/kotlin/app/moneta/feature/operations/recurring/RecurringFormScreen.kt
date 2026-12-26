@@ -87,6 +87,7 @@ import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
+import app.moneta.feature.operations.picker.FROM_FREE_TITLE
 import app.moneta.feature.operations.picker.PayeePickerPage
 import app.moneta.feature.operations.recurring.logic.RecurringFormState
 import app.moneta.feature.operations.recurring.logic.RuleEnding
@@ -146,6 +147,7 @@ internal fun RecurringFormRoute(navigator: Navigator, route: RecurringFormDestin
                 else -> CategoryPickMode.Expense
             },
             selected = ready.form.categoryId,
+            noneTitle = FROM_FREE_TITLE,
             onPick = { id: CategoryId? ->
                 viewModel.selectCategory(id)
                 page = FormPage.Main
@@ -364,9 +366,13 @@ private fun FormBody(
             if (mode != CategoryMode.None) {
                 val category = form.categoryId?.let { id -> data.categories.firstOrNull { it.id == id } }
                 val byId = data.categories.associateBy { it.id }
+                if (mode == CategoryMode.TransferOptional) {
+                    Text("Из какого конверта", style = MonetaTheme.typography.labelMedium, color = MonetaTheme.colors.onSurfaceVariant)
+                }
                 LinkField(
                     icon = category?.let { categoryVisualOf(it, byId).icon } ?: "category",
-                    text = category?.let { categoryPath(it, byId) } ?: NO_CATEGORY,
+                    text = category?.let { categoryPath(it, byId) }
+                        ?: if (mode == CategoryMode.TransferOptional) FROM_FREE_TITLE else NO_CATEGORY,
                     onClick = { onOpenPage(FormPage.Categories) },
                 )
             }

@@ -70,7 +70,7 @@ internal data class EntryData(
 internal object EntryUiMapper {
 
     const val NO_CATEGORY_KEY = "none"
-    private const val NO_CATEGORY_NAME = "Без категории"
+    private const val NO_CATEGORY_NAME = "Из свободных"
     private const val NO_CATEGORY_ICON = "block"
     internal const val PICKER_SLOTS = 7
 

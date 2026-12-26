@@ -75,6 +75,9 @@ internal data class PayeePickerArgs(val kind: OperationKind, val categoryId: Cat
 
 private const val NO_CATEGORY_TITLE = "Без категории"
 
+/** The empty choice of a transfer out of the budget: no envelope, the money is taken from the free one. */
+internal const val FROM_FREE_TITLE = "Из свободных"
+
 /** Heading of expense categories offered for an income: the money returns to that envelope (P8). */
 private const val REFUND_HEADING = "Возврат в конверт"
 
@@ -118,6 +121,7 @@ internal fun CategoryAllPage(
     onPick: (CategoryId?) -> Unit,
     onBack: () -> Unit,
     onOpenCategories: () -> Unit,
+    noneTitle: String = NO_CATEGORY_TITLE,
 ) {
     val key = rememberSaveable { Uuid.random().toString() }
     val viewModel = koinViewModel<CategoryAllViewModel>(key = key, parameters = { parametersOf(mode) })
@@ -132,7 +136,7 @@ internal fun CategoryAllPage(
                     PickRow(
                         onClick = { onPick(null) },
                         leading = { IconCircle("block") },
-                        title = NO_CATEGORY_TITLE,
+                        title = noneTitle,
                         checked = selected == null,
                     )
                 }

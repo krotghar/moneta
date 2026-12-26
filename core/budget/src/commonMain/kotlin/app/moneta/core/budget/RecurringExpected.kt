@@ -23,6 +23,8 @@ internal class BudgetFlow(
     val amountMinor: Long,
     val categoryId: CategoryId?,
     val mainAmountMinor: Long?,
+    /** A transfer to a tracking account without an envelope: taken from free money, not «Без категории». */
+    val fromFree: Boolean = false,
 )
 
 /**
@@ -75,7 +77,7 @@ internal class BudgetFlowRules(
             null
         }
 
-    /** What flows out of an envelope: an expense, a given debt, budget to tracking. */
+    /** What flows out of the budget: an expense, a given debt, budget to tracking ([BudgetFlow.fromFree]). */
     fun outflowOf(details: OperationDetails): BudgetFlow? = when (details) {
         is OperationDetails.Expense ->
             if (isBudget(details.accountId)) BudgetFlow(details.accountId, details.amountMinor, details.categoryId, null) else null
@@ -90,6 +92,7 @@ internal class BudgetFlowRules(
                 BudgetFlow(
                     details.fromAccountId, details.fromAmountMinor, details.categoryId,
                     mainAmountOf(details.toAccountId, details.toAmountMinor),
+                    fromFree = details.categoryId == null,
                 )
             } else {
                 null
@@ -116,7 +119,7 @@ class PlannerExpectedRecurring(
             val currencyOf = accountList.associate { it.id to it.currency }
             view.expected.mapNotNull { occurrence ->
                 if (month != current && occurrence.date < month.firstDay) return@mapNotNull null
-                val flow = rules.outflowOf(occurrence.rule.details) ?: return@mapNotNull null
+                val flow = rules.outflowOf(occurrence.rule.details)?.takeUnless { it.fromFree } ?: return@mapNotNull null
                 val currency = currencyOf[flow.accountId] ?: return@mapNotNull null
                 ExpectedRecurring(
                     recurringOperationId = occurrence.rule.id,

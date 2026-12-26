@@ -100,6 +100,7 @@ import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.GoalRowUi
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
+import app.moneta.feature.operations.picker.FROM_FREE_TITLE
 import app.moneta.feature.operations.picker.PayeePickerPage
 import app.moneta.feature.operations.picker.TagPickerPage
 import kotlinx.coroutines.launch
@@ -177,6 +178,7 @@ internal fun EntryScreen(navigator: Navigator, target: EntryTarget, onClose: (()
                 else -> CategoryPickMode.Expense
             },
             selected = ready.selectedCategoryId,
+            noneTitle = FROM_FREE_TITLE,
             onPick = { id: CategoryId? ->
                 viewModel.selectCategory(id)
                 page = EntryPage.Main
@@ -499,7 +501,7 @@ private fun EntryForm(
         if (state.categoryMode != CategoryMode.None) {
             if (state.categoryMode == CategoryMode.TransferOptional) {
                 Text(
-                    "Категория расхода бюджета",
+                    "Из какого конверта",
                     style = MonetaTheme.typography.labelMedium,
                     color = MonetaTheme.colors.onSurfaceVariant,
                 )
