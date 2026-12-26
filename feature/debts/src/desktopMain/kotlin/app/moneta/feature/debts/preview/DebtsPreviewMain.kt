@@ -34,6 +34,7 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.common.IdGenerator
 import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.navigation.Navigator
@@ -88,9 +89,14 @@ private object PreviewNavigator : Navigator {
     override fun navigateBack() = println("Preview: navigate back")
 }
 
-private fun person(name: String, id: (PreviewIds) -> app.moneta.core.model.payee.PayeeId) = PreviewScreen(name) { ids ->
+private fun person(name: String, id: (PreviewIds) -> PayeeId) = PreviewScreen(name) { ids ->
     DebtPersonScreen(PreviewNavigator, id(checkNotNull(ids)).value.toString())
 }
+
+private fun wideCard(name: String, width: Int, height: Int, id: (PreviewIds) -> PayeeId) =
+    PreviewScreen("wide-$width-$name", width, height, wide = true) { ids ->
+        DebtsScreen(PreviewNavigator, initialPerson = id(checkNotNull(ids)).value.toString())
+    }
 
 private fun allPreviews(): List<PreviewScreen> = listOf(
     PreviewScreen("debts-list") { _ -> DebtsScreen(PreviewNavigator) },
@@ -104,6 +110,10 @@ private fun allPreviews(): List<PreviewScreen> = listOf(
 private fun widePreviews(width: Int, height: Int): List<PreviewScreen> = listOf(
     PreviewScreen("wide-$width-list", width, height, wide = true) { _ -> DebtsScreen(PreviewNavigator) },
     PreviewScreen("wide-$width-empty", width, height, wide = true, empty = true) { _ -> DebtsScreen(PreviewNavigator) },
+    wideCard("owes-me", width, height) { it.owesMe },
+    wideCard("i-owe", width, height) { it.iOwe },
+    wideCard("two-currencies", width, height) { it.twoCurrencies },
+    wideCard("settled", width, height) { it.settled },
 )
 
 /**
