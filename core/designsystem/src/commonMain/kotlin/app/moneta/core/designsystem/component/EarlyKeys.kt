@@ -109,6 +109,20 @@ internal fun keyBetween(before: TextFieldValue, after: TextFieldValue): EarlyKey
     }
 }
 
+/** What was typed at the cursor of [before] and nothing else; `null` — something else has changed. */
+internal fun insertedBetween(before: TextFieldValue, after: TextFieldValue): String? {
+    val start = before.selection.min
+    val caret = after.selection.end
+    if (!after.selection.collapsed || caret <= start) return null
+    if (after.text == before.text && !isTypedOver(before, after)) return null
+    return after.text.substring(start, caret).takeIf { before.typed(it).text == after.text }
+}
+
+/** The character of a selected text of one character was typed over it: only the selection tells. */
+internal fun isTypedOver(before: TextFieldValue, after: TextFieldValue): Boolean =
+    !capturesPageKeys && before.text.length == 1 && before.text == after.text &&
+        before.selection == TextRange(0, 1) && after.selection == TextRange(1)
+
 /** Cells or lines pasted between two states of a field; `null` — none. */
 internal fun breaksBetween(before: TextFieldValue, after: TextFieldValue): String? {
     if (!after.text.hasBreaks()) return null
@@ -124,7 +138,7 @@ internal fun breaksBetween(before: TextFieldValue, after: TextFieldValue): Strin
  * for a frame after a taken key, and then only what is new in [next] counts: its text is an old one.
  */
 internal fun changeOf(shown: TextFieldValue, composed: TextFieldValue, next: TextFieldValue): TextFieldValue =
-    if (shown.text == composed.text) {
+    if (shown.text == composed.text && shown.selection == composed.selection) {
         next
     } else {
         when (val key = keyBetween(composed, next)) {

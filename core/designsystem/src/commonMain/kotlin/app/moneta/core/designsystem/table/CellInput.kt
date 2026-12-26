@@ -15,6 +15,8 @@ import app.moneta.core.designsystem.component.edited
 import app.moneta.core.designsystem.component.erased
 import app.moneta.core.designsystem.component.hasBreaks
 import app.moneta.core.designsystem.component.inOneLine
+import app.moneta.core.designsystem.component.insertedBetween
+import app.moneta.core.designsystem.component.isTypedOver
 import app.moneta.core.designsystem.component.keyBetween
 import app.moneta.core.designsystem.component.typed
 
@@ -91,9 +93,19 @@ internal class CellInput<K : Any>(private val table: CellTable<K>) {
     /** The cells written, by what their rows held then: until a row shows the new text, typing the old one is a change. */
     private val written = mutableMapOf<MtCell<K>, String>()
 
+    /** The write of the open cell is on: what its listener asks of the table comes after it. */
+    private var writing = false
+    private var asked: (() -> Unit)? = null
+
     /** Ends what is open and opens [cell]; [typed] replaces its text. */
     fun open(cell: MtCell<K>, typed: String = "") {
+        if (writing) {
+            asked = { open(cell, typed) }
+            return
+        }
         end()
+        // The listener of the closed cell has opened another one.
+        if (open != null) end()
         val edit = table.editOf(cell) ?: return
         if (written[cell] != edit.initial) written -= cell
         val whole = TextFieldValue(edit.initial, TextRange(0, edit.initial.length))
@@ -107,6 +119,7 @@ internal class CellInput<K : Any>(private val table: CellTable<K>) {
     /** `false` — the key is not for a cell: Ctrl/Cmd+Z without a change of its own. */
     fun press(key: EarlyKey): Boolean {
         val now = open ?: return key != EarlyKey.Undo
+        if (writing) return true
         when (key) {
             is EarlyKey.Text -> insert(key.text)
             EarlyKey.Backspace -> put(over(now).erased(), CellStep.Erasing)
@@ -123,14 +136,21 @@ internal class CellInput<K : Any>(private val table: CellTable<K>) {
 
     /**
      * The field has made a change itself: a character on the desktop, an on-screen keyboard, an input method. [before] is
-     * what it held, maybe the text of a cell that is closed by now: then only what is new counts.
+     * what it held: maybe not the last text of the cell yet, and then only what is new counts. [late] — it was the text of
+     * a cell that is closed by now: characters typed at its cursor are for this one, a late correction of it is for nobody.
      */
-    fun hear(before: TextFieldValue, next: TextFieldValue) {
+    fun hear(before: TextFieldValue, next: TextFieldValue, late: Boolean = false) {
         val now = open ?: return
+        if (late) {
+            insertedBetween(before, next)?.let(::insert)
+            return
+        }
         breaksBetween(before, next)?.let { return insert(it) }
         val key = keyBetween(before, next)
-        val inStep = now.value.text == before.text
+        val inStep = now.value.text == before.text && now.value.selection == before.selection
         when {
+            // The same character over the only one there was.
+            key == null && inStep && !now.touched && isTypedOver(before, next) -> put(next, CellStep.Typing)
             key == null -> if (inStep || next.selection != before.selection) {
                 open = now.copy(value = changeOf(now.value, before, next), step = null)
             }
@@ -149,21 +169,32 @@ internal class CellInput<K : Any>(private val table: CellTable<K>) {
 
     /** Writes and goes to the next cell, found before the write: that may reorder the rows. Not accepted, the cell stays. */
     fun finish(move: CellMove) {
+        if (writing) {
+            asked = {}
+            return
+        }
         val now = open ?: return
         if (table.editOf(now.cell) == null) return drop()
         val target = table.next(now.cell, move)
         val outcome = write(now)
-        if (open?.edit !== now.edit) return
+        val instead = asked
+        asked = null
         if (outcome == MtCellOutcome.NotWritten) return
-        close(outcome)
+        // The listener of the write may have closed the cell.
+        if (open?.edit === now.edit) close(outcome)
         // The listener of the closed cell may have opened another one.
-        if (target != null && open == null) open(target)
+        if (instead != null) instead() else if (target != null && open == null) open(target)
     }
 
     /** Closes the cell for good, with a write if the text is accepted. One that was not is not tried again. */
     fun end() {
+        if (writing) {
+            asked = {}
+            return
+        }
         val now = open ?: return
         val outcome = if (now.rejected) MtCellOutcome.NotWritten else write(now)
+        asked = null
         if (open?.edit === now.edit) close(outcome)
     }
 
@@ -196,12 +227,22 @@ internal class CellInput<K : Any>(private val table: CellTable<K>) {
     }
 
     private fun isChanged(now: OpenCell<K>): Boolean =
-        now.refused != null || now.value.text != now.edit.initial || (now.past.isNotEmpty() && now.cell in written)
+        now.refused != null || now.value.text != now.edit.initial || (now.past.isNotEmpty() && isOutdated(now))
+
+    /** The text the cell opened with is not that of its row any more: typed again, it is a change. */
+    private fun isOutdated(now: OpenCell<K>): Boolean =
+        now.cell in written || table.editOf(now.cell)?.initial.let { it != null && it != now.edit.initial }
 
     private fun write(now: OpenCell<K>): MtCellOutcome {
         if (now.refused != null) return MtCellOutcome.NotWritten
         if (!isChanged(now)) return MtCellOutcome.Unchanged
-        if (now.edit.onCommit(now.value.text)) {
+        writing = true
+        val accepted = try {
+            now.edit.onCommit(now.value.text)
+        } finally {
+            writing = false
+        }
+        if (accepted) {
             written[now.cell] = now.edit.initial
             return MtCellOutcome.Written
         }

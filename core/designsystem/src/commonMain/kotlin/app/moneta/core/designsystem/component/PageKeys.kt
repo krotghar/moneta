@@ -1,5 +1,7 @@
 package app.moneta.core.designsystem.component
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 
@@ -79,8 +81,18 @@ internal interface PageCapture {
 internal fun capturePageKeys(isOurs: () -> Boolean, shown: () -> TextFieldValue, onKey: (EarlyKey) -> Unit): PageCapture =
     keyPage?.let { CapturedKeys(it, isOurs, shown, onKey) } ?: PageCapture.None
 
-/** The fields that take keys, the one opened last at the end: the keys are its. */
-private val captures = mutableListOf<CapturedKeys>()
+/** The fields that take keys and what lies over them, the one opened last at the end: the keys are its. */
+private val captures = mutableListOf<Any>()
+
+/** For a dialog or a menu: a field under it keeps the focus, but not the keys. They go their usual way. */
+@Composable
+internal fun HoldPageKeys() {
+    DisposableEffect(Unit) {
+        val hold = Any()
+        captures += hold
+        onDispose { captures -= hold }
+    }
+}
 
 private class CapturedKeys(
     private val page: KeyPage,

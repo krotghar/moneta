@@ -82,6 +82,22 @@ class PageKeysTest {
     }
 
     @Test
+    fun `WHEN another input gets the focus while the field opens EXPECT its keys left to it`() {
+        // Prepare
+        capture()
+        val expected = false to emptyList<EarlyKey>()
+
+        // Do
+        page.active = FakeElement("search", TextRange(0))
+        focused = false
+        val taken = page.press(PageKey("е"))
+        val actual = taken to heard.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a menu opens over an open field EXPECT the keys given to the menu until it closes`() {
         // Prepare
         open()

@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.datetime.LocalDate
+import app.moneta.core.designsystem.component.MtMenuEntry
+import app.moneta.core.designsystem.component.MtAnchoredMenu
+import app.moneta.core.designsystem.component.RuDatePickerDialog
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -83,6 +88,8 @@ class MtTableTest {
     private var accepts = true
     private var onWrite: () -> Unit = {}
     private var shown by mutableStateOf(true)
+    private var onState: (MtTableState<String>) -> Unit = {}
+    private var failOnClose = false
     private var tableHeight by mutableStateOf(TABLE_HEIGHT)
     private var arrows = false
     /** «column row» of the cells that cannot be edited. */
@@ -117,8 +124,14 @@ class MtTableTest {
     private fun pasteInto(description: String, text: String) {
         copied = text
         val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(description) }
+        val before = table.field.turn
         field.config[SemanticsActions.PasteText].action!!.invoke()
-        frames()
+        // The field reads the clipboard on another thread.
+        repeat(200) {
+            frames()
+            if (table.field.turn != before) return
+            Thread.sleep(5)
+        }
     }
 
     private fun show(): ImageComposeScene {
@@ -126,6 +139,7 @@ class MtTableTest {
             CompositionLocalProvider(LocalApplePlatform provides apple, LocalTouchInput provides false, LocalClipboard provides clipboard) {
                 MonetaTheme { Root {
                     table = rememberMtTableState()
+                    remember { onState(table) }
                     val columns = listOfNotNull(
                         mtCheckColumn<Item>(MonetaTheme.colors.primary),
                         MtTableColumn<Item>("name", "Название", 200.dp, edit = { item ->
@@ -139,6 +153,7 @@ class MtTableTest {
                                     onClose = { outcome, text ->
                                         if (outcome == MtCellOutcome.Cancelled) cancels += item.id
                                         closes += "${item.id} $outcome $text"
+                                        if (failOnClose) error("the listener failed")
                                     },
                                 )
                             }, editable = { !it.closed && "sum ${it.id}" !in locked }) { text("${it.sum} ֏") }
@@ -160,6 +175,8 @@ class MtTableTest {
                         },
                     )
                     Box(Modifier.size(40.dp).onFocusChanged { outsideFocused = it.isFocused }.focusRequester(outside).focusable())
+                    if (dialog) RuDatePickerDialog(LocalDate(2026, 12, 26), {}, { dialog = false })
+                    if (menu) MtAnchoredMenu(Rect(10f, 10f, 100f, 40f), listOf(MtMenuEntry.Item("Карта") { chosen++ }), { menu = false })
                     if (rooted) BasicTextField("", {}, Modifier.size(40.dp).focusRequester(plain))
                     }
                 } }
@@ -171,6 +188,9 @@ class MtTableTest {
     }
 
     private val plain = FocusRequester()
+    private var dialog by mutableStateOf(false)
+    private var menu by mutableStateOf(false)
+    private var chosen = 0
 
     @Composable
     private fun Root(content: @Composable () -> Unit) {
@@ -2078,12 +2098,13 @@ class MtTableTest {
     @Test
     fun `WHEN characters come to an open cell whose text is not selected yet EXPECT the first to replace it`() {
         // Prepare
+        rows = rows.map { it.copy(sum = "100") }
         show()
         click(at(0))
         edit("r0", "sum", typed = "42")
         press(Key.Enter)
         val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Сумма") }
-        field.config[SemanticsActions.SetSelection].action!!(1, 1, false)
+        field.config[SemanticsActions.SetSelection].action!!(3, 3, false)
         frames()
         val expected = listOf("sum r0 42", "sum r1 534")
 
@@ -2581,6 +2602,119 @@ class MtTableTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    /** The page leaves the keys to Compose, whose dialog or menu lies over the cell that keeps the focus. */
+    @Test
+    fun `WHEN a dialog or a menu lies over an open cell EXPECT no key of the page taken for the cell`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val keys = listOf("1", "Enter", "Escape", "Backspace").map { PageKey(it) }
+        val expected = List(2) { List(4) { false } } to (MtCell("r0", "sum") to emptyList<String>())
+
+        // Do
+        dialog = true
+        frames()
+        val overDialog = keys.map { page.press(it) }
+        dialog = false
+        menu = true
+        frames()
+        val overMenu = keys.map { page.press(it) }
+        val actual = listOf(overDialog, overMenu) to (table.editing to writes.toList())
+
+        // Check
+        assertEquals<Pair<List<List<Boolean>>, Pair<MtCell<String>?, List<String>>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the menu over an open cell closes EXPECT the keys for the cell again`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 7")
+
+        // Do
+        menu = true
+        frames()
+        menu = false
+        frames()
+        page.press("7", "Enter")
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** Cmd+← and Option+→ go to the field: it knows where a line or a word ends. */
+    @Test
+    fun `WHEN a cursor key with a modifier comes first EXPECT the digit next to the old amount`() {
+        // Prepare
+        rows = rows.map { it.copy(sum = "1500") }
+        val expected = listOf("sum r0 51500", "sum r1 15005")
+
+        // Do
+        show()
+        edit("r0", "sum")
+        send(Key.DirectionLeft, ctrl = true)
+        nodes().first { SemanticsActions.SetSelection in it.config }.config[SemanticsActions.SetSelection].action!!(0, 0, false)
+        frames()
+        sendAtOnce("5⏎")
+        frames()
+        val page = paged()
+        edit("r2", "sum")
+        table.finishEditor()
+        frames()
+        edit("r1", "sum")
+        page.press(PageKey("ArrowRight", alt = true))
+        page.press("5", "Enter")
+        // Compose hears of the arrow with the next frame, and the keys after it wait.
+        val right = KeyEvent(Key.DirectionRight, KeyEventType.KeyDown, isAltPressed = true)
+        scene!!.sendKeyEvent(right)
+        table.hear(TextFieldValue("1500", TextRange(4)))
+        repeat(2) { page.frame() }
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a cell is asked for before the table is shown EXPECT it open with the table`() {
+        // Prepare
+        val expected = MtCell("r1", "sum") to "7"
+
+        // Do
+        onState = { it.edit("r1", "sum", "7") }
+        show()
+        frames()
+        val actual = table.editing to fieldText()
+
+        // Check
+        assertEquals<Pair<MtCell<String>?, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a write fails as the last cell closes EXPECT the page listened to no more`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        page.press("7")
+        failOnClose = true
+        val expected = Triple(true, null, 0)
+
+        // Do
+        val failed = runCatching { table.finishEditor() }.isFailure
+        val actual = Triple(failed, table.editing, page.listening)
+
+        // Check
+        assertEquals<Triple<Boolean, MtCell<String>?, Int>>(expected, actual)
     }
 
     @Test

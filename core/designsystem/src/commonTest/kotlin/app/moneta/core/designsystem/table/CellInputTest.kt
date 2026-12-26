@@ -4,6 +4,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import app.moneta.core.designsystem.component.EarlyKey
 import app.moneta.core.designsystem.component.EditAction
+import app.moneta.core.designsystem.component.keyBetween
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -163,6 +164,122 @@ class CellInputTest {
         assertEquals(expected, actual)
     }
 
+    /** On Android the keyboard may correct a word of the cell that Enter has just closed. */
+    @Test
+    fun `WHEN the word of the closed cell is corrected late EXPECT the open one left as it is`() {
+        // Prepare
+        input.open(cell(0, "name"))
+        type("обд", enter)
+        val expected = "name 1"
+
+        // Do
+        input.hear(TextFieldValue("обд", TextRange(3)), TextFieldValue("обед", TextRange(4)), late = true)
+        input.hear(TextFieldValue("обд", TextRange(3)), TextFieldValue("об", TextRange(2)), late = true)
+        input.hear(TextFieldValue("обд", TextRange(3)), TextFieldValue("обд", TextRange(1)), late = true)
+        val actual = input.open?.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the only character of a cell is typed over with the same one EXPECT the next one after it`() {
+        // Prepare
+        table.sums[0] = 1
+        table.frame()
+        input.open(cell(0))
+        val expected = "15"
+
+        // Do
+        input.hear(TextFieldValue("1", TextRange(0, 1)), TextFieldValue("1", TextRange(1)))
+        input.hear(TextFieldValue("1", TextRange(1)), TextFieldValue("15", TextRange(2)))
+        val actual = input.open?.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another amount has come to the row and the old one is typed EXPECT it written`() {
+        // Prepare
+        input.open(cell(0))
+        table.sums[0] = 200
+        table.frame()
+        val expected = listOf("sum 0 100", "close 0 Written 100")
+
+        // Do
+        type("100")
+        input.finish(CellMove.None)
+        val actual = table.log
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the listener of a write finishes the cell itself EXPECT one write, one close and no next cell`() {
+        // Prepare
+        input.open(cell(0))
+        table.onWrite = { input.end() }
+        val expected = listOf("sum 0 7", "close 0 Written 7") to null
+
+        // Do
+        type("7", enter)
+        val actual = table.log.toList() to input.open?.cell
+
+        // Check
+        assertEquals<Pair<List<String>, MtCell<Int>?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the listener of a write opens another cell EXPECT it open after the close of the first`() {
+        // Prepare
+        input.open(cell(0))
+        table.onWrite = { input.open(cell(5)) }
+        val expected = listOf("sum 0 7", "close 0 Written 7") to cell(5)
+
+        // Do
+        type("7", enter)
+        val actual = table.log.toList() to input.open?.cell
+
+        // Check
+        assertEquals<Pair<List<String>, MtCell<Int>?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the listener of a close opens a cell while another is being opened EXPECT every one of them closed`() {
+        // Prepare
+        input.open(cell(0))
+        var once = true
+        table.onClose = { if (once) input.open(cell(5)).also { once = false } }
+        val expected = listOf("close 0 Unchanged 100", "close 5 Unchanged 105") to cell(3)
+
+        // Do
+        input.open(cell(3))
+        val actual = table.log.toList() to input.open?.cell
+
+        // Check
+        assertEquals<Pair<List<String>, MtCell<Int>?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a write fails EXPECT the cell open and the next try written`() {
+        // Prepare
+        input.open(cell(0))
+        table.onWrite = { error("no database") }
+        val expected = Triple(true, "7", listOf("sum 0 7", "sum 0 7", "close 0 Written 7"))
+
+        // Do
+        val failed = runCatching { type("7", enter) }.isFailure
+        val kept = input.open?.value?.text
+        table.onWrite = {}
+        type(enter)
+        val actual = Triple(failed, kept, table.log.toList())
+
+        // Check
+        assertEquals<Triple<Boolean, String?, List<String>>>(expected, actual)
+    }
+
     @Test
     fun `WHEN an input method composes in an untouched cell EXPECT its word kept whole`() {
         // Prepare
@@ -187,16 +304,25 @@ class CellInputTest {
             val table = TypedTable()
             val input = CellInput(table)
             val person = Person()
+            val field = Field(input)
             val events = List(random.nextInt(1, 60)) { randomEvent(random) }
             events.forEach { event ->
-                perform(event, table, input)
-                person.perform(event)
+                if (event is TableEvent.Own) {
+                    // First what it means: the model has not heard of it yet.
+                    val meant = field.meaningOf(event)
+                    field.perform(event)
+                    if (meant != null) person.perform(meant)
+                } else {
+                    perform(event, table, input)
+                    person.perform(event)
+                }
+                if (event == TableEvent.Frame) field.compose()
             }
             input.end()
             person.end()
 
             // Check
-            assertEquals(person.log, table.log, "seed $seed: $events")
+            assertEquals(person.log, table.log, "seed $seed: ${events.joinToString("\n")}\n")
             assertEquals(person.sums to person.names, table.sums to table.names, "seed $seed: $events")
         }
     }
@@ -211,6 +337,16 @@ internal sealed interface TableEvent {
     data class Row(val row: Int) : TableEvent
     data class Lock(val row: Int) : TableEvent
     data object Frame : TableEvent
+
+    /** Alt or Cmd with an arrow: the field places the cursor itself. */
+    data class Jump(val toEnd: Boolean) : TableEvent
+
+    /** The field changes its text itself, as with an on-screen keyboard: whatever it holds by then. */
+    sealed interface Own : TableEvent
+    data class Types(val char: Char) : Own
+    data object Erases : Own
+    data class Corrects(val word: String) : Own
+    data class Places(val at: Int) : Own
     data object Click : TableEvent
     data object Blur : TableEvent
     data object End : TableEvent
@@ -218,7 +354,12 @@ internal sealed interface TableEvent {
 
 private val pastes = listOf("15000", "+50", "1\n2", "500\t300", "7\n", "\n", "a b")
 
-private fun randomEvent(random: Random): TableEvent = when (random.nextInt(100)) {
+private fun randomEvent(random: Random): TableEvent = when (random.nextInt(130)) {
+    in 100..115 -> TableEvent.Types("0123456789+"[random.nextInt(11)])
+    in 116..119 -> TableEvent.Erases
+    in 120..122 -> TableEvent.Corrects(listOf("77", "5", "обед").random(random))
+    in 123..125 -> TableEvent.Places(random.nextInt(6))
+    in 126..129 -> TableEvent.Jump(random.nextBoolean())
     in 0..44 -> TableEvent.Press(EarlyKey.Text("0123456789+- "[random.nextInt(13)].toString()))
     in 45..52 -> TableEvent.Press(EarlyKey.Backspace)
     in 53..60 -> TableEvent.Press(EarlyKey.Edit(EditAction.entries.random(random), shift = false))
@@ -250,9 +391,83 @@ private fun perform(event: TableEvent, table: TypedTable, input: CellInput<Int>)
             if (input.open?.cell?.key == event.row) input.drop()
         }
         TableEvent.Frame -> table.frame()
+        is TableEvent.Jump -> input.open?.let {
+            input.touch()
+            input.hear(it.value, it.value.copy(selection = TextRange(if (event.toEnd) it.value.text.length else 0)))
+        }
+        is TableEvent.Own -> Unit
         TableEvent.Click -> input.touch()
         TableEvent.Blur -> input.finish(CellMove.None)
         TableEvent.End -> input.end()
+    }
+}
+
+/** The field over the cells: it learns the text of the open one with a frame only, and goes on from what it holds. */
+private class Field(private val input: CellInput<Int>) {
+    private var given = TextFieldValue()
+    private var shown: MtCellEdit? = null
+
+    fun compose() {
+        val open = input.open ?: return
+        given = open.value
+        shown = open.edit
+    }
+
+    private fun after(event: TableEvent.Own): TextFieldValue {
+        val from = given.selection.min
+        val to = given.selection.max
+        val text = given.text
+        fun with(start: Int, what: String) = TextFieldValue(text.replaceRange(start, to, what), TextRange(start + what.length))
+        return when (event) {
+            is TableEvent.Types -> with(from, event.char.toString())
+            TableEvent.Erases -> with(if (from == to) (from - 1).coerceAtLeast(0) else from, "")
+            is TableEvent.Corrects -> with(0, event.word)
+            is TableEvent.Places -> given.copy(selection = TextRange(event.at.coerceAtMost(text.length)))
+        }
+    }
+
+    /** What the user has done by it; `null` — nothing, as the text it was for is gone, or nobody could tell. */
+    fun meaningOf(event: TableEvent.Own): TableEvent? {
+        val open = input.open ?: return null
+        val late = shown !== open.edit
+        if (isUnclear(event, open, late)) return null
+        val changes = after(event).text != given.text
+        return when (event) {
+            is TableEvent.Types -> TableEvent.Press(EarlyKey.Text(event.char.toString()))
+            TableEvent.Erases -> TableEvent.Press(EarlyKey.Backspace).takeIf { !late && changes }
+            is TableEvent.Places -> event.takeUnless { late }
+            is TableEvent.Corrects -> if (late) added(event).takeIf { changes } else event
+        }
+    }
+
+    /** A correction that only adds characters at the cursor is typing. */
+    private fun added(event: TableEvent.Own): TableEvent? {
+        val head = given.text.take(given.selection.min)
+        val tail = given.text.drop(given.selection.max)
+        val text = after(event).text
+        if (text.length <= head.length + tail.length || !text.startsWith(head) || !text.endsWith(tail)) return null
+        // The word ends where the cursor is.
+        return TableEvent.Press(EarlyKey.Text(text.substring(head.length, text.length - tail.length)))
+    }
+
+    /** The field has not caught up with the cell, and the event is not just a character more or less. */
+    private fun isUnclear(event: TableEvent.Own, open: OpenCell<Int>, late: Boolean): Boolean {
+        val inStep = given == open.value
+        return when (event) {
+            is TableEvent.Types -> !late && !inStep && after(event).text == given.text
+            TableEvent.Erases -> false
+            is TableEvent.Places -> !late && !inStep || given.text.length == 1 && given.selection == TextRange(0, 1)
+            is TableEvent.Corrects -> !late && (!inStep || !open.touched && given.selection.collapsed || keyBetween(given, after(event)) !is EarlyKey.Text)
+        }
+    }
+
+    fun perform(event: TableEvent.Own) {
+        val open = input.open ?: return
+        val late = shown !== open.edit
+        if (isUnclear(event, open, late)) return
+        val before = given
+        given = after(event)
+        input.hear(before, given, late)
     }
 }
 
@@ -262,6 +477,8 @@ private fun amount(text: String): Int? = if (Regex("[0-9]{1,6}([+-][0-9]{1,6})*"
 private class TypedTable : CellTable<Int> {
     val log = mutableListOf<String>()
     var logEdits = false
+    var onWrite: () -> Unit = {}
+    var onClose: () -> Unit = {}
     var gone = emptySet<Int>()
     var locked = emptySet<Int>()
     val sums = MutableList(ROWS + 8) { 100 + it }
@@ -294,6 +511,7 @@ private class TypedTable : CellTable<Int> {
                     if (value != null) {
                         log += "sum $row $text"
                         sums[row] = value
+                        onWrite()
                     }
                     value != null
                 } else {
@@ -305,7 +523,10 @@ private class TypedTable : CellTable<Int> {
             end = sum,
             arrowsMove = sum,
             onRefused = { log += "refused $it" },
-            onClose = { outcome, text -> log += "close $row $outcome $text" },
+            onClose = { outcome, text ->
+                log += "close $row $outcome $text"
+                onClose()
+            },
         )
     }
 
@@ -374,7 +595,10 @@ private class Person {
         }
     }
 
-    private fun changed() = refused != null || text != first || (steps.isNotEmpty() && (row to sum) in stale)
+    private fun shown() = if (sum) seenSums[row].toString() else seenNames[row]
+
+    private fun changed() =
+        refused != null || text != first || steps.isNotEmpty() && ((row to sum) in stale || !closed(row) && shown() != first)
 
     private fun step(next: Char) {
         if (kind != next) steps += listOf(text, from, to, virgin)
@@ -459,7 +683,29 @@ private class Person {
             TableEvent.Blur -> if (row >= 0) move(0, 0)
             TableEvent.End -> end()
             is TableEvent.Press -> if (row >= 0) press(event.key)
+            is TableEvent.Jump -> if (row >= 0) {
+                virgin = false
+                place(if (event.toEnd) text.length else 0)
+            }
+            is TableEvent.Places -> if (row >= 0) place(event.at.coerceAtMost(text.length))
+            is TableEvent.Corrects -> if (row >= 0) correct(event.word)
+            is TableEvent.Types, TableEvent.Erases -> error("said by its meaning")
         }
+    }
+
+    private fun place(at: Int) {
+        from = at
+        to = at
+        kind = ' '
+    }
+
+    /** The word before the cursor, or all of an untouched text, becomes another one. */
+    private fun correct(word: String) {
+        val end = if (virgin) text.length else maxOf(from, to)
+        step('t')
+        text = word + text.substring(end)
+        from = word.length
+        to = from
     }
 
     private fun toggle(rows: MutableSet<Int>, which: Int) {

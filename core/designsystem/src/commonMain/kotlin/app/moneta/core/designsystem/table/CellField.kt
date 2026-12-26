@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
@@ -82,8 +83,13 @@ internal class CellFocus {
         turn++
     }
 
-    fun composed(value: TextFieldValue) {
-        given = value
+    /** The opening whose text the field was last composed with. */
+    var shownEdit: MtCellEdit? = null
+        private set
+
+    fun composed(open: OpenCell<*>) {
+        given = open.value
+        shownEdit = open.edit
     }
 }
 
@@ -100,11 +106,15 @@ internal fun <K : Any> MtTableState<K>.typed(event: KeyEvent): Boolean {
     return true
 }
 
+private val cursorKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd)
+
 /** The keys the field does not hear of: they are the cell's. The rest it turns into a text itself. */
 private fun <K : Any> MtTableState<K>.takes(event: KeyEvent): Boolean {
     val open = input.open ?: return false
     if (event.type != KeyEventType.KeyDown) return event.key == Key.Escape
     if (shortcutOf(event) == UndoShortcut) return typed(event)
+    // Over words or to an end: the field places the cursor, and what is typed next goes there.
+    if (event.key in cursorKeys && (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed)) input.touch()
     if (event.isCtrlPressed || event.isMetaPressed) return false
     val key = earlyKeyOf(event)
     val own = when (key) {
@@ -167,7 +177,7 @@ private fun <K : Any> CellText(state: MtTableState<K>, open: OpenCell<K>, onFocu
     val edit = open.edit
     val requester = remember { FocusRequester() }
     state.field.turn
-    SideEffect { state.field.composed(open.value) }
+    SideEffect { state.field.composed(open) }
     BasicTextField(
         open.value,
         state::hear,

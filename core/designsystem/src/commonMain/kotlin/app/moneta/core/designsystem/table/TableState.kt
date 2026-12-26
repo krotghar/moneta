@@ -122,14 +122,20 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
         val before = field.given
         field.hear(next)
         if (capturesPageKeys && next.text != before.text && !pageKeys.isWaiting) return
-        change { input.hear(before, next) }
+        change { input.hear(before, next, late = field.shownEdit !== input.open?.edit) }
     }
 
     /** Everything that opens, closes or moves the cell goes through here: the row, the focus and the keys follow it. */
     private fun change(action: () -> Unit) {
         val before = input.open
-        action()
-        val now = input.open
+        try {
+            action()
+        } finally {
+            follow(before, input.open)
+        }
+    }
+
+    private fun follow(before: OpenCell<K>?, now: OpenCell<K>?) {
         if (now != null && now.edit !== before?.edit) {
             select(selection.focus(view.rows, now.cell.key))
             reveal(now.cell.key)
@@ -156,9 +162,14 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
 
     internal fun attach() {
         view.attached = true
-        asked?.invoke()
-        asked = null
         followKeys()
+    }
+
+    /** The table has given [view] its rows and columns. */
+    internal fun viewed() {
+        val edit = asked ?: return
+        asked = null
+        edit()
     }
 
     /** The table goes away, and the cell with it: written, unless its row is gone or closed to edits. */
