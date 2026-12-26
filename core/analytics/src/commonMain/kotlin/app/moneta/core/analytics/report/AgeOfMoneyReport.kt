@@ -98,7 +98,7 @@ private fun AnalyticsBook.spendAges(): SpendAges {
         if (amount == 0L) continue
         when (flow.type) {
             FlowType.INCOME, FlowType.REFUND -> inflow(flow.date, amount)
-            FlowType.EXPENSE -> {
+            FlowType.EXPENSE, FlowType.SET_ASIDE -> {
                 dates += flow.date
                 days += take(flow.date, amount) / amount
             }

@@ -324,6 +324,19 @@ class AddOperationTest {
     }
 
     @Test
+    fun `WHEN a transfer out of the budget has no category EXPECT it is taken from free money without a note`() = runBlocking {
+        // Prepare
+        val expected = "Свободные" to emptyList<String>()
+
+        // Do
+        val reply = family.add("kind" to "transfer", "account" to "Карта", "to_account" to "Вклад", "amount" to "400")
+        val actual = reply.budget("envelope") to reply.notes()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the write fails after its payee is created EXPECT the payee never sent`() = runBlocking {
         // Prepare
         val broken = writeTool("broken", "Сбой", "Категории нет", destructive = false, input = { text("payee", "Получатель") }) { args ->

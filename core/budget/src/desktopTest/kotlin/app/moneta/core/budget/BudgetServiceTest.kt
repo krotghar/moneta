@@ -893,6 +893,29 @@ class BudgetServiceTest {
     }
 
     @Test
+    fun `WHEN draft transfer out of the budget has no category EXPECT free money as after saving it`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(december)
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(cardInput.copy(name = "Deposit", inBudget = false))
+        val input = OperationInput(
+            LocalDate(2026, 12, 10), OperationDetails.Transfer(card, 40_000, deposit, 40_000, null), null, emptySet(),
+        )
+        val savedId = operations.create(input)
+        val saved = (service.observeMonth(december).first() as BudgetSnapshot.Ready).month as BudgetMonth.Active
+        val expected = Money(60_000, AMD) to saved.free.total
+        operations.delete(savedId)
+
+        // Do
+        val draft = requireNotNull(service.observeDraft(december, flowOf(DraftChange(null, input))).first())
+        val actual = draft.free() to (draft.after as BudgetMonth.Active).free.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN edited operation is in the draft EXPECT its old amount taken out`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)

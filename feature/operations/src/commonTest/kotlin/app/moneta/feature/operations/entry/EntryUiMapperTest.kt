@@ -176,10 +176,10 @@ class EntryUiMapperTest {
     }
 
     @Test
-    fun `WHEN transfer with optional category EXPECT no-category tile first and usual order regardless of amount`() {
+    fun `WHEN transfer with optional category EXPECT from-free-money tile first and usual order regardless of amount`() {
         // Prepare
         val draft = gridDraft.copy(kind = EntryKind.Transfer, toAccountId = depositId, categoryId = null, amount = gridAmountTaxi)
-        val expected = listOf("Без категории") + usualGridNames
+        val expected = listOf("Из свободных") + usualGridNames
 
         // Do
         val actual = EntryUiMapper.ready(draft, gridData, false, null, date, true, gridAmount = gridAmountTaxi).categoryItems.map { it.name }
@@ -214,7 +214,7 @@ class EntryUiMapperTest {
     fun `WHEN pinned order set on transfer with optional category EXPECT usual transfer grid`() {
         // Prepare
         val draft = gridDraft.copy(kind = EntryKind.Transfer, toAccountId = depositId, categoryId = null, categoryOrder = listOf(gridTaxi.id, gridCafe.id, food.id))
-        val expected = listOf("Без категории") + usualGridNames
+        val expected = listOf("Из свободных") + usualGridNames
 
         // Do
         val actual = EntryUiMapper.ready(draft, gridData, false, null, date, true, gridAmount = gridAmountTaxi).categoryItems.map { it.name }

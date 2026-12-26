@@ -114,11 +114,14 @@ internal class Summary(private val book: AnalyticsBook, private val ids: Set<Uui
     /** Возвращённое из накоплений — ни расход, ни доход. */
     val savingsBack: Int = flows.count { it.type == FlowType.INCOME && it.isSavingsTransfer }
 
+    /** Переведённое в накопления из «Свободно»: ни расход конверта, ни доход. */
+    val setAside: Int = flows.count { it.type == FlowType.SET_ASIDE }
+
     private fun json(minor: Long) = money(Money(minor, book.mainCurrency))
 
     /** Возврат уменьшает сумму расхода, но не число операций. Деньги, взятые из накоплений, — не доход. */
     private fun selected(flow: Flow): List<AnalyticsFlow> = when (flow) {
-        Flow.EXPENSE -> flows.filter { it.type != FlowType.INCOME }
+        Flow.EXPENSE -> flows.filter { it.type == FlowType.EXPENSE || it.type == FlowType.REFUND }
         Flow.INCOME -> flows.filter { it.type == FlowType.INCOME && !it.isSavingsTransfer }
     }
 

@@ -217,6 +217,20 @@ class SummarizeOperationsTest {
     }
 
     @Test
+    fun `WHEN money is moved to savings without category EXPECT it is named and not counted as spending`() = runBlocking {
+        // Prepare
+        val expected = "0.00 AMD" to listOf("1 операция не вошла: перевод в накопления из «Свободно» — не расход, он виден с group_by=month")
+        family.addOnPhone(OperationDetails.Transfer(family.card, 70_000, family.deposit, 70_000, null))
+
+        // Do
+        val reply = summarize("category", *DATES, "kind" to "transfer", "min_amount" to "700", "max_amount" to "700")
+        val actual = reply.text("total_amount") to reply.notes()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN only incomes are asked for EXPECT the income flow without savings`() = runBlocking {
         // Prepare
         val expected = "income" to "5000.00 AMD"

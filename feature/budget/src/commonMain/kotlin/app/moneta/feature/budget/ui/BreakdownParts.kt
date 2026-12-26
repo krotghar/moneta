@@ -151,6 +151,12 @@ internal fun titleOf(
     }
 }
 
+/** Operation lines of «Свободно»: what came in and what transfers without an envelope took away. */
+internal fun splitFreeOperations(
+    lines: List<BreakdownLine>,
+): Pair<List<BreakdownLine.OperationLine>, List<BreakdownLine.OperationLine>> =
+    lines.filterIsInstance<BreakdownLine.OperationLine>().partition { it.amount.amountMinor >= 0 }
+
 /** «29 ноя · Карта» and, for another currency, its own amount: «· 24,80 $». */
 internal fun operationCaption(line: BreakdownLine.OperationLine, names: BudgetNames): String {
     val parts = mutableListOf(RuDates.shortDate(line.date))
