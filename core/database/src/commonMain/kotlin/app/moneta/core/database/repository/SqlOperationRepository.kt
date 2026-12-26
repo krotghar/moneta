@@ -163,6 +163,27 @@ internal class SqlOperationRepository(
         }
     }
 
+    override suspend fun setReconciled(
+        ids: Set<OperationId>,
+        reconciled: Boolean,
+        accept: (Operation) -> Boolean,
+    ): Set<OperationId> {
+        if (ids.isEmpty()) return emptySet()
+        val mark = if (reconciled) 1L else 0L
+        return writer.write {
+            ids.filterTo(mutableSetOf()) { id ->
+                val key = id.value.toString()
+                val row = queries.selectById(key).executeAsOneOrNull()
+                if (row == null || row.reconciled == mark) return@filterTo false
+                val current = row.toDomain(queries.selectTagsFor(key).executeAsList().map { TagId(it.toUuid()) }.toSet())
+                if (!accept(current)) return@filterTo false
+                queries.setReconciled(mark, now, key)
+                logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
+                true
+            }
+        }
+    }
+
     override suspend fun delete(id: OperationId) {
         val key = id.value.toString()
         writer.write {

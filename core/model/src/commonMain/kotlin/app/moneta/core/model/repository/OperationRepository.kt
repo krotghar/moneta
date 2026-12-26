@@ -47,6 +47,9 @@ interface OperationRepository {
      */
     suspend fun markReconciled(ids: Set<OperationId>)
 
+    /** Sets or clears the mark of live operations that [accept] allows, in a single transaction; returns the changed ones. */
+    suspend fun setReconciled(ids: Set<OperationId>, reconciled: Boolean, accept: (Operation) -> Boolean = { true }): Set<OperationId>
+
     /**
      * Finds the record by its import key, including soft-deleted ones (check `meta.deletedAt`),
      * so that a repeated import does not recreate what the user deleted.
