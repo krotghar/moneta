@@ -14,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.moneta.core.designsystem.component.rememberMtFormState
+import kotlinx.coroutines.launch
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.navigation.Navigator
 import app.moneta.feature.accounts.ui.DETAIL_CONTENT_MAX_WIDTH
@@ -33,8 +35,16 @@ fun AccountFormScreen(
     val viewModel = koinViewModel<AccountEditorViewModel>()
     val state by viewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-    LaunchedEffect(viewModel) { viewModel.closed.collect { onCreated?.invoke(it) ?: navigator.navigateBack() } }
+    val formState = rememberMtFormState()
+    LaunchedEffect(viewModel) { viewModel.messages.collect { launch { snackbar.showSnackbar(it) } } }
+    LaunchedEffect(viewModel) {
+        viewModel.saveResults.collect { result ->
+            when (result) {
+                is SaveResult.Saved -> formState.saved { onCreated?.invoke(result.id) ?: navigator.navigateBack() }
+                is SaveResult.Failed -> formState.failed(result.field)
+            }
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         when (val current = state) {
             AccountEditorUiState.Loading -> Unit
@@ -43,7 +53,12 @@ fun AccountFormScreen(
                 initial = current.initial,
                 today = current.today,
                 onSave = viewModel::save,
-                onBack = onClose ?: navigator::navigateBack,
+                onBack = {
+                    viewModel.draft.clear()
+                    onClose?.invoke() ?: navigator.navigateBack()
+                },
+                draft = viewModel.draft,
+                formState = formState,
                 inPane = onClose != null,
                 contentMaxWidth = if (onClose != null) DETAIL_CONTENT_MAX_WIDTH else Dp.Unspecified,
             )

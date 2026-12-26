@@ -28,6 +28,10 @@ import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.rates.Conversion
 import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesCalendar
+import app.moneta.feature.accounts.editor.AccountDraft
+import app.moneta.feature.accounts.editor.AccountField
+import app.moneta.feature.accounts.editor.SaveResult
+import app.moneta.feature.accounts.editor.field
 import app.moneta.feature.accounts.logic.AccountErrors
 import app.moneta.feature.accounts.logic.AccountForm
 import app.moneta.feature.accounts.logic.AccountFormResult
@@ -122,6 +126,13 @@ class AccountCardViewModel(
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
     private val skippedChannel = Channel<OccurrenceKey>(Channel.BUFFERED)
     private var busy = false
+
+    /** The edit form as typed; dropped on «Отмена» and after a write. */
+    internal val draft = AccountDraft()
+    private val resultChannel = Channel<SaveResult>(Channel.BUFFERED)
+
+    /** One answer per [save]; a save that waits for the budget dialog is answered by the dialog. */
+    internal val saveResults: Flow<SaveResult> = resultChannel.receiveAsFlow()
 
     private val base: Flow<CardBase> = combine(
         accounts.observeAccount(accountId),
@@ -253,14 +264,22 @@ class AccountCardViewModel(
         save(form, confirmed = true)
     }
 
-    fun dismissBudgetChange() = local.update { it.copy(confirm = null) }
+    fun dismissBudgetChange() {
+        if (local.value.confirm == null) return
+        local.update { it.copy(confirm = null) }
+        answer(SaveResult.Failed())
+    }
 
     /** The collapsed interest line of a deposit / «Свернуть» under its table. */
     fun toggleSchedule() = local.update { it.copy(depositExpanded = !it.depositExpanded) }
 
     fun startEdit() = local.update { it.copy(editing = true) }
 
-    fun cancelEdit() = local.update { it.copy(editing = false) }
+    /** Closes the form and drops the draft: «Отмена», and the screen's answer to a saved form. */
+    fun cancelEdit() {
+        draft.clear()
+        local.update { it.copy(editing = false) }
+    }
 
     /**
      * Saves the edited fields; the archive state is not taken from the form. A changed budget flag of an account with
@@ -269,11 +288,21 @@ class AccountCardViewModel(
     fun save(form: AccountForm) = save(form, confirmed = false)
 
     private fun save(form: AccountForm, confirmed: Boolean) {
-        if (busy) return
+        if (busy) {
+            answer(SaveResult.Failed())
+            return
+        }
         when (val result = form.validate()) {
-            is AccountFormResult.Invalid -> messageChannel.trySend(result.errors.first().text)
+            is AccountFormResult.Invalid -> {
+                messageChannel.trySend(result.errors.first().text)
+                answer(SaveResult.Failed(result.errors.first().field))
+            }
             is AccountFormResult.Valid -> exclusively {
-                val account = accounts.observeAccount(accountId).first() ?: return@exclusively
+                val account = accounts.observeAccount(accountId).first()
+                if (account == null) {
+                    answer(SaveResult.Failed())
+                    return@exclusively
+                }
                 val flagChanged = result.input.inBudget != account.inBudget
                 if (flagChanged && !confirmed && operations.observeOperations(operationFilter).first().isNotEmpty()) {
                     local.update { it.copy(confirm = form) }
@@ -290,9 +319,18 @@ class AccountCardViewModel(
                         accounts.updatePlanning(accountId, result.goal, result.loanPlan)
                     }
                 }
-                if (failure == null) local.update { it.copy(editing = false) }
+                if (failure == null) {
+                    draft.clear()
+                    answer(SaveResult.Saved(accountId))
+                } else {
+                    answer(SaveResult.Failed(AccountField.CURRENCY.takeIf { failure is DomainException.Conflict }))
+                }
             }
         }
+    }
+
+    private fun answer(result: SaveResult) {
+        resultChannel.trySend(result)
     }
 
     fun archive() = setArchived(true)

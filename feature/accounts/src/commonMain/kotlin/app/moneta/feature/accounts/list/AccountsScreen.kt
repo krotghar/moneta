@@ -45,8 +45,9 @@ import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.MtFabMenu
-import app.moneta.core.designsystem.component.MtListDetail
+import app.moneta.core.designsystem.component.MtCardLayout
 import app.moneta.core.designsystem.component.isWideLayout
+import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatAmount
@@ -87,7 +88,7 @@ fun AccountsScreen(navigator: Navigator) = AccountsScreen(navigator, initialDeta
 
 /**
  * On a wide window the card, the edit form or the new-account form of the selected account is at the right
- * ([AccountsDetail], [initialDetail] seeds it for previews); on a narrow one an account opens as a screen of its own.
+ * ([AccountsDetail] in an [MtCardLayout], [initialDetail] seeds it for previews); on a narrow one an account opens as a screen of its own.
  * Narrowing the window keeps the selection: it is not shown there and comes back with the width.
  */
 @Composable
@@ -95,33 +96,28 @@ internal fun AccountsScreen(navigator: Navigator, initialDetail: AccountsDetail?
     val viewModel = koinViewModel<AccountsViewModel>()
     val state by viewModel.state.collectAsState()
     val wide = isWideLayout()
-    var detail by rememberSaveable(stateSaver = AccountsDetailSaver) { mutableStateOf(initialDetail) }
+    val card = rememberMtCardState(AccountsDetailSaver, initialDetail)
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
-    // Declared before the detail column, so its own handlers (the «⋮» menu, the edit mode) take «back» first.
-    NavigationBackHandler(
-        state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = wide && detail != null && !menuExpanded,
-        onBackCompleted = { detail = null },
-    )
     val content = state as? AccountsUiState.Content
     LaunchedEffect(content) {
         if (content != null) {
             val summary = content.summary
             val ids = (summary.inBudget.items + summary.offBudget.items + summary.hidden).map { it.id.value.toString() }.toSet()
-            detail = onAccountsChanged(detail, ids)
+            val kept = onAccountsChanged(card.shown, ids)
+            if (kept != card.shown) card.replace(kept)
         }
     }
-    val onNew: () -> Unit = { if (wide) detail = AccountsDetail.New else navigator.navigateTo(AccountEditorRoute()) }
-    MtListDetail(
-        selected = detail,
-        list = {
+    val onNew: () -> Unit = { if (wide) card.show(AccountsDetail.New) else navigator.navigateTo(AccountEditorRoute()) }
+    MtCardLayout(
+        state = card,
+        main = {
             Box(Modifier.fillMaxSize()) {
                 AccountsContent(
                     state = state,
-                    selectedId = (detail as? AccountsDetail.Card)?.accountId.takeIf { wide },
+                    selectedId = (card.shown as? AccountsDetail.Card)?.accountId.takeIf { wide },
                     onAdd = onNew,
                     onOpen = { id ->
-                        if (wide) detail = AccountsDetail.Card(id.value.toString()) else navigator.navigateTo(AccountEditorRoute(id.value.toString()))
+                        if (wide) card.show(AccountsDetail.Card(id.value.toString())) else navigator.navigateTo(AccountEditorRoute(id.value.toString()))
                     },
                     onOpenDebts = { navigator.navigateTo(DebtsRoute) },
                     onOpenBudget = { navigator.navigateTo(BudgetRoute()) },
@@ -137,12 +133,20 @@ internal fun AccountsScreen(navigator: Navigator, initialDetail: AccountsDetail?
                 )
             }
         },
-        detail = { shown -> AccountsDetailPane(navigator, shown, onClose = { detail = null }, onCreated = { detail = AccountsDetail.Card(it) }) },
-        placeholder = { AccountsPlaceholder(onAdd = { detail = AccountsDetail.New }) },
+        card = { shown ->
+            AccountsDetailPane(
+                navigator,
+                shown,
+                onClose = { card.replace(null) },
+                onCreated = { card.replace(AccountsDetail.Card(it)) },
+            )
+        },
+        empty = { AccountsPlaceholder(onAdd = { card.show(AccountsDetail.New) }) },
+        minCardWidth = 360.dp,
         modifier = Modifier.background(MonetaTheme.colors.surface),
     )
     // Handlers are called last registered first: registered anew when the menu opens, this one takes «back» before the
-    // detail column's handlers (its «⋮» menu, the edit mode), which were registered earlier.
+    // card's handlers (its «⋮» menu, the edit mode), which were registered earlier.
     key(menuExpanded) {
         NavigationBackHandler(
             state = rememberNavigationEventState(NavigationEventInfo.None),

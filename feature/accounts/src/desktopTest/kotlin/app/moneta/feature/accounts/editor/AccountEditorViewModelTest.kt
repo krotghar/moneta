@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
@@ -200,14 +201,14 @@ class AccountEditorViewModelTest {
     }
 
     @Test
-    fun `WHEN valid form saved EXPECT screen closed with id of created account`() = runTest(dispatcher) {
+    fun `WHEN valid form saved EXPECT save answered with id of created account`() = runTest(dispatcher) {
         // Prepare
         val viewModel = viewModel()
 
         // Do
         viewModel.save(cardForm)
-        val actual = viewModel.closed.first()
-        val expected = accounts.observeAccounts().first().single().id
+        val actual = viewModel.saveResults.first()
+        val expected = SaveResult.Saved(accounts.observeAccounts().first().single().id)
 
         // Check
         assertEquals(expected, actual)
@@ -222,6 +223,56 @@ class AccountEditorViewModelTest {
         // Do
         viewModel.save(cardForm.copy(name = ""))
         val actual = viewModel.messages.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN name is empty EXPECT save answered with the name field`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        val expected = SaveResult.Failed("name")
+
+        // Do
+        viewModel.save(cardForm.copy(name = ""))
+        val actual = viewModel.saveResults.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN save is repeated EXPECT every call answered`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        val results = mutableListOf<SaveResult>()
+        backgroundScope.launch { viewModel.saveResults.collect { results += it } }
+
+        // Do
+        viewModel.save(cardForm)
+        viewModel.save(cardForm)
+        advanceUntilIdle()
+        runCurrent()
+        val expected = listOf(SaveResult.Failed(), SaveResult.Saved(accounts.observeAccounts().first().single().id))
+        val actual = results.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account created EXPECT draft dropped`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        val blank = cardForm.copy(name = "")
+        viewModel.draft.edit(cardForm, blank)
+        val expected = blank
+
+        // Do
+        viewModel.save(cardForm)
+        advanceUntilIdle()
+        val actual = viewModel.draft.value(blank)
 
         // Check
         assertEquals(expected, actual)

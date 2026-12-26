@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -28,9 +29,10 @@ import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFab
-import app.moneta.core.designsystem.component.MtListDetail
+import app.moneta.core.designsystem.component.MtCardLayout
 import app.moneta.core.designsystem.component.MtListDetailPlaceholder
 import app.moneta.core.designsystem.component.isWideLayout
+import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcon
@@ -60,24 +62,28 @@ fun DebtsScreen(navigator: Navigator) {
     val state by viewModel.state.collectAsState()
     val wide = isWideLayout()
     // The person shown at the right of a wide window; on a narrow one a person opens as a screen of its own.
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    MtListDetail(
-        selected = selected,
-        list = {
+    val card = rememberMtCardState(SelectedPersonSaver)
+    MtCardLayout(
+        state = card,
+        main = {
             DebtsPane(
                 state = state,
                 wide = wide,
-                selected = selected,
+                selected = card.shown,
                 onBack = navigator::navigateBack,
-                onOpen = { id -> if (wide) selected = id else navigator.navigateTo(DebtPersonRoute(id)) },
+                onOpen = { id -> if (wide) card.show(id) else navigator.navigateTo(DebtPersonRoute(id)) },
                 onAdd = { navigator.navigateTo(DebtEntryRoute()) },
             )
         },
-        detail = { payeeId -> DebtPersonScreen(navigator, payeeId, onClose = { selected = null }) },
-        placeholder = { MtListDetailPlaceholder("Выберите человека, чтобы увидеть долговые операции с ним", icon = "handshake") },
+        // Only a deleted person is closed from inside: the card goes without asking.
+        card = { payeeId -> DebtPersonScreen(navigator, payeeId, onClose = { card.replace(null) }) },
+        empty = { MtListDetailPlaceholder("Выберите человека, чтобы увидеть долговые операции с ним", icon = "handshake") },
+        minCardWidth = 360.dp,
         modifier = Modifier.background(MonetaTheme.colors.surface),
     )
 }
+
+private val SelectedPersonSaver = Saver<String?, String>(save = { it.orEmpty() }, restore = { it.ifEmpty { null } })
 
 @Composable
 private fun DebtsPane(

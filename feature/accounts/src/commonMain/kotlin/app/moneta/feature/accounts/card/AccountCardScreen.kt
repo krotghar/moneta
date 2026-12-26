@@ -55,7 +55,10 @@ import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.BudgetLabel
 import app.moneta.core.designsystem.component.FabMenuItem
+import app.moneta.core.designsystem.component.MtCardCloseButton
 import app.moneta.core.designsystem.component.MtFabStack
+import app.moneta.core.designsystem.component.isWideLayout
+import app.moneta.core.designsystem.component.rememberMtFormState
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.component.PlannedOperationRow
 import app.moneta.core.designsystem.component.iconName
@@ -74,6 +77,7 @@ import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.ReconcileRoute
 import app.moneta.core.model.account.hasBankStatement
 import app.moneta.feature.accounts.editor.AccountFormContent
+import app.moneta.feature.accounts.editor.SaveResult
 import app.moneta.feature.accounts.goals.AccountGoalsViewModel
 import app.moneta.feature.accounts.goals.GoalsBlock
 import app.moneta.feature.accounts.goals.GoalsSheetHost
@@ -84,6 +88,7 @@ import app.moneta.feature.accounts.ui.DETAIL_CONTENT_MAX_WIDTH
 import app.moneta.feature.accounts.ui.HeaderIconButton
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
@@ -93,6 +98,8 @@ private const val LOAD_AHEAD_ITEMS = 20
 /**
  * Card of an account (`AccountEditorRoute(id)`): balance with the budget badge, goal, one line of deposit interest or
  * of the next loan payment, operations history, editing.
+ *
+ * In the card of a wide window [onClose] is only for an account that is gone; «×» is the card's own.
  *
  * The FAB is a stack: «Операция» (an expense from this account) and, above it, «⋮» with [cardFabItems]: «Перевод»
  * (into a deposit or a loan, out of the rest),
@@ -118,7 +125,18 @@ fun AccountCardScreen(navigator: Navigator, accountId: String, onClose: (() -> U
         DisposableEffect(goalsViewModel) { onDispose { goalsViewModel.openSheet(null) } }
     }
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
+    val formState = rememberMtFormState()
+    val wide = isWideLayout()
+    LaunchedEffect(viewModel) { viewModel.messages.collect { launch { snackbar.showSnackbar(it) } } }
+    LaunchedEffect(viewModel) {
+        viewModel.saveResults.collect { result ->
+            when (result) {
+                // Closing the form is the screen's part: it has to be answered while the form is still open.
+                is SaveResult.Saved -> formState.saved(viewModel::cancelEdit)
+                is SaveResult.Failed -> formState.failed(result.field)
+            }
+        }
+    }
     LaunchedEffect(goalsViewModel) { goalsViewModel.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(viewModel) {
         viewModel.skipped.collect { key ->
@@ -157,7 +175,8 @@ fun AccountCardScreen(navigator: Navigator, accountId: String, onClose: (() -> U
             is AccountCardUiState.Content -> if (current.editing) {
                 NavigationBackHandler(
                     state = rememberNavigationEventState(NavigationEventInfo.None),
-                    isBackEnabled = true,
+                    // The wide form has its own, which asks about what was typed.
+                    isBackEnabled = !wide,
                     onBackCompleted = viewModel::cancelEdit,
                 )
                 AccountFormContent(
@@ -170,6 +189,8 @@ fun AccountCardScreen(navigator: Navigator, accountId: String, onClose: (() -> U
                     contentMaxWidth = if (onClose != null) DETAIL_CONTENT_MAX_WIDTH else Dp.Unspecified,
                     onArchiveToggle = if (current.account.archived) viewModel::unarchive else viewModel::archive,
                     onDelete = viewModel::delete,
+                    draft = viewModel.draft,
+                    formState = formState,
                 )
             } else {
                 CardContent(
@@ -256,6 +277,8 @@ private fun NotFoundContent(onBack: (() -> Unit)?) {
     Column(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
         Row(Modifier.fillMaxWidth().height(64.dp).padding(start = Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
             onBack?.let { HeaderIconButton("arrow_back", "Назад", it) }
+            Spacer(Modifier.weight(1f))
+            MtCardCloseButton()
         }
         Text(
             AccountErrors.NOT_FOUND,
@@ -307,6 +330,7 @@ private fun CardContent(
         ) {
             if (onBack != null) HeaderIconButton("arrow_back", "Назад", onBack) else Spacer(Modifier.width(Spacing.space3))
             Text(account.name, style = MonetaTheme.typography.titleLarge, color = colors.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
+            MtCardCloseButton()
         }
         LazyColumn(Modifier.weight(1f), state = listState) {
             item {
