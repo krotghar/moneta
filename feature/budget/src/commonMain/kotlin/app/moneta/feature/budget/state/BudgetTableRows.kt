@@ -54,13 +54,25 @@ internal fun budgetRows(
     collapsed: Set<String>,
     currentMonth: YearMonth,
     current: BudgetRowKey?,
+    /** The past months are on the screen: a row with figures there is listed too, without edits if only for them. */
+    showsPast: Boolean = false,
 ): List<BudgetRow> {
     val currency = state.mainCurrency
     val byId = state.envelopes.associateBy { it.categoryId }
 
     fun usual(spentOf: (PastMonth) -> Money?) = usualSpent(state.past, currentMonth, currency, spentOf)
 
-    fun envelopeRow(envelope: EnvelopeUi, key: BudgetRowKey, name: String, visual: CategoryVisual?, child: Boolean): BudgetRow {
+    fun hadFigures(envelope: EnvelopeUi) = showsPast && state.past.any { it.envelopes[envelope.categoryId]?.isZero == false }
+
+    fun envelopeRow(
+        envelope: EnvelopeUi,
+        key: BudgetRowKey,
+        name: String,
+        visual: CategoryVisual?,
+        child: Boolean,
+        /** `false` — listed for the past months only. */
+        ofThisMonth: Boolean = true,
+    ): BudgetRow {
         val id = envelope.categoryId
         return BudgetRow(
             key = key,
@@ -80,7 +92,7 @@ internal fun budgetRows(
             mark = markOf(envelope),
             archived = envelope.archived,
             // As on the phone, no new money goes into an archived category that holds none.
-            editable = state.canEdit && key is BudgetRowKey.Envelope && !envelope.isHiddenArchived(),
+            editable = ofThisMonth && state.canEdit && key is BudgetRowKey.Envelope && !envelope.isHiddenArchived(),
             collapsed = null,
         )
     }
@@ -116,12 +128,19 @@ internal fun budgetRows(
     val rows = mutableListOf(
         sumRow(state.envelopes, BudgetRowKey.Total, "Всего", null, usual { it.total.spent }, state.past.map { it.total }),
     )
-    for (group in state.groups) {
+    // A group made for the past alone holds envelopes this month does not have.
+    val ofMonth = state.envelopes.map { it.categoryId }.toSet()
+    fun EnvelopeUi.isOfMonth() = categoryId in ofMonth && !isHiddenRow()
+    val groups = if (showsPast && state.pastGroups.isNotEmpty()) state.pastGroups else state.groups
+    for (group in groups) {
         val members = listOfNotNull(group.own) + group.envelopes
-        if (members.all { it.isHiddenRow() }) continue
+        if (members.none { it.isOfMonth() || hadFigures(it) }) continue
         if (!group.hasSubcategories) {
             val envelope = group.envelopes.single()
-            rows += envelopeRow(envelope, BudgetRowKey.Envelope(envelope.categoryId), envelope.name, envelope.visual, child = false)
+            rows += envelopeRow(
+                envelope, BudgetRowKey.Envelope(envelope.categoryId), envelope.name, envelope.visual, child = false,
+                ofThisMonth = envelope.isOfMonth(),
+            )
             continue
         }
         val id = group.categoryId
@@ -136,15 +155,18 @@ internal fun budgetRows(
         // Any row of the group keeps it: the rows under the pointer move less.
         val asked = current == BudgetRowKey.Group(id) || current == BudgetRowKey.Envelope(id) ||
             group.envelopes.any { current == BudgetRowKey.Envelope(it.categoryId) }
-        if (own != null && !own.isHiddenRow() && (own.archived || asked || own.hasMonthFigures())) {
-            rows += envelopeRow(own, BudgetRowKey.Envelope(id), "Свои деньги", null, child = true)
+        if (own != null) {
+            val listed = own.isOfMonth() && (own.archived || asked || own.hasMonthFigures())
+            if (listed || hadFigures(own)) {
+                rows += envelopeRow(own, BudgetRowKey.Envelope(id), "Свои деньги", null, child = true, ofThisMonth = listed)
+            }
         }
-        group.envelopes.filterNot { it.isHiddenRow() }.forEach {
-            rows += envelopeRow(it, BudgetRowKey.Envelope(it.categoryId), it.name, it.visual, child = true)
+        group.envelopes.filter { it.isOfMonth() || hadFigures(it) }.forEach {
+            rows += envelopeRow(it, BudgetRowKey.Envelope(it.categoryId), it.name, it.visual, child = true, ofThisMonth = it.isOfMonth())
         }
     }
     val uncategorized = byId[CategoryId.UNCATEGORIZED]
-    if (uncategorized != null && !uncategorized.isListed && uncategorized.activity.lines.isNotEmpty()) {
+    if (uncategorized != null && !uncategorized.isListed && (uncategorized.activity.lines.isNotEmpty() || hadFigures(uncategorized))) {
         rows += envelopeRow(uncategorized, BudgetRowKey.Uncategorized, uncategorized.name, uncategorized.visual, child = false)
     }
     return rows

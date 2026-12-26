@@ -83,6 +83,8 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 
 private val AMD = CurrencyCode("AMD")
 private val october = YearMonth(2026, 10)
@@ -122,6 +124,9 @@ class WideBudgetTest {
         computeDispatcher = dispatcher,
     )
     private val undo = UndoHistory()
+
+    /** Stands still unless a test moves it: the pause between two actions on money never ends by itself. */
+    private val clock = TestTimeSource()
     private val shell = mutableListOf<MtShortcut>()
     private var width by mutableStateOf(1440)
     private var scene: ImageComposeScene? = null
@@ -193,6 +198,7 @@ class WideBudgetTest {
                             allocateViewModel = { month -> remember(month) { AllocateViewModel(service, categories, month) } },
                             tableViewModel = { tables },
                             initialAllocate = initialAllocate,
+                            timeSource = clock,
                         )
                     }
                 }
@@ -261,10 +267,26 @@ class WideBudgetTest {
     }
 
     /** Keys that arrive before the chosen month does: nothing runs between them. */
-    private fun tap(key: Key, char: Char? = null) {
+    private fun tap(key: Key, char: Char? = null, ctrl: Boolean = false) {
         listOf(KeyEventType.KeyDown, KeyEventType.KeyUp).forEach { type ->
-            scene!!.sendKeyEvent(KeyEvent(key, type, codePoint = char?.code ?: 0))
+            scene!!.sendKeyEvent(KeyEvent(key, type, codePoint = char?.code ?: 0, isCtrlPressed = ctrl))
         }
+    }
+
+    /** A press and a release with nothing run between them and what follows. */
+    private fun tapAt(at: Offset) {
+        scene!!.sendPointerEvent(PointerEventType.Move, at)
+        scene!!.sendPointerEvent(PointerEventType.Press, at)
+        scene!!.sendPointerEvent(PointerEventType.Release, at)
+    }
+
+    /** The cell of «Распределено» of the row [name]: under the heading of the column, which is the leftmost of its texts. */
+    private fun cell(name: String): Rect {
+        val heading = nodes()
+            .filter { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Распределено" } == true }
+            .minBy { it.boundsInWindow.left }.boundsInWindow
+        val row = described(name)!!.boundsInWindow
+        return Rect(heading.left, row.top, heading.right, row.bottom)
     }
 
     private fun tapDigits(digits: String) = digits.forEach { digit ->
@@ -508,17 +530,15 @@ class WideBudgetTest {
         type("7")
         press(Key.Enter)
         press(Key.Escape)
-        val expected = mapOf(food to 0L) to emptyList<MtShortcut>()
+        val expected = listOf(MtShortcut(Key.Z, command = true))
 
         // Do
+        // Nothing is being written: the combination is the shell's, its history takes it.
         press(Key.Z, ctrl = true)
-        // Nothing is being written: the shell's history takes it.
-        await { undo.undoLast() }
-        frames()
-        val actual = allocations(december) to shell.filterNot { it.key == Key.Z }
+        val actual = shell.toList()
 
         // Check
-        assertEquals<Pair<Map<CategoryId, Long>, List<MtShortcut>>>(expected, actual)
+        assertEquals<List<MtShortcut>>(expected, actual)
     }
 
     @Test
@@ -1056,5 +1076,270 @@ class WideBudgetTest {
 
         // Check
         assertEquals<Triple<Pair<String?, String?>, Pair<Map<CategoryId, Long>, Map<CategoryId, Long>>, Map<CategoryId, Long>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a quick amount clicked twice in one spot EXPECT one amount written`() {
+        // Prepare
+        seed()
+        val account = money()
+        spend(account, LocalDate(2026, 11, 5), 50_000)
+        allocate(november, food, 30_000)
+        allocate(december, food, 10_000)
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val spot = label("Как в ноябре")!!.boundsInWindow
+        val expected = 30_000L to 10_000L
+
+        // Do
+        click(spot)
+        click(spot)
+        val written = allocations(december)[food]
+        await { undo.undoLast() }
+        val actual = written to allocations(december)[food]
+
+        // Check
+        assertEquals<Pair<Long?, Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN covering clicked twice before the month is counted again EXPECT it added once`() {
+        // Prepare
+        seed()
+        money()
+        allocate(december, food, -700)
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val spot = label("Покрыть из Свободных")!!.boundsInWindow.center
+        val expected = 0L
+
+        // Do
+        tapAt(spot)
+        tapAt(spot)
+        frames()
+        val actual = allocations(december)[food]
+
+        // Check
+        assertEquals<Long?>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a rejected amount left by a click on another cell EXPECT it told as not written`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.Enter)
+        type("45,000")
+        val expected = emptyMap<CategoryId, Long>() to true
+
+        // Do
+        click(cell("Rent"))
+        val actual = allocations(december) to ("Не записано: 45,000 \u2014 Food" in texts())
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Boolean>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN arrow pressed between two amounts before the month came EXPECT each in its row`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = mapOf(food to 4_500_000L, rent to 300_000L) to emptyMap<CategoryId, Long>()
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tapDigits("45000")
+        tap(Key.DirectionDown)
+        tapDigits("3000")
+        tap(Key.Enter)
+        frames()
+        val actual = allocations(january) to allocations(december)
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Map<CategoryId, Long>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another row clicked between two amounts before the month came EXPECT each in its row`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val other = cell("Utilities").center
+        val expected = mapOf(food to 500L, utilities to 700L) to emptyMap<CategoryId, Long>()
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tapDigits("5")
+        tapAt(other)
+        tapDigits("7")
+        tap(Key.Enter)
+        frames()
+        val actual = allocations(january) to allocations(december)
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Map<CategoryId, Long>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed while an amount waits for its month EXPECT it dropped and nothing else undone`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.Enter)
+        type("20000")
+        press(Key.Enter)
+        press(Key.Escape)
+        press(Key.DirectionUp)
+        shell.clear()
+        val expected = Triple(mapOf(food to 2_000_000L), emptyMap<CategoryId, Long>(), emptyList<MtShortcut>())
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tapDigits("5000")
+        tap(Key.Enter)
+        tap(Key.Z, ctrl = true)
+        frames()
+        val actual = Triple(allocations(december), allocations(january), shell.filter { it.key == Key.Z })
+
+        // Check
+        assertEquals<Triple<Map<CategoryId, Long>, Map<CategoryId, Long>, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an amount before the month came is not one EXPECT the ones after it told as not written`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = emptyMap<CategoryId, Long>() to true
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tapDigits("45")
+        tap(Key.Comma, ',')
+        tapDigits("000")
+        tap(Key.Enter)
+        tapDigits("3000")
+        tap(Key.Enter)
+        frames()
+        val actual = allocations(january) to ("Не записано: 3000 \u2014 Rent" in texts())
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Boolean>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the window narrows before the month came EXPECT the typed amount told as not written`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = emptyMap<CategoryId, Long>() to true
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tapDigits("5000")
+        tap(Key.Enter)
+        width = 400
+        scene!!.render(time)
+        frames()
+        width = 1440
+        frames()
+        val actual = allocations(january) to ("Не записано: 5000 \u2014 Food" in texts())
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Boolean>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the pause after an action passed EXPECT the next one taken`() {
+        // Prepare
+        seed()
+        val account = money()
+        spend(account, LocalDate(2026, 11, 5), 50_000)
+        allocate(november, food, 30_000)
+        allocate(december, food, 10_000)
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        clickText("Как в ноябре")
+        val expected = 50_000L
+
+        // Do
+        clock += 500.milliseconds
+        clickText("Потрачено в ноябре")
+        val actual = allocations(december)[food]
+
+        // Check
+        assertEquals<Long?>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the amount changed after the card offered an addition EXPECT nothing written and a message`() {
+        // Prepare
+        seed()
+        money()
+        allocate(december, food, -700)
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val spot = label("Покрыть из Свободных")!!.boundsInWindow.center
+        await { service.setAllocated(food, december, Money(-300, AMD)) }
+        val expected = -300L to true
+
+        // Do
+        tapAt(spot)
+        frames()
+        val actual = allocations(december)[food] to ("Не получилось: Суммы изменились, повторите" in texts())
+
+        // Check
+        assertEquals<Pair<Long?, Boolean>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a rejected amount cancelled with Esc EXPECT no message`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.Enter)
+        type("45,000")
+        press(Key.Enter)
+        val expected = null to emptyList<String>()
+
+        // Do
+        press(Key.Escape)
+        val actual = edited() to texts().filter { it.startsWith("Не записано") }
+
+        // Check
+        assertEquals<Pair<String?, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table goes away with a rejected amount in a field EXPECT it told on the way back`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.Enter)
+        type("45,000")
+        val expected = true
+
+        // Do
+        width = 400
+        frames()
+        width = 1440
+        frames()
+        val actual = "Не записано: 45,000 \u2014 Food" in texts()
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

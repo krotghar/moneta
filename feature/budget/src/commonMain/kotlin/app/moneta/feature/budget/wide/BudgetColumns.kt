@@ -37,6 +37,12 @@ import app.moneta.feature.budget.state.BudgetRowKey
 import app.moneta.feature.budget.state.RowMark
 import app.moneta.feature.budget.state.allocationPreview
 import app.moneta.feature.budget.ui.RuDates
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
@@ -62,10 +68,13 @@ internal fun budgetColumns(
     past: Boolean,
     state: ColumnsState,
     onWrite: (BudgetRow, YearMonth, AllocationInput) -> Unit,
+    /** A field gone with a text that is no amount. */
+    onRejected: (BudgetRow, String) -> Unit,
 ): List<MtTableColumn<BudgetRow>> {
     val colors = MonetaTheme.colors
     val extended = MonetaTheme.extendedColors
     val write by rememberUpdatedState(onWrite)
+    val rejected by rememberUpdatedState(onRejected)
     return remember(size, past, state, colors, extended) {
         // Past months on the narrowest wide window take the set of the medium one: theirs does not fit.
         val set = if (past && size == WideSize.Compact) WideSize.Medium else size
@@ -120,7 +129,9 @@ internal fun budgetColumns(
             if (past && !state.beforeStart) 84.dp else width(100, 104, 118),
             end = true,
             framed = { it.editable },
-            editor = { row -> AllocatedField(row, state.digits) { r, month, input -> write(r, month, input) } },
+            editor = { row ->
+                AllocatedField(row, state.digits, { r, month, input -> write(r, month, input) }, { r, text -> rejected(r, text) })
+            },
             editable = { it.editable },
         ) { row -> amount(row.allocated, zero = "0") }
 
@@ -244,18 +255,43 @@ internal fun budgetColumns(
     }
 }
 
-/** The field of «Распределено»; under it — what the typed change or expression comes to. */
+/**
+ * The field of «Распределено»; under it — what the typed change or expression comes to. Closed by anything but Esc with
+ * a text that is no amount, it says so.
+ */
 @Composable
-private fun AllocatedField(row: BudgetRow, digits: Int, onWrite: (BudgetRow, YearMonth, AllocationInput) -> Unit) {
+private fun AllocatedField(
+    row: BudgetRow,
+    digits: Int,
+    onWrite: (BudgetRow, YearMonth, AllocationInput) -> Unit,
+    onRejected: (BudgetRow, String) -> Unit,
+) {
     // The month the field was opened in: the table may show another one by the time it writes.
     val month = remember { row.month }
-    var text by remember { mutableStateOf("") }
+    val opened = remember { AllocateEditor.seed(row.allocated, digits) }
+    var text by remember { mutableStateOf(opened) }
+    var cancelled by remember { mutableStateOf(false) }
     var height by remember { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().onSizeChanged { height = it.height }) {
+    val latestRow by rememberUpdatedState(row)
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!cancelled && text != opened && AllocationInput.parse(text, digits) == null) onRejected(latestRow, text)
+        }
+    }
+    Box(
+        Modifier.fillMaxSize()
+            .onSizeChanged { height = it.height }
+            // Before the field: it closes on this very press.
+            .onPreviewKeyEvent {
+                if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) cancelled = true
+                false
+            },
+    ) {
         MtCellField(
-            initial = AllocateEditor.seed(row.allocated, digits),
+            initial = opened,
             description = "Распределено: ${row.name}",
             onCommit = { typed ->
+                text = typed
                 val input = AllocationInput.parse(typed, digits)
                 if (input != null) onWrite(row, month, input)
                 input != null

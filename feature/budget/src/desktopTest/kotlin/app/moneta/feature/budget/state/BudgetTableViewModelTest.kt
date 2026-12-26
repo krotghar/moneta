@@ -27,7 +27,9 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -466,5 +468,28 @@ class BudgetTableViewModelTest {
 
         // Check
         assertEquals<Triple<Map<*, Long>, String, Any?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN covering asked again with nothing left in the red EXPECT no message`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        accounts.create(cardInput)
+        budget.setAllocations(listOf(AllocationChange(food, november, Money(-700, AMD))))
+        val viewModel = BudgetTableViewModel(service, categories, undo)
+        val messages = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.messages.collect { messages += it } }
+        val expected = emptyList<String>()
+
+        // Do
+        viewModel.coverAll(november)
+        viewModel.coverAll(november)
+        advanceUntilIdle()
+        val actual = messages.toList()
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

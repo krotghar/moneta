@@ -19,7 +19,9 @@ data class PastFigures(
     val spentGross: Money,
     /** Null before the budget start. */
     val available: Money?,
-)
+) {
+    val isZero: Boolean get() = allocated.isZero && spent.isZero && spentGross.isZero && available?.isZero != false
+}
 
 data class PastMonth(
     val month: YearMonth,

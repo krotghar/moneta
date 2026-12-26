@@ -137,6 +137,43 @@ private val archivedParent = BudgetUiMapper.budget(
     emptyList(),
 ) as BudgetUiState.Ready
 
+/**
+ * Figures only in November: «Gone», archived since; «Utilities», the own money of the group and «Без категории» —
+ * with no line at all in December.
+ */
+private val pastOnly = input.copy(
+    operations = listOf(
+        foodNovemberExpense,
+        foodNovemberExpense.copy(
+            id = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000208")),
+            details = OperationDetails.Expense(card, 1_000, gone, null),
+        ),
+        foodNovemberExpense.copy(
+            id = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000209")),
+            details = OperationDetails.Expense(card, 2_000, CategoryId.UNCATEGORIZED, null),
+        ),
+        foodNovemberExpense.copy(
+            id = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000210")),
+            details = OperationDetails.Expense(card, 3_000, utilities, null),
+        ),
+        foodNovemberExpense.copy(
+            id = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000211")),
+            details = OperationDetails.Expense(card, 4_000, home, null),
+        ),
+    ),
+    allocations = listOf(rentDecember),
+)
+private val withPastOnly = BudgetCalculator.calculate(pastOnly, december).let { calculated ->
+    BudgetUiMapper.budget(
+        BudgetSnapshot.Ready(
+            calculated.month(december),
+            previous = listOf(calculated.month(september), calculated.month(october), calculated.month(november)),
+        ),
+        categories,
+        emptyList(),
+    ) as BudgetUiState.Ready
+}
+
 /** The same tree with nothing on the group's own envelope. */
 private val withoutOwnMoney = BudgetUiMapper.budget(
     BudgetSnapshot.Ready(
@@ -373,5 +410,47 @@ class BudgetTableRowsTest {
 
         // Check
         assertEquals<Pair<RowMark?, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN past months shown EXPECT the top rows adding up to the total in each of them`() {
+        // Prepare
+        val rows = budgetRows(withPastOnly, emptySet(), december, null, showsPast = true)
+        val top = rows.drop(1).filterNot { it.child }
+        val expected = rows.first().past.map { Triple(it!!.allocated, it.spent, it.available ?: Money(0, AMD)) }
+
+        // Do
+        val actual = (0..2).map { i ->
+            val figures = top.mapNotNull { it.past[i] }
+            Triple(
+                figures.map { it.allocated }.sum(AMD), figures.map { it.spent }.sum(AMD),
+                figures.mapNotNull { it.available }.sum(AMD),
+            )
+        }
+
+        // Check
+        assertEquals<List<Triple<Money, Money, Money>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a row has figures only in past months EXPECT it listed with them and closed to edits`() {
+        // Prepare
+        val keys = listOf(
+            BudgetRowKey.Envelope(gone), BudgetRowKey.Envelope(utilities), BudgetRowKey.Envelope(home), BudgetRowKey.Uncategorized,
+        )
+        // «Utilities» is a live envelope of December: listed and editable either way.
+        val expected = listOf(
+            listOf(null, true, null, null),
+            listOf(false, true, false, false),
+        )
+
+        // Do
+        val actual = listOf(false, true).map { shows ->
+            val rows = budgetRows(withPastOnly, emptySet(), december, null, showsPast = shows)
+            keys.map { key -> rows.firstOrNull { it.key == key }?.editable }
+        }
+
+        // Check
+        assertEquals<List<List<Boolean?>>>(expected, actual)
     }
 }

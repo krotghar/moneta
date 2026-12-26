@@ -9,7 +9,6 @@ import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.CurrencyCode
-import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.feature.budget.ui.RuDates
@@ -22,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 import kotlin.coroutines.cancellation.CancellationException
@@ -46,10 +46,26 @@ class BudgetTableViewModel(
     /** Failed actions and actions that had nothing to do; a done one is told by [UndoHistory]. */
     val messages: Flow<String> = messageChannel.receiveAsFlow()
 
-    internal fun write(categoryId: CategoryId, name: String, month: YearMonth, input: AllocationInput) = act {
+    /** A typed or an offered amount that did not get to the budget; told when the table is on the screen. */
+    fun notWritten(text: String) {
+        viewModelScope.launch {
+            // The table may be leaving: the message waits for the one that comes after it.
+            yield()
+            messageChannel.send(text)
+        }
+    }
+
+    /** [shown] — the amount an addition was offered for: over another one nothing is written. */
+    internal fun write(categoryId: CategoryId, name: String, month: YearMonth, input: AllocationInput, shown: Money? = null) = act {
         val currency = (service.observeMonth(month).first() as? BudgetSnapshot.Ready)?.month?.mainCurrency
             ?: throw DomainException.InvalidInput("Бюджет не настроен")
-        val edit = service.edit(month) { now -> mapOf(categoryId to input.over(now[categoryId], currency)) }
+        val edit = service.edit(month) { now ->
+            val amount = input.over(now[categoryId], currency)
+            if (shown != null && (now[categoryId] ?: Money(0, shown.currency)) != shown) {
+                throw DomainException.Conflict("Суммы изменились, повторите")
+            }
+            mapOf(categoryId to amount)
+        }
         record(edit) { "$name: ${AllocateEditor.plain(edit.changes.single().after)}" }
     }
 
@@ -71,7 +87,8 @@ class BudgetTableViewModel(
         val free = budget.free?.total ?: return@act
         val plan = AllocateBulk.coverAll(rowsOf(budget), free)
         if (plan.isEmpty) {
-            messageChannel.send(AllocateBulk.doneText(plan))
+            // Nothing in the red any more — nothing to say; no free money is worth telling.
+            if (!plan.wanted.isZero) messageChannel.send(AllocateBulk.doneText(plan))
             return@act
         }
         record(apply(month, budget.mainCurrency, plan)) { AllocateBulk.doneText(plan) }

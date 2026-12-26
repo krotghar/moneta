@@ -50,7 +50,6 @@ import app.moneta.feature.budget.ui.InfoPlate
 import app.moneta.feature.budget.ui.TREE_NOTICE
 import app.moneta.feature.budget.ui.WarningsPlate
 import app.moneta.feature.budget.ui.beforeStartText
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -65,8 +64,10 @@ import app.moneta.feature.budget.state.MoveEnd
 import app.moneta.feature.budget.state.quickAmountsOf
 import app.moneta.feature.budget.ui.overspentName
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import kotlin.time.TimeSource
 import kotlinx.datetime.YearMonth
 
 private val ARROW_KEYS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Enter)
@@ -96,16 +97,16 @@ internal fun WideBudget(
     initialEditing: Pair<CategoryId, String>? = null,
     initialMenu: CategoryId? = null,
     initialTake: CategoryId? = null,
+    timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     val size = LocalWindowLayout.current.size ?: return
-    val scope = rememberCoroutineScope()
     var pastChosen by rememberSaveable { mutableStateOf(initialPast) }
     val past = pastChosen && !state.isBeforeStart
     val table = rememberMtTableState<BudgetRowKey>()
     var pending by remember { mutableStateOf<PendingEntry?>(null) }
     // The own money of a group is listed while a row of the group is current, the row in edit first of all.
     val current = table.editing?.key ?: pending?.key ?: table.current
-    val rows = remember(state, collapsed, currentMonth, current) { budgetRows(state, collapsed, currentMonth, current) }
+    val rows = remember(state, collapsed, currentMonth, current, past) { budgetRows(state, collapsed, currentMonth, current, past) }
     val latestRows by rememberUpdatedState(rows)
     val latestState by rememberUpdatedState(state)
     val digits = CurrencyMinorUnits.of(state.mainCurrency)
@@ -124,7 +125,10 @@ internal fun WideBudget(
         val id = (row.key as? BudgetRowKey.Envelope)?.id ?: return
         tableViewModel.write(id, nameOf(id), month, input)
     }
-    val columns = budgetColumns(size, past, columnsState, ::write)
+    val columns = budgetColumns(size, past, columnsState, ::write) { row, text ->
+        val id = (row.key as? BudgetRowKey.Envelope)?.id ?: return@budgetColumns
+        tableViewModel.notWritten(notWrittenText(listOf(nameOf(id) to text)))
+    }
     val hasField = columns.any { it.key == ALLOCATED_COLUMN }
     val coverButton = remember { FocusRequester() }
     val fillButton = remember { FocusRequester() }
@@ -140,9 +144,14 @@ internal fun WideBudget(
     /** The month chosen is not on the screen yet, or what was typed on the way to it is not in its place. */
     fun awaiting(): Boolean = pending != null || selectedMonth.value != latestState.month
 
-    /** A change of money belongs to the month on the screen: none while another one is on its way. */
+    val pause = remember(timeSource) { ActionPause(timeSource) }
+
+    /**
+     * A change of money from the strip, a card or a menu. It belongs to the month on the screen: none while another one
+     * is on its way, nor right after the one before.
+     */
     fun changing(action: () -> Unit) {
-        if (awaiting()) return
+        if (awaiting() || !pause.take()) return
         leaveCell()
         action()
         table.focus()
@@ -187,71 +196,59 @@ internal fun WideBudget(
             BudgetKeyAction.OpenUncategorized -> onOpenUncategorized()
             BudgetKeyAction.PreviousMonth -> if (pending == null) leaving(onPrevious)
             BudgetKeyAction.NextMonth -> if (pending == null) leaving(onNext)
-            BudgetKeyAction.Undo -> return tableViewModel.undoAfterWrites()
+            // What waits for its month is the last thing typed: nothing older is taken back over it.
+            BudgetKeyAction.Undo -> pending?.undo() ?: return tableViewModel.undoAfterWrites()
             BudgetKeyAction.Swallow -> Unit
         }
         return true
     }
 
-    /** A key while the chosen month is on its way: what would type an amount is kept for it. */
+    /**
+     * A key while the chosen month is on its way, before the table sees it: what would type an amount is kept for it.
+     * The rules are those of [PendingEntry].
+     */
     fun hold(event: KeyEvent): Boolean {
-        if (event.type != KeyEventType.KeyDown) return false
+        if (event.type != KeyEventType.KeyDown || table.editing != null) return false
         val held = pending
         val shortcut = shortcutOf(event)
-        val typed = event.utf16CodePoint.takeIf { it in 32..0xFFFE && it != 127 }?.toChar()
-
-        fun start(key: BudgetRowKey?): PendingEntry? =
-            if (hasField) PendingEntry(selectedMonth.value, key).also { pending = it } else null
-
+        val char = event.utf16CodePoint.takeIf { it in 32..0xFFFE && it != 127 }?.toChar()
         when {
             event.key == Key.Escape -> {
                 pending = null
                 return held != null
             }
             shortcut?.command == true -> return perform(budgetKey(shortcut, null, currentRow()))
-            held != null -> when (event.key) {
-                Key.Enter, Key.NumPadEnter, Key.Tab -> held.finish(if (event.isShiftPressed) -1 else 1)
-                Key.Backspace -> held.backspace()
-                else -> typed?.let(held::type)
-            }
-            event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.F2 -> {
-                val key = table.current
-                if (key == null || key is BudgetRowKey.Envelope) start(key) else return perform(shortcut?.let { budgetKey(it, typed, currentRow()) })
-            }
-            typed != null && typed in AMOUNT_STARTS && table.current is BudgetRowKey.Envelope -> start(table.current)?.type(typed)
-            else -> return perform(shortcut?.let { budgetKey(it, typed, currentRow()) })
+            held != null -> held.press(event.key, char, event.isShiftPressed)
+            else -> pending = (if (hasField) PendingEntry.start(selectedMonth.value, table.current, event.key, char) else null)
+                ?: return perform(shortcut?.let { budgetKey(it, char, currentRow()) })
         }
         return true
     }
 
+    fun resolve(held: PendingEntry, abandoned: Boolean): PendingOutcome {
+        fun rowsFor(key: BudgetRowKey?) = budgetRows(latestState, collapsed, currentMonth, key, past)
+        return held.resolve(startKey(rowsFor(held.key)), digits, abandoned, ::rowsFor)
+    }
+
+    fun tellUnwritten(unwritten: List<Unwritten>) {
+        if (unwritten.isEmpty()) return
+        val names = unwritten.map { (row, text) ->
+            val id = (row?.key as? BudgetRowKey.Envelope)?.id
+            (if (id != null) nameOf(id) else row?.name) to text
+        }
+        tableViewModel.notWritten(notWrittenText(names))
+    }
+
     /** The month has come: what was typed on the way is written and the field opens where the typing stopped. */
     fun replay(held: PendingEntry) {
-        val rows = budgetRows(latestState, collapsed, currentMonth, held.key)
-        var key = held.key ?: startKey(rows)
-        var lost = false
-        for ((text, step) in held.entries) {
-            val index = rows.indexOfFirst { it.key == key && it.editable }
-            if (index < 0) {
-                lost = true
-                break
-            }
-            if (text != null) {
-                val input = AllocationInput.parse(text, digits)
-                if (input == null) {
-                    table.edit(rows[index].key, ALLOCATED_COLUMN, text)
-                    return
-                }
-                write(rows[index], latestState.month, input)
-            }
-            val next = generateSequence(index + step) { it + step }.takeWhile { it in rows.indices }.firstOrNull { rows[it].editable }
-            key = next?.let { rows[it].key } ?: return
-        }
-        val target = rows.firstOrNull { it.key == key && it.editable }
-        if (!lost && target != null) {
-            table.edit(target.key, ALLOCATED_COLUMN, held.text.orEmpty())
-        } else if (held.text != null || held.entries.any { it.text != null }) {
-            scope.launch { snackbar.showSnackbar("Не записано: в этом месяце эта строка не меняется") }
-        }
+        val outcome = resolve(held, abandoned = false)
+        outcome.writes.forEach { (row, input) -> write(row, latestState.month, input) }
+        outcome.open?.let { table.edit(it.key, ALLOCATED_COLUMN, outcome.openText) }
+        tellUnwritten(outcome.unwritten)
+    }
+    // Another section or a narrower window before the month came.
+    DisposableEffect(Unit) {
+        onDispose { pending?.let { tellUnwritten(resolve(it, abandoned = true).unwritten) } }
     }
     LaunchedEffect(state.month, pending) {
         val held = pending ?: return@LaunchedEffect
@@ -292,7 +289,11 @@ internal fun WideBudget(
     var takeFor by remember { mutableStateOf(initialTake) }
     val take = TakeRequest(takeFor) { takeFor = null }
     val actions = CardActions(
-        write = { envelope, input -> changing { tableViewModel.write(envelope.categoryId, overspentName(envelope), latestState.month, input) } },
+        write = { envelope, input ->
+            // An addition goes only over the amount it was offered for.
+            val shown = envelope.allocated.total.takeIf { input is AllocationInput.Add }
+            changing { tableViewModel.write(envelope.categoryId, overspentName(envelope), latestState.month, input, shown) }
+        },
         move = { from, to, amount ->
             changing {
                 tableViewModel.move(
@@ -376,6 +377,7 @@ internal fun WideBudget(
                     modifier = Modifier.weight(1f)
                         // The text of the table starts under the header and the strip.
                         .padding(start = 10.dp)
+                        .onPreviewKeyEvent { awaiting() && hold(it) }
                         // Shift+Tab goes to the buttons of the strip, not to the links under it.
                         .focusProperties {
                             if (canFill) previous = fillButton else if (state.overspent.isNotEmpty()) previous = coverButton
@@ -395,6 +397,8 @@ internal fun WideBudget(
                         val row = latestRows.firstOrNull { it.key == hit.key }
                         when {
                             row == null -> Unit
+                            // While the month is on its way a click only moves the typing to the row.
+                            pending != null && hit.gesture != MtTableGesture.Menu -> pending?.click(row.key)
                             hit.gesture == MtTableGesture.Menu -> {
                                 val id = (row.key as? BudgetRowKey.Envelope)?.id
                                 if (id != null && !awaiting()) {
@@ -413,7 +417,6 @@ internal fun WideBudget(
                         }
                     },
                     onKey = { event ->
-                        if (awaiting()) return@MtTable hold(event)
                         val typed = event.utf16CodePoint.takeIf { it in 32..0xFFFE }?.toChar()
                         shortcutOf(event)?.let { perform(budgetKey(it, typed, currentRow())) } == true
                     },

@@ -102,6 +102,7 @@ import app.moneta.feature.budget.state.MoveEnd
 import app.moneta.feature.budget.wide.WideBudget
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
+import kotlin.time.TimeSource
 
 /** Breakdown sheet opened over the month. */
 internal sealed interface BudgetSheet {
@@ -154,6 +155,8 @@ internal fun BudgetScreen(
     /** Wide window only: the menu of a row opened, «Взять из другого конверта» of a card expanded. */
     initialMenu: CategoryId? = null,
     initialTake: CategoryId? = null,
+    /** Wide window only: measures the pause between two actions on money. */
+    timeSource: TimeSource = TimeSource.Monotonic,
     onBack: (() -> Unit)? = null,
     onOpenOperation: (OperationId) -> Unit = {},
     onPostRecurring: (RecurringOperationId, LocalDate) -> Unit = { _, _ -> },
@@ -247,7 +250,7 @@ internal fun BudgetScreen(
                 onOpen = { open(BudgetSheet.Envelope(it)) },
                 onCoverAll = {
                     close()
-                    if (tables != null) tables.coverAll(budget.month) else allocate = budget.month
+                    allocate = budget.month
                 },
             )
             is BudgetSheet.Envelope -> EnvelopeSheet(
@@ -308,6 +311,7 @@ internal fun BudgetScreen(
                     initialEditing = initialEditing,
                     initialMenu = initialMenu,
                     initialTake = initialTake,
+                    timeSource = timeSource,
                 )
             } else {
                 MonthContent(
