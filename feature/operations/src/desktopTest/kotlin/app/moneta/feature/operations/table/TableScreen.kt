@@ -179,6 +179,14 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
         return Offset(header.center.x, row.center.y)
     }
 
+    /** A click that leaves the focus where it is, as in a browser: on the last button that says [text]. */
+    fun clickKeepingFocus(text: String) {
+        var node: SemanticsNode? = nodes().last { text in it.strings() }
+        while (node != null && node.config.getOrNull(SemanticsActions.OnClick) == null) node = node.parent
+        checkNotNull(node) { "«$text» is no button" }.config[SemanticsActions.OnClick].action?.invoke()
+        frames()
+    }
+
     /** The same words may be on the card under the menu. */
     fun clickInMenu(text: String) = click(nodes().last { text in it.strings() }.boundsInWindow.center)
 

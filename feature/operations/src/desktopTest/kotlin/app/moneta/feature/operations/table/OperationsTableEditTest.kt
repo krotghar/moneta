@@ -564,12 +564,14 @@ class OperationsTableEditTest {
     fun `WHEN Del follows a click over the card of another row EXPECT the clicked one deleted and nothing by the next press`() {
         // Prepare
         val seed = clickOverCard()
-        val expected = setOf(seed.first, seed.third)
+        val expected = setOf(seed.first, seed.third) to "first"
 
         // Do
         screen.press(Key.Delete)
         screen.press(Key.Delete)
-        val actual = stand.all().mapTo(mutableSetOf()) { it.id }
+        screen.frames(30)
+        val left = stand.all().map { it.id }.toSet()
+        val actual = left to screen.cardComment().orEmpty()
 
         // Check
         assertEquals(expected, actual)
@@ -681,13 +683,13 @@ class OperationsTableEditTest {
         show()
         screen.doubleClick(screen.cell("first", AMOUNT))
         screen.type("700")
-        screen.click("Закрыть")
-        val expected = 70_000L to null
+        screen.clickKeepingFocus("Закрыть")
+        val expected = Triple("700", 70_000L, null)
 
         // Do
-        screen.click(screen.cardLine("Еда"))
-        screen.frames()
-        val actual = amount(id) to screen.row("first")
+        val typed = screen.field(AMOUNT)
+        screen.clickKeepingFocus("Еда")
+        val actual = Triple(typed, amount(id), screen.row("first"))
 
         // Check
         assertEquals(expected, actual)

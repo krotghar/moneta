@@ -17,6 +17,9 @@ import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.table.TableScreen
 import app.moneta.feature.operations.table.TableStand
 import app.moneta.feature.operations.table.december
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -466,16 +469,20 @@ class OperationCardTest {
         // Prepare
         val (first, second) = seed()
         show(FeedDetail.Edit(first))
-        val expected = listOf(listOf(second), null, setOf(first, second))
+        val ofShell = mutableListOf<OperationId>()
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch {
+            stand.koin.get<OperationDeletion>().pending.collect { if (it != null) ofShell += it }
+        }
+        val expected = listOf(listOf(second), emptyList(), setOf(first, second))
 
         // Do
         screen.click("Удалить операцию")
-        val pending = stand.koin.get<OperationDeletion>().pending.value
         screen.frames()
+        watching.cancel()
         val left = stand.all().map { it.id }
         stand.run { stand.undo.undoLast() }
         screen.frames()
-        val actual = listOf(left, pending, stand.all().mapTo(mutableSetOf()) { it.id })
+        val actual = listOf(left, ofShell, stand.all().mapTo(mutableSetOf()) { it.id })
 
         // Check
         assertEquals(expected, actual)
