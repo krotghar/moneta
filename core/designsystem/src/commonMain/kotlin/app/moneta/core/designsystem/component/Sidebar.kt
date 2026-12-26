@@ -275,8 +275,22 @@ private fun GroupHeader(group: MtSidebarGroup) {
         Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(group.title, Modifier.weight(1f), style = style, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(withCurrencyGlyphs(group.total), style = style.copy(fontFeatureSettings = "tnum"), color = colors.onSurfaceVariant, maxLines = 1)
+        Text(
+            group.title,
+            Modifier.weight(1f).alignByBaseline(),
+            style = style,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        // The currency glyph comes from a fallback font, which shifts the line box.
+        Text(
+            withCurrencyGlyphs(group.total),
+            Modifier.alignByBaseline(),
+            style = style.copy(fontFeatureSettings = "tnum"),
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 

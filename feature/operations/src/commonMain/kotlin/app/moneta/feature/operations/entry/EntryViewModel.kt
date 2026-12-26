@@ -252,6 +252,14 @@ internal class EntryViewModel(
 
     private val goalPick = MutableStateFlow<GoalPick?>(null)
 
+    /** The draft as loaded, defaults included: [edited] is the difference from it. */
+    private val loadedDraft = MutableStateFlow<EntryDraft?>(null)
+
+    /** Something typed or chosen would be lost on leaving. */
+    val edited: StateFlow<Boolean> = combine(draft, loadedDraft, goalPick) { current, loaded, goal ->
+        current != null && loaded != null && (current.typed() != loaded.typed() || goal != null)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     /** The goal the edited operation was linked to when the screen opened. */
     private val linkedGoal = MutableStateFlow<SavingsGoalId?>(null)
 
@@ -351,6 +359,7 @@ internal class EntryViewModel(
     /** The first ready state already has the grid ordered by the amount of the draft: no pause, no animation. */
     private fun markReady() {
         draft.value?.let { gridAmount.value = it.amount }
+        loadedDraft.value = draft.value
         load.value = Load.Ready
     }
 
@@ -432,6 +441,23 @@ internal class EntryViewModel(
         }
         return EntryDraft.fromDetails(details, target.date, target.comment, emptySet(), loaded.accounts)
     }
+
+    /** «Не сохранять»: back to what was loaded. */
+    fun discard() {
+        goalPick.value = null
+        rememberAmount.value = false
+        draft.value = loadedDraft.value ?: return
+    }
+
+    /** Without what fills itself in: an amount counted by the rate, the focus, the order of the tiles. */
+    private fun EntryDraft.typed(): EntryDraft = copy(
+        focusedField = AmountSlot.From,
+        categoryOrder = null,
+        pristine = false,
+        conversionSource = null,
+        toAccountId = toAccountId.takeIf { kind == EntryKind.Transfer },
+        toAmount = if (currency != null && !accountAmountManual) AmountExpression() else toAmount,
+    )
 
     fun setKind(kind: EntryKind) = change { old, loaded ->
         if (old.kind == kind || post != null) return@change old

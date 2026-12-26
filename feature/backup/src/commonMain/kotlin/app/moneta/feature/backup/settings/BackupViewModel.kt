@@ -21,6 +21,8 @@ import kotlin.time.Instant
 
 class BackupViewModel(
     private val operations: BackupOperations,
+    /** The data was replaced: what was remembered about the old records must go. */
+    private val onRestored: () -> Unit = {},
     membership: FamilyMembership = FamilyMembership.None,
 ) : ViewModel() {
     private val _state = MutableStateFlow<BackupUiState>(BackupUiState.Idle)
@@ -78,6 +80,7 @@ class BackupViewModel(
         viewModelScope.launch {
             _state.value = try {
                 val result = operations.restore(current)
+                onRestored()
                 BackupUiState.Restored(result.backupCreatedAt)
             } catch (e: BackupException) {
                 BackupUiState.Failed(e.error)

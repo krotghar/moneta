@@ -448,4 +448,102 @@ class DebtEntryViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN a new debt of a person is opened EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.openKeypad()
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an amount of a debt is typed EXPECT it would be lost`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = true
+
+        // Do
+        viewModel.type(5)
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN typed debt is discarded EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.type(5)
+        viewModel.discard()
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a debt is opened for edit EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.openKeypad()
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the direction of an edited debt changes EXPECT it would be lost`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = true
+
+        // Do
+        viewModel.setSegment(DebtEntryKind.TAKE.ordinal)
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

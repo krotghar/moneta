@@ -12,6 +12,8 @@ data class SyncButtonState(
     val badge: String?,
     val tooltip: String,
     val description: String,
+    /** The line of the side panel of a wide window: «Сохранено в 22:04». */
+    val panelText: String = description,
 )
 
 sealed interface SyncNowResult {

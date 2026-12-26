@@ -48,6 +48,16 @@ internal class TabStacks(
             selectedState.intValue = index
             return
         }
+        popToRoot(index)
+    }
+
+    /** The feed itself, whatever was open above it: where «Новая операция» and an account of the side panel lead. */
+    fun showFeed() {
+        selectedState.intValue = FIRST_TAB
+        popToRoot(FIRST_TAB)
+    }
+
+    private fun popToRoot(index: Int) {
         val controller = controllers[index]
         controller.popBackStack(controller.graph.findStartDestination().id, inclusive = false)
     }
@@ -79,3 +89,16 @@ internal val List<NavBackStackEntry>.screens: List<NavBackStackEntry>
 /** A screen opened from a full-screen flow (categories from operation entry) belongs to the flow: no bar there either. */
 internal fun List<NavBackStackEntry>.showsNavigationBar(): Boolean =
     none { entry -> barlessRoutes.any { entry.destination.hasRoute(it) } }
+
+/** Forms that take the whole window with unsaved text of their own; the calculator and the loan schedule do not. */
+private val panellessRoutes = listOf(
+    OperationEditorRoute::class,
+    DebtEntryRoute::class,
+    ImportRoute::class,
+    ReconcileRoute::class,
+    RecurringFormRoute::class,
+)
+
+/** Whether the side panel of a wide window is shown. */
+internal fun List<NavBackStackEntry>.showsSidebar(): Boolean =
+    none { entry -> panellessRoutes.any { entry.destination.hasRoute(it) } }

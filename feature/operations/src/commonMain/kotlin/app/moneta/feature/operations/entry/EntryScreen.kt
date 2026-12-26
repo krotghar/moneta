@@ -9,6 +9,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import app.moneta.core.designsystem.component.KeypadFocus
+import app.moneta.core.designsystem.component.LocalLeaveGuard
+import app.moneta.core.designsystem.component.MtLeaveQuestion
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.keypadHardwareKeys
 import app.moneta.core.designsystem.component.rememberKeypadFocus
@@ -44,6 +46,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
@@ -148,11 +151,14 @@ internal fun EntryScreen(navigator: Navigator, target: EntryTarget, onClose: (()
         DebtEntryScreen(navigator, debt.target, onClose)
         return
     }
+    val edited by viewModel.edited.collectAsState()
+    LeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null })
+    val done = rememberDone(close)
     var page by rememberSaveable { mutableStateOf(EntryPage.Main) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-        launch { viewModel.closed.collect { close() } }
+        launch { viewModel.closed.collect { done() } }
         // The right column outlives other screens: the operation may have changed or gone while it was out of sight.
         if (onClose != null) viewModel.refreshIfChanged()
     }
@@ -251,6 +257,29 @@ private fun EntryMain(
         }
         if (state !is EntryUiState.Ready) SnackbarHost(snackbar)
     }
+}
+
+/**
+ * The leave question of an editor on a wide window. [onBack] — the editor is a screen of its own: the system «back»
+ * with something typed goes through it (and so asks) instead of popping the screen silently.
+ */
+@Composable
+internal fun LeaveEditor(edited: Boolean, onDiscard: () -> Unit, onBack: (() -> Unit)?) {
+    MtLeaveQuestion(edited, onDiscard)
+    val guard = LocalLeaveGuard.current
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = guard != null && edited && onBack != null,
+        onBackCompleted = { onBack?.invoke() },
+    )
+}
+
+/** [close] after a save or a deletion: there is nothing left to ask about. */
+@Composable
+internal fun rememberDone(close: () -> Unit): () -> Unit {
+    val guard by rememberUpdatedState(LocalLeaveGuard.current)
+    val current by rememberUpdatedState(close)
+    return remember { { guard?.pass(current) ?: current() } }
 }
 
 /**

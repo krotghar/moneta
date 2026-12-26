@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -98,12 +99,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.selected
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.rememberNavigationEventState
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
-import app.moneta.core.designsystem.component.MtListDetail
-import app.moneta.core.designsystem.component.OverrideRailAction
+import app.moneta.core.designsystem.component.MtCardCloseButton
+import app.moneta.core.designsystem.component.MtCardLayout
+import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.component.SheetWideStyle
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.feature.operations.entry.DETAIL_MAX_WIDTH
@@ -123,8 +122,8 @@ private val WIDE_TAIL = 56.dp
 /** Above the «+» of the shell; the snackbar of a deleted operation lies under it. */
 private val SNACKBAR_BOTTOM = 88.dp
 
-/** The feed column of a wide window: the rows carry two amounts and a date subtitle, 360 is tight for them. */
-private val FEED_LIST_WIDTH = 420.dp
+/** The entry content and its keypad are made for 360; the wave that redoes the section drops it. */
+private val MIN_CARD_WIDTH = 360.dp
 
 /**
  * How the desktop preview opens the feed: scrolled to the very top, with the sheet of a rule open, searching [query], or
@@ -170,22 +169,25 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
         }
     }
     val wide = isWideLayout()
-    // The right column on a wide window; on a narrow one it is kept but not shown, and rows open by navigation.
-    var detailText by rememberSaveable { mutableStateOf(start.detail?.encode()) }
-    val detail = FeedDetail.decode(detailText)
-    val show = { next: FeedDetail? -> detailText = next?.encode() }
-    OverrideRailAction(enabled = wide) { show(FeedDetail.New) }
-    NavigationBackHandler(
-        state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = wide && detail != null,
-        onBackCompleted = { show(null) },
-    )
-    MtListDetail(
-        selected = detailText,
-        listWidth = FEED_LIST_WIDTH,
+    // The card of a wide window; on a narrow one its item is kept but not shown, and rows open by navigation.
+    val detailText = rememberSaveable { mutableStateOf(start.detail?.encode()) }
+    val card = rememberMtCardState(detailText)
+    val detail = FeedDetail.decode(detailText.value)
+    val show = { next: FeedDetail -> card.show(next.encode()) }
+    val newPending by viewModel.requests.newOperationPending.collectAsState()
+    LaunchedEffect(newPending, wide) {
+        if (!newPending || !viewModel.requests.takeNewOperation()) return@LaunchedEffect
+        // The shell has already asked about unsaved text.
+        if (wide) card.replace(FeedDetail.New.encode()) else navigator.navigateTo(OperationEditorRoute())
+    }
+    MtCardLayout(
+        state = card,
+        minCardWidth = MIN_CARD_WIDTH,
         modifier = Modifier.background(MonetaTheme.colors.surface),
-        list = {
-            Box(Modifier.fillMaxSize()) {
+        main = {
+            // Focusable on a wide window: the focus coming back from the card must not fall into the search field,
+            // where the shortcuts of the shell are silent.
+            Box(Modifier.fillMaxSize().then(if (wide) Modifier.focusable() else Modifier)) {
                 FeedScreen(
                     state = state,
                     start = start,
@@ -203,7 +205,7 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
                     onResetAll = viewModel::resetAll,
                     onLoadMore = viewModel::loadMore,
                     onDelete = { id ->
-                        if (detail.afterDelete(id) == null) show(null)
+                        if (detail != null && detail.afterDelete(id) == null) card.replace(null)
                         viewModel.delete(id)
                     },
                     onRecurringList = { navigator.navigateTo(RecurringRoute) },
@@ -219,16 +221,18 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
                 FeedSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = SNACKBAR_BOTTOM))
             }
         },
-        detail = { text ->
+        card = { text ->
             FeedDetailPane(
                 detail = FeedDetail.decode(text),
                 state = state,
                 navigator = navigator,
                 onShow = show,
+                onClose = card::close,
+                onGone = { card.replace(null) },
                 onSkip = viewModel::skip,
             )
         },
-        placeholder = { FeedPlaceholder(onNew = { show(FeedDetail.New) }) },
+        empty = { FeedPlaceholder(onNew = { show(FeedDetail.New) }) },
     )
 }
 
@@ -261,10 +265,13 @@ private fun FeedDetailPane(
     detail: FeedDetail?,
     state: FeedUiState,
     navigator: Navigator,
-    onShow: (FeedDetail?) -> Unit,
+    onShow: (FeedDetail) -> Unit,
+    onClose: () -> Unit,
+    /** Closes without asking: the shown occurrence is skipped or gone. */
+    onGone: () -> Unit,
     onSkip: (OccurrenceKey) -> Unit,
 ) {
-    val close = { onShow(null) }
+    val close = onClose
     when (detail) {
         null -> Unit
         is FeedDetail.Operation -> EntryScreen(navigator, EntryTarget.Edit(detail.id), onClose = close)
@@ -279,16 +286,17 @@ private fun FeedDetailPane(
             val sheet = content.occurrences[detail.key]
             // Posted or skipped elsewhere: the card goes, as the sheet does on a phone. A filter does not hide it.
             if (sheet == null) {
-                LaunchedEffect(detail) { onShow(null) }
+                LaunchedEffect(detail) { onGone() }
                 return
             }
             // The card of the sheet in the middle of the column, its corners all rounded: it stands apart, not at an edge.
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                MtCardCloseButton(Modifier.align(Alignment.End).padding(top = Spacing.space2, end = Spacing.space2))
                 PlannedSheetContent(
                     ui = sheet,
                     onPost = { onShow(FeedDetail.Post(detail.key, editPlanned = false)) },
                     onSkip = {
-                        onShow(null)
+                        onGone()
                         onSkip(detail.key)
                     },
                     onRule = { navigator.navigateTo(ruleRoute(detail.key)) },
@@ -387,7 +395,8 @@ private fun FeedScreen(
                 IconButton(onClick = onRecurringList, modifier = Modifier.semantics { contentDescription = "Регулярные операции" }) {
                     MtIcon("event_repeat", tint = MonetaTheme.colors.onSurfaceVariant)
                 }
-                if (sync != null) SyncButton(sync, onSync)
+                // A wide window shows the sync state in the side panel.
+                if (sync != null && !wide) SyncButton(sync, onSync)
             }
             if (wide) {
                 SearchField(

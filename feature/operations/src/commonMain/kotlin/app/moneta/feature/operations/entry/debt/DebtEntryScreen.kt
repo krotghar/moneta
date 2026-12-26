@@ -64,6 +64,8 @@ import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.feature.operations.entry.EntryMessage
 import app.moneta.feature.operations.entry.EntryUiMapper
 import app.moneta.feature.operations.entry.FutureNote
+import app.moneta.feature.operations.entry.LeaveEditor
+import app.moneta.feature.operations.entry.rememberDone
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
 import kotlinx.coroutines.launch
@@ -98,11 +100,14 @@ internal fun DebtEntryScreen(navigator: Navigator, target: DebtEntryTarget, onCl
     val viewModel = koinViewModel<DebtEntryViewModel> { parametersOf(target) }
     val close = onClose ?: navigator::navigateBack
     val state by viewModel.state.collectAsState()
+    val edited by viewModel.edited.collectAsState()
+    LeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null })
+    val done = rememberDone(close)
     var page by rememberSaveable { mutableStateOf(DebtPage.Main) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-        launch { viewModel.closed.collect { close() } }
+        launch { viewModel.closed.collect { done() } }
         // The right column outlives other screens: the operation may have changed or gone while it was out of sight.
         if (onClose != null) viewModel.refreshIfChanged()
     }

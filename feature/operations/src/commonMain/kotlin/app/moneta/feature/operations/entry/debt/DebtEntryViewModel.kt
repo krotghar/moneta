@@ -87,6 +87,13 @@ internal class DebtEntryViewModel(
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
     private var busy = false
 
+    /** The draft as loaded, defaults included: [edited] is the difference from it. */
+    private val loadedDraft = MutableStateFlow<DebtDraft?>(null)
+
+    /** Something typed or chosen would be lost on leaving. */
+    val edited: StateFlow<Boolean> = combine(draft, loadedDraft) { current, loaded -> current != null && loaded != null && current != loaded }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     private val data: StateFlow<DebtEntryData?> = combine(
         accounts.observeAccounts(includeArchived = true),
         operations.observeOperations(),
@@ -149,6 +156,17 @@ internal class DebtEntryViewModel(
         }
     }
 
+    private fun markReady() {
+        loadedDraft.value = draft.value
+        load.value = Load.Ready
+    }
+
+    /** «Не сохранять»: back to what was loaded. */
+    fun discard() {
+        rememberAmount.value = false
+        draft.value = loadedDraft.value ?: return
+    }
+
     private suspend fun initialize() {
         val loaded = data.filterNotNull().first()
         val day = todaySource.observeToday().first()
@@ -161,7 +179,7 @@ internal class DebtEntryViewModel(
             } else {
                 rule = posted
                 draft.value = fromRule
-                load.value = Load.Ready
+                markReady()
             }
             return
         }
@@ -169,7 +187,7 @@ internal class DebtEntryViewModel(
             val account = DefaultAccount.of(loaded.accounts, defaultAccount.observe().first())
             val kind = (target as DebtEntryTarget.New).kind ?: DebtEntryKind.GIVE
             draft.value = DebtDraft(kind, firstPerson, null, account?.id, AmountExpression(), day, null)
-            load.value = Load.Ready
+            markReady()
             return
         }
         val operation = operations.observeOperation(editId).first()
@@ -192,7 +210,7 @@ internal class DebtEntryViewModel(
             comment = operation.comment,
             tagIds = operation.tagIds,
         )
-        load.value = Load.Ready
+        markReady()
     }
 
     fun setSegment(index: Int) = change { it.withKind(DebtEntryKind.entries[index]) }

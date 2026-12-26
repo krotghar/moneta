@@ -14,7 +14,7 @@ internal sealed interface FeedDetail {
     /** The entry screen of a saved (or future) operation. */
     data class Operation(val id: OperationId) : FeedDetail
 
-    /** A new operation: «Новая операция» of the rail or of the placeholder. */
+    /** A new operation: «Новая операция» of the side panel or of the placeholder. */
     data object New : FeedDetail
 
     /** An occurrence of a recurring rule: what its sheet shows on a phone. */

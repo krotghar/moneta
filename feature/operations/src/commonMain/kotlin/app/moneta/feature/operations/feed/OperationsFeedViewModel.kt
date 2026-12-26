@@ -110,6 +110,7 @@ internal class OperationsFeedViewModel(
     private val deletion: OperationDeletion,
     private val recurring: RecurringOperationRepository,
     budget: BudgetService,
+    val requests: FeedRequests = FeedRequests(),
 ) : ViewModel() {
     /** The filter and the page limit change together: a new filter starts from the first page. */
     private data class Query(val filter: FeedFilter, val limit: Int)
@@ -147,6 +148,10 @@ internal class OperationsFeedViewModel(
     /** Skipped occurrences and failures, for the snackbar of the screen. */
     val events: Flow<FeedEvent> = eventChannel.receiveAsFlow()
 
+    init {
+        viewModelScope.launch { requests.account.collect(::applyAccount) }
+    }
+
     fun delete(id: OperationId) = deletion.delete(id)
 
     /** «Пропустить»: the occurrence leaves the feed; the screen offers «Вернуть». */
@@ -177,7 +182,14 @@ internal class OperationsFeedViewModel(
     /** `null` — all time. */
     fun setMonth(month: YearMonth?) = setFilter { it.copy(month = month) }
 
-    fun setAccount(accountId: AccountId?) = setFilter { it.copy(accountId = accountId) }
+    fun setAccount(accountId: AccountId?) {
+        requests.selectAccount(accountId)
+        applyAccount(accountId)
+    }
+
+    private fun applyAccount(accountId: AccountId?) {
+        if (query.value.filter.accountId != accountId) setFilter { it.copy(accountId = accountId) }
+    }
 
     fun setCategory(categoryId: CategoryId?) = setFilter { it.copy(categoryId = categoryId) }
 
@@ -187,10 +199,16 @@ internal class OperationsFeedViewModel(
     fun setQuery(text: String) = setFilter { it.copy(query = text) }
 
     /** «Сбросить»: the chip filters go, the search stays. */
-    fun resetChips() = setFilter { FeedFilter(query = it.query) }
+    fun resetChips() {
+        requests.selectAccount(null)
+        setFilter { FeedFilter(query = it.query) }
+    }
 
     /** «Сбросить фильтры» of an empty result: everything goes. */
-    fun resetAll() = setFilter { FeedFilter() }
+    fun resetAll() {
+        requests.selectAccount(null)
+        setFilter { FeedFilter() }
+    }
 
     /** Shows the next page of older days; the screen calls it when the end of the list comes into view. */
     fun loadMore() = query.update { it.copy(limit = it.limit + PAGE_SIZE) }

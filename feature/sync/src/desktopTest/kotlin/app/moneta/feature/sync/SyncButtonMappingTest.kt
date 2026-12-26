@@ -241,4 +241,69 @@ class SyncButtonMappingTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN nothing waits EXPECT the panel says when it was saved`() {
+        // Prepare
+        val status = idle
+        val expected = "Сохранено в 13:55"
+
+        // Do
+        val actual = panelText(status, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN saved the day before EXPECT the day named in the panel`() {
+        // Prepare
+        val status = idle.copy(lastSyncAt = buttonNow.toEpochMilliseconds() - 24 * 60 * 60_000L)
+        val expected = "Сохранено вчера в 14:00"
+
+        // Do
+        val actual = panelText(status, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN syncing EXPECT the panel says so`() {
+        // Prepare
+        val status = idle.copy(running = true)
+        val expected = "Синхронизация…"
+
+        // Do
+        val actual = panelText(status, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no network EXPECT the panel says so`() {
+        // Prepare
+        val status = idle.copy(problem = SyncProblem.Network(null))
+        val expected = "Нет связи с сервером"
+
+        // Do
+        val actual = panelText(status, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN changes wait EXPECT the panel counts them`() {
+        // Prepare
+        val status = idle.copy(pending = 3)
+        val expected = "В очереди: 3"
+
+        // Do
+        val actual = panelText(status, buttonNow, buttonZone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

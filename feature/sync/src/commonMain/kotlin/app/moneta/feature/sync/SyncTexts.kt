@@ -249,6 +249,37 @@ internal fun toolbarButton(status: SyncStatus, now: Instant, timeZone: TimeZone)
     }
 }
 
+/** What the side panel of a wide window says about the same [status]; `null` outside a family, as the button. */
+internal fun panelText(status: SyncStatus, now: Instant, timeZone: TimeZone): String? = when (status) {
+    SyncStatus.NotConnected -> null
+    SyncStatus.Revoked -> "Устройство отключено от семьи"
+    SyncStatus.Outdated -> "Обновите приложение"
+    is SyncStatus.Connected -> {
+        val problem = status.problem
+        val last = status.lastSyncAt
+        when {
+            status.running -> "Синхронизация…"
+            problem is SyncProblem.Network -> "Нет связи с сервером"
+            problem != null -> problemText(problem)
+            status.pending > 0 -> "В очереди: ${status.pending}"
+            last != null -> "Сохранено ${savedMoment(last, now, timeZone)}"
+            else -> "Ещё не синхронизировалось"
+        }
+    }
+}
+
+/** «в 22:04» today, with the day before it otherwise: a line that stays on screen must not say «5 мин назад». */
+private fun savedMoment(epochMillis: Long, now: Instant, timeZone: TimeZone): String {
+    val local = Instant.fromEpochMilliseconds(epochMillis).toLocalDateTime(timeZone)
+    val today = now.toLocalDateTime(timeZone).date
+    val time = "${local.hour.toString().padStart(2, '0')}:${local.minute.toString().padStart(2, '0')}"
+    return when (today.toEpochDays() - local.date.toEpochDays()) {
+        0L -> "в $time"
+        1L -> "вчера в $time"
+        else -> "${RuDates.dayMonth(local.date)}${if (local.year == today.year) "" else " ${local.year}"} в $time"
+    }
+}
+
 private const val MAX_BADGE = 99
 
 private const val SAVED_FOR_LATER = "Нет связи с сервером. Изменения сохранены и уйдут позже"
