@@ -43,6 +43,8 @@ enum class ButtonVariant {
     Planned,
 }
 
+internal val ButtonHeight = 40.dp
+
 /** M3 button: 40 high, label a verb with a capital letter and no full stop; [icon] is a Material Symbols name.
  * [contentColor] recolours the text and icon of the Text and Outlined variants, e.g. `error` for «Удалить». */
 @Composable
@@ -68,7 +70,7 @@ fun MtButton(
         ButtonVariant.Planned -> 14.dp
         else -> Spacing.space6
     }
-    val height = if (variant == ButtonVariant.Planned) 32.dp else 40.dp
+    val height = if (variant == ButtonVariant.Planned) 32.dp else ButtonHeight
     Button(
         onClick = onClick,
         modifier = modifier.height(height).defaultMinSize(minWidth = 1.dp, minHeight = height),

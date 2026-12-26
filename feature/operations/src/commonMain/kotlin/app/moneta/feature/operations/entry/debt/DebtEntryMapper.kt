@@ -28,6 +28,8 @@ import app.moneta.feature.operations.entry.AmountFieldUi
 import app.moneta.feature.operations.entry.EntryUiMapper
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountResult
+import app.moneta.feature.operations.entry.logic.AmountSlot
+import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.debtAmountDiffers
@@ -127,10 +129,12 @@ internal object DebtEntryMapper {
     private fun amountField(draft: DebtDraft, account: Account?, direction: DebtDirection, iOwe: Boolean, saldo: Long): AmountFieldUi {
         val display = draft.amount.display
         val given = direction == DebtDirection.GIVEN
+        val value = if (!given && draft.amount != AmountExpression()) "+$display" else display
         return AmountFieldUi(
             label = DebtEntryTexts.fieldLabel(draft.kind, iOwe),
             labelEnd = account?.let { DebtEntryTexts.meta(saldo, it.currency) },
-            value = if (!given && draft.amount != AmountExpression()) "+$display" else display,
+            value = value,
+            caret = draft.amount.fieldPosition(value, draft.caret.positionIn(AmountSlot.From, draft.amount)),
             currency = account?.let(EntryUiMapper::currencyLabel).orEmpty(),
             kind = if (given) AmountFieldKind.Expense else AmountFieldKind.Income,
         )

@@ -103,6 +103,7 @@ import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.GoalRowUi
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
+import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
 import app.moneta.feature.operations.picker.PayeePickerPage
 import app.moneta.feature.operations.picker.TagPickerPage
 import kotlinx.coroutines.launch
@@ -183,6 +184,7 @@ internal fun EntryScreen(navigator: Navigator, target: EntryTarget, onClose: (()
                 else -> CategoryPickMode.Expense
             },
             selected = ready.selectedCategoryId,
+            noneTitle = ready.categoryItems.firstOrNull { it.key == EntryUiMapper.NO_CATEGORY_KEY }?.name ?: NO_CATEGORY_TITLE,
             onPick = { id: CategoryId? ->
                 viewModel.selectCategory(id)
                 page = EntryPage.Main
@@ -491,6 +493,12 @@ private fun EntryForm(
                     kind = state.from.kind,
                     hint = state.from.hint,
                     showCaret = state.keypadVisible,
+                    caret = state.from.caret,
+                    onCaret = { position ->
+                        focusManager.clearFocus()
+                        keysFocus.requestFocus()
+                        viewModel.placeCaret(AmountSlot.From, state.from.value, position)
+                    },
                     modifier = Modifier.clickable {
                         focusManager.clearFocus()
                         keysFocus.requestFocus()
@@ -528,7 +536,7 @@ private fun EntryForm(
         if (state.categoryMode != CategoryMode.None) {
             if (state.categoryMode == CategoryMode.TransferOptional) {
                 Text(
-                    "Категория расхода бюджета",
+                    "Из какого конверта",
                     style = MonetaTheme.typography.labelMedium,
                     color = MonetaTheme.colors.onSurfaceVariant,
                 )
@@ -569,12 +577,7 @@ private fun EntryForm(
                 keyboardActions = KeyboardActions(onDone = { leaveComment() }),
             )
         }
-        if (state.author != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
-                MtIcon("person", size = 16.dp, tint = MonetaTheme.colors.onSurfaceVariant)
-                Text("Добавил(а): ${state.author}", style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
-            }
-        }
+        state.recorded?.let { RecordedLine(it) }
         if (showDelete) DeleteOperationButton(viewModel::delete, Modifier.offset(x = (-12).dp))
     }
     if (currencySheet) CurrencySheet(state.currencySheet, onPick = viewModel::selectCurrency, onDismiss = { currencySheet = false })
@@ -661,6 +664,15 @@ private fun AccountRowLabel(label: String, balance: BalanceUi?) {
                 softWrap = false,
             )
         }
+    }
+}
+
+/** Who recorded the operation and when; shared with the debt entry. */
+@Composable
+internal fun RecordedLine(text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
+        MtIcon("person", size = 16.dp, tint = MonetaTheme.colors.onSurfaceVariant)
+        Text(text, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
     }
 }
 

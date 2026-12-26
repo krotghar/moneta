@@ -15,6 +15,7 @@ import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.operation.OperationId
@@ -27,7 +28,9 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.navigation.RecurringFormRoute
+import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountSlot
+import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.core.model.account.DefaultAccount
 import app.moneta.feature.operations.picker.PayeePick
 import app.moneta.feature.operations.recurring.logic.RecurringFormState
@@ -90,6 +93,7 @@ internal class RecurringFormViewModel(
     payees: PayeeRepository,
     private val operations: OperationRepository,
     private val todaySource: TodaySource,
+    private val defaultAccount: DefaultAccountPreference = DefaultAccountPreference.None,
 ) : ViewModel() {
 
     private sealed interface Load {
@@ -163,19 +167,22 @@ internal class RecurringFormViewModel(
             load.value = Load.Ready(false, NEW_RULE_TITLE, today)
             return
         }
-        val account = DefaultAccount.of(loaded.accounts, null)
+        val account = startAccount(loaded.accounts, today)
         form.value = RecurringFormState.new(today, account?.id)
         keypad.value = true
         load.value = Load.Ready(false, NEW_RULE_TITLE, today)
     }
 
-    private fun loanForm(loanAccountId: String, accounts: List<Account>, today: LocalDate): RecurringFormState? {
+    private suspend fun startAccount(accounts: List<Account>, today: LocalDate): Account? =
+        DefaultAccount.of(accounts, defaultAccount.observe().first(), operations.observeOperations().first(), today)
+
+    private suspend fun loanForm(loanAccountId: String, accounts: List<Account>, today: LocalDate): RecurringFormState? {
         val loan = parseUuid(loanAccountId)?.let { id -> accounts.firstOrNull { it.id.value == id } } ?: return null
         val terms = loan.loanTerms ?: return null
         val plan = loan.loanPlan ?: loanPrincipalMinor(loan)?.let { LoanPlan(it, LoanPaymentKind.ANNUITY, null) } ?: return null
         val rows = (schedule(terms, plan) as? LoanSchedule.Rows)?.rows ?: return null
         val row = rows.nextIndex(today)?.let(rows::get) ?: return null
-        val source = DefaultAccount.of(accounts.filter { it.inBudget && it.id != loan.id }, null)
+        val source = startAccount(accounts.filter { it.inBudget && it.id != loan.id }, today)
         return RecurringFormState.forLoan(loan, source, row.paymentMinor, row.date, terms.startDate.day)
     }
 
@@ -190,20 +197,36 @@ internal class RecurringFormViewModel(
     fun onKey(key: KeypadKey) = change { old, loaded ->
         val slot = effectiveSlot(old, loaded)
         val digits = minorDigits(old, loaded, slot)
-        if (slot == AmountSlot.From) old.copy(amount = old.amount.apply(key, digits)) else old.copy(toAmount = old.toAmount.apply(key, digits))
+        val edit = old.amountOf(slot).edit(key, digits, old.caret.positionIn(slot, old.amountOf(slot)))
+        val caret = edit.caret?.let { AmountCaret(slot, edit.amount, it) }
+        if (slot == AmountSlot.From) old.copy(amount = edit.amount, caret = caret) else old.copy(toAmount = edit.amount, caret = caret)
     }
 
     fun clearAmount() = change { old, loaded ->
-        if (effectiveSlot(old, loaded) == AmountSlot.From) old.copy(amount = old.amount.cleared()) else old.copy(toAmount = old.toAmount.cleared())
+        if (effectiveSlot(old, loaded) == AmountSlot.From) {
+            old.copy(amount = old.amount.cleared(), caret = null)
+        } else {
+            old.copy(toAmount = old.toAmount.cleared(), caret = null)
+        }
     }
 
     fun focus(slot: AmountSlot) {
         keypad.value = true
-        change { old, _ -> old.copy(focused = slot) }
+        change { old, _ -> old.copy(focused = slot, caret = null) }
     }
 
     fun openKeypad() {
         keypad.value = true
+        form.update { it?.copy(caret = null) }
+    }
+
+    /** A tap at [position] of the amount shown in the field of [slot]. */
+    fun placeCaret(slot: AmountSlot, position: Int) {
+        keypad.value = true
+        change { old, _ ->
+            val amount = old.amountOf(slot)
+            old.copy(focused = slot, caret = amount.caretAt(slot, amount.display, position))
+        }
     }
 
     fun closeKeypad() {

@@ -209,8 +209,10 @@ class PayeesReportTest {
         // Prepare
         val expected = PayeeShare(null, Money(20_000, AMD), 1, Money(20_000, AMD), 1.0, null)
 
+        val fromEnvelope = savingsTransfer.copy(details = OperationDetails.Transfer(card, 20_000, deposit, 20_000, food))
+
         // Do
-        val actual = bookOf(savingsTransfer).payees(november).rows.single()
+        val actual = bookOf(fromEnvelope).payees(november).rows.single()
 
         // Check
         assertEquals(expected, actual)

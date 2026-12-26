@@ -1,10 +1,12 @@
 package app.moneta.core.analytics
 
+import app.moneta.core.analytics.report.pace
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetCalculator
 import app.moneta.core.budget.BudgetInput
 import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
@@ -58,6 +60,10 @@ private val octoberToLoan = septemberSalary.copy(
     id = OperationId(Uuid.fromLongs(0, 709)), date = LocalDate(2026, 10, 21),
     details = OperationDetails.Transfer(card, 5_000, loan, 5_000, taxi),
 )
+private val octoberToLoanUncategorized = septemberSalary.copy(
+    id = OperationId(Uuid.fromLongs(0, 716)), date = LocalDate(2026, 10, 24),
+    details = OperationDetails.Transfer(card, 3_000, loan, 3_000, null),
+)
 private val octoberFromLoan = septemberSalary.copy(
     id = OperationId(Uuid.fromLongs(0, 710)), date = LocalDate(2026, 10, 22),
     details = OperationDetails.Transfer(loan, 1_000, card, 1_000, null),
@@ -78,7 +84,7 @@ private val novemberFutureExpense = septemberSalary.copy(
 
 private val paritySample = listOf(
     septemberSalary, septemberCafe, septemberRefund, octoberTaxi, octoberDebtGiven, octoberDebtGivenFromFood, octoberDebtReceived, octoberToDeposit,
-    octoberFromDeposit, octoberToLoan, octoberFromLoan, octoberToCash, novemberDollarExpense, novemberDollarIncome,
+    octoberFromDeposit, octoberToLoan, octoberToLoanUncategorized, octoberFromLoan, octoberToCash, novemberDollarExpense, novemberDollarIncome,
     novemberFutureExpense,
 )
 private val parityInput = baseInput.copy(operations = paritySample)
@@ -104,9 +110,9 @@ class BudgetParityTest {
         val book = AnalyticsBook.build(parityInput)
         val actual = listOf(september, october, november).associateWith { month ->
             val spending: Map<CategoryId, Long> = book.byMonth[month]?.expenseByCategory.orEmpty().filterValues { it != 0L }
-            val inflow = book.flows
-                .filter { it.type == FlowType.INCOME && it.date.let { d -> YearMonth(d.year, d.month.ordinal + 1) } == month }
-                .sumOf { it.amount.amountMinor }
+            val ofMonth = book.flows.filter { it.date.let { d -> YearMonth(d.year, d.month.ordinal + 1) } == month }
+            val inflow = ofMonth.filter { it.type == FlowType.INCOME }.sumOf { it.amount.amountMinor } -
+                ofMonth.filter { it.type == FlowType.SET_ASIDE }.sumOf { it.amount.amountMinor }
             spending to inflow
         }
 
@@ -126,6 +132,41 @@ class BudgetParityTest {
         // Do
         val envelope = (ledger.month(september) as BudgetMonth.Active).envelopes.first { it.categoryId == cafe }
         val actual = envelope.covered.lines.isNotEmpty() && envelope.activity.lines.none { it !is BreakdownLine.OperationLine }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deposit transfer and loan repayment have no envelope EXPECT only the loan is left without category`() {
+        // Prepare
+        val toDeposit = septemberSalary.copy(
+            id = OperationId(Uuid.fromLongs(0, 717)), date = LocalDate(2026, 11, 4),
+            details = OperationDetails.Transfer(card, 10_000, deposit, 10_000, null),
+        )
+        val toLoan = toDeposit.copy(
+            id = OperationId(Uuid.fromLongs(0, 718)), details = OperationDetails.Transfer(card, 3_000, loan, 3_000, null),
+        )
+        val input = parityInput.copy(operations = listOf(toDeposit, toLoan))
+        val ledger = BudgetCalculator.calculate(
+            BudgetInput(AMD, november, input.accounts, input.categories, input.operations, emptyList(), input.rates, today),
+            november,
+        )
+        val free = (ledger.month(november) as BudgetMonth.Active).free.lines.filterIsInstance<BreakdownLine.OperationLine>()
+        val expected = Triple(
+            listOf(toLoan.id) to listOf(toDeposit.id),
+            mapOf(toDeposit.id to FlowType.SET_ASIDE, toLoan.id to FlowType.EXPENSE),
+            Money(3_000, AMD) to Money(3_000, AMD),
+        )
+
+        // Do
+        val book = AnalyticsBook.build(input)
+        val pace = book.pace(AnalyticsPeriod.Month(november))
+        val actual = Triple(
+            ledger.uncategorized().map { it.operationId } to free.map { it.operationId },
+            book.flows.associate { it.operationId to it.type },
+            pace.uncategorizedSpent to pace.spent,
+        )
 
         // Check
         assertEquals(expected, actual)

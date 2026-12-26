@@ -45,6 +45,7 @@ val backupModule: Module = module {
             backups = get(),
             webSignIn = getOrNull() ?: WebSignIn.None,
             connectorSignIn = getOrNull() ?: ConnectorSignIn.None,
+            operations = get(),
         )
     }
 }

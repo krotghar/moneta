@@ -6,7 +6,7 @@ import app.moneta.core.budget.DraftChange
 import app.moneta.core.model.common.AuthorDirectory
 import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.account.DefaultAccount
-import app.moneta.core.model.common.AuthorId
+import app.moneta.core.model.common.RecordMeta
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.designsystem.component.KeypadKey
@@ -48,7 +48,9 @@ import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.entry.debt.DebtEntryTarget
+import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.feature.operations.entry.logic.GoalChoice
 import app.moneta.feature.operations.entry.logic.GoalPick
 import app.moneta.feature.operations.entry.logic.GoalRowUi
@@ -71,6 +73,7 @@ import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.postChange
 import app.moneta.feature.operations.entry.logic.postDate
 import app.moneta.feature.operations.entry.logic.postDraft
+import app.moneta.feature.operations.entry.logic.recordedText
 import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.picker.PayeePick
 import kotlin.time.Clock
@@ -248,7 +251,7 @@ internal class EntryViewModel(
         }
     }.catch { emit(BudgetState.Counted(null)) }
 
-    private val authorId = MutableStateFlow<AuthorId?>(null)
+    private val loadedMeta = MutableStateFlow<RecordMeta?>(null)
 
     private val goalPick = MutableStateFlow<GoalPick?>(null)
 
@@ -318,8 +321,10 @@ internal class EntryViewModel(
     }.combine(budgetState) { state, budgetNow ->
         // A separate step: a counted budget fills the row without mapping the whole screen again.
         if (state is EntryUiState.Ready) state.withEnvelope(EnvelopeLine.fill(state.envelopeSpec, budgetNow)) else state
-    }.combine(combine(authorId, authors.observeNames()) { id, names -> id?.let(names::get) }) { state, author ->
-        if (state is EntryUiState.Ready && author != null) state.copy(author = author) else state
+    }.combine(
+        combine(loadedMeta, authors.observeNames()) { meta, names -> meta?.let { recordedText(it.createdAt, names[it.authorId], today()) } },
+    ) { state, recorded ->
+        if (state is EntryUiState.Ready && recorded != null) state.copy(recorded = recorded) else state
     }.combine(goalView) { state, goal ->
         if (state is EntryUiState.Ready && goal != null) state.copy(goalRow = goal.row) else state
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), EntryUiState.Loading)
@@ -395,7 +400,7 @@ internal class EntryViewModel(
         if (editId == null) {
             val wanted = (target as? EntryTarget.NewOfKind)?.accountId
             val account = loaded.accounts.firstOrNull { it.id == wanted && !it.archived }
-                ?: DefaultAccount.of(loaded.accounts, defaultAccount.observe().first())
+                ?: DefaultAccount.of(loaded.accounts, defaultAccount.observe().first(), loaded.operations, today())
             draft.value = EntryDraft.empty(today(), account?.id, null)
             (target as? EntryTarget.NewOfKind)?.let { setKind(it.kind) }
             (target as? EntryTarget.NewOfKind)?.toAccountId
@@ -414,7 +419,7 @@ internal class EntryViewModel(
             load.value = Load.Debt
             return
         }
-        authorId.value = operation.meta.authorId
+        loadedMeta.value = operation.meta
         linkedGoal.value = goals?.goalOf(editId)
         val existing = EntryDraft.fromOperation(operation, loaded.accounts)
         if (existing == null) {
@@ -480,18 +485,24 @@ internal class EntryViewModel(
     fun onKey(key: KeypadKey) = change { old, loaded ->
         val slot = effectiveSlot(old, loaded)
         val digits = minorDigits(old, loaded, slot)
+        val edit = old.amountOf(slot).edit(key, digits, old.caret.positionIn(slot, old.amountOf(slot)))
+        val caret = edit.caret?.let { AmountCaret(slot, edit.amount, it) }
+        // A key without effect is not typing: the rate and the source of the amounts stay.
+        if (edit.amount == old.amountOf(slot)) return@change old.copy(caret = caret)
         if (slot == AmountSlot.From) {
-            old.copy(amount = old.amount.apply(key, digits), pristine = false)
+            old.copy(amount = edit.amount, caret = caret, pristine = false)
         } else {
-            old.copy(toAmount = old.toAmount.apply(key, digits)).withTypedAccountAmount(old, loaded)
+            old.copy(toAmount = edit.amount, caret = caret).withTypedAccountAmount(old, loaded)
         }
     }
 
     fun clearAmount() = change { old, loaded ->
-        if (effectiveSlot(old, loaded) == AmountSlot.From) {
-            old.copy(amount = old.amount.cleared(), pristine = false)
+        val slot = effectiveSlot(old, loaded)
+        if (old.amountOf(slot) == AmountExpression()) return@change old.copy(caret = null)
+        if (slot == AmountSlot.From) {
+            old.copy(amount = old.amount.cleared(), caret = null, pristine = false)
         } else {
-            old.copy(toAmount = old.toAmount.cleared()).withTypedAccountAmount(old, loaded)
+            old.copy(toAmount = old.toAmount.cleared(), caret = null).withTypedAccountAmount(old, loaded)
         }
     }
 
@@ -507,6 +518,7 @@ internal class EntryViewModel(
 
     fun openKeypad() {
         keypad.value = true
+        draft.update { it?.copy(caret = null) }
     }
 
     fun closeKeypad() {
@@ -515,7 +527,13 @@ internal class EntryViewModel(
 
     fun focus(slot: AmountSlot) {
         keypad.value = true
-        change { old, _ -> old.copy(focusedField = slot) }
+        change { old, _ -> old.copy(focusedField = slot, caret = null) }
+    }
+
+    /** A tap at [position] of the amount [value] shown in the field of [slot]. */
+    fun placeCaret(slot: AmountSlot, value: String, position: Int) {
+        keypad.value = true
+        change { old, _ -> old.copy(focusedField = slot, caret = old.amountOf(slot).caretAt(slot, value, position)) }
     }
 
     fun selectAccount(id: AccountId) = change { old, loaded ->

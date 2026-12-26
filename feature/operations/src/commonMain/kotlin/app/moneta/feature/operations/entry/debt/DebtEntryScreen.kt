@@ -66,6 +66,7 @@ import app.moneta.feature.operations.entry.EntryUiMapper
 import app.moneta.feature.operations.entry.FutureNote
 import app.moneta.feature.operations.entry.LeaveEditor
 import app.moneta.feature.operations.entry.rememberDone
+import app.moneta.feature.operations.entry.RecordedLine
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
 import kotlinx.coroutines.launch
@@ -206,6 +207,11 @@ private fun ColumnScope.DebtEntryContent(
             labelEnd = state.amount.labelEnd,
             kind = state.amount.kind,
             showCaret = state.keypadVisible,
+            caret = state.amount.caret,
+            onCaret = { position ->
+                keysFocus.requestFocus()
+                viewModel.placeCaret(state.amount.value, position)
+            },
             modifier = Modifier.clickable {
                 keysFocus.requestFocus()
                 viewModel.openKeypad()
@@ -240,6 +246,7 @@ private fun ColumnScope.DebtEntryContent(
             }
         }
         state.futureNote?.let { FutureNote(it) }
+        state.recorded?.let { RecordedLine(it) }
     }
     SnackbarHost(snackbar)
     if (!state.keypadVisible) {

@@ -11,8 +11,11 @@ import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.tag.TagId
 import kotlinx.datetime.LocalDate
 
-/** EXPENSE — outflow of an envelope; REFUND — income into an expense category (reduces that envelope); INCOME — inflow to free money. */
-enum class FlowType { EXPENSE, REFUND, INCOME }
+/**
+ * EXPENSE — outflow of an envelope; REFUND — income into an expense category (reduces that envelope); INCOME — inflow
+ * to free money; SET_ASIDE — moved into savings straight from free money: no envelope, so no spending of any category.
+ */
+enum class FlowType { EXPENSE, REFUND, INCOME, SET_ASIDE }
 
 /** RULE — the operation came from a recurring rule; DETECTED — it is a payment of a detected pattern. */
 enum class RecurringMark { RULE, DETECTED }
@@ -21,7 +24,8 @@ enum class RecurringMark { RULE, DETECTED }
  * One budget operation as analytics sees it, in the main currency.
  *
  * [isSavingsTransfer] marks transfers between a budget account and an off-budget account other than a loan:
- * an EXPENSE flow is money moved into savings, an INCOME flow is money brought back from savings (it is not income).
+ * an EXPENSE or SET_ASIDE flow is money moved into savings, an INCOME flow is money brought back from savings (it is
+ * not income).
  */
 data class AnalyticsFlow(
     val operationId: OperationId,
@@ -50,8 +54,10 @@ data class AnalyticsFlow(
 internal fun AnalyticsFlow.signedExpense(): Long = when (type) {
     FlowType.EXPENSE -> amount.amountMinor
     FlowType.REFUND -> -amount.amountMinor
-    FlowType.INCOME -> 0L
+    FlowType.INCOME, FlowType.SET_ASIDE -> 0L
 }
+
+internal val AnalyticsFlow.isEnvelopeFlow: Boolean get() = type == FlowType.EXPENSE || type == FlowType.REFUND
 
 /** An amount that is left out of the figures. */
 sealed interface AnalyticsWarning {

@@ -30,7 +30,7 @@ fun AnalyticsBook.flows(filter: AnalyticsFlowFilter): FlowSelection {
     val selected = flows.filter { flow ->
         flow.date >= filter.period.from && flow.date <= filter.period.to &&
             (filter.date == null || flow.date == filter.date) &&
-            (if (filter.type == null) flow.type != FlowType.INCOME else flow.type == filter.type) &&
+            (if (filter.type == null) flow.isEnvelopeFlow else flow.type == filter.type) &&
             !(filter.type == FlowType.INCOME && flow.isSavingsTransfer) &&
             (filter.categoryId == null || categoryMatches(flow, filter.categoryId, filter.includeSubcategories)) &&
             (filter.tagId == null || filter.tagId in flow.tagIds) &&

@@ -36,6 +36,8 @@ internal data class AmountFieldUi(
     val hint: String? = null,
     /** The envelope (or free money) after saving, on the field of the budget account (8.1). */
     val envelope: EnvelopeLineUi? = null,
+    /** Position of the caret in [value]; `null` — after the last character. */
+    val caret: Int? = null,
 )
 
 /** What «Провести» adds to the entry screen. */
@@ -118,8 +120,8 @@ internal sealed interface EntryUiState {
         val currencySheet: List<CurrencySheetRow> = emptyList(),
         /** «Провести» mode; `null` for a new operation and for an edit. */
         val post: PostUi? = null,
-        /** Family member who created the operation; only with sync. */
-        val author: String? = null,
+        /** When the operation was recorded and, with sync, by which family member. */
+        val recorded: String? = null,
         /** The envelope row before the budget is counted; [withEnvelope] puts the counted row on its field. */
         val envelopeSpec: EnvelopeSpec? = null,
         /** «В цель» / «Из цели» when the account of the operation has goals (8.7). */

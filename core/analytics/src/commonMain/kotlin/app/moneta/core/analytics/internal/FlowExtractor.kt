@@ -6,6 +6,7 @@ import app.moneta.core.analytics.AnalyticsWarning
 import app.moneta.core.analytics.FlowType
 import app.moneta.core.analytics.RecurringMark
 import app.moneta.core.budget.RateTable
+import app.moneta.core.budget.takesTransferFromFreeMoney
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.CategoryId
@@ -33,8 +34,9 @@ internal class MainConverter(private val main: CurrencyCode, private val rates: 
  * (`BudgetParityTest` catches a divergence).
  *
  * Savings: a transfer from a budget account to an off-budget account other than a loan is an EXPENSE flow with
- * `isSavingsTransfer`; the way back is an INCOME flow with the same mark (reports subtract it from the savings, it is
- * not income). A transfer to or from a loan is an ordinary expense or income.
+ * `isSavingsTransfer`, or a SET_ASIDE one when it has no envelope (taken from free money, as in the budget);
+ * the way back is an INCOME flow with the same mark (reports subtract it from the savings, it is not income).
+ * A transfer to or from a loan is an ordinary expense or income, with or without an envelope.
  */
 internal object FlowExtractor {
 
@@ -127,11 +129,13 @@ internal object FlowExtractor {
                     val fromBudget = from?.inBudget == true
                     val toBudget = to?.inBudget == true
                     if (fromBudget && !toBudget && to != null) {
+                        val savings = to.type != AccountType.LOAN
                         add(
-                            operation, FlowType.EXPENSE, details.fromAccountId, details.fromAmountMinor,
+                            operation, if (details.categoryId == null && to.takesTransferFromFreeMoney) FlowType.SET_ASIDE else FlowType.EXPENSE,
+                            details.fromAccountId, details.fromAmountMinor,
                             details.categoryId, counter = details.toAccountId,
                             otherSideMain = details.toAmountMinor.takeIf { to.currency == input.mainCurrency },
-                            savings = to.type != AccountType.LOAN,
+                            savings = savings,
                         )
                     } else if (!fromBudget && toBudget && from != null) {
                         add(

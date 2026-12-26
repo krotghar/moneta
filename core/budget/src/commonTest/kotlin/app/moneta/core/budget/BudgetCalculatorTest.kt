@@ -58,6 +58,7 @@ private val usdCardAccount = Account(usdCard, "USD card", AccountType.CARD, USD,
 private val depositAccount = Account(deposit, "Deposit", AccountType.DEPOSIT, AMD, false, false, Money(500_000, AMD), accountsStart, null, null, meta)
 private val usdCashAccount = Account(usdCash, "USD cash", AccountType.CASH, USD, false, false, Money(0, USD), accountsStart, null, null, meta)
 private val newCardAccount = Account(newCard, "New card", AccountType.CARD, AMD, true, false, Money(60_000, AMD), LocalDate(2026, 11, 10), null, null, meta)
+private val loan = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000017"))
 private val cashOutOfBudget = cashAccount.copy(inBudget = false)
 
 private val food = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000031"))
@@ -771,21 +772,17 @@ class BudgetCalculatorTest {
     }
 
     @Test
-    fun `WHEN expense, transfer and given debt have no category EXPECT they go to uncategorized envelope`() {
+    fun `WHEN expense and given debt have no category EXPECT they go to uncategorized envelope and the transfer does not`() {
         // Prepare
         val input = baseInput.copy(
             operations = listOf(octoberUncategorizedExpense, octoberToDepositUncategorized, octoberDebtGiven),
         )
         val expected = Figure(
-            Money(-52_000, AMD),
+            Money(-32_000, AMD),
             listOf(
                 BreakdownLine.OperationLine(
                     octoberUncategorizedExpense.id, octoberUncategorizedExpense.date, OperationKind.EXPENSE, card, null,
                     Money(7_000, AMD), null, Money(-7_000, AMD),
-                ),
-                BreakdownLine.OperationLine(
-                    octoberToDepositUncategorized.id, octoberToDepositUncategorized.date, OperationKind.TRANSFER, card,
-                    null, Money(20_000, AMD), null, Money(-20_000, AMD),
                 ),
                 BreakdownLine.OperationLine(
                     octoberDebtGiven.id, octoberDebtGiven.date, OperationKind.DEBT, card, null,
@@ -812,10 +809,64 @@ class BudgetCalculatorTest {
             ),
             today = LocalDate(2026, 11, 20),
         )
-        val expected = listOf(novemberUncategorizedExpense.id, octoberUncategorizedExpense.id, octoberToDepositUncategorized.id)
+        val expected = listOf(novemberUncategorizedExpense.id, octoberUncategorizedExpense.id)
 
         // Do
         val actual = BudgetCalculator.calculate(input, november).uncategorized().map { it.operationId }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN transfer to tracking account has no category EXPECT it is taken from free money of its month`() {
+        // Prepare
+        val input = baseInput.copy(operations = listOf(octoberToDepositUncategorized))
+        val expected = Figure(
+            Money(80_000, AMD),
+            listOf(
+                cardOpening,
+                BreakdownLine.OperationLine(
+                    octoberToDepositUncategorized.id, octoberToDepositUncategorized.date, OperationKind.TRANSFER, card,
+                    null, Money(20_000, AMD), null, Money(-20_000, AMD),
+                ),
+            ),
+        )
+
+        // Do
+        val actual = (BudgetCalculator.calculate(input, october).month(october) as BudgetMonth.Active).free
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN loan repayment has no category EXPECT it is left to categorize and free money is unchanged`() {
+        // Prepare
+        val input = baseInput.copy(
+            accounts = baseInput.accounts + depositAccount.copy(id = loan, type = AccountType.LOAN),
+            operations = listOf(
+                octoberToDepositUncategorized.copy(details = OperationDetails.Transfer(card, 20_000, loan, 20_000, null)),
+            ),
+        )
+        val expected = listOf(octoberToDepositUncategorized.id) to Money(100_000, AMD)
+
+        // Do
+        val ledger = BudgetCalculator.calculate(input, october)
+        val actual = ledger.uncategorized().map { it.operationId } to (ledger.month(october) as BudgetMonth.Active).free.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN transfer without category was made last month EXPECT free money carries it and nothing is overspent`() {
+        // Prepare
+        val input = baseInput.copy(operations = listOf(octoberToDepositUncategorized))
+        val expected = Figure(Money(80_000, AMD), listOf(BreakdownLine.PreviousFreeLine(october, Money(80_000, AMD))))
+
+        // Do
+        val actual = (BudgetCalculator.calculate(input, november).month(november) as BudgetMonth.Active).free
 
         // Check
         assertEquals(expected, actual)

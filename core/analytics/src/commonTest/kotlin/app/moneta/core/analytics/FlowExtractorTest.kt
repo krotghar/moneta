@@ -114,6 +114,18 @@ class FlowExtractorTest {
     }
 
     @Test
+    fun `WHEN transfer to a loan without category extracted EXPECT ordinary expense`() {
+        // Prepare
+        val expected = listOf(Triple(FlowType.EXPENSE, CategoryId.UNCATEGORIZED, 4_000L))
+
+        // Do
+        val actual = shapes(cardToLoan)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN debt given and received extracted EXPECT expense and income without category`() {
         // Prepare
         val expected = listOf(
@@ -141,12 +153,26 @@ class FlowExtractorTest {
     }
 
     @Test
-    fun `WHEN transfer to deposit extracted EXPECT expense marked as savings transfer`() {
+    fun `WHEN transfer to deposit without category extracted EXPECT set aside marked as savings transfer`() {
         // Prepare
-        val expected = FlowType.EXPENSE to true
+        val expected = FlowType.SET_ASIDE to true
 
         // Do
         val flow = FlowExtractor.extract(baseInput.copy(operations = listOf(cardToDeposit))).flows.single()
+        val actual = flow.type to flow.isSavingsTransfer
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN transfer to deposit from an envelope extracted EXPECT expense marked as savings transfer`() {
+        // Prepare
+        val expected = FlowType.EXPENSE to true
+        val fromEnvelope = cardExpense.copy(details = OperationDetails.Transfer(card, 4_000, deposit, 4_000, food))
+
+        // Do
+        val flow = FlowExtractor.extract(baseInput.copy(operations = listOf(fromEnvelope))).flows.single()
         val actual = flow.type to flow.isSavingsTransfer
 
         // Check
