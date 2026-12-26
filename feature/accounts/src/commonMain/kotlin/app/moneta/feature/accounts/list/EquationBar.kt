@@ -53,7 +53,7 @@ internal fun equationUi(summary: AccountsSummary): EquationUi {
     val equation = summary.budget ?: return EquationUi(listed, false, emptyList())
     // A budget account without a rate: the sum of envelopes and «Свободно» is then not the money of the accounts.
     val unknown = (summary.inBudget.items + summary.hidden.filter { !it.offBudgetLabel })
-        .any { it.balance.currency != listed.currency && it.converted == null }
+        .any { it.balance.currency != listed.currency && it.converted == null && it.balance.amountMinor != 0L }
     val sum = equation.inEnvelopes + equation.free + (equation.gap ?: Money.zero(listed.currency))
     val unit = 10.0.pow(CurrencyMinorUnits.of(listed.currency)).toLong()
     val withHidden = !unknown && abs(sum.amountMinor - listed.amountMinor) >= unit

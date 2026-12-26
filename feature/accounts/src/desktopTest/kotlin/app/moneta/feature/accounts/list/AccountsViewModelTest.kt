@@ -239,4 +239,30 @@ class AccountsViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN an empty hidden account has no rate EXPECT none asked for and the equation adding up`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel(budgetService())
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(YearMonth(today.year, today.month))
+        accounts.create(cardUsdInput.copy(startBalanceMinor = 0, archived = true))
+        accounts.create(cashInput.copy(archived = true))
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf(emptySet<CurrencyCode>(), Money(100_000, AMD), Money(100_000, AMD), null)
+
+        // Do
+        advanceUntilIdle()
+        val summary = (viewModel.state.value as AccountsUiState.Content).summary
+        val equation = equationUi(summary)
+        val actual = listOf(
+            summary.missingRates,
+            equation.total,
+            equation.terms.map { if (it.sign == "−") -it.value else it.value }.reduce(Money::plus),
+            summary.hidden.single { it.balance.currency == USD }.converted,
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

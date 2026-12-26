@@ -146,7 +146,11 @@ internal object AccountsSummaryBuilder {
                         inMain = conversion.result
                         if (!account.archived) conversion.rates.forEach { usedRates[it.base] = it }
                     }
-                    is Conversion.MissingRate -> if (!account.archived || account.inBudget) missing += conversion.currency
+                    is Conversion.MissingRate -> when {
+                        // Nothing to convert in a closed account: it asks for no rate. It shows no «≈» either.
+                        account.archived && balance.amountMinor == 0L -> inMain = Money.zero(main)
+                        !account.archived || account.inBudget -> missing += conversion.currency
+                    }
                 }
             }
             val item = AccountItem(
