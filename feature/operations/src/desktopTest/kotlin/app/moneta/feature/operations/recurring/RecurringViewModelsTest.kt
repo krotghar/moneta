@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.recurring
 
+import app.moneta.core.model.common.DefaultAccountPreference
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
@@ -75,6 +76,7 @@ class RecurringViewModelsTest {
     private val payees = application.koin.get<PayeeRepository>()
     private val operations = application.koin.get<OperationRepository>()
     private val rules = application.koin.get<RecurringOperationRepository>()
+    private val defaultAccount = application.koin.get<DefaultAccountPreference>()
 
     @BeforeTest
     fun setUp() {
@@ -88,7 +90,7 @@ class RecurringViewModelsTest {
     }
 
     private fun formViewModel(route: RecurringFormRoute) =
-        RecurringFormViewModel(route, rules, accounts, categories, payees, operations, application.koin.get())
+        RecurringFormViewModel(route, rules, accounts, categories, payees, operations, application.koin.get(), defaultAccount)
 
     @Test
     fun `WHEN new rule typed and saved EXPECT monthly expense created on the default account`() = runTest(dispatcher) {
@@ -110,6 +112,43 @@ class RecurringViewModelsTest {
         advanceUntilIdle()
         val saved = rules.observeRecurringOperations().first().single()
         val actual = RecurringOperationInput(saved.details, saved.comment, saved.rule, saved.trackFrom)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN most expenses were on another account EXPECT new rule starts from it`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val wallet = accounts.create(cardInput.copy(name = "Wallet"))
+        operations.create(OperationInput(today, OperationDetails.Expense(wallet, 5_000, null, null), null, emptySet()))
+        val viewModel = formViewModel(RecurringFormRoute())
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = wallet
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as RecurringFormUiState.Ready).form.accountId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN default account chosen EXPECT new rule starts from it`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val wallet = accounts.create(cardInput.copy(name = "Wallet"))
+        operations.create(OperationInput(today, OperationDetails.Expense(wallet, 5_000, null, null), null, emptySet()))
+        defaultAccount.set(card)
+        val viewModel = formViewModel(RecurringFormRoute())
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = card
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as RecurringFormUiState.Ready).form.accountId
 
         // Check
         assertEquals(expected, actual)

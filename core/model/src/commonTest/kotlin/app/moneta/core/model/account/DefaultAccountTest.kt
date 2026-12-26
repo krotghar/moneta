@@ -44,7 +44,7 @@ class DefaultAccountTest {
         val expected = card
 
         // Do
-        val actual = DefaultAccount.of(accounts, null)
+        val actual = DefaultAccount.of(accounts, null, emptyList(), today)
 
         // Check
         assertEquals(expected, actual)
@@ -56,7 +56,7 @@ class DefaultAccountTest {
         val expected = deposit
 
         // Do
-        val actual = DefaultAccount.of(accounts, deposit.id)
+        val actual = DefaultAccount.of(accounts, deposit.id, emptyList(), today)
 
         // Check
         assertEquals(expected, actual)
@@ -68,7 +68,7 @@ class DefaultAccountTest {
         val expected = card
 
         // Do
-        val actual = DefaultAccount.of(accounts, old.id)
+        val actual = DefaultAccount.of(accounts, old.id, emptyList(), today)
 
         // Check
         assertEquals(expected, actual)
@@ -80,7 +80,7 @@ class DefaultAccountTest {
         val expected = card
 
         // Do
-        val actual = DefaultAccount.of(accounts, AccountId(Uuid.fromLongs(0, 99)))
+        val actual = DefaultAccount.of(accounts, AccountId(Uuid.fromLongs(0, 99)), emptyList(), today)
 
         // Check
         assertEquals(expected, actual)
@@ -92,7 +92,7 @@ class DefaultAccountTest {
         val expected = deposit
 
         // Do
-        val actual = DefaultAccount.of(listOf(old, deposit), null)
+        val actual = DefaultAccount.of(listOf(old, deposit), null, emptyList(), today)
 
         // Check
         assertEquals(expected, actual)
@@ -103,7 +103,7 @@ class DefaultAccountTest {
         // Prepare
 
         // Do
-        val actual = DefaultAccount.of(listOf(old), null)
+        val actual = DefaultAccount.of(listOf(old), null, emptyList(), today)
 
         // Check
         assertNull(actual)
