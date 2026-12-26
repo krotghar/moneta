@@ -1,12 +1,14 @@
 package app.moneta.feature.analytics.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import app.moneta.core.analytics.AnalyticsBook
 import app.moneta.core.analytics.AnalyticsPeriod
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsRoute
 import app.moneta.core.navigation.AnalyticsCalendarRoute
@@ -47,13 +49,21 @@ import app.moneta.feature.analytics.ui.SummaryScreen
 import app.moneta.feature.analytics.ui.TopScreen
 import app.moneta.feature.analytics.ui.TrendsScreen
 import app.moneta.feature.analytics.ui.WhyScreen
+import app.moneta.feature.analytics.ui.wide.WideAnalytics
+import app.moneta.feature.analytics.ui.wide.wideTarget
 import org.koin.compose.koinInject
 
-/** What a report screen may do outside itself; [back] is null where the screen has nowhere to go back to. */
-internal class ReportNav(val back: (() -> Unit)?, val open: (Route) -> Unit)
+/** The form of the operation with this id, for a card; the last argument closes it. */
+typealias OperationForm = @Composable (operationId: String, onClose: () -> Unit) -> Unit
 
-fun NavGraphBuilder.analyticsGraph(navigator: Navigator) {
-    val nav = ReportNav(back = navigator::navigateBack, open = navigator::navigateTo)
+/**
+ * What a report screen may do outside itself; [back] is null where the screen has nowhere to go back to. Without
+ * [operationForm] an operation of the wide layout opens as a screen.
+ */
+internal class ReportNav(val back: (() -> Unit)?, val operationForm: OperationForm? = null, val open: (Route) -> Unit)
+
+fun NavGraphBuilder.analyticsGraph(navigator: Navigator, operationForm: OperationForm? = null) {
+    val nav = ReportNav(back = navigator::navigateBack, operationForm = operationForm, open = navigator::navigateTo)
     composable<AnalyticsRoute> { AnalyticsScreen(AnalyticsRoute, nav) }
     composable<AnalyticsReviewRoute> { AnalyticsScreen(it.toRoute<AnalyticsReviewRoute>(), nav) }
     composable<AnalyticsPaceRoute> { AnalyticsScreen(it.toRoute<AnalyticsPaceRoute>(), nav) }
@@ -74,15 +84,17 @@ fun NavGraphBuilder.analyticsGraph(navigator: Navigator) {
     composable<AnalyticsRecurringRoute> { AnalyticsScreen(AnalyticsRecurringRoute, nav) }
 }
 
-/** The screen of [route]; shared by the nav graph and the desktop preview. */
+/** The screen of [route], on a wide window — the same report of [WideAnalytics]; shared by the nav graph and the desktop preview. */
 @Composable
 internal fun AnalyticsScreen(route: Route, nav: ReportNav) {
+    if (isWideLayout()) {
+        val target = remember(route) { wideTarget(route) }
+        WideAnalytics(nav, target.report, target.card)
+        return
+    }
     val screen = screenOf(route) ?: error("Not an analytics route: $route")
     screen(nav)
 }
-
-/** A report of the tab (not its root): on a wide window it opens in the report column of the summary. */
-internal fun Route.isAnalyticsReport(): Boolean = this != AnalyticsRoute && screenOf(this) != null
 
 private fun screenOf(route: Route): (@Composable (ReportNav) -> Unit)? = when (route) {
     AnalyticsRoute -> { nav -> SummaryScreen(nav) }

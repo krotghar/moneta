@@ -13,8 +13,11 @@ class PageKeysTest {
     private val field = FakeElement("100", TextRange(0, 3))
     private val opened = mutableListOf<PageCapture>()
 
+    /** The field has the focus, or is about to get it. */
+    private var focused = true
+
     private fun capture(into: MutableList<EarlyKey> = heard): PageCapture =
-        capturePageKeys({ it == shown.text }, { shown }, { into += it }).also { opened += it }
+        capturePageKeys({ focused }, { shown }, { into += it }).also { opened += it }
 
     /** The field is on the page and has the focus. */
     private fun open(): PageCapture = capture().also {
@@ -46,15 +49,17 @@ class PageKeysTest {
     }
 
     @Test
-    fun `WHEN keys come before the field is on the page EXPECT them taken`() {
+    fun `WHEN the input of the page still shows another text EXPECT the keys taken all the same`() {
         // Prepare
         capture()
-        val expected = texts("1", "2")
+        val expected = texts("1", "2", "3")
 
         // Do
         page.press("1")
-        page.active = field
+        page.active = FakeElement("15110", TextRange(0, 5))
         page.press("2")
+        page.active = field
+        page.press("3")
         val actual = heard
 
         // Check
@@ -62,13 +67,13 @@ class PageKeysTest {
     }
 
     @Test
-    fun `WHEN another input has the focus and no key was pressed in the field EXPECT its keys left to it`() {
+    fun `WHEN the field has lost the focus EXPECT the keys left to the page`() {
         // Prepare
         open()
         val expected = false to emptyList<EarlyKey>()
 
         // Do
-        page.active = FakeElement("", TextRange(0))
+        focused = false
         val taken = page.press(PageKey("е"))
         val actual = taken to heard.toList()
 
@@ -84,6 +89,7 @@ class PageKeysTest {
 
         // Do
         page.active = FakeElement("search", TextRange(0))
+        focused = false
         val taken = page.press(PageKey("е"))
         val actual = taken to heard.toList()
 
@@ -117,7 +123,7 @@ class PageKeysTest {
         val expected = Triple(emptyList<EarlyKey>(), emptyList<EarlyKey>(), texts("5", "6"))
 
         // Do
-        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press(PageKey("c", "KeyC", ctrl = true))
         page.press("5", "6")
         val atOnce = heard.toList()
         page.frame()
@@ -136,7 +142,7 @@ class PageKeysTest {
         val expected = texts("5") + EarlyKey.Enter(shift = false) + texts("6")
 
         // Do
-        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press(PageKey("c", "KeyC", ctrl = true))
         page.press("5", "Enter", "6")
         capture.flush()
         repeat(3) { page.frame() }
@@ -153,7 +159,7 @@ class PageKeysTest {
         val expected = emptyList<EarlyKey>()
 
         // Do
-        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press(PageKey("c", "KeyC", ctrl = true))
         page.press("5")
         capture.stop()
         repeat(3) { page.frame() }
@@ -250,11 +256,11 @@ class PageKeysTest {
         // Do
         page.press("1")
         val byText = page.moveCursor()
-        page.press(PageKey("ArrowLeft", alt = true))
+        page.press(PageKey("c", "KeyC", ctrl = true))
         val byKey = page.moveCursor()
         repeat(2) { page.frame() }
         val later = page.moveCursor()
-        page.active = FakeElement("search", TextRange(0))
+        focused = false
         val ofOther = page.moveCursor()
         val actual = listOf(byText, byKey, later, ofOther)
 
@@ -278,6 +284,89 @@ class PageKeysTest {
         assertEquals(expected, actual)
     }
 
+    private fun heardOf(apple: Boolean, vararg keys: PageKey): List<EarlyKey> {
+        val page = FakePage(isApple = apple).also { keyPage = it }
+        val heard = mutableListOf<EarlyKey>()
+        val capture = capture(heard)
+        keys.forEach { page.press(it) }
+        capture.stop()
+        return heard
+    }
+
+    @Test
+    fun `WHEN the cursor is moved by words or to an end EXPECT it known by the keys of its platform at once`() {
+        // Prepare
+        val apple = arrayOf(PageKey("ArrowLeft", meta = true), PageKey("ArrowRight", meta = true, shift = true), PageKey("ArrowLeft", alt = true), PageKey("Backspace", alt = true), PageKey("Backspace", meta = true))
+        val other = arrayOf(PageKey("ArrowLeft", ctrl = true), PageKey("ArrowRight", ctrl = true, shift = true), PageKey("Backspace", ctrl = true))
+        val expected = listOf(
+            EarlyKey.Edit(EditAction.Home), EarlyKey.Edit(EditAction.End, shift = true), EarlyKey.Edit(EditAction.WordLeft),
+            EarlyKey.Edit(EditAction.EraseWord), EarlyKey.Edit(EditAction.EraseToStart),
+        ) to listOf(EarlyKey.Edit(EditAction.WordLeft), EarlyKey.Edit(EditAction.WordRight, shift = true), EarlyKey.Edit(EditAction.EraseWord))
+
+        // Do
+        val actual = heardOf(apple = true, *apple) to heardOf(apple = false, *other)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN keys are held EXPECT them pressed again in their turn once the input has left the page`() {
+        // Prepare
+        val sent = mutableListOf<String>()
+        page.toCompose = { sent += it.key }
+        page.active = field
+        var ready = false
+        val expected = Triple(listOf(true, true, false), emptyList<String>(), listOf("ArrowUp", "7"))
+
+        // Do
+        holdPageKeys(isWanted = { true }, isReady = { ready })
+        // The last one is the browser's.
+        val taken = listOf(PageKey("ArrowUp"), PageKey("7"), PageKey("r", "KeyR", ctrl = true)).map { page.press(it) }
+        page.frame()
+        ready = true
+        page.frame()
+        val early = sent.toList()
+        page.active = null
+        page.frame()
+        val actual = Triple(taken, early, sent.toList())
+
+        // Check
+        assertEquals(expected, actual)
+        assertEquals(0, page.listening)
+    }
+
+    @Test
+    fun `WHEN the focus goes elsewhere while keys are held EXPECT the next ones left to the page`() {
+        // Prepare
+        page.active = field
+        var wanted = true
+        val expected = true to false
+
+        // Do
+        holdPageKeys(isWanted = { wanted })
+        val before = page.press(PageKey("7"))
+        wanted = false
+        val actual = before to page.press(PageKey("e"))
+        page.frame()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z or Cmd+Z is pressed on any platform EXPECT it known at once`() {
+        // Prepare
+        val both = arrayOf(PageKey("z", "KeyZ", ctrl = true), PageKey("z", "KeyZ", meta = true))
+        val expected = List(4) { EarlyKey.Undo }
+
+        // Do
+        val actual = heardOf(apple = true, *both) + heardOf(apple = false, *both)
+
+        // Check
+        assertEquals<List<EarlyKey>>(expected, actual)
+    }
+
     @Test
     fun `WHEN a modifier is pressed alone EXPECT the keys after it not to wait`() {
         // Prepare
@@ -288,6 +377,37 @@ class PageKeysTest {
         page.press(PageKey("Shift", shift = true))
         page.press(PageKey("+", "Equal", shift = true))
         val actual = heard
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z is pressed EXPECT it taken whatever the layout`() {
+        // Prepare
+        capture()
+        val expected = listOf(true, true) to listOf<EarlyKey>(EarlyKey.Undo, EarlyKey.Undo)
+
+        // Do
+        val taken = listOf(
+            page.press(PageKey("z", "KeyZ", ctrl = true)),
+            page.press(PageKey("\u044F", "KeyZ", ctrl = true)),
+        )
+        val actual = taken to heard.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Shift+Z comes before the field is on the page EXPECT it left to the page`() {
+        // Prepare
+        capture()
+        val expected = false to emptyList<EarlyKey>()
+
+        // Do
+        val taken = page.press(PageKey("Z", "KeyZ", ctrl = true, shift = true))
+        val actual = taken to heard.toList()
 
         // Check
         assertEquals(expected, actual)

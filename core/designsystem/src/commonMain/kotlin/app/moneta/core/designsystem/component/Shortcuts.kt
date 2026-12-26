@@ -39,6 +39,8 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 @Immutable
 data class MtShortcut(val key: Key, val command: Boolean = false, val shift: Boolean = false)
 
+internal val UndoShortcut = MtShortcut(Key.Z, command = true)
+
 /**
  * The shortcut of [event], or `null` for a release, a modifier alone, anything with Alt (AltGr types characters) and
  * Esc, which stays the system «back». Keys of the number pad count as the main ones.
@@ -111,7 +113,17 @@ internal class ShortcutRegistry {
     private val handlers = mutableListOf<(MtShortcut) -> Boolean>()
 
     /** Text input sessions open now. */
-    var textInputs = 0
+    private val inputs = mutableSetOf<Any>()
+    val textInputs: Int get() = inputs.size
+
+    fun inputStarted(): Any = Any().also { inputs += it }
+
+    fun inputEnded(input: Any) {
+        inputs -= input
+    }
+
+    /** The field has closed: its session ends a frame later, and the keys are not for it any more. */
+    fun fieldClosed() = inputs.clear()
 
     fun connect(handler: (MtShortcut) -> Boolean) {
         handlers += handler
@@ -126,6 +138,11 @@ internal class ShortcutRegistry {
         return handlers.toList().asReversed().any { it(shortcut) }
     }
 
+    /** A combination a field has no use for and passes on itself: the silence of open fields is not for it. */
+    fun pass(shortcut: MtShortcut) {
+        handlers.toList().asReversed().any { it(shortcut) }
+    }
+
     private fun silent(shortcut: MtShortcut, formOpen: Boolean): Boolean = when {
         textInputs > 0 -> !shortcut.command || shortcut.key in fieldCommandKeys
         formOpen -> !shortcut.command && (shortcut.key in letterKeys || shortcut.key in digitKeys)
@@ -134,6 +151,10 @@ internal class ShortcutRegistry {
 }
 
 private val LocalShortcuts = staticCompositionLocalOf<ShortcutRegistry?> { null }
+
+/** For a field that passes a combination on or closes before its session ends. */
+@Composable
+internal fun currentShortcuts(): ShortcutRegistry? = LocalShortcuts.current
 
 /**
  * An Esc pressed in a text field does not become «back» by itself. So in the browser: keys of its hidden `<input>` go to
@@ -158,11 +179,11 @@ fun MtShortcutRoot(enabled: Boolean = true, content: @Composable () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val textInput = remember(registry) {
         PlatformTextInputInterceptor { request, next ->
-            registry.textInputs++
+            val input = registry.inputStarted()
             try {
                 next.startInputMethod(request)
             } finally {
-                registry.textInputs--
+                registry.inputEnded(input)
             }
         }
     }

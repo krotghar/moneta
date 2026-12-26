@@ -219,11 +219,11 @@ internal class TableHost(
     }
 
     /**
-     * For what changes the rows shown: a field open in the table loses the focus first, so its text is written while its
-     * row is still there. A click elsewhere does not take the focus on the web.
+     * For what changes the rows shown: a cell in edit is written first, while its row is still there. A click elsewhere
+     * does not take the focus on the web.
      */
     fun leaveField() {
-        if (table.editing != null) table.focus()
+        table.finishEditor()
     }
 
     fun step(delta: Int) {

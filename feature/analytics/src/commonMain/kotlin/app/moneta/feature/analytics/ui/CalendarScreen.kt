@@ -227,7 +227,7 @@ private fun YearView(view: CalendarView.Year, today: LocalDate, onOpenMonth: (Ye
 private val weekdayShort = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 
 @Composable
-private fun WeekdaysBlock(report: WeekdayReport) {
+internal fun WeekdaysBlock(report: WeekdayReport) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ReportSectionHeader("По дням недели", trailing = "в среднем за день, без регулярных")
         WeekdayBars(

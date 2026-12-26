@@ -1,5 +1,7 @@
 package app.moneta.core.designsystem.component
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 
@@ -38,6 +40,9 @@ internal interface KeyPage {
     fun listen(onKey: (PageKey) -> Boolean, onInput: (PageInput) -> Boolean, onCursor: () -> Boolean, onOther: () -> Unit): () -> Unit
 
     fun onFrame(action: () -> Unit)
+
+    /** Presses [key] again, for whoever has the focus now. */
+    fun send(key: PageKey)
 }
 
 /** `null` where the keys come as ordinary events. */
@@ -53,12 +58,16 @@ internal var keyPage: KeyPage? = platformKeyPage()
 internal val capturesPageKeys: Boolean get() = keyPage != null
 
 internal interface PageCapture {
+    /** A key was left to the field, and those after it wait until it has heard that one. */
+    val isWaiting: Boolean
+
     /** Gives at once the keys that wait: the field is about to close. */
     fun flush()
 
     fun stop()
 
     object None : PageCapture {
+        override val isWaiting: Boolean get() = false
         override fun flush() = Unit
         override fun stop() = Unit
     }
@@ -67,56 +76,44 @@ internal interface PageCapture {
 /**
  * In a browser a key reaches a field a frame after it is pressed, through the input element behind the field. That is too
  * late when the fields change meanwhile, and Compose mixes up characters and Backspace pressed in one frame. So every
- * key [EarlyKey] knows is taken from the page at once and given to [onKey], until [PageCapture.stop]. [isReady] tells by
- * its text that the focused input is the one of this field, [shown] is what the field shows. The keys pressed in another
- * input are not taken, nor are those of a field under a menu. The rest, as the combinations and an input method, goes its
+ * key [EarlyKey] knows is taken from the page at once and given to [onKey], until [PageCapture.stop]. [isOurs] — the
+ * field has the focus or is about to get it, whatever input the page has now; [shown] is what the field shows. The keys of a
+ * field under a menu are not taken. The rest, as the combinations and an input method, goes its
  * usual way, and the keys after it wait until the field has heard it. Elsewhere nothing is done.
  */
-internal fun capturePageKeys(isReady: (inputText: String) -> Boolean, shown: () -> TextFieldValue, onKey: (EarlyKey) -> Unit): PageCapture =
-    keyPage?.let { CapturedKeys(it, isReady, shown, onKey) } ?: PageCapture.None
+internal fun capturePageKeys(isOurs: () -> Boolean, shown: () -> TextFieldValue, onKey: (EarlyKey) -> Unit): PageCapture =
+    keyPage?.let { CapturedKeys(it, isOurs, shown, onKey) } ?: PageCapture.None
 
-/** The fields that take keys, the one opened last at the end: the keys are its. */
-private val captures = mutableListOf<CapturedKeys>()
+/** The fields that take keys and what lies over them, the one opened last at the end: the keys are its. */
+private val captures = mutableListOf<Any>()
+
+/** For a dialog or a menu: a field under it keeps the focus, but not the keys. They go their usual way. */
+@Composable
+internal fun HoldPageKeys() {
+    DisposableEffect(Unit) {
+        val hold = Any()
+        captures += hold
+        onDispose { captures -= hold }
+    }
+}
 
 private class CapturedKeys(
     private val page: KeyPage,
-    private val isReady: (String) -> Boolean,
+    private val hasFocus: () -> Boolean,
     private val shown: () -> TextFieldValue,
     private val onKey: (EarlyKey) -> Unit,
 ) : PageCapture {
-    private val before = page.active
-
-    /** The element behind the field; `null` until it is there. */
-    private var input: PageElement? = null
-
     /** The field is hearing something of its own: what is pressed meanwhile. */
     private var waiting: MutableList<EarlyKey>? = null
     private var turn = 0
-    private var stopped = false
+    override val isWaiting: Boolean get() = waiting != null
     private val forget = page.listen(::hearKey, ::hearInput, ::isStrayCursor, ::giveWay)
 
     init {
         captures += this
-        watch()
     }
 
-    /** The element is known before another one can have the focus: the first key may come long after. */
-    private fun watch(): Unit = page.onFrame {
-        if (!stopped && !isKnown()) watch()
-    }
-
-    private fun isKnown(): Boolean {
-        val active = page.active
-        if (input == null && active != before && active?.text?.let(isReady) == true) input = active
-        return input != null
-    }
-
-    /** Whether a key pressed now is for this field. */
-    private fun isOurs(): Boolean {
-        if (captures.lastOrNull() !== this) return false
-        val active = page.active
-        return if (isKnown()) active == input else active == before || active?.text == null
-    }
+    private fun isOurs(): Boolean = captures.lastOrNull() === this && hasFocus()
 
     private fun hearKey(event: PageKey): Boolean {
         if (event.key in MODIFIERS || event.isPaste()) return false
@@ -160,7 +157,7 @@ private class CapturedKeys(
     }
 
     private fun giveWay() {
-        if (!isOurs() || input == null) return
+        if (!isOurs()) return
         if (waiting == null) waiting = mutableListOf()
         val asked = ++turn
         // The field hears of it with the next frame.
@@ -176,11 +173,64 @@ private class CapturedKeys(
     }
 
     override fun stop() {
-        stopped = true
         turn++
         captures -= this
         forget()
     }
+}
+
+/**
+ * For a field that has just closed. Its input leaves the page a frame or more later, and what is pressed meanwhile goes to
+ * nobody. So the keys are kept while [isWanted], and pressed again in their turn once [isReady] and no input has the
+ * focus: then the table or the section hears of them as usual. [send] presses one again.
+ */
+internal fun holdPageKeys(isWanted: () -> Boolean, isReady: () -> Boolean = { true }, send: (press: () -> Unit) -> Unit = { it() }) {
+    val page = keyPage ?: return
+    if (isWanted()) HeldKeys(page, isWanted, isReady, send)
+}
+
+private class HeldKeys(
+    private val page: KeyPage,
+    private val isWanted: () -> Boolean,
+    private val isReady: () -> Boolean,
+    private val send: (press: () -> Unit) -> Unit,
+) {
+    private val held = mutableListOf<PageKey>()
+    private var frames = 0
+    private val forget = page.listen(::hear, { false }, { false }, {})
+
+    init {
+        watch()
+    }
+
+    private fun hear(key: PageKey): Boolean {
+        if (!isWanted() || !isForApp(key)) return false
+        held += key
+        return true
+    }
+
+    private fun watch(): Unit = page.onFrame {
+        val wanted = isWanted()
+        if (wanted && ++frames < LONGEST_HOLD && !(isReady() && page.active?.text == null)) return@onFrame watch()
+        forget()
+        // One of them may open a field or close it again: the rest is for whoever listens then.
+        if (wanted) held.forEach { key -> send { page.send(key) } }
+    }
+}
+
+/** In frames: whatever keeps the input on the page, the keys are not kept for ever. */
+private const val LONGEST_HOLD = 10
+
+private val NAMED_KEYS = setOf(
+    "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", "Escape", "Tab", "Delete", "Backspace",
+)
+private val COMMAND_CODES = setOf("KeyZ", "KeyA", "KeyF", "Backspace")
+
+/** The rest is the browser's: pressed again by a script it would do nothing. */
+private fun isForApp(key: PageKey): Boolean = when {
+    key.composing || key.keyCode == IN_COMPOSITION || key.alt -> false
+    key.ctrl || key.meta -> key.code in COMMAND_CODES
+    else -> key.key in NAMED_KEYS || key.key.length == 1
 }
 
 /** The type of a [PageInput] that is a `paste`. */
@@ -195,15 +245,40 @@ private const val IN_COMPOSITION = 229
 private fun PageKey.isPaste(): Boolean = (ctrl || meta) && code == "KeyV"
 
 /** `null` — the field hears of the key itself. */
-private fun earlyKeyOf(event: PageKey, apple: Boolean): EarlyKey? = when {
-    event.composing || event.keyCode == IN_COMPOSITION || event.alt -> null
-    event.ctrl || event.meta -> if ((if (apple) event.meta && !event.ctrl else event.ctrl && !event.meta) && !event.shift) commandOf(event.code) else null
-    else -> plainKeyOf(event)
+private fun earlyKeyOf(event: PageKey, apple: Boolean): EarlyKey? {
+    val command = if (apple) event.meta else event.ctrl
+    val byWord = if (apple) event.alt else event.ctrl
+    val modifiers = listOf(event.ctrl, event.meta, event.alt).count { it }
+    return when {
+        event.composing || event.keyCode == IN_COMPOSITION -> null
+        modifiers == 0 -> plainKeyOf(event)
+        modifiers > 1 -> null
+        // Either of the two on every platform, as in the shortcuts of the shell.
+        event.code == "KeyZ" && !event.alt && !event.shift -> EarlyKey.Undo
+        else -> (if (command) commandOf(event) else null) ?: (if (apple && command) lineKeyOf(event) else null) ?: if (byWord) wordKeyOf(event) else null
+    }
 }
 
-/** Ctrl or Cmd with the key of [code], whatever the layout. */
-private fun commandOf(code: String): EarlyKey? = when (code) {
-    "KeyA" -> EarlyKey.Edit(EditAction.SelectAll)
+/** Ctrl or Cmd with a key, whatever the layout. */
+private fun commandOf(event: PageKey): EarlyKey? = when {
+    event.shift -> null
+    event.code == "KeyA" -> EarlyKey.Edit(EditAction.SelectAll)
+    else -> null
+}
+
+/** Cmd on a Mac: to the ends of the line. */
+private fun lineKeyOf(event: PageKey): EarlyKey? = when (event.key) {
+    "ArrowLeft" -> EarlyKey.Edit(EditAction.Home, event.shift)
+    "ArrowRight" -> EarlyKey.Edit(EditAction.End, event.shift)
+    "Backspace" -> EarlyKey.Edit(EditAction.EraseToStart)
+    else -> null
+}
+
+/** Option on a Mac, Ctrl elsewhere. */
+private fun wordKeyOf(event: PageKey): EarlyKey? = when (event.key) {
+    "ArrowLeft" -> EarlyKey.Edit(EditAction.WordLeft, event.shift)
+    "ArrowRight" -> EarlyKey.Edit(EditAction.WordRight, event.shift)
+    "Backspace" -> EarlyKey.Edit(EditAction.EraseWord)
     else -> null
 }
 

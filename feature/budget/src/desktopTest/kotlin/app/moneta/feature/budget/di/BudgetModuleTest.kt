@@ -11,6 +11,7 @@ import app.moneta.core.database.databaseModule
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.EnvelopeRelease
 import app.moneta.feature.budget.state.AllocateViewModel
+import app.moneta.feature.budget.state.BudgetTableViewModel
 import app.moneta.feature.budget.state.BudgetViewModel
 import app.moneta.feature.budget.state.EnvelopeViewModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -39,12 +40,13 @@ class BudgetModuleTest {
         }
         val application = koinApplication { modules(databaseModule(platform), budgetModule) }
         val koin = application.koin
-        val expected = 3
+        val expected = 4
 
         // Do
         val resolved = listOf(
             koin.get<BudgetViewModel> { parametersOf(october) },
             koin.get<AllocateViewModel> { parametersOf(october) },
+            koin.get<BudgetTableViewModel>(),
             koin.get<EnvelopeViewModel> { parametersOf(CategoryId.UNCATEGORIZED, october) },
         )
         val actual = resolved.size

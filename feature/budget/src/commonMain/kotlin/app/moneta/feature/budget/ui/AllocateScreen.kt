@@ -26,13 +26,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import app.moneta.core.designsystem.component.KeypadKey
-import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.SideEffect
@@ -65,9 +62,6 @@ import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.Keypad
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
-import app.moneta.core.designsystem.component.isWideLayout
-import app.moneta.core.designsystem.component.keypadHardwareKeys
-import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
@@ -97,8 +91,6 @@ private val ROW_GAP = 10.dp
 private val LANDSCAPE_MAX_HEIGHT = 480.dp
 private val LANDSCAPE_KEYPAD_WIDTH = 340.dp
 
-/** The column of the keypad and the breakdown on a wide window. */
-private val WIDE_SIDE_WIDTH = 400.dp
 private const val DISABLED_ALPHA = 0.38f
 
 /** Room under the last row while a snackbar lies over the bottom of the list: enough for one of two lines. */
@@ -127,7 +119,6 @@ internal fun AllocateScreen(
     snackbarHost: @Composable BoxScope.() -> Unit = {},
     snackbarShown: Boolean = false,
 ) {
-    val wide = isWideLayout()
     val rows = state.rows
     val digits = CurrencyMinorUnits.of(state.mainCurrency)
     val initialId = remember { AllocateEditor.resolveFocus(rows, initialFocus, 0) }
@@ -157,8 +148,6 @@ internal fun AllocateScreen(
         }
     }
     fun focus(id: CategoryId?) {
-        // Wide: the breakdown beside the keypad follows the focus.
-        if (wide) breakdownKey = null
         typingBase = null
         focusKey = id?.value?.toString()
         text = rows.firstOrNull { it.categoryId == id }?.let { AllocateEditor.seed(it.allocated, digits) }.orEmpty()
@@ -244,13 +233,12 @@ internal fun AllocateScreen(
 
     // Dragging the list by hand hides the keypad; the programmatic scroll to the focused row does not count.
     val dragged by listState.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(dragged) { if (dragged && !wide) keypadShown = false }
+    LaunchedEffect(dragged) { if (dragged) keypadShown = false }
     val isLast = AllocateEditor.isLast(rows, focused)
     fun onDone() {
         when (val action = AllocateEditor.done(currentRows, focusNow())) {
             is AllocateDone.Next -> focus(action.id)
-            // Wide: the keypad is always shown, and hiding it here would leave it hidden on a narrow window.
-            AllocateDone.HideKeypad -> if (!wide) keypadShown = false
+            AllocateDone.HideKeypad -> keypadShown = false
         }
     }
     val onKey = { key: KeypadKey -> commit(AllocateEditor.press(text, key, fresh, digits)) }
@@ -276,14 +264,7 @@ internal fun AllocateScreen(
                                 keypadShown = true
                                 if (!isFocused) focus(entry.categoryId)
                             },
-                            onOpen = {
-                                if (wide) {
-                                    if (!isFocused) focus(entry.categoryId)
-                                    breakdownKey = null
-                                } else {
-                                    breakdownKey = entry.categoryId.value.toString()
-                                }
-                            },
+                            onOpen = { breakdownKey = entry.categoryId.value.toString() },
                             onLastMonth = { commit(AllocateEditor.lastMonthText(entry)) },
                             onLastSpent = { commit(AllocateEditor.lastSpentText(entry)) },
                             onCover = { AllocateEditor.coverAmount(entry)?.let { commit(AllocateEditor.coverText(text, it)) } },
@@ -299,67 +280,18 @@ internal fun AllocateScreen(
             onKey = onKey,
             onDone = ::onDone,
             onClear = onClear,
-            doneContentDescription = when {
-                !isLast -> "Следующий конверт"
-                wide -> "Готово"
-                else -> "Готово, скрыть клавиатуру"
-            },
+            doneContentDescription = if (isLast) "Готово, скрыть клавиатуру" else "Следующий конверт",
             doneIcon = if (isLast) "check" else "arrow_downward",
         )
     }
 
     // A phone on its side has no height for the list above the keypad: the keypad moves to the right, as in the
     // operation entry. Decided by the window, not by the space left, so the layout does not jump.
-    val keys = rememberKeypadFocus()
-    val hardwareKeys = Modifier.keypadHardwareKeys(
-        keys,
-        onKey = onKey,
-        onDone = ::onDone,
-        onClear = onClear,
-        onDismiss = onClose,
-    )
-    // Opening a breakdown takes the focus away from the amounts.
-    LaunchedEffect(breakdownKey) {
-        withFrameNanos {}
-        keys.requestFocus()
-    }
     val window = LocalWindowInfo.current.containerSize
     val windowHeight = with(LocalDensity.current) { window.height.toDp() }
     val breakdownId = breakdownKey?.let { CategoryId(Uuid.parse(it)) }
-    // A breakdown chosen in the wide column is not a sheet: narrowing the window must not pop it up.
-    var breakdownInColumn by rememberSaveable { mutableStateOf(wide) }
-    LaunchedEffect(wide) {
-        if (!wide && breakdownInColumn) breakdownKey = null
-        breakdownInColumn = wide
-    }
-    if (wide) {
-        // The list at the left; the keypad and the breakdown of the focused envelope (or the group tapped) at the right.
-        Row(Modifier.fillMaxSize().then(hardwareKeys)) {
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                AllocateHeader(state.month, onClose)
-                AllocateFreeCard(state.free)
-                bulk()
-                Box(Modifier.weight(1f)) {
-                    list(Modifier.fillMaxSize())
-                    snackbarHost()
-                }
-            }
-            VerticalDivider(color = MonetaTheme.colors.outlineVariant)
-            Column(Modifier.width(WIDE_SIDE_WIDTH).fillMaxHeight().background(MonetaTheme.colors.surfaceContainerLow)) {
-                Box(Modifier.padding(Spacing.space3)) { keypad() }
-                HorizontalDivider(color = MonetaTheme.colors.outlineVariant)
-                val shown = breakdownId ?: focused
-                if (shown != null) {
-                    Box(Modifier.weight(1f)) {
-                        key(shown) {
-                            EnvelopeSheet(state = budget, categoryId = shown, onEdit = null, onOpen = { breakdownKey = it.value.toString() })
-                        }
-                    }
-                }
-            }
-        }
-    } else if (window.width > window.height && windowHeight < LANDSCAPE_MAX_HEIGHT) {
-        Row(Modifier.fillMaxSize().then(hardwareKeys)) {
+    if (window.width > window.height && windowHeight < LANDSCAPE_MAX_HEIGHT) {
+        Row(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 AllocateHeader(state.month, onClose)
                 AllocateFreeCard(state.free)
@@ -380,7 +312,7 @@ internal fun AllocateScreen(
             ) { keypad() }
         }
     } else {
-        Column(Modifier.fillMaxSize().then(hardwareKeys)) {
+        Column(Modifier.fillMaxSize()) {
             AllocateHeader(state.month, onClose)
             AllocateFreeCard(state.free)
             bulk()
@@ -398,12 +330,11 @@ internal fun AllocateScreen(
         }
     }
 
-    val opened = breakdownId?.takeIf { !wide && !breakdownInColumn }
-    if (opened != null) {
+    if (breakdownId != null) {
         MtAdaptiveSheet(onDismissRequest = { breakdownKey = null }, showDragHandle = false) {
             EnvelopeSheet(
                 state = budget,
-                categoryId = opened,
+                categoryId = breakdownId,
                 onEdit = null,
                 onOpen = { breakdownKey = it.value.toString() },
             )

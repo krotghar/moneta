@@ -11,7 +11,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import kotlin.random.Random
+import androidx.compose.ui.input.key.utf16CodePoint
+import kotlinx.datetime.LocalDate
+import app.moneta.core.designsystem.component.MtMenuEntry
+import app.moneta.core.designsystem.component.MtAnchoredMenu
+import app.moneta.core.designsystem.component.RuDatePickerDialog
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,6 +31,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -36,11 +50,15 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.foundation.text.BasicTextField
+import app.moneta.core.designsystem.component.MtShortcut
+import app.moneta.core.designsystem.component.MtShortcutRoot
+import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.EarlyKey
 import app.moneta.core.designsystem.component.FakeElement
 import app.moneta.core.designsystem.component.FakePage
@@ -55,7 +73,6 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.test.assertNull
 
 private const val TABLE_HEIGHT = 300
 
@@ -73,11 +90,23 @@ class MtTableTest {
     private var accepts = true
     private var onWrite: () -> Unit = {}
     private var shown by mutableStateOf(true)
+    private var onState: (MtTableState<String>) -> Unit = {}
+    private var failOnClose = false
     private var tableHeight by mutableStateOf(TABLE_HEIGHT)
     private var arrows = false
     /** «column row» of the cells that cannot be edited. */
     private var locked by mutableStateOf(emptySet<String>())
     private var apple = false
+    private val cancels = mutableListOf<String>()
+    private val closes = mutableListOf<String>()
+    private val refusals = mutableListOf<String?>()
+    /** Under a root of the shell's keyboard, whose handler keeps what reaches it in [passed]. */
+    private var rooted = false
+    private val passed = mutableListOf<MtShortcut>()
+    private var onPassed: () -> Unit = {}
+    private val texts = mutableListOf<String>()
+    /** Draws a third, narrow `end` column when set. */
+    private var parts: (MtCellScope.() -> Unit)? = null
     private lateinit var table: MtTableState<String>
     private val outside = FocusRequester()
     private var outsideFocused = false
@@ -98,27 +127,43 @@ class MtTableTest {
     private fun pasteInto(description: String, text: String) {
         copied = text
         val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(description) }
+        val before = table.field.turn
         field.config[SemanticsActions.PasteText].action!!.invoke()
-        frames()
+        // The field reads the clipboard on another thread.
+        repeat(200) {
+            frames()
+            if (table.field.turn != before) return
+            Thread.sleep(5)
+        }
     }
 
     private fun show(): ImageComposeScene {
         val scene = ImageComposeScene(600, TABLE_HEIGHT + 60, Density(1f), dispatcher) {
             CompositionLocalProvider(LocalApplePlatform provides apple, LocalTouchInput provides false, LocalClipboard provides clipboard) {
-                MonetaTheme {
+                MonetaTheme { Root {
                     table = rememberMtTableState()
+                    remember { onState(table) }
                     val columns = listOfNotNull(
                         mtCheckColumn<Item>(MonetaTheme.colors.primary),
-                        MtTableColumn<Item>("name", "Название", 200.dp, editor = { item ->
-                            MtCellField(item.name, "Название", { write("name", item, it) })
-                        }, editable = { !it.closed && "name ${it.id}" !in locked }) { text(it.name) },
+                        MtTableColumn<Item>("name", "Название", 200.dp, edit = { item ->
+                            MtCellEdit(item.name, "Название", { write("name", item, it) })
+                        }, below = { _, text -> LaunchedEffect(text) { texts += text } }, editable = { !it.closed && "name ${it.id}" !in locked }) { text(it.name) },
                         if (withSum) {
-                            MtTableColumn<Item>("sum", "Сумма", 100.dp, end = true, sortable = true, hint = { "hint ${it.id}" }, editor = { item ->
-                                MtCellField(item.sum, "Сумма", { write("sum", item, it) }, end = true, arrowsMove = arrows)
+                            MtTableColumn<Item>("sum", "Сумма", 100.dp, end = true, sortable = true, hint = { "hint ${it.id}" }, edit = { item ->
+                                MtCellEdit(
+                                    item.sum, "Сумма", { write("sum", item, it) }, end = true, arrowsMove = arrows,
+                                    onRefused = { refusals += it },
+                                    onClose = { outcome, text ->
+                                        if (outcome == MtCellOutcome.Cancelled) cancels += item.id
+                                        closes += "${item.id} $outcome $text"
+                                        if (failOnClose) error("the listener failed")
+                                    },
+                                )
                             }, editable = { !it.closed && "sum ${it.id}" !in locked }) { text("${it.sum} ֏") }
                         } else {
                             null
                         },
+                        parts?.let { draw -> MtTableColumn<Item>("parts", "Части", 120.dp, end = true) { draw() } },
                     )
                     Column {
                     if (shown) MtTable(
@@ -129,17 +174,38 @@ class MtTableTest {
                         onHit = { hits += "${it.gesture} ${it.key} ${it.column}" },
                         onKey = { event ->
                             if (event.type == KeyEventType.KeyDown) keys += event.key
-                            false
+                            typing && startEdit(event)
                         },
                     )
                     Box(Modifier.size(40.dp).onFocusChanged { outsideFocused = it.isFocused }.focusRequester(outside).focusable())
+                    if (dialog) RuDatePickerDialog(LocalDate(2026, 12, 26), {}, { dialog = false })
+                    if (menu) MtAnchoredMenu(Rect(10f, 10f, 100f, 40f), listOf(MtMenuEntry.Item("Карта") { chosen++ }), { menu = false })
+                    if (rooted) BasicTextField("", {}, Modifier.size(40.dp).focusRequester(plain))
                     }
-                }
+                } }
             }
         }
         this.scene = scene
         frames()
         return scene
+    }
+
+    private val plain = FocusRequester()
+    private var dialog by mutableStateOf(false)
+    private var menu by mutableStateOf(false)
+    private var chosen = 0
+
+    @Composable
+    private fun Root(content: @Composable () -> Unit) {
+        if (!rooted) return content()
+        MtShortcutRoot {
+            MtShortcuts {
+                passed += it
+                onPassed()
+                true
+            }
+            content()
+        }
     }
 
     @AfterTest
@@ -151,10 +217,311 @@ class MtTableTest {
     /** The keys come from a page, as in a browser. */
     private fun paged(): FakePage = FakePage().also { keyPage = it }
 
+    /** As in «Бюджет»: Enter opens the current cell, a digit opens it with that digit. */
+    private var typing = false
+
+    private fun startEdit(event: KeyEvent): Boolean {
+        val row = table.current ?: return false
+        val digit = event.utf16CodePoint.toChar().takeIf { it.isDigit() }
+        if (event.type != KeyEventType.KeyDown || digit == null && event.key != Key.Enter) return false
+        table.edit(row, "sum", digit?.toString().orEmpty())
+        return true
+    }
+
+    /** The input of a closed field has left the page, and the keys kept meanwhile are pressed again. */
+    private fun FakePage.settle() {
+        active = null
+        frame()
+    }
+
+    /** A page over the table of the scene, with the shell around it: what nobody on the page takes Compose hears of. */
+    private fun pagedTable(row: String): FakePage {
+        val page = paged()
+        page.toCompose = { key ->
+            val pressed = when (key.key) {
+                "ArrowUp" -> Key.DirectionUp
+                "ArrowDown" -> Key.DirectionDown
+                "Enter" -> Key.Enter
+                "Escape" -> Key.Escape
+                "]" -> Key.RightBracket
+                "z" -> Key.Z
+                else -> Key(java.awt.event.KeyEvent.VK_0 + key.key.toInt())
+            }
+            send(pressed, if (key.key.length == 1) key.key[0].code else 0, ctrl = key.ctrl)
+        }
+        typing = true
+        arrows = true
+        rooted = true
+        show()
+        edit(row, "sum")
+        page.enterField()
+        return page
+    }
+
+    private val undoOnPage = PageKey("z", "KeyZ", ctrl = true)
+
+    @Test
+    fun `WHEN an arrow and a digit follow Esc with no frame EXPECT the digit in the row above`() {
+        // Prepare
+        val page = pagedTable("r4")
+        val expected = Triple(emptyList<String>(), MtCell("r3", "sum"), "7")
+
+        // Do
+        page.press("Escape", "ArrowUp", "7")
+        page.settle()
+        frames()
+        val actual = Triple(writes.toList(), table.editing, fieldText())
+
+        // Check
+        assertEquals<Triple<List<String>, MtCell<String>?, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN keys go on through several closed cells with no frame EXPECT every one in its turn`() {
+        // Prepare
+        val page = pagedTable("r4")
+        val expected = Triple(listOf("sum r3 7", "sum r4 8"), listOf(MtShortcut(Key.RightBracket)), MtCell("r3", "sum"))
+
+        // Do
+        page.press("Escape", "ArrowUp", "7", "ArrowDown", "8", "Enter", "Escape", "ArrowUp", "]", "ArrowUp", "Enter")
+        repeat(4) { page.settle() }
+        frames()
+        val actual = Triple(writes.toList(), passed.toList(), table.editing)
+
+        // Check
+        assertEquals<Triple<List<String>, List<MtShortcut>, MtCell<String>?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an arrow and a digit follow Enter in the last row EXPECT the digit in the row above`() {
+        // Prepare
+        rows = rows.take(3)
+        val page = pagedTable("r2")
+        val expected = Triple(listOf("sum r2 42"), MtCell("r1", "sum"), "5")
+
+        // Do
+        page.press("4", "2", "Enter", "ArrowUp", "5")
+        page.settle()
+        frames()
+        val actual = Triple(writes.toList(), table.editing, fieldText())
+
+        // Check
+        assertEquals<Triple<List<String>, MtCell<String>?, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a key of the section follows Esc with no frame EXPECT it told once and before the digit`() {
+        // Prepare
+        val page = pagedTable("r1")
+        val order = mutableListOf<String>()
+        onPassed = { order += "passed ${table.editing}" }
+        val expected = Triple(listOf("passed null"), listOf(MtShortcut(Key.RightBracket)), MtCell("r1", "sum"))
+
+        // Do
+        page.press("Escape", "]", "7")
+        page.settle()
+        frames()
+        val actual = Triple(order.toList(), passed.toList(), table.editing)
+
+        // Check
+        assertEquals<Triple<List<String>, List<MtShortcut>, MtCell<String>?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z is pressed twice after Enter with no frame EXPECT both passed on`() {
+        // Prepare
+        val page = pagedTable("r0")
+        val expected = Triple(listOf("sum r0 7"), listOf(undo, undo), null)
+
+        // Do
+        page.press("7", "Enter")
+        page.press(undoOnPage)
+        page.press(undoOnPage)
+        page.settle()
+        frames()
+        val actual = Triple(writes.toList(), passed.toList(), table.editing)
+
+        // Check
+        assertEquals<Triple<List<String>, List<MtShortcut>, MtCell<String>?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a digit follows Ctrl+Z in an untouched cell with no frame EXPECT it in that cell`() {
+        // Prepare
+        val page = pagedTable("r1")
+        val expected = Triple(listOf(undo), MtCell("r1", "sum"), "7")
+
+        // Do
+        page.press(undoOnPage)
+        page.press("7")
+        page.settle()
+        frames()
+        val actual = Triple(passed.toList(), table.editing, fieldText())
+
+        // Check
+        assertEquals<Triple<List<MtShortcut>, MtCell<String>?, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the cell closes for another field EXPECT the keys after it left to that field`() {
+        // Prepare
+        val page = pagedTable("r1")
+        val expected = Triple(listOf("sum r1 7"), false, null)
+
+        // Do
+        page.press("7")
+        plain.requestFocus()
+        val taken = page.press(PageKey("5"))
+        val actual = Triple(writes.toList(), taken, table.editing)
+
+        // Check
+        assertEquals<Triple<List<String>, Boolean, MtCell<String>?>>(expected, actual)
+    }
+
+    /** Whatever closes a cell and however early: with [settled] frames before that. */
+    private fun rowTypedInAfter(settled: Int, close: () -> Unit): Pair<MtCell<String>?, String?> {
+        rows = List(6) { Item("r$it", "name", "10$it") }
+        table.closeEditor()
+        frames()
+        table.focus()
+        table.edit("r3", "sum")
+        repeat(settled) { frame() }
+        close()
+        repeat(4) { frames() }
+        press(Key.DirectionUp)
+        send(Key.Seven, '7'.code)
+        frames()
+        return table.editing to fieldText()
+    }
+
+    @Test
+    fun `WHEN a cell closes in any way and at any moment EXPECT the table to hear the keys after it`() {
+        // Prepare
+        typing = true
+        rooted = true
+        show()
+        click(at(0))
+        val ways = listOf<() -> Unit>(
+            { send(Key.Escape) },
+            { table.closeEditor() },
+            { table.finishEditor() },
+            { sendUndo() },
+            { rows = rows.map { if (it.id == "r3") it.copy(closed = true) else it } },
+        )
+        val expected = ways.map { List(4) { MtCell("r2", "sum") to "7" } }
+
+        // Do
+        val actual = ways.map { way -> List(4) { settled -> rowTypedInAfter(settled, way) } }
+
+        // Check
+        assertEquals<List<List<Pair<MtCell<String>?, String?>>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a cell closes before its field got the focus and another field takes it EXPECT the focus left there`() {
+        // Prepare
+        rooted = true
+        show()
+        click(at(0))
+        val expected = List(4) { true }
+
+        // Do
+        val actual = List(4) { settled ->
+            table.focus()
+            table.edit("r3", "sum")
+            repeat(settled) { frame() }
+            table.closeEditor()
+            outside.requestFocus()
+            repeat(4) { frames() }
+            outsideFocused
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a digit nobody takes follows Esc with no frame EXPECT the shell not to hear it`() {
+        // Prepare
+        val page = pagedTable("r1")
+        typing = false
+        val expected = listOf(MtShortcut(Key.RightBracket))
+
+        // Do
+        page.press("Escape", "3", "]")
+        page.settle()
+        frames()
+        val actual = passed.toList()
+
+        // Check
+        assertEquals<List<MtShortcut>>(expected, actual)
+    }
+
+    /** Moves, digits, Enter and Esc in any order and with a frame anywhere: the row is always the one a person sees. */
+    @Test
+    fun `WHEN edits and moves of the cursor come in any order EXPECT every amount in the row it was typed in`() {
+        // Prepare
+        rows = List(6) { Item("r$it", "name", "10$it") }
+        val page = pagedTable("r2")
+
+        // Do
+        repeat(300) { seed ->
+            val random = Random(seed)
+            page.press("Escape")
+            repeat(3) { page.settle() }
+            table.select("r2")
+            frames()
+            writes.clear()
+            val keys = List(random.nextInt(4, 24)) { listOf("ArrowUp", "ArrowDown", "Enter", "Escape", "1", "2", "3", "7").random(random) }
+            keys.forEach { key ->
+                page.send(PageKey(key))
+                if (random.nextInt(3) == 0) {
+                    page.settle()
+                    frame()
+                }
+            }
+            repeat(12) { page.settle() }
+
+            // Check
+            assertEquals(writtenByHand(keys, 2, 6), writes.toList(), "seed $seed: $keys")
+        }
+    }
+
+    /** Down and Up write and move with a cell open, and only move without one. */
+    private fun writtenByHand(keys: List<String>, start: Int, size: Int): List<String> {
+        val written = mutableListOf<String>()
+        var row = start
+        var text: String? = null
+        keys.forEach { key ->
+            when (key) {
+                "Escape" -> text = null
+                "ArrowUp", "ArrowDown", "Enter" -> {
+                    val next = row + if (key == "ArrowUp") -1 else 1
+                    val typed = text
+                    if (typed == null) {
+                        if (key == "Enter") text = "" else row = next.coerceIn(0, size - 1)
+                    } else {
+                        if (typed.isNotEmpty() && typed != "10$row") written += "sum r$row $typed"
+                        text = if (next in 0 until size) "" else null
+                        row = next.coerceIn(0, size - 1)
+                    }
+                }
+                else -> text = text.orEmpty() + key
+            }
+        }
+        return written
+    }
+
+    private fun frame() {
+        dispatcher.scheduler.runCurrent()
+        time += 16_000_000L
+        scene?.render(time)
+    }
+
     /** The input of the open field gets the focus of the [page]. */
     private fun FakePage.enterField() {
         frames()
-        active = FakeElement(table.session!!.input.text, table.session!!.input.selection)
+        active = table.field.given.let { FakeElement(it.text, it.selection) }
         frame()
     }
 
@@ -991,7 +1358,7 @@ class MtTableTest {
         // Prepare
         show()
         click(at(0))
-        edit("r0", "name")
+        edit("r0", "name", typed = "x")
         val expected = emptyList<Key>() to MtCell("r0", "name")
 
         // Do
@@ -1256,21 +1623,130 @@ class MtTableTest {
     }
 
     @Test
-    fun `WHEN the action key of the keyboard is pressed EXPECT the text written once and the field below open`() {
+    fun `WHEN the action key of the keyboard is pressed twice EXPECT the text written once and the second field below open`() {
         // Prepare
         show()
         click(at(0))
         edit("r0", "sum", typed = "42")
-        val expected = listOf("sum r0 42") to MtCell("r1", "sum")
+        val expected = listOf("sum r0 42") to MtCell("r2", "sum")
         val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Сумма") }
         val action = field.config[SemanticsActions.OnImeAction].action!!
 
         // Do
         action.invoke()
-        // Again, before the old field has left.
+        // Again, without a frame: as Enter twice.
         action.invoke()
         frames()
         val actual = writes.toList() to table.editing
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a field opens with a typed letter EXPECT its text followed from that letter`() {
+        // Prepare
+        show()
+        val expected = listOf("5", "57")
+
+        // Do
+        edit("r1", "name", "5")
+        val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Название") }
+        field.config[SemanticsActions.InsertTextAtCursor].action!!.invoke(AnnotatedString("7"))
+        frames()
+        val actual = texts.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a field opens as it is EXPECT its text told at once`() {
+        // Prepare
+        show()
+        val expected = listOf("name 1")
+
+        // Do
+        edit("r1", "name")
+        val actual = texts.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parts are drawn in an end column EXPECT them from right to left as high as the row`() {
+        // Prepare
+        val bounds = mutableListOf<Rect>()
+        parts = {
+            part(20.dp) { if (bounds.isEmpty()) bounds += it }
+            part(10.dp) { if (bounds.size == 1) bounds += it }
+        }
+        show()
+        val slot = table.view.slots.last()
+        val right = slot.x + slot.width
+        val expected = listOf(Rect(right - 20f, 0f, right, 36f), Rect(right - 37f, 0f, right - 27f, 36f))
+
+        // Do
+        val actual = bounds.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a pill is drawn EXPECT its capsule to take room before the next part`() {
+        // Prepare
+        var bounds: Rect? = null
+        parts = {
+            pill("1", Color.Red, Color.White)
+            part(10.dp) { bounds = bounds ?: it }
+        }
+        val scene = show()
+        val slot = table.view.slots.last()
+        val right = (slot.x + slot.width).toInt()
+        val expected = Color.Red.toArgb() to true
+
+        // Do
+        val image = scene.render(time).toComposeImageBitmap().toPixelMap()
+        // Inside the padding of the capsule, left of its text; the second row has no cursor or hover.
+        val pixel = image[right - 4, (table.view.origin.y + 36 + 18).toInt()].toArgb()
+        val actual = pixel to (bounds!!.right <= right - 18 - 7)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no room for a part EXPECT it not drawn`() {
+        // Prepare
+        var drawn = false
+        parts = { part(200.dp) { drawn = true } }
+        show()
+        val expected = false
+
+        // Do
+        val actual = drawn
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no room for a pill EXPECT its text without the capsule`() {
+        // Prepare
+        parts = { pill("a very long amount that does not fit", Color.Red, Color.Green) }
+        val scene = show()
+        val slot = table.view.slots.last()
+        val top = (table.view.origin.y + 36).toInt()
+        val expected = false to true
+
+        // Do
+        val image = scene.render(time).toComposeImageBitmap().toPixelMap()
+        val pixels = (slot.x.toInt() until (slot.x + slot.width).toInt()).flatMap { x -> (top until top + 36).map { image[x, it] } }
+        val capsule = pixels.any { it.red > 0.8f && it.green < 0.2f && it.blue < 0.2f }
+        val text = pixels.any { it.green > 0.7f && it.red < 0.5f && it.blue < 0.5f }
+        val actual = capsule to text
 
         // Check
         assertEquals(expected, actual)
@@ -1409,7 +1885,13 @@ class MtTableTest {
             '↓' -> Key.DirectionDown
             else -> null
         }
-        if (key != null) send(key) else send(Key.A, char.code)
+        // A character comes to a field with the focus as a text, and before that as a key.
+        val field = if (table.field.focused) nodes().firstOrNull { SemanticsActions.InsertTextAtCursor in it.config } else null
+        when {
+            key != null -> send(key)
+            field != null -> field.config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString(char.toString()))
+            else -> send(Key.A, char.code)
+        }
     }
 
     @Test
@@ -1427,6 +1909,192 @@ class MtTableTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    private val undo = MtShortcut(Key.Z, command = true)
+
+    /** Ctrl+Z as the only key, or among others sent without a frame. */
+    private fun sendUndo(key: Key = Key.Z, char: Char = 'z') = send(key, char.code, ctrl = true)
+
+    private fun showRooted() {
+        rooted = true
+        show()
+        click(at(0))
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed in an untouched field EXPECT it closed and the shortcut passed on once`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum")
+        val expected = Triple(emptyList<String>(), null, listOf(undo))
+
+        // Do
+        sendUndo()
+        frames()
+        val actual = Triple(writes.toList(), table.editing, passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows Enter without a frame EXPECT the next field closed unwritten and one shortcut`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(listOf("sum r0 42"), null, listOf(undo))
+
+        // Do
+        sendAtOnce("⏎")
+        sendUndo()
+        frames()
+        val actual = Triple(writes.toList(), table.editing, passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows Enter on the last row without a frame EXPECT the shortcut passed on`() {
+        // Prepare
+        showRooted()
+        edit("r29", "sum", typed = "42")
+        val expected = Triple(listOf("sum r29 42"), null, listOf(undo))
+
+        // Do
+        sendAtOnce("⏎")
+        sendUndo()
+        frames()
+        val actual = Triple(writes.toList(), table.editing, passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed twice before the field took the focus EXPECT it passed on twice`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum", typed = "42")
+        val expected = null to listOf(undo, undo)
+
+        // Do
+        sendAtOnce("⏎")
+        sendUndo()
+        sendUndo()
+        frames()
+        val actual = table.editing to passed.toList()
+
+        // Check
+        assertEquals<Pair<MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a change is typed back and Ctrl+Z pressed EXPECT the field closed unwritten`() {
+        // Prepare
+        showRooted()
+        edit("r1", "sum")
+        val field = nodes().first { SemanticsActions.InsertTextAtCursor in it.config }
+        val expected = Triple(emptyList<String>(), null, listOf(undo))
+
+        // Do
+        field.config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString("5"))
+        frames()
+        field.config[SemanticsActions.SetText].action!!(AnnotatedString("1"))
+        frames()
+        sendUndo()
+        frames()
+        val actual = Triple(writes.toList(), table.editing, passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed in a changed field EXPECT its own text back and nothing passed on`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(emptyList<String>(), MtCell("r0", "sum") to "0", emptyList<MtShortcut>())
+
+        // Do
+        sendUndo()
+        frames()
+        val actual = Triple(writes.toList(), table.editing to fieldText(), passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, Pair<MtCell<String>?, String?>, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows a change without a frame EXPECT the text of the cell back`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(listOf("sum r0 42"), MtCell("r1", "sum") to "1", emptyList<MtShortcut>())
+
+        // Do
+        sendAtOnce("⏎5")
+        sendUndo()
+        frames()
+        val actual = Triple(writes.toList(), table.editing to fieldText(), passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, Pair<MtCell<String>?, String?>, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed with a Russian letter on the key EXPECT it passed on`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum")
+        val expected = null to listOf(undo)
+
+        // Do
+        sendUndo(Key.Unknown, 'я')
+        frames()
+        val actual = table.editing to passed.toList()
+
+        // Check
+        assertEquals<Pair<MtCell<String>?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z pressed in a field outside the table EXPECT it left to the field`() {
+        // Prepare
+        showRooted()
+        plain.requestFocus()
+        frames()
+        val expected = emptyList<MtShortcut>()
+
+        // Do
+        sendUndo()
+        frames()
+        val actual = passed.toList()
+
+        // Check
+        assertEquals<List<MtShortcut>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc reaches the field in any way EXPECT the cancel told once for each`() {
+        // Prepare
+        show()
+        click(at(0))
+        val expected = listOf("r0", "r1") to emptyList<String>()
+
+        // Do
+        // Into a focused field, then one taken before the next field got the focus.
+        edit("r0", "sum", typed = "12+")
+        press(Key.Escape)
+        edit("r0", "sum", typed = "42")
+        sendAtOnce("⏎12+⎋")
+        frames()
+        val actual = cancels.toList() to writes.filterNot { it == "sum r0 42" }
+
+        // Check
+        assertEquals<Pair<List<String>, List<String>>>(expected, actual)
     }
 
     private fun fieldText(): String? = nodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.EditableText)?.text }
@@ -1528,29 +2196,25 @@ class MtTableTest {
         return { field.config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString(it)) }
     }
 
-    /** What Compose in a browser does as a field goes away in the frame of its last characters: reports its first text. */
-    private fun reportLate(closed: CellEdit<String>, text: String) {
-        table.hear(closed, closed.input)
-        table.hear(closed, TextFieldValue(text, TextRange(text.length)))
-    }
-
     @Test
-    fun `WHEN the closed field reports its old text EXPECT the next cell whole and nothing of it written`() {
+    fun `WHEN the field in a browser reports the text of the closed cell EXPECT the next one whole and nothing of it written`() {
         // Prepare
         rows = rows.map { it.copy(sum = "${it.id.drop(1)}5500") }
+        val page = paged()
         show()
-        click(at(0))
-        edit("r0", "sum", typed = "12")
-        val closed = table.session!!
+        edit("r0", "sum")
+        page.enterField()
         val expected = Triple("15500", listOf("sum r0 12"), MtCell("r3", "sum"))
 
         // Do
-        sendAtOnce("⏎")
-        reportLate(closed, "05500")
+        page.press("1", "2", "Enter")
+        // Nothing was left to the field: whatever it says is old.
+        table.hear(TextFieldValue("05500", TextRange(5)))
+        table.hear(TextFieldValue("0550", TextRange(4)))
         frames()
         val opened = fieldText()
-        press(Key.Enter)
-        press(Key.Enter)
+        page.press("Enter", "Enter")
+        frames()
         val actual = Triple(opened, writes.toList(), table.editing)
 
         // Check
@@ -1558,13 +2222,13 @@ class MtTableTest {
     }
 
     @Test
-    fun `WHEN the closed field gets characters after Enter EXPECT none of them in the next cell`() {
+    fun `WHEN an on-screen keyboard types right after Enter EXPECT its characters in the next cell`() {
         // Prepare
         show()
         click(at(0))
         edit("r0", "sum", typed = "42")
         val input = sumInput()
-        val expected = listOf("sum r0 42") to "1"
+        val expected = listOf("sum r0 42") to "+50"
 
         // Do
         sendAtOnce("⏎")
@@ -1576,21 +2240,22 @@ class MtTableTest {
         assertEquals(expected, actual)
     }
 
-    /** A text the user has not typed must not be written, however it came to the field. */
+    /** A text the user has not typed must not get into the cell, however it came to the field. */
     private fun foreignText() {
+        val page = paged()
         show()
         click(at(0))
         edit("r1", "sum")
-        sumInput()("7")
+        page.enterField()
+        table.hear(TextFieldValue("7", TextRange(1)))
         frames()
-        table.session!!.changed = false
     }
 
     @Test
     fun `WHEN Enter or Tab leaves a cell the user has not changed EXPECT nothing written`() {
         // Prepare
         foreignText()
-        val expected = Triple("7", emptyList<String>(), MtCell("r3", "sum"))
+        val expected = Triple("1", emptyList<String>(), MtCell("r3", "sum"))
 
         // Do
         val text = fieldText()
@@ -1673,7 +2338,7 @@ class MtTableTest {
     }
 
     /** As a page gives the keys: one after another, with no frame between. */
-    private fun pageKeys(vararg keys: EarlyKey) = keys.forEach(table::press)
+    private fun pageKeys(vararg keys: EarlyKey) = keys.forEach { table.press(it) }
 
     @Test
     fun `WHEN the keys of the page come with no frame between EXPECT every text in its own cell`() {
@@ -1714,36 +2379,37 @@ class MtTableTest {
     }
 
     @Test
-    fun `WHEN the input reports before it was given the last keys EXPECT them kept`() {
+    fun `WHEN the field reports before it was given the last keys EXPECT them kept`() {
         // Prepare
         show()
         click(at(0))
         edit("r1", "sum")
-        val edit = table.session!!
-        val expected = listOf("sum r1 456")
+        val expected = Triple("45", "456", listOf("sum r1 4566"))
 
         // Do
         pageKeys(EarlyKey.Text("4"), EarlyKey.Text("5"))
         // The cursor moves, and a character comes from an on-screen keyboard: both know only the old text.
-        val moved = table.hear(edit, TextFieldValue("1", TextRange(1)))
-        val typed = table.hear(edit, TextFieldValue("16", TextRange(2)))
-        assertEquals("45" to "456", moved?.text to typed?.text)
+        table.hear(TextFieldValue("1", TextRange(1)))
+        val moved = table.input.open?.value?.text
+        table.hear(TextFieldValue("16", TextRange(2)))
+        val typed = table.input.open?.value?.text
         pageKeys(EarlyKey.Text("6"), EarlyKey.Enter(shift = false))
-        val actual = writes
+        val actual = Triple(moved, typed, writes.toList())
 
         // Check
-        assertEquals(expected, actual)
+        assertEquals<Triple<String?, String?, List<String>>>(expected, actual)
     }
 
     @Test
     fun `WHEN characters come to an open cell whose text is not selected yet EXPECT the first to replace it`() {
         // Prepare
+        rows = rows.map { it.copy(sum = "100") }
         show()
         click(at(0))
         edit("r0", "sum", typed = "42")
         press(Key.Enter)
         val field = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Сумма") }
-        field.config[SemanticsActions.SetSelection].action!!(1, 1, false)
+        field.config[SemanticsActions.SetSelection].action!!(3, 3, false)
         frames()
         val expected = listOf("sum r0 42", "sum r1 534")
 
@@ -1882,7 +2548,7 @@ class MtTableTest {
         show()
         edit("r0", "sum")
         page.enterField()
-        val kept = table.session!!.shown().text
+        val kept = table.input.open!!.value.text
         val expected = severalAmounts.map { kept } to emptyList<String>()
 
         // Do
@@ -1890,7 +2556,7 @@ class MtTableTest {
             page.paste(it)
             page.press("Enter")
             frames()
-            table.session?.shown()?.text
+            table.input.open?.value?.text
         }
         val actual = texts to writes.toList()
 
@@ -1903,14 +2569,14 @@ class MtTableTest {
         // Prepare
         show()
         edit("r0", "sum")
-        val kept = table.session!!.shown().text
+        val kept = table.input.open!!.value.text
         val expected = severalAmounts.map { kept } to emptyList<String>()
 
         // Do
         val texts = severalAmounts.map {
             pasteInto("Сумма", it)
             press(Key.Enter)
-            table.session?.shown()?.text
+            table.input.open?.value?.text
         }
         val actual = texts to writes.toList()
 
@@ -1956,18 +2622,73 @@ class MtTableTest {
     }
 
     @Test
+    fun `WHEN a paste is refused and the text changed after it EXPECT the refusal told and taken back`() {
+        // Prepare
+        show()
+        edit("r0", "sum")
+        val expected = listOf("500\n300", null)
+
+        // Do
+        pasteInto("Сумма", "500\n300\n")
+        val field = nodes().first { SemanticsActions.InsertTextAtCursor in it.config }
+        field.config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString("7"))
+        frames()
+        val actual = refusals.toList()
+
+        // Check
+        assertEquals<List<String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows a refused paste EXPECT the refusal alone taken back and the next one passed on`() {
+        // Prepare
+        showRooted()
+        edit("r0", "sum")
+        val expected = Triple(
+            listOf(MtCell("r0", "sum") to emptyList(), null to listOf(undo)),
+            listOf("500\n300", null),
+            listOf("r0 Unchanged 0"),
+        )
+
+        // Do
+        pasteInto("Сумма", "500\n300")
+        val presses = List(2) {
+            sendUndo()
+            frames()
+            table.editing to passed.toList()
+        }
+        val actual = Triple(presses, refusals.toList(), closes.toList())
+
+        // Check
+        assertEquals<Triple<List<Pair<MtCell<String>?, List<MtShortcut>>>, List<String?>, List<String>>>(expected, actual)
+    }
+
+    @Test
     fun `WHEN lines are pasted into a cell of words EXPECT a space between them`() {
         // Prepare
         val page = paged()
         show()
         edit("r0", "name")
         page.enterField()
-        val expected = listOf("name r0 до зарплаты", "name r1 до зарплаты")
+        val expected = listOf("name r0 до зарплаты")
 
         // Do
         page.paste("до\r\nзарплаты\n")
         page.press("Enter")
-        frames()
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN lines are pasted by the field itself into a cell of words EXPECT a space between them`() {
+        // Prepare
+        show()
+        edit("r0", "name")
+        val expected = listOf("name r0 до зарплаты")
+
+        // Do
         pasteInto("Название", "до\nзарплаты\n")
         press(Key.Enter)
         val actual = writes
@@ -1987,7 +2708,8 @@ class MtTableTest {
         val expected = composing
 
         // Do
-        val actual = table.hear(table.session!!, composing)
+        table.hear(composing)
+        val actual = table.input.open?.value
 
         // Check
         assertEquals(expected, actual)
@@ -2010,6 +2732,7 @@ class MtTableTest {
         val with = page.listening
         shown = false
         frames()
+        page.settle()
         val actual = Triple(without, with, page.listening)
 
         // Check
@@ -2027,7 +2750,7 @@ class MtTableTest {
 
         // Do
         page.press("1")
-        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press(PageKey("c", "KeyC", ctrl = true))
         page.press("5", "6")
         outside.requestFocus()
         frames()
@@ -2048,7 +2771,7 @@ class MtTableTest {
 
         // Do
         page.press("1")
-        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press(PageKey("c", "KeyC", ctrl = true))
         page.press("5")
         shown = false
         frames()
@@ -2069,7 +2792,7 @@ class MtTableTest {
 
         // Do
         page.press("1")
-        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press(PageKey("c", "KeyC", ctrl = true))
         page.press("5")
         withSum = false
         frames()
@@ -2090,7 +2813,7 @@ class MtTableTest {
 
         // Do
         page.press("1")
-        page.press(PageKey("z", "KeyZ", ctrl = true))
+        page.press(PageKey("c", "KeyC", ctrl = true))
         page.press("5", "Escape")
         outside.requestFocus()
         frames()
@@ -2171,17 +2894,194 @@ class MtTableTest {
     }
 
     @Test
-    fun `WHEN a closed field reports a text EXPECT it not taken`() {
+    fun `WHEN the field reports a text after the cell has closed EXPECT nothing written`() {
         // Prepare
         show()
         edit("r0", "sum")
-        val closed = table.session!!
-        table.closeEditor()
+        val expected = emptyList<String>() to null
 
         // Do
-        val actual = table.hear(closed, TextFieldValue("16", TextRange(2)))
+        table.closeEditor()
+        table.hear(TextFieldValue("16", TextRange(2)))
+        frames()
+        val actual = writes.toList() to table.editing
 
         // Check
-        assertNull(actual)
+        assertEquals(expected, actual)
+    }
+
+    /** The page leaves the keys to Compose, whose dialog or menu lies over the cell that keeps the focus. */
+    @Test
+    fun `WHEN a dialog or a menu lies over an open cell EXPECT no key of the page taken for the cell`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val keys = listOf("1", "Enter", "Escape", "Backspace").map { PageKey(it) }
+        val expected = List(2) { List(4) { false } } to (MtCell("r0", "sum") to emptyList<String>())
+
+        // Do
+        dialog = true
+        frames()
+        val overDialog = keys.map { page.press(it) }
+        dialog = false
+        menu = true
+        frames()
+        val overMenu = keys.map { page.press(it) }
+        val actual = listOf(overDialog, overMenu) to (table.editing to writes.toList())
+
+        // Check
+        assertEquals<Pair<List<List<Boolean>>, Pair<MtCell<String>?, List<String>>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the menu over an open cell closes EXPECT the keys for the cell again`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = listOf("sum r0 7")
+
+        // Do
+        menu = true
+        frames()
+        menu = false
+        frames()
+        page.press("7", "Enter")
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** Cmd+← and Option+→ go to the field: it knows where a line or a word ends. */
+    @Test
+    fun `WHEN a cursor key with a modifier comes first EXPECT the digit next to the old amount`() {
+        // Prepare
+        rows = rows.map { it.copy(sum = "1500") }
+        val expected = listOf("sum r0 51500", "sum r1 15005")
+
+        // Do
+        show()
+        edit("r0", "sum")
+        send(Key.DirectionLeft, ctrl = true)
+        nodes().first { SemanticsActions.SetSelection in it.config }.config[SemanticsActions.SetSelection].action!!(0, 0, false)
+        frames()
+        sendAtOnce("5⏎")
+        frames()
+        val page = paged()
+        edit("r2", "sum")
+        table.finishEditor()
+        frames()
+        edit("r1", "sum")
+        page.press(PageKey("ArrowRight", ctrl = true))
+        page.press("5", "Enter")
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a cell is asked for before the table is shown EXPECT it open with the table`() {
+        // Prepare
+        val expected = MtCell("r1", "sum") to "7"
+
+        // Do
+        onState = { it.edit("r1", "sum", "7") }
+        show()
+        frames()
+        val actual = table.editing to fieldText()
+
+        // Check
+        assertEquals<Pair<MtCell<String>?, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a write fails as the last cell closes EXPECT the page listened to no more`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        page.press("7")
+        failOnClose = true
+        val expected = Triple(true, null, 0)
+
+        // Do
+        val failed = runCatching { table.finishEditor() }.isFailure
+        page.settle()
+        val actual = Triple(failed, table.editing, page.listening)
+
+        // Check
+        assertEquals<Triple<Boolean, MtCell<String>?, Int>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sixteen amounts come without a frame EXPECT each written once to its own row`() {
+        // Prepare
+        val page = paged()
+        show()
+        edit("r0", "sum")
+        page.enterField()
+        val expected = List(16) { "sum r$it ${15_000 + it * 977}" }
+
+        // Do
+        repeat(16) { index -> page.press(*"${15_000 + index * 977}".map { it.toString() }.toTypedArray(), "Enter") }
+        val actual = writes
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter leads from cell to cell EXPECT the field to keep the focus`() {
+        // Prepare
+        show()
+        edit("r0", "sum")
+        val expected = List(3) { true to false }
+
+        // Do
+        val actual = List(3) {
+            sendAtOnce("7⏎")
+            (table.field.focused to table.field.awaited).also { frames() }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the caller finishes the cell EXPECT it written and closed at once`() {
+        // Prepare
+        show()
+        edit("r0", "sum", typed = "42")
+        val expected = Triple(listOf("sum r0 42"), null, listOf("r0 Written 42"))
+
+        // Do
+        table.finishEditor()
+        val actual = Triple(writes.toList(), table.editing, closes.toList())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another cell is opened over a text that is not accepted EXPECT it told as not written`() {
+        // Prepare
+        accepts = false
+        show()
+        edit("r0", "sum", typed = "x")
+        press(Key.Enter)
+        val expected = MtCell("r3", "sum") to listOf("r0 NotWritten x")
+
+        // Do
+        edit("r3", "sum")
+        val actual = table.editing to closes.toList()
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

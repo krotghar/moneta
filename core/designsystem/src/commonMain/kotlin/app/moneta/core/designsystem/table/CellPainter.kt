@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -211,6 +212,31 @@ class MtCellScope internal constructor(
         }
         val glyph = 14.dp.toPx()
         painter.icon(draw, icon, Offset(center.x - glyph / 2, center.y - glyph / 2), glyph, if (dashed) color else content)
+    }
+
+    /**
+     * A filled capsule 22 high with [text] in the number style of the cell, 9 dp inside at both sides. With no room for
+     * it, [text] alone in [contentColor], which therefore has to read on the row as well.
+     */
+    fun pill(text: String, container: Color, contentColor: Color) {
+        val draw = draw ?: return
+        val layout = painter.layout(text, CellStyle.StrongNumber)
+        val pill = layout.size.width + 18.dp.toPx()
+        if (room < pill) return text(text, contentColor)
+        val left = take(pill)
+        val height = 22.dp.toPx()
+        draw.drawRoundRect(container, Offset(left, (draw.size.height - height) / 2), Size(pill, height), CornerRadius(height / 2))
+        val top = ((draw.size.height - layout.size.height) / 2).roundToInt().toFloat()
+        draw.drawText(layout, contentColor, Offset(left + 9.dp.toPx(), top))
+    }
+
+    /** Takes [width] of the cell, like any other part; [paint] gets its bounds, the full height of the row. Empty — an indent. */
+    fun part(width: Dp, paint: DrawScope.(Rect) -> Unit = {}) {
+        val draw = draw ?: return
+        val px = width.toPx()
+        if (room < px) return
+        val left = take(px)
+        draw.paint(Rect(left, 0f, left + px, draw.size.height))
     }
 
     private fun chipWidth(text: String, icon: String?): Float =

@@ -74,6 +74,12 @@ class AnalyticsSession(
         scope.launch { accounts.updateCountInSavings(id, value) }
     }
 
+    /** Returns once it is written: the wide layout records how to take it back. */
+    suspend fun writeHidden(key: RecurringPatternKey, hidden: Boolean) =
+        if (hidden) service.hidePattern(key) else service.unhidePattern(key)
+
+    suspend fun writeCountInSavings(id: AccountId, value: Boolean) = accounts.updateCountInSavings(id, value)
+
     internal companion object {
         const val KEEP_BOOK_MILLIS = 30_000L
     }

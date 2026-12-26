@@ -21,6 +21,8 @@ private object BrowserPage : KeyPage {
     }
 
     override fun onFrame(action: () -> Unit) = requestFrame(action)
+
+    override fun send(key: PageKey) = sendKey(key.key, key.code, key.keyCode, key.shift, key.ctrl, key.meta, key.alt)
 }
 
 private class BrowserElement(private val element: JsAny) : PageElement {
@@ -81,6 +83,22 @@ private fun listenPage(
 
 private fun forgetPage(listeners: JsAny): Unit =
     js("{ for (const type in listeners) window.removeEventListener(type, listeners[type], true); }")
+
+/** `keyCode` is not among what a script may give an event, and Compose reads it. */
+private fun sendKey(key: String, code: String, keyCode: Int, shift: Boolean, ctrl: Boolean, meta: Boolean, alt: Boolean): Unit = js(
+    """{
+    let target = document.activeElement || document.body;
+    while (target.shadowRoot && target.shadowRoot.activeElement) target = target.shadowRoot.activeElement;
+    for (const type of ['keydown', 'keyup']) {
+        const event = new KeyboardEvent(type, {
+            key, code, shiftKey: shift, ctrlKey: ctrl, metaKey: meta, altKey: alt, bubbles: true, cancelable: true, composed: true,
+        });
+        Object.defineProperty(event, 'keyCode', { value: keyCode });
+        Object.defineProperty(event, 'which', { value: keyCode });
+        target.dispatchEvent(event);
+    }
+}""",
+)
 
 private fun requestFrame(action: () -> Unit): Unit = js("{ requestAnimationFrame(() => action()); }")
 

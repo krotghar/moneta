@@ -14,6 +14,7 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.UncategorizedRoute
 import app.moneta.feature.budget.state.AllocateViewModel
+import app.moneta.feature.budget.state.BudgetTableViewModel
 import app.moneta.feature.budget.state.BudgetViewModel
 import app.moneta.feature.budget.ui.BudgetScreen
 import app.moneta.feature.budget.ui.BudgetSheet
@@ -52,6 +53,7 @@ private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: (()
         viewModel,
         currentMonth,
         allocateViewModel = { m -> koinViewModel<AllocateViewModel>(key = "allocate-$m") { parametersOf(m) } },
+        tableViewModel = { koinViewModel<BudgetTableViewModel>() },
         initialSheet = envelope?.let { BudgetSheet.Envelope(it) },
         onBack = onBack,
         onOpenOperation = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },

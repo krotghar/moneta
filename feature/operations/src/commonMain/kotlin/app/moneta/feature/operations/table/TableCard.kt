@@ -1,6 +1,11 @@
 package app.moneta.feature.operations.table
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import app.moneta.core.navigation.Navigator
 import app.moneta.feature.operations.entry.EntryScreen
 import app.moneta.feature.operations.entry.EntryTarget
@@ -12,6 +17,19 @@ import app.moneta.feature.operations.table.card.PlannedCard
 /** The card next to the table, by [detail]. */
 @Composable
 internal fun TableCard(detail: FeedDetail?, host: TableHost, content: TableUiState.Content?, navigator: Navigator) {
+    // A press anywhere in the card is a click elsewhere for the cell in edit.
+    val leaveOnPress = Modifier.pointerInput(host) {
+        awaitPointerEventScope {
+            while (true) {
+                if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) host.leaveField()
+            }
+        }
+    }
+    Box(leaveOnPress, propagateMinConstraints = true) { CardOf(detail, host, content, navigator) }
+}
+
+@Composable
+private fun CardOf(detail: FeedDetail?, host: TableHost, content: TableUiState.Content?, navigator: Navigator) {
     val close = host.card::close
     when (detail) {
         null -> Unit
