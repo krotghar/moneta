@@ -67,7 +67,7 @@ internal class OperationEdits(
     private val mutex = Mutex()
 
     /** The same for the entry form in the card, which writes a whole operation. */
-    val forms: FormJournal = FormJournal(operations, recurring, goals, undo, mutex)
+    val forms: FormJournal = FormJournal(operations, recurring, goals, undo, mutex, ::delete)
     private val messageChannel = Channel<String>(Channel.BUFFERED)
 
     /** Why an edit was not written. */
@@ -127,19 +127,20 @@ internal class OperationEdits(
                 return@launchEdit
             }
             val posted = recurring.post(key.recurringOperationId, key.date, input)
-            val written = operations.stored(posted)
             undo.record("Проведено ${RuDates.dayMonthShort(chosen, day)}") {
-                mutex.withLock { operations.deleteUnchanged(checkNotNull(written)) }
+                mutex.withLock { operations.deleteUnchanged(posted, input) }
             }
             onPosted(posted)
         }
 
     /** «Пропустить этот раз». */
     fun skip(key: OccurrenceKey) = launchEdit(POST_NOT_FOUND, conflict = ALREADY_POSTED) {
-        // The second click on a card that is still there: one skip, one step.
-        if (key in recurring.observeHandled().first()) return@launchEdit
+        val handled = key in recurring.observeHandled().first()
         val day = today.observeToday().first()
+        // Refuses what is posted already.
         recurring.skip(key.recurringOperationId, key.date)
+        // The second click on a card that is still there: one skip, one step.
+        if (handled) return@launchEdit
         undo.record("Пропущено ${RuDates.dayMonthShort(key.date, day)}") {
             mutex.withLock { recurring.unskip(key.recurringOperationId, key.date) }
         }

@@ -4,6 +4,10 @@ import androidx.compose.ui.input.key.Key
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.FeedRequests
 import kotlinx.datetime.LocalDate
@@ -541,6 +545,202 @@ class OperationsTableEditTest {
         screen.resize(1280)
         screen.frames()
         val actual = stand.stored(seed.first)?.comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** The card of «first» is open over the table of a compact window, and «second» has just been clicked, without a frame since. */
+    private fun clickOverCard(): Seed {
+        val seed = seed()
+        show(1000)
+        screen.click(screen.cell("first", "Счёт"))
+        screen.frames(30)
+        screen.clickAtOnce(screen.cell("second", "Дата"))
+        return seed
+    }
+
+    @Test
+    fun `WHEN Del follows a click over the card of another row EXPECT the clicked one deleted and nothing by the next press`() {
+        // Prepare
+        val seed = clickOverCard()
+        val expected = setOf(seed.first, seed.third)
+
+        // Do
+        screen.press(Key.Delete)
+        screen.press(Key.Delete)
+        val actual = stand.all().mapTo(mutableSetOf()) { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter follows a click over the card of another row EXPECT the amount of the clicked one`() {
+        // Prepare
+        clickOverCard()
+        val expected = "2500" to false
+
+        // Do
+        screen.press(Key.Enter)
+        screen.frames(30)
+        val actual = screen.field(AMOUNT) to screen.has("Закрыть")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN C follows a click over the card of another row EXPECT the category of the clicked one`() {
+        // Prepare
+        val food = stand.run { stand.category("Еда") }
+        val seed = clickOverCard()
+        val expected = listOf(null, food)
+
+        // Do
+        screen.press(Key.C)
+        screen.click("Еда")
+        val actual = listOf(seed.first, seed.second).map { (stand.stored(it)!!.details as OperationDetails.Expense).categoryId }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Del follows a click with no card EXPECT the card of the deleted one never opened`() {
+        // Prepare
+        seed()
+        show(1000)
+        screen.clickAtOnce(screen.cell("first", "Счёт"))
+        val expected = false
+
+        // Do
+        screen.down(Key.Delete)
+        val actual = (1..40).any {
+            screen.frames(1)
+            screen.has("Закрыть")
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new operation follows a click at once EXPECT its form kept`() {
+        // Prepare
+        seed()
+        show(1000)
+        screen.clickAtOnce(screen.cell("first", "Счёт"))
+        val expected = true to null
+
+        // Do
+        stand.koin.get<FeedRequests>().newOperation()
+        screen.frames(60)
+        val actual = screen.has("Новая операция") to screen.cardComment()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a date and a planned row are double clicked on a compact window EXPECT their cards`() {
+        // Prepare
+        seed()
+        stand.run {
+            stand.koin.get<RecurringOperationRepository>().create(
+                RecurringOperationInput(
+                    OperationDetails.Expense(stand.account("Другой"), 500_000, null, null), "аренда",
+                    RecurrenceRule(december(20), december(20), PeriodUnit.MONTH, 1), null,
+                ),
+            )
+        }
+        show(1000)
+        val expected = listOf("first", null) to true
+
+        // Do
+        screen.doubleClick(screen.cell("first", "Дата"))
+        screen.frames(30)
+        val ofDate = screen.cardComment()
+        screen.press(Key.Escape)
+        screen.doubleClick(screen.cell("аренда", "Дата"))
+        screen.frames(30)
+        val actual = listOf(ofDate, screen.cardComment()) to screen.has("Провести")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the summary changes the filter with a typed amount EXPECT it written before the row goes`() {
+        // Prepare
+        val id = stand.run {
+            val card = stand.account("Карта")
+            stand.add(december(21), OperationDetails.Expense(card, 500, stand.category("Еда"), null), "food")
+            stand.add(december(20), OperationDetails.Expense(card, 150_000, null, null), "first")
+        }
+        show()
+        screen.doubleClick(screen.cell("first", AMOUNT))
+        screen.type("700")
+        screen.click("Закрыть")
+        val expected = 70_000L to null
+
+        // Do
+        screen.click(screen.cardLine("Еда"))
+        screen.frames()
+        val actual = amount(id) to screen.row("first")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Cmd is released between two presses of Backspace EXPECT both to delete`() {
+        // Prepare
+        seed()
+        show()
+        screen.click(screen.cell("first", "Счёт"))
+        val expected = 1
+
+        // Do
+        repeat(2) {
+            // The release of Backspace itself does not come on a Mac.
+            screen.down(Key.MetaLeft)
+            screen.down(Key.Backspace, command = true)
+            screen.frames()
+            screen.up(Key.MetaLeft)
+            screen.press(Key.DirectionDown)
+        }
+        val actual = stand.all().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the usual category is of a group named like another category EXPECT the typed name taken by Enter`() {
+        // Prepare
+        val (id, sport) = stand.run {
+            val card = stand.account("Карта")
+            val transport = stand.category("Транспорт")
+            stand.category("Транспорт", parent = transport)
+            val taxi = stand.category("Такси", parent = transport)
+            val group = stand.category("Спорт")
+            stand.category("Бассейн", parent = group)
+            val sport = stand.category("Спорт", parent = stand.category("Здоровье"))
+            val driver = stand.payee("Водитель")
+            stand.add(december(10), OperationDetails.Expense(card, 100, taxi, driver), "usual")
+            stand.add(december(20), OperationDetails.Expense(card, 100, null, driver), "first") to sport
+        }
+        show()
+        screen.click(screen.cell("first", "Счёт"))
+        val expected = sport
+
+        // Do
+        screen.press(Key.C)
+        screen.type("спорт")
+        screen.press(Key.Enter)
+        screen.frames()
+        val actual = (stand.stored(id)!!.details as OperationDetails.Expense).categoryId
 
         // Check
         assertEquals(expected, actual)

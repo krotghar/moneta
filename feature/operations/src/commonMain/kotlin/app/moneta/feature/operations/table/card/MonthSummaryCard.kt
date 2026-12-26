@@ -23,7 +23,7 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.feature.operations.feed.FeedSums
 import app.moneta.feature.operations.table.ALL_TIME
-import app.moneta.feature.operations.table.OperationsTableViewModel
+import app.moneta.feature.operations.table.TableHost
 import app.moneta.feature.operations.table.TableUiState
 import app.moneta.feature.operations.table.logic.MonthSummary
 import app.moneta.feature.operations.table.logic.TableView
@@ -35,10 +35,10 @@ private const val TOP_EXTRA_LARGE = 14
 
 /** The card with nothing chosen: what the shown operations come to and where the money went. */
 @Composable
-internal fun MonthSummaryCard(content: TableUiState.Content, model: OperationsTableViewModel) {
+internal fun MonthSummaryCard(content: TableUiState.Content, host: TableHost) {
     val colors = MonetaTheme.colors
     val limit = if (LocalWindowLayout.current.size == WideSize.ExtraLarge) TOP_EXTRA_LARGE else TOP
-    val summary = model.summary.collectAsState().value ?: return
+    val summary = host.model.summary.collectAsState().value ?: return
     val month = content.filter.month
     CardBody {
         Text(
@@ -53,10 +53,10 @@ internal fun MonthSummaryCard(content: TableUiState.Content, model: OperationsTa
             CardBox {
                 CardText("${operationCount(uncategorized)} без категории")
                 CardText("Категория ставится прямо в таблице: щелчком по ней или клавишей C.", color = colors.onSurfaceVariant, maxLines = 3)
-                CardButton("Разнести", "help") { model.showUncategorized() }
+                CardButton("Разнести", "help") { host.showUncategorized() }
             }
         }
-        if (summary.top.isNotEmpty()) Top(summary.top.take(limit), content.base.refs.sums, model)
+        if (summary.top.isNotEmpty()) Top(summary.top.take(limit), content.base.refs.sums, host)
     }
 }
 
@@ -77,7 +77,7 @@ private fun Flow(summary: MonthSummary, sums: FeedSums) {
 }
 
 @Composable
-private fun Top(lines: List<MonthSummary.Line>, sums: FeedSums, model: OperationsTableViewModel) {
+private fun Top(lines: List<MonthSummary.Line>, sums: FeedSums, host: TableHost) {
     val colors = MonetaTheme.colors
     val largest = lines.first().total.money.amountMinor.coerceAtLeast(1)
     Column {
@@ -88,7 +88,7 @@ private fun Top(lines: List<MonthSummary.Line>, sums: FeedSums, model: Operation
                     .fillMaxWidth()
                     .clip(MtShapes.sm)
                     .clickable(role = Role.Button) {
-                        if (line.categoryId == null) model.showUncategorized() else model.setCategory(line.categoryId)
+                        if (line.categoryId == null) host.showUncategorized() else host.setCategory(line.categoryId)
                     }
                     .padding(vertical = 6.dp),
             ) {

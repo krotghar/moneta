@@ -226,4 +226,60 @@ class FormJournalTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN an operation moved to the future is posted and the move is undone EXPECT undo refused and one operation`() {
+        // Prepare
+        val seed = seed()
+        val planned = stand.run { journal.recurring.plan(seed.id, seed.before.toInput().copy(date = december(30))) }
+        val posted = stand.run { rules.post(planned, december(30), seed.before.toInput()) }
+        val expected = listOf(posted) to REFUSED
+
+        // Do
+        undo()
+        val actual = stand.all().map { it.id } to stand.undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a payment moved to another day is posted and the move is undone EXPECT undo refused`() {
+        // Prepare
+        val seed = seed()
+        val first = OneTimePlan.input(seed.before.toInput().copy(date = december(28)))
+        val id = stand.run { rules.create(first) }
+        stand.run {
+            journal.recurring.update(id, OneTimePlan.input(seed.before.toInput().copy(date = december(30))))
+            rules.post(id, december(30), seed.before.toInput())
+        }
+        val expected = december(30) to REFUSED
+
+        // Do
+        undo()
+        val actual = rule(id)?.rule?.startDate to stand.undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the goal before the save is deleted since EXPECT undo refused and nothing taken back`() {
+        // Prepare
+        val seed = goalSeed()
+        val before = checkNotNull(stand.stored(seed.id))
+        stand.run {
+            journal.operations.update(seed.id, before.toInput().copy(comment = "after"))
+            journal.goals.link(seed.id, december(10), seed.second)
+            goals.delete(seed.first)
+        }
+        val expected = "after" to REFUSED
+
+        // Do
+        undo()
+        val actual = stand.stored(seed.id)?.comment to stand.undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

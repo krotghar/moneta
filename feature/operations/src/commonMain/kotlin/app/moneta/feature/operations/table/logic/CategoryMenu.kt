@@ -64,7 +64,8 @@ internal object CategoryMenu {
         return buildList {
             if (guess != null && guess.id != current) {
                 add(MtMenuEntry.Header(AS_BEFORE))
-                add(item(guess, group = guess.parentId?.let(byId::get)?.name.orEmpty()))
+                // Searched for by its own name only: the name of its group would put it above a category named so.
+                add(item(guess))
                 add(MtMenuEntry.Divider)
             }
             add(MtMenuEntry.Item(text = noneTitle, icon = "help", selected = current == null, onClick = { onPick(null) }))

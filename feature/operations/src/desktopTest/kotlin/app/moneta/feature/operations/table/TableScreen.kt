@@ -256,6 +256,9 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
         if (key == Key.Escape && !taken) back.backCompleted()
     }
 
+    /** The comment of the operation the card shows, or `null`. */
+    fun cardComment(): String? = field("Комментарий операции")
+
     fun up(key: Key, command: Boolean = false) {
         scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp, isCtrlPressed = command))
     }

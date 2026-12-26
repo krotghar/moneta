@@ -44,7 +44,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -880,6 +882,44 @@ class OperationEditsTest {
         edits.apply(id, FieldEdit.SetCategory(null))
         advanceUntilIdle()
         val actual = undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a posted occurrence is skipped EXPECT a message and no step`() = runTest(dispatcher) {
+        // Prepare
+        val key = rent(seed())
+        val edits = editsWith()
+        edits.post(key)
+        advanceUntilIdle()
+        val step = undo.notice.value
+        val expected = listOf("Уже проведена") to step
+
+        // Do
+        edits.skip(key)
+        advanceUntilIdle()
+        val actual = messages.toList() to undo.notice.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN reading back a posted operation fails EXPECT it posted with its undo step`() = runTest(dispatcher) {
+        // Prepare
+        val key = rent(seed())
+        val broken = object : OperationRepository by operations {
+            override fun observeOperation(id: OperationId): Flow<Operation?> = flow { error("The database is busy") }
+        }
+        var posted: OperationId? = null
+        val expected = Triple(true, "Проведено 26 дек", emptyList<String>())
+
+        // Do
+        editsWith(broken).post(key) { posted = it }
+        advanceUntilIdle()
+        val actual = Triple(posted != null, undo.notice.value?.text, messages.toList())
 
         // Check
         assertEquals(expected, actual)

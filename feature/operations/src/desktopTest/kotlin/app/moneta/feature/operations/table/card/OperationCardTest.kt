@@ -2,6 +2,7 @@ package app.moneta.feature.operations.table.card
 
 import androidx.compose.ui.input.key.Key
 import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
@@ -11,6 +12,7 @@ import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.TagInput
+import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.table.TableScreen
 import app.moneta.feature.operations.table.TableStand
@@ -405,6 +407,75 @@ class OperationCardTest {
         stand.run { stand.undo.undoLast() }
         screen.frames()
         val actual = saved to stand.all().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the form of a debt is saved and undone EXPECT the debt as it was before`() {
+        // Prepare
+        val id = stand.run {
+            val card = stand.account("Карта")
+            stand.add(december(20), OperationDetails.Debt(card, 150_000, DebtDirection.GIVEN, stand.payee("Аня"), null), "долг")
+        }
+        val before = checkNotNull(stand.stored(id))
+        show(FeedDetail.Edit(id))
+        screen.press(Key.Seven)
+        screen.press(Key.Enter)
+        screen.frames()
+        val expected = true to before.details
+
+        // Do
+        val changed = stand.stored(id)?.details != before.details
+        stand.run { stand.undo.undoLast() }
+        screen.frames()
+        val actual = changed to stand.stored(id)?.details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN writing from the form fails EXPECT no step, and the next try to save`() {
+        // Prepare
+        val (first, _) = seed()
+        stand.failWrites = true
+        show(FeedDetail.Edit(first))
+        screen.press(Key.Seven)
+        screen.press(Key.Enter)
+        screen.frames()
+        val before = 150_000L
+        val expected = listOf(true, null, true, true)
+
+        // Do
+        val open = screen.has("Изменить операцию")
+        val step = stand.undo.notice.value
+        stand.failWrites = false
+        screen.press(Key.Enter)
+        screen.frames()
+        val saved = (stand.stored(first)?.details as OperationDetails.Expense).amountMinor != before
+        val actual = listOf(open, step, saved, stand.undo.notice.value?.canUndo)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the operation is deleted from its form EXPECT the step at once, without the snackbar of the shell`() {
+        // Prepare
+        val (first, second) = seed()
+        show(FeedDetail.Edit(first))
+        val expected = listOf(listOf(second), null, setOf(first, second))
+
+        // Do
+        screen.click("Удалить операцию")
+        val pending = stand.koin.get<OperationDeletion>().pending.value
+        screen.frames()
+        val left = stand.all().map { it.id }
+        stand.run { stand.undo.undoLast() }
+        screen.frames()
+        val actual = listOf(left, pending, stand.all().mapTo(mutableSetOf()) { it.id })
 
         // Check
         assertEquals(expected, actual)

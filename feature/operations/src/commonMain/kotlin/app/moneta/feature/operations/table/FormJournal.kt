@@ -13,7 +13,12 @@ import app.moneta.core.model.recurring.toInput
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
+import app.moneta.feature.operations.deletion.OperationDeletion
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,6 +34,7 @@ internal class FormJournal(
     private val realGoals: SavingsGoalRepository,
     private val undo: UndoHistory,
     private val mutex: Mutex,
+    private val onDelete: (OperationId) -> Unit,
 ) {
     /** The goal of an operation before a save and after it: the form links the goal once the operation is written. */
     private class GoalChange(val id: OperationId, val before: SavingsGoalId?, var after: SavingsGoalId? = before)
@@ -44,7 +50,7 @@ internal class FormJournal(
             recurringOperationId: RecurringOperationId?,
         ): OperationId = mutex.withLock {
             val id = realOperations.create(input, externalRef, originalPayee, recurringOperationId)
-            recordNew(id, "Операция добавлена")
+            recordNew(id, input, "Операция добавлена")
             id
         }
 
@@ -63,6 +69,7 @@ internal class FormJournal(
             undo.record("Платёж запланирован") {
                 mutex.withLock {
                     check(rule(id) == written) { CHANGED }
+                    checkWaiting(id)
                     realRecurring.delete(id)
                 }
             }
@@ -77,6 +84,7 @@ internal class FormJournal(
             undo.record("Платёж изменён") {
                 mutex.withLock {
                     check(rule(id) == written) { CHANGED }
+                    checkWaiting(id)
                     realRecurring.update(id, before)
                 }
             }
@@ -88,6 +96,7 @@ internal class FormJournal(
             undo.record("Операция перенесена") {
                 mutex.withLock {
                     check(rule(planned) == written) { CHANGED }
+                    checkWaiting(planned)
                     // The operation first: if the second write fails, there is one record too many, not one too few.
                     realOperations.restore(id)
                     realRecurring.delete(planned)
@@ -105,7 +114,7 @@ internal class FormJournal(
             val before = rule(id)
             val posted = realRecurring.post(id, occurrenceDate, operation, ruleUpdate)
             val written = rule(id)
-            recordNew(posted, "Проведено") {
+            recordNew(posted, operation, "Проведено") {
                 // The amount «for the next ones» goes back too, unless the rule has been changed since.
                 if (before != null && written != before && rule(id) == written) realRecurring.update(id, before)
             }
@@ -131,6 +140,22 @@ internal class FormJournal(
         }
     }
 
+    /** «Удалить» of the form is the same deletion as in the table: its step is recorded there. */
+    val deletion: OperationDeletion = object : OperationDeletion {
+        override val pending: StateFlow<OperationId?> = MutableStateFlow(null)
+        override val messages: Flow<String> = emptyFlow()
+
+        override fun delete(id: OperationId) = onDelete(id)
+
+        override fun undo(id: OperationId) = Unit
+
+        override fun settle(id: OperationId) = Unit
+    }
+
+    /** Posted or skipped: taking the payment back would bring its money a second time. */
+    private suspend fun checkWaiting(id: RecurringOperationId) =
+        check(realRecurring.observeHandled().first().none { it.recurringOperationId == id }) { "The payment is handled already" }
+
     private suspend fun rule(id: RecurringOperationId): RecurringOperationInput? =
         read { realRecurring.observeRecurringOperation(id).first()?.toInput() }
 
@@ -143,12 +168,11 @@ internal class FormJournal(
         null
     }
 
-    private suspend fun recordNew(id: OperationId, text: String, also: suspend () -> Unit = {}) {
-        val written = read { realOperations.stored(id) } ?: return
+    private fun recordNew(id: OperationId, written: OperationInput, text: String, also: suspend () -> Unit = {}) {
         goalChange = GoalChange(id, before = null)
         undo.record(text) {
             mutex.withLock {
-                realOperations.deleteUnchanged(written)
+                realOperations.deleteUnchanged(id, written)
                 also()
             }
         }
@@ -164,6 +188,8 @@ internal class FormJournal(
         undo.record("Операция изменена") {
             mutex.withLock {
                 check(realGoals.goalOf(id) == goals.after) { CHANGED }
+                // Before the operation: a goal that is gone would leave it half taken back.
+                check(goal == null || realGoals.observeGoals().first().any { it.id == goal }) { "The goal is gone" }
                 val undone = realOperations.change(setOf(id)) { fresh ->
                     check(fresh.sameAs(written)) { CHANGED }
                     before.toInput()
@@ -186,8 +212,11 @@ internal fun Operation.sameAs(other: Operation): Boolean = toInput() == other.to
 
 internal suspend fun OperationRepository.stored(id: OperationId): Operation? = observeOperation(id).first()
 
-/** Between the check and the deletion a sync may still change it: milliseconds, and the deletion is a soft one. */
-internal suspend fun OperationRepository.deleteUnchanged(written: Operation) {
-    check(stored(written.id)?.sameAs(written) == true) { CHANGED }
-    delete(written.id)
+/**
+ * Takes back an operation created with [written]. Between the check and the deletion a sync may still change it:
+ * milliseconds, and the deletion is a soft one.
+ */
+internal suspend fun OperationRepository.deleteUnchanged(id: OperationId, written: OperationInput) {
+    check(stored(id)?.let { it.toInput() == written && !it.reconciled } == true) { CHANGED }
+    delete(id)
 }

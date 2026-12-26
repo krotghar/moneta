@@ -11,12 +11,13 @@ import org.koin.dsl.module
 internal val entryModule: Module = module {
     viewModel { parameters ->
         val journal = parameters.getOrNull<FormJournal>()
-        DebtEntryViewModel(parameters.get(), journal?.operations ?: get(), journal?.recurring ?: get(), get(), get(), get(), get(), get(), get())
+        DebtEntryViewModel(parameters.get(), journal?.operations ?: get(), journal?.recurring ?: get(), get(), get(), get(), get(), journal?.deletion ?: get(), get())
     }
     viewModel { parameters ->
         val journal = parameters.getOrNull<FormJournal>()
         EntryViewModel(
-            parameters.get(), journal?.operations ?: get(), journal?.recurring ?: get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
+            parameters.get(), journal?.operations ?: get(), journal?.recurring ?: get(), get(), get(), get(), get(), get(), get(),
+            journal?.deletion ?: get(), get(), get(),
             getOrNull() ?: AuthorDirectory.None, get(), get(), journal?.goals ?: getOrNull(),
         )
     }

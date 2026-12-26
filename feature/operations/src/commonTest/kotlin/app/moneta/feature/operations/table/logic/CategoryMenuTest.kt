@@ -136,4 +136,17 @@ class CategoryMenuTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the usual category is offered EXPECT it found by its own name and not by its group`() {
+        // Prepare
+        val expected = listOf("Кафе" to "", "Кафе" to "Еда")
+
+        // Do
+        val actual = entries(CategoryMode.Expense, guess = cafe).filterIsInstance<MtMenuEntry.Item>()
+            .filter { it.text == "Кафе" }.map { it.text to it.keywords }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

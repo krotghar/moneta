@@ -2,6 +2,7 @@ package app.moneta.feature.operations.table
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.MtAnchoredMenu
@@ -46,6 +47,12 @@ internal fun TableMenus(host: TableHost, content: TableUiState.Content?) {
         LaunchedEffect(menu) { close() }
         return
     }
+    // Another menu is another state, even when no frame passes between the two.
+    key(menu) { OpenMenu(host, content, menu, close) }
+}
+
+@Composable
+private fun OpenMenu(host: TableHost, content: TableUiState.Content, menu: TableMenu, close: () -> Unit) {
     when (menu) {
         is TableMenu.Row -> content.base.row(menu.key)?.let { row ->
             MtAnchoredMenu(menu.anchor, rowEntries(host, row, menu), close)

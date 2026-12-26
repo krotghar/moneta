@@ -61,10 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -183,7 +180,7 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
         state = card,
         minCardWidth = if (FeedDetail.decode(detailText.value).isForm) FORM_CARD_WIDTH else 0.dp,
         modifier = Modifier.background(MonetaTheme.colors.surface).onPreviewKeyEvent {
-            if (it.type == KeyEventType.KeyUp) host?.onKeyReleased(it.key)
+            host?.onAnyKey(it)
             false
         },
         main = {
@@ -201,7 +198,7 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
             }
         },
         card = { text -> if (host != null) TableCard(FeedDetail.decode(text), host, table as? TableUiState.Content, navigator) },
-        empty = { if (host != null && table is TableUiState.Content) MonthSummaryCard(table, host.model) },
+        empty = { if (host != null && table is TableUiState.Content) MonthSummaryCard(table, host) },
     )
 }
 
