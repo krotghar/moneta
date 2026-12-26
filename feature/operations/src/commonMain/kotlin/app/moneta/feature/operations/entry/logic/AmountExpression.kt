@@ -3,6 +3,7 @@ package app.moneta.feature.operations.entry.logic
 import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.groupThousands
+import app.moneta.core.designsystem.format.ungroupAmount
 import app.moneta.core.model.money.CurrencyCode
 
 internal sealed interface AmountResult {
@@ -255,7 +256,7 @@ internal data class AmountExpression(
          * Blank text is an empty expression.
          */
         fun parse(text: String, minorDigits: Int, currency: CurrencyCode): AmountExpression? {
-            val compact = text.filterNot { it.isWhitespace() || it in SPACES }
+            val compact = (ungroupAmount(text) ?: return null)
                 .removeSuffix(currencySymbol(currency))
                 .map { MEANT[it] ?: it }
                 .joinToString("")
@@ -267,7 +268,6 @@ internal data class AmountExpression(
             return AmountExpression(operands, operators)
         }
 
-        private const val SPACES = "\u00A0\u2006\u2009\u202F\u2060"
         private val MEANT = mapOf('.' to ',', '-' to AmountOperator.Minus.symbol, '–' to AmountOperator.Minus.symbol)
 
         private fun isParsed(char: Char): Boolean = char in '0'..'9' || char == ',' || isOperator(char)
