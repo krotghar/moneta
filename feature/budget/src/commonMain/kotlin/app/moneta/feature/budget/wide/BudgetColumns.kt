@@ -9,7 +9,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -24,7 +23,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import app.moneta.core.designsystem.component.WideSize
-import app.moneta.core.designsystem.table.MtCellField
+import app.moneta.core.designsystem.table.MtCellEdit
+import app.moneta.core.designsystem.table.MtCellOutcome
 import app.moneta.core.designsystem.table.MtCellScope
 import app.moneta.core.designsystem.table.MtTableColumn
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -37,7 +37,6 @@ import app.moneta.feature.budget.state.BudgetRowKey
 import app.moneta.feature.budget.state.RowMark
 import app.moneta.feature.budget.state.allocationPreview
 import app.moneta.feature.budget.ui.RuDates
-import androidx.compose.runtime.DisposableEffect
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
@@ -127,9 +126,8 @@ internal fun budgetColumns(
             if (past && !state.beforeStart) 84.dp else width(100, 104, 118),
             end = true,
             framed = { it.editable },
-            editor = { row ->
-                AllocatedField(row, state.digits, { r, month, input -> write(r, month, input) }, { r, text -> rejected(r, text) })
-            },
+            edit = { row -> allocatedEdit(row, state.digits, write, rejected) },
+            below = { row, text -> AllocationPreview(row, text, state.digits) },
             editable = { it.editable },
             hint = { inFull(it.allocated) },
         ) { row -> amount(row.allocated, zero = "0") }
@@ -267,47 +265,32 @@ internal fun budgetColumns(
     }
 }
 
-/**
- * The field of «Распределено»; under it — what the typed change or expression comes to. Closed by anything but Esc with
- * a text that is no amount, it says so.
- */
-@Composable
-private fun AllocatedField(
+/** «Распределено» of [row] in edit: written to the month it was opened in, whatever the table shows by then. */
+private fun allocatedEdit(
     row: BudgetRow,
     digits: Int,
     onWrite: (BudgetRow, YearMonth, AllocationInput) -> Unit,
     onRejected: (BudgetRow, String) -> Unit,
-) {
-    // The month the field was opened in: the table may show another one by the time it writes.
-    val month = remember { row.month }
-    val opened = remember { AllocateEditor.seed(row.allocated, digits) }
-    var text by remember { mutableStateOf(opened) }
-    var cancelled by remember { mutableStateOf(false) }
+): MtCellEdit {
+    val month = row.month
+    return MtCellEdit(
+        initial = AllocateEditor.seed(row.allocated, digits),
+        description = "Распределено: ${row.name}",
+        onCommit = { typed -> AllocationInput.parse(typed, digits)?.also { onWrite(row, month, it) } != null },
+        end = true,
+        arrowsMove = true,
+        onClose = { outcome, text -> if (outcome == MtCellOutcome.NotWritten) onRejected(row, text.lines().joinToString(" ").replace('\t', ' ')) },
+    )
+}
+
+/** What the typed change or expression comes to, under the field. */
+@Composable
+private fun AllocationPreview(row: BudgetRow, text: String, digits: Int) {
+    val preview = allocationPreview(text, row.allocated, digits) ?: return
+    val colors = MonetaTheme.colors
     var height by remember { mutableIntStateOf(0) }
-    val latestRow by rememberUpdatedState(row)
-    DisposableEffect(Unit) {
-        onDispose {
-            if (!cancelled && text != opened && AllocationInput.parse(text, digits) == null) onRejected(latestRow, text)
-        }
-    }
+    val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
     Box(Modifier.fillMaxSize().onSizeChanged { height = it.height }) {
-        MtCellField(
-            initial = opened,
-            description = "Распределено: ${row.name}",
-            onCommit = { typed ->
-                text = typed
-                val input = AllocationInput.parse(typed, digits)
-                if (input != null) onWrite(row, month, input)
-                input != null
-            },
-            end = true,
-            arrowsMove = true,
-            onText = { text = it },
-            onCancel = { cancelled = true },
-        )
-        val preview = allocationPreview(text, row.allocated, digits) ?: return@Box
-        val colors = MonetaTheme.colors
-        val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
         Popup(alignment = Alignment.TopEnd, offset = IntOffset(0, height + gap)) {
             Text(
                 withCurrencyGlyphs(preview),

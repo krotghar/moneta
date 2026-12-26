@@ -12,7 +12,8 @@ import app.moneta.core.designsystem.component.iconName
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
-import app.moneta.core.designsystem.table.MtCellField
+import app.moneta.core.designsystem.table.MtCellEdit
+import app.moneta.core.designsystem.table.MtCellOutcome
 import app.moneta.core.designsystem.table.MtCellScope
 import app.moneta.core.designsystem.table.MtTableColumn
 import app.moneta.core.designsystem.theme.ExtendedColors
@@ -94,6 +95,10 @@ internal fun tableColumns(look: TableLook, edits: OperationEdits): List<MtTableC
         is EditAccess.None -> access.reason
     }
 
+    fun notWritten(row: TableRow): (MtCellOutcome, String) -> Unit = { outcome, text ->
+        if (outcome == MtCellOutcome.NotWritten && text.isNotBlank()) edits.notWritten(text, row.title)
+    }
+
     fun highlight(text: String): String = look.content()?.search?.highlightIn(text).orEmpty()
 
     fun hint(vararg parts: String?): String? = parts.filter { !it.isNullOrEmpty() }.joinToString(" · ").ifEmpty { null }
@@ -123,7 +128,7 @@ internal fun tableColumns(look: TableLook, edits: OperationEdits): List<MtTableC
         MtTableColumn(
             TableColumn.PAYEE, "Получатель", widths.payee, widths.payeeWeight,
             framed = { access(it, EditField.Payee) == EditAccess.Allowed },
-            editor = { row -> MtCellField(row.payee, "Получатель", { text -> row.edit { edits.setPayee(it, text) } }) },
+            edit = { row -> MtCellEdit(row.payee, "Получатель", { text -> row.edit { edits.setPayee(it, text) } }, onClose = notWritten(row)) },
             editable = { access(it, EditField.Payee) == EditAccess.Allowed },
             hint = { hint(it.title, it.plannedNote(look.content()?.base?.refs?.today), reason(it, EditField.Payee)) },
         ) { row ->
@@ -168,7 +173,9 @@ internal fun tableColumns(look: TableLook, edits: OperationEdits): List<MtTableC
             MtTableColumn(
                 TableColumn.COMMENT, "Комментарий", min, widths.commentWeight,
                 framed = { access(it, EditField.Comment) == EditAccess.Allowed },
-                editor = { row -> MtCellField(row.comment, "Комментарий", { text -> row.edit { edits.apply(it, FieldEdit.SetComment(text)) } }) },
+                edit = { row ->
+                    MtCellEdit(row.comment, "Комментарий", { text -> row.edit { edits.apply(it, FieldEdit.SetComment(text)) } }, onClose = notWritten(row))
+                },
                 editable = { access(it, EditField.Comment) == EditAccess.Allowed },
                 hint = { hint(it.plannedNote(look.content()?.base?.refs?.today), it.comment) },
             ) { row ->
@@ -184,12 +191,13 @@ internal fun tableColumns(look: TableLook, edits: OperationEdits): List<MtTableC
         MtTableColumn(
             TableColumn.AMOUNT, "Сумма", widths.amount, end = true, sortable = true,
             framed = { access(it, EditField.Amount) == EditAccess.Allowed },
-            editor = { row ->
-                MtCellField(
+            edit = { row ->
+                MtCellEdit(
                     row.amountInput(), "Сумма",
                     { text -> row.amountOf(text)?.let { minor -> row.edit { edits.apply(it, FieldEdit.SetAmount(minor)) } } ?: false },
                     keyboardType = KeyboardType.Decimal,
                     end = true,
+                    onClose = notWritten(row),
                 )
             },
             editable = { access(it, EditField.Amount) == EditAccess.Allowed },

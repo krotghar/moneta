@@ -161,9 +161,7 @@ internal fun WideBudget(
 
     /** Ends the field before anything changes what it belongs to: the text is written where it was typed. */
     fun leaveCell() {
-        if (table.editing == null) return
-        table.focus()
-        if (table.editing != null) table.closeEditor()
+        table.finishEditor()
     }
 
     /** The month chosen is not on the screen yet, or what was typed on the way to it is not in its place. */

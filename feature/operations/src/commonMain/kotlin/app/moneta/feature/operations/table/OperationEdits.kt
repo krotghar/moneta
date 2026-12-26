@@ -70,6 +70,11 @@ internal class OperationEdits(
     /** Why an edit was not written. */
     val messages: Flow<String> = messageChannel.receiveAsFlow()
 
+    /** What was typed in a cell of [title] and did not get to its operation. */
+    fun notWritten(text: String, title: String) {
+        messageChannel.trySend("Не записано: ${text.lines().joinToString(" ").replace('\t', ' ')} \u2014 $title")
+    }
+
     fun apply(id: OperationId, edit: FieldEdit) = launchEdit(EDIT_NOT_FOUND) {
         val asked = edit.normalized()
         val references = references(id, asked)
