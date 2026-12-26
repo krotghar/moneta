@@ -2799,6 +2799,171 @@ class EntryViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN tapped inside the amount and digit typed EXPECT it inserted at the tap`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        listOf(1, 2, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val expected = listOf(OperationDetails.Expense(card, 1_520_000, null, null))
+
+        // Do
+        viewModel.placeCaret(AmountSlot.From, (viewModel.state.value as EntryUiState.Ready).from.value, 1)
+        listOf(5).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().map { it.details }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tapped inside the amount EXPECT the field to show the caret there`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        listOf(1, 2, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val expected = 1
+
+        // Do
+        viewModel.placeCaret(AmountSlot.From, (viewModel.state.value as EntryUiState.Ready).from.value, 2)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.caret
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tapped inside an income and digit erased EXPECT the sign not counted`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val viewModel = EntryViewModel(EntryTarget.NewOfKind(EntryKind.Income), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        listOf(1, 2, 3).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val expected = listOf(OperationDetails.Income(card, 2_300, null, null))
+
+        // Do
+        viewModel.placeCaret(AmountSlot.From, (viewModel.state.value as EntryUiState.Ready).from.value, 2)
+        viewModel.onKey(KeypadKey.Backspace)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().map { it.details }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN field tapped besides the amount EXPECT typing at the end again`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        listOf(1, 2).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        viewModel.placeCaret(AmountSlot.From, (viewModel.state.value as EntryUiState.Ready).from.value, 1)
+        val expected = listOf(OperationDetails.Expense(card, 12_500, null, null))
+
+        // Do
+        viewModel.openKeypad()
+        listOf(5).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().map { it.details }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the other amount focused and back EXPECT typing at the end`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val usd = accounts.create(usdInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setKind(EntryKind.Transfer)
+        viewModel.selectAccount(usd)
+        viewModel.selectToAccount(card)
+        listOf(1, 2).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        viewModel.placeCaret(AmountSlot.From, (viewModel.state.value as EntryUiState.Ready).from.value, 1)
+        val expected = listOf(OperationDetails.Transfer(usd, 12_500, card, 700, null))
+
+        // Do
+        viewModel.focus(AmountSlot.To)
+        listOf(7).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.focus(AmountSlot.From)
+        listOf(5).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().map { it.details }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tapped inside the second amount of a transfer EXPECT digit inserted into it`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val usd = accounts.create(usdInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setKind(EntryKind.Transfer)
+        viewModel.selectAccount(usd)
+        viewModel.selectToAccount(card)
+        listOf(5).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.focus(AmountSlot.To)
+        listOf(1, 2).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.focus(AmountSlot.From)
+        advanceUntilIdle()
+        val expected = listOf(OperationDetails.Transfer(usd, 500, card, 19_200, null))
+
+        // Do
+        viewModel.placeCaret(AmountSlot.To, requireNotNull((viewModel.state.value as EntryUiState.Ready).to).value, 1)
+        listOf(9).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().map { it.details }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN caret moved in a saved foreign purchase EXPECT its rate not asked again`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 389_000, null, null, Money(1_000, USD), ConversionSource.BANK_NONCASH), null, emptySet()))
+        val prefill = RecordingPrefill()
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, prefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = emptyList<PrefillCall>()
+
+        // Do
+        viewModel.placeCaret(AmountSlot.From, (viewModel.state.value as EntryUiState.Ready).from.value, 1)
+        advanceUntilIdle()
+        val actual = prefill.calls
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
 
 private class FixedDefaultAccount(private val id: AccountId) : DefaultAccountPreference {

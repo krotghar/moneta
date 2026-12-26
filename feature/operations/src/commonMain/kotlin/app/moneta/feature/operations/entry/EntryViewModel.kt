@@ -48,7 +48,9 @@ import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.entry.debt.DebtEntryTarget
+import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.feature.operations.entry.logic.GoalChoice
 import app.moneta.feature.operations.entry.logic.GoalPick
 import app.moneta.feature.operations.entry.logic.GoalRowUi
@@ -457,18 +459,20 @@ internal class EntryViewModel(
     fun onKey(key: KeypadKey) = change { old, loaded ->
         val slot = effectiveSlot(old, loaded)
         val digits = minorDigits(old, loaded, slot)
+        val edit = old.amountOf(slot).edit(key, digits, old.caret.positionIn(slot, old.amountOf(slot)))
+        val caret = edit.caret?.let { AmountCaret(slot, edit.amount, it) }
         if (slot == AmountSlot.From) {
-            old.copy(amount = old.amount.apply(key, digits), pristine = false)
+            old.copy(amount = edit.amount, caret = caret, pristine = false)
         } else {
-            old.copy(toAmount = old.toAmount.apply(key, digits)).withTypedAccountAmount(old, loaded)
+            old.copy(toAmount = edit.amount, caret = caret).withTypedAccountAmount(old, loaded)
         }
     }
 
     fun clearAmount() = change { old, loaded ->
         if (effectiveSlot(old, loaded) == AmountSlot.From) {
-            old.copy(amount = old.amount.cleared(), pristine = false)
+            old.copy(amount = old.amount.cleared(), caret = null, pristine = false)
         } else {
-            old.copy(toAmount = old.toAmount.cleared()).withTypedAccountAmount(old, loaded)
+            old.copy(toAmount = old.toAmount.cleared(), caret = null).withTypedAccountAmount(old, loaded)
         }
     }
 
@@ -484,6 +488,7 @@ internal class EntryViewModel(
 
     fun openKeypad() {
         keypad.value = true
+        draft.update { it?.copy(caret = null) }
     }
 
     fun closeKeypad() {
@@ -492,7 +497,13 @@ internal class EntryViewModel(
 
     fun focus(slot: AmountSlot) {
         keypad.value = true
-        change { old, _ -> old.copy(focusedField = slot) }
+        change { old, _ -> old.copy(focusedField = slot, caret = null) }
+    }
+
+    /** A tap at [position] of the amount [value] shown in the field of [slot]. */
+    fun placeCaret(slot: AmountSlot, value: String, position: Int) {
+        keypad.value = true
+        change { old, _ -> old.copy(focusedField = slot, caret = old.amountOf(slot).caretAt(slot, value, position)) }
     }
 
     fun selectAccount(id: AccountId) = change { old, loaded ->

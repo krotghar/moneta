@@ -30,7 +30,10 @@ import app.moneta.feature.operations.entry.logic.postDate
 import app.moneta.feature.operations.entry.logic.recordedText
 import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.deletion.OperationDeletion
+import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.AmountSlot
+import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.core.model.account.DefaultAccount
 import app.moneta.core.model.common.DefaultAccountPreference
 import kotlinx.coroutines.channels.Channel
@@ -227,12 +230,22 @@ internal class DebtEntryViewModel(
 
     fun setDate(date: LocalDate) = change { if (it.date == date) it else it.copy(date = date) }
 
-    fun onKey(key: KeypadKey) = change { old -> old.copy(amount = old.amount.apply(key, minorDigits(old))) }
+    fun onKey(key: KeypadKey) = change { old ->
+        val edit = old.amount.edit(key, minorDigits(old), old.caret.positionIn(AmountSlot.From, old.amount))
+        old.copy(amount = edit.amount, caret = edit.caret?.let { AmountCaret(AmountSlot.From, edit.amount, it) })
+    }
 
-    fun clearAmount() = change { it.copy(amount = it.amount.cleared()) }
+    fun clearAmount() = change { it.copy(amount = it.amount.cleared(), caret = null) }
 
     fun openKeypad() {
         keypad.value = true
+        change { it.copy(caret = null) }
+    }
+
+    /** A tap at [position] of the amount [value] shown in the field. */
+    fun placeCaret(value: String, position: Int) {
+        keypad.value = true
+        change { it.copy(caret = it.amount.caretAt(AmountSlot.From, value, position)) }
     }
 
     fun closeKeypad() {

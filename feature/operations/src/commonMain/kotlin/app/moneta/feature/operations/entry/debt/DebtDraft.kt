@@ -9,6 +9,7 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.tag.TagId
+import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountResult
 import kotlinx.datetime.LocalDate
@@ -53,6 +54,8 @@ internal data class DebtDraft(
     val categoryId: CategoryId?,
     val comment: String? = null,
     val tagIds: Set<TagId> = emptySet(),
+    /** `null` — the keypad types at the end of the amount. */
+    val caret: AmountCaret? = null,
 ) {
 
     /** Taking or returning has no envelope: the category goes. */

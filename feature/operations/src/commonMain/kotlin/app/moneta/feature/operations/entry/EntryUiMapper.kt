@@ -28,6 +28,7 @@ import app.moneta.core.model.recurring.isOneTime
 import app.moneta.core.model.tag.Tag
 import app.moneta.core.rates.PrefillDirection
 import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryGrid
@@ -176,7 +177,18 @@ internal object EntryUiMapper {
             },
             post = post?.let { postUi(it, draft, data, mode) },
             envelopeSpec = envelopeSpec,
-        )
+        ).withCaret(draft)
+    }
+
+    private fun EntryUiState.Ready.withCaret(draft: EntryDraft): EntryUiState.Ready {
+        val amount = draft.amountOf(focused)
+        val position = draft.caret.positionIn(focused, amount) ?: return this
+        fun AmountFieldUi.placed() = copy(caret = amount.fieldPosition(value, position))
+        return if (focused == AmountSlot.From) {
+            copy(from = from.placed(), foreign = foreign?.let { it.copy(original = it.original.placed()) })
+        } else {
+            copy(to = to?.placed(), foreign = foreign?.let { it.copy(account = it.account.placed()) })
+        }
     }
 
     private const val POST_TITLE = "Провести"

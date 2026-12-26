@@ -202,6 +202,11 @@ private fun ColumnScope.DebtEntryContent(
             labelEnd = state.amount.labelEnd,
             kind = state.amount.kind,
             showCaret = state.keypadVisible,
+            caret = state.amount.caret,
+            onCaret = { position ->
+                keysFocus.requestFocus()
+                viewModel.placeCaret(state.amount.value, position)
+            },
             modifier = Modifier.clickable {
                 keysFocus.requestFocus()
                 viewModel.openKeypad()
