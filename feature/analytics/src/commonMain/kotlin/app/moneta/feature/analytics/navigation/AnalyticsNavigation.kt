@@ -1,12 +1,14 @@
 package app.moneta.feature.analytics.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import app.moneta.core.analytics.AnalyticsBook
 import app.moneta.core.analytics.AnalyticsPeriod
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsRoute
 import app.moneta.core.navigation.AnalyticsCalendarRoute
@@ -47,6 +49,8 @@ import app.moneta.feature.analytics.ui.SummaryScreen
 import app.moneta.feature.analytics.ui.TopScreen
 import app.moneta.feature.analytics.ui.TrendsScreen
 import app.moneta.feature.analytics.ui.WhyScreen
+import app.moneta.feature.analytics.ui.wide.WideAnalytics
+import app.moneta.feature.analytics.ui.wide.wideTarget
 import org.koin.compose.koinInject
 
 /** The form of the operation with this id, for a card; the last argument closes it. */
@@ -80,9 +84,14 @@ fun NavGraphBuilder.analyticsGraph(navigator: Navigator, operationForm: Operatio
     composable<AnalyticsRecurringRoute> { AnalyticsScreen(AnalyticsRecurringRoute, nav) }
 }
 
-/** The screen of [route]; shared by the nav graph and the desktop preview. */
+/** The screen of [route], on a wide window — the same report of [WideAnalytics]; shared by the nav graph and the desktop preview. */
 @Composable
 internal fun AnalyticsScreen(route: Route, nav: ReportNav) {
+    if (isWideLayout()) {
+        val target = remember(route) { wideTarget(route) }
+        WideAnalytics(nav, target.report, target.card)
+        return
+    }
     val screen = screenOf(route) ?: error("Not an analytics route: $route")
     screen(nav)
 }

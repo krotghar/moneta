@@ -12,6 +12,7 @@ import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsCapitalRoute
 import app.moneta.core.navigation.AnalyticsCategoriesRoute
 import app.moneta.core.navigation.AnalyticsCompareRoute
+import app.moneta.core.navigation.AnalyticsOpsRoute
 import app.moneta.core.navigation.AnalyticsPayeesRoute
 import app.moneta.core.navigation.AnalyticsRecurringRoute
 import app.moneta.core.navigation.AnalyticsReserveRoute
@@ -425,6 +426,32 @@ class WideAnalyticsTest {
 
         // Check
         stage.awaitText("Срочный вклад")
+    }
+
+    @Test
+    fun `WHEN route of one day is opened on a wide window EXPECT the calendar and the card of the day`() {
+        // Prepare
+        val route = AnalyticsOpsRoute(date = "2026-11-10")
+
+        // Do
+        val stage = show(route = route)
+
+        // Check
+        stage.awaitText("Дней без трат")
+        stage.awaitText("10 ноября, вторник")
+    }
+
+    @Test
+    fun `WHEN route of a report is opened on a wide window EXPECT the wide report`() {
+        // Prepare
+        val route = AnalyticsCapitalRoute
+
+        // Do
+        val stage = show(route = route)
+
+        // Check
+        stage.awaitText("Из чего")
+        assertTrue(stage.has("Ещё отчёты"))
     }
 }
 

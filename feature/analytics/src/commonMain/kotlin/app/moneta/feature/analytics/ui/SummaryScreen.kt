@@ -12,7 +12,6 @@ import app.moneta.core.analytics.report.TrendsReport
 import app.moneta.core.analytics.report.summary
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.MtButton
-import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.navigation.AnalyticsCategoriesRoute
 import app.moneta.core.navigation.AnalyticsCompareRoute
 import app.moneta.core.navigation.AnalyticsPaceRoute
@@ -21,17 +20,10 @@ import app.moneta.core.navigation.ImportRoute
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
-import app.moneta.feature.analytics.ui.wide.WideAnalytics
 
-/** Root of the «Аналитика» tab: the summary, whose reports open as screens; on a wide window — [WideAnalytics]. */
+/** Root of the «Аналитика» tab: the widgets of all reports from one `summary(period)`; a report opens as a screen. */
 @Composable
 internal fun SummaryScreen(nav: ReportNav) {
-    if (isWideLayout()) WideAnalytics(nav) else Summary(nav)
-}
-
-/** The widgets of all reports from one `summary(period)`. */
-@Composable
-private fun Summary(nav: ReportNav) {
     val viewModel = reportViewModel("summary", Unit) { book, period, _ -> book.summary(period) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     ReportScaffold(
