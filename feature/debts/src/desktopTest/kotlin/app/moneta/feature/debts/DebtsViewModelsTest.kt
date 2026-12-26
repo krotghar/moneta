@@ -208,6 +208,24 @@ class DebtsViewModelsTest {
     }
 
     @Test
+    fun `WHEN the old name is taken before the undo EXPECT no second person with it`() = runTest(dispatcher) {
+        // Prepare
+        val person = payees.create("Арам")
+        val undo = UndoHistory()
+        cardViewModel(person, undo).rename("Арам Г.", undoable = true)
+        advanceUntilIdle()
+        payees.create("Арам")
+        val expected = listOf("Арам", "Арам Г.")
+
+        // Do
+        undo.undoLast()
+        val actual = names().sorted()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a deletion in the card is undone EXPECT the person with the same name`() = runTest(dispatcher) {
         // Prepare
         val person = payees.create("Арам")
