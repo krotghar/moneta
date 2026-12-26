@@ -55,6 +55,11 @@ internal object BudgetUiMapper {
                 val expectedOperations = snapshot.expectedIncome.items.mapNotNull { it.operation }
                 val builtNames = names(categories, accounts, (operations + expectedOperations).distinctBy { it.id }, payees, rules)
                 val free = (month as? BudgetMonth.Active)?.free
+                val past = snapshot.previous.map { pastMonth(it, byId) }
+                // A category archived since, or «Без категории», may have no envelope this month and figures before.
+                val gone = past.flatMap { it.envelopes.filterValues { figures -> !figures.isZero }.keys }.toSet()
+                    .minus(envelopes.map { it.categoryId }.toSet())
+                    .mapNotNull { id -> byId[id]?.let { emptyEnvelope(it, month, byId) } }
                 BudgetUiState.Ready(
                     month = month.month,
                     startMonth = month.startMonth,
@@ -69,6 +74,8 @@ internal object BudgetUiMapper {
                     overspent = (month as? BudgetMonth.Active)?.overspent()?.map { it.categoryId }?.toSet().orEmpty()
                         .let { ids -> envelopes.filter { it.categoryId in ids } },
                     uncategorized = uncategorized(snapshot.uncategorized, month.mainCurrency),
+                    past = past,
+                    pastGroups = if (gone.isEmpty()) emptyList() else group(envelopes + gone, byId),
                 )
             }
         }

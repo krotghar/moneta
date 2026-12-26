@@ -35,6 +35,13 @@ internal class FakePage(override val isApple: Boolean = false) : KeyPage {
         due.forEach { it() }
     }
 
+    /** What Compose does with a key nobody took. */
+    var toCompose: (PageKey) -> Unit = {}
+
+    override fun send(key: PageKey) {
+        if (!press(key)) toCompose(key)
+    }
+
     /** `true` — the page took it. The first listener to take an event hides it from the others. */
     fun press(key: PageKey): Boolean = listeners.toList().any { it.onKey(key) }
 

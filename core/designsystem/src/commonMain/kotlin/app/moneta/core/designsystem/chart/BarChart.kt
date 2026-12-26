@@ -70,7 +70,8 @@ private val SelectedColumnPadding = 5.dp
  * [groupWidth] `null` fits the width; a value makes the chart scrollable, initially scrolled to the end; the Y labels
  * stay in place. [compact] — no axes and labels (summary widget), bars relative to the maximum, a baseline at the
  * bottom. Pass [scrollState] to scroll two charts together. With [onSelect], TalkBack and the arrow keys move the
- * selection too ([indexSelection]); [groupDescription] is what is read for the selected group.
+ * selection too ([indexSelection]); [groupDescription] is what is read for the selected group. [tooltip] — content of a
+ * [ScrubTooltip] over the group under the mouse.
  */
 @Composable
 fun BarChart(
@@ -87,6 +88,7 @@ fun BarChart(
     yLabel: (Long) -> String = ::compactAmountLabel,
     scrollState: ScrollState = rememberScrollState(Int.MAX_VALUE),
     groupDescription: (Int) -> String = { index -> "${groups[index].label}: ${groups[index].values.joinToString(", ", transform = yLabel)}" },
+    tooltip: (@Composable (index: Int) -> Unit)? = null,
 ) {
     val scheme = MonetaTheme.colors
     val labelStyle = MonetaTheme.typography.bodySmall.copy(color = scheme.onSurfaceVariant, fontFeatureSettings = "tnum")
@@ -113,6 +115,7 @@ fun BarChart(
         selectedLabel = scheme.onSurface,
     )
 
+    var hovered by remember { mutableStateOf<Int?>(null) }
     var stepped by remember { mutableStateOf<Int?>(null) }
     val selection = if (onSelect != null && !compact) {
         Modifier.indexSelection(groups.size, selectedIndex, groupDescription) {
@@ -143,39 +146,55 @@ fun BarChart(
             }
         }
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxHeight().then(if (scrollable) Modifier.horizontalScroll(scrollState) else Modifier)) {
-                val tap = if (onSelect == null) {
-                    Modifier
-                } else {
-                    Modifier.pointerInput(geometry, groups.size) {
-                        detectTapGestures { offset ->
-                            val index = (offset.x / geometry.stepPx.coerceAtLeast(1f)).toInt()
-                            if (index in groups.indices) currentOnSelect?.invoke(index)
-                        }
-                    }
-                }
-                Canvas(Modifier.width(contentWidth).fillMaxHeight().then(tap)) {
-                    if (compact) {
-                        drawLine(palette.grid, Offset(0f, size.height - 0.5.dp.toPx()), Offset(size.width, size.height - 0.5.dp.toPx()), 1.dp.toPx())
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                Box(Modifier.fillMaxSize().then(if (scrollable) Modifier.horizontalScroll(scrollState) else Modifier)) {
+                    val tap = if (onSelect == null) {
+                        Modifier
                     } else {
-                        ticks.forEach { tick ->
-                            val y = geometry.y(tick)
-                            val color = if (tick == 0L && groups.any { it.values.size > 1 }) palette.baseline else palette.grid
-                            drawLine(color, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                        Modifier.pointerInput(geometry, groups.size) {
+                            detectTapGestures { offset ->
+                                val index = (offset.x / geometry.stepPx.coerceAtLeast(1f)).toInt()
+                                if (index in groups.indices) currentOnSelect?.invoke(index)
+                            }
                         }
                     }
-                    groups.forEachIndexed { i, group -> drawGroup(i, group, selectedIndex, compact, geometry, palette) }
-                    if (average != null) {
-                        val y = geometry.y(average)
-                        drawLine(
-                            palette.average,
-                            Offset(0f, y),
-                            Offset(size.width, y),
-                            strokeWidth = 1.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())),
+                    val hover = if (tooltip == null) {
+                        Modifier
+                    } else {
+                        Modifier.hoverGestures(
+                            key = geometry,
+                            onMove = { x -> hovered = (x / geometry.stepPx.coerceAtLeast(1f)).toInt().takeIf { it in groups.indices } },
+                            onEnd = { hovered = null },
                         )
                     }
-                    if (!compact) drawGroupLabels(groups, selectedIndex, geometry, measurer, labelStyle, palette.selectedLabel)
+                    Canvas(Modifier.width(contentWidth).fillMaxHeight().then(tap).then(hover)) {
+                        if (compact) {
+                            drawLine(palette.grid, Offset(0f, size.height - 0.5.dp.toPx()), Offset(size.width, size.height - 0.5.dp.toPx()), 1.dp.toPx())
+                        } else {
+                            ticks.forEach { tick ->
+                                val y = geometry.y(tick)
+                                val color = if (tick == 0L && groups.any { it.values.size > 1 }) palette.baseline else palette.grid
+                                drawLine(color, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                            }
+                        }
+                        groups.forEachIndexed { i, group -> drawGroup(i, group, selectedIndex, compact, geometry, palette) }
+                        if (average != null) {
+                            val y = geometry.y(average)
+                            drawLine(
+                                palette.average,
+                                Offset(0f, y),
+                                Offset(size.width, y),
+                                strokeWidth = 1.5.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())),
+                            )
+                        }
+                        if (!compact) drawGroupLabels(groups, selectedIndex, geometry, measurer, labelStyle, palette.selectedLabel)
+                    }
+                }
+                val index = hovered?.takeIf { it in groups.indices }
+                if (tooltip != null && index != null) {
+                    val center = (index + 0.5f) * geometry.stepPx - if (scrollable) scrollState.value else 0
+                    ScrubOverlay(center, geometry.y(groups[index].values.maxOrNull() ?: 0L), geometry.plotBottomPx) { tooltip(index) }
                 }
             }
             if (!compact) {

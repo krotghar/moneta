@@ -82,6 +82,41 @@ private fun AnalyticsBook.reviewSpend(from: LocalDate, through: LocalDate): Revi
     return ReviewSpend(net, counts)
 }
 
+/** The categories of a review, transfers into savings left out; each list starts with the biggest. */
+data class ReviewCategories(
+    val largest: List<CategoryShare>,
+    /** Against the previous period up to the same day, from [COMPARE_THRESHOLD_UNITS] on; empty without that history. */
+    val rising: List<CategoryDelta>,
+    val falling: List<CategoryDelta>,
+)
+
+fun AnalyticsBook.reviewCategories(period: AnalyticsPeriod): ReviewCategories {
+    val clip = period.clip(today)
+    val current = reviewSpend(period.from, clip.through)
+    val total = current.net.values.sum()
+    val largest = current.net.entries.filter { it.value > 0 }
+        .sortedWith(compareByDescending<Map.Entry<CategoryId, Long>> { it.value }.thenBy { it.key.value.toString() })
+        .map { (id, amount) ->
+            CategoryShare(id, money(amount), if (total > 0) amount.toDouble() / total else 0.0, current.counts[id] ?: 0, null)
+        }
+    if (clip.isFuture || basePeriods(period, ComparisonBase.PREVIOUS) == null) return ReviewCategories(largest, emptyList(), emptyList())
+    val base = period.shift(-1)
+    val previous = reviewSpend(base.from, baseThrough(base, clip)).net
+    val threshold = minorThreshold(COMPARE_THRESHOLD_UNITS)
+    val moved = (current.net.keys + previous.keys)
+        .map { id -> id to delta(previous[id] ?: 0L, current.net[id] ?: 0L) }
+        .filter { abs(it.second.diff.amountMinor) >= threshold }
+        .sortedWith(compareByDescending<Pair<CategoryId, Delta>> { abs(it.second.diff.amountMinor) }.thenBy { it.first.value.toString() })
+    val patterns = recurring().patterns
+    return ReviewCategories(
+        largest = largest,
+        rising = moved.filter { it.second.diff.amountMinor > 0 }.map { (id, delta) ->
+            CategoryDelta(id, delta, if (delta.isNew) DeltaHint.NewCategory else priceIncrease(patterns, id, period))
+        },
+        falling = moved.filter { it.second.diff.amountMinor < 0 }.map { (id, delta) -> CategoryDelta(id, delta, null) },
+    )
+}
+
 /** Needs a [AnalyticsPeriod.Month] or a [AnalyticsPeriod.Year]. */
 fun AnalyticsBook.periodReview(period: AnalyticsPeriod): PeriodReview {
     require(period is AnalyticsPeriod.Month || period is AnalyticsPeriod.Year) { "Review is for a month or a year: $period" }
@@ -126,38 +161,7 @@ fun AnalyticsBook.periodReview(period: AnalyticsPeriod): PeriodReview {
         }
     }
 
-    var rising: CategoryDelta? = null
-    var falling: CategoryDelta? = null
-    var largest: CategoryShare? = null
-    val current = reviewSpend(period.from, clip.through)
-    if (baseRange != null) {
-        val previous = reviewSpend(baseRange.first.from, baseRange.second).net
-        val threshold = minorThreshold(COMPARE_THRESHOLD_UNITS)
-        val moved = (current.net.keys + previous.keys)
-            .map { id -> id to delta(previous[id] ?: 0L, current.net[id] ?: 0L) }
-            .filter { abs(it.second.diff.amountMinor) >= threshold }
-        val growth = moved.filter { it.second.diff.amountMinor > 0 }
-            .sortedWith(compareByDescending<Pair<CategoryId, Delta>> { it.second.diff.amountMinor }.thenBy { it.first.value.toString() })
-            .firstOrNull()
-        rising = growth?.let { (id, delta) ->
-            val hint = if (delta.isNew) {
-                DeltaHint.NewCategory
-            } else {
-                priceIncrease(recurring().patterns, id, period)
-            }
-            CategoryDelta(id, delta, hint)
-        }
-        falling = moved.filter { it.second.diff.amountMinor < 0 }
-            .sortedWith(compareBy<Pair<CategoryId, Delta>> { it.second.diff.amountMinor }.thenBy { it.first.value.toString() })
-            .firstOrNull()?.let { (id, delta) -> CategoryDelta(id, delta, null) }
-    } else {
-        val total = current.net.values.sum()
-        largest = current.net.entries.filter { it.value > 0 }
-            .sortedWith(compareByDescending<Map.Entry<CategoryId, Long>> { it.value }.thenBy { it.key.value.toString() })
-            .firstOrNull()?.let { (id, amount) ->
-                CategoryShare(id, money(amount), if (total > 0) amount.toDouble() / total else 0.0, current.counts[id] ?: 0, null)
-            }
-    }
+    val categories = reviewCategories(period)
 
     return PeriodReview(
         clip = clip,
@@ -171,9 +175,9 @@ fun AnalyticsBook.periodReview(period: AnalyticsPeriod): PeriodReview {
         averageSavingsRate = report.averageSavingsRate,
         averageMonths = full.size,
         historyStart = start,
-        rising = rising,
-        falling = falling,
-        largest = largest,
+        rising = categories.rising.firstOrNull(),
+        falling = categories.falling.firstOrNull(),
+        largest = categories.largest.firstOrNull().takeIf { base == null },
         biggestExpense = top(period, TopKind.EXPENSES, limit = Int.MAX_VALUE).rows.firstOrNull { !it.flow.isSavingsTransfer },
         records = PeriodRecords(
             maxDay = maxDay,
