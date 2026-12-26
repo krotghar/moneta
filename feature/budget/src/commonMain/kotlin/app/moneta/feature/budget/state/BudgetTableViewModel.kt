@@ -1,0 +1,126 @@
+package app.moneta.feature.budget.state
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.moneta.core.budget.AllocationEdit
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.BudgetSnapshot
+import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.common.DomainException
+import app.moneta.core.model.money.CurrencyMinorUnits
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.repository.CategoryRepository
+import app.moneta.feature.budget.ui.RuDates
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.minusMonth
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * Writes of the month table: one at a time, in the order asked, each one a step of [UndoHistory]. The month always comes
+ * from the caller: an action belongs to the month it was made on, not to the one shown when it is written.
+ */
+class BudgetTableViewModel(
+    private val service: BudgetService,
+    private val categories: CategoryRepository,
+    private val undo: UndoHistory,
+) : ViewModel() {
+    private val messageChannel = Channel<String>(Channel.BUFFERED)
+    private val turn = Mutex()
+    private var pending = 0
+
+    /** Failed actions and actions that had nothing to do; a done one is told by [UndoHistory]. */
+    val messages: Flow<String> = messageChannel.receiveAsFlow()
+
+    internal fun write(categoryId: CategoryId, name: String, month: YearMonth, input: AllocationInput) = act {
+        val currency = (service.observeMonth(month).first() as? BudgetSnapshot.Ready)?.month?.mainCurrency
+            ?: throw DomainException.InvalidInput("Бюджет не настроен")
+        val edit = service.edit(month) { now -> mapOf(categoryId to input.over(now[categoryId], currency)) }
+        record(edit) { "$name: ${AllocateEditor.plain(edit.changes.single().after)}" }
+    }
+
+    fun move(from: CategoryId?, to: CategoryId?, month: YearMonth, amount: Money, text: String) = act {
+        val edit = service.move(from, to, month, amount)
+        record(edit, whole = true) { text }
+    }
+
+    fun fillAsLastMonth(month: YearMonth) = act {
+        val budget = latest(month) ?: return@act
+        val plan = AllocateBulk.lastMonth(rowsOf(budget), budget.mainCurrency)
+        if (plan.isEmpty) return@act
+        val edit = apply(month, plan)
+        record(edit) { "Как в ${RuDates.prepositional(month.minusMonth())}: конвертов — ${edit.changes.size}" }
+    }
+
+    fun coverAll(month: YearMonth) = act {
+        val budget = latest(month) ?: return@act
+        val free = budget.free?.total ?: return@act
+        val plan = AllocateBulk.coverAll(rowsOf(budget), free)
+        if (plan.isEmpty) {
+            messageChannel.send(AllocateBulk.doneText(plan))
+            return@act
+        }
+        record(apply(month, plan)) { AllocateBulk.doneText(plan) }
+    }
+
+    fun release(categoryId: CategoryId, name: String) = act {
+        record(service.release(categoryId)) { "$name: остаток возвращён в Свободные" }
+    }
+
+    /** `false` — nothing is being written: Ctrl/Cmd+Z is the shell's. */
+    fun undoAfterWrites(): Boolean {
+        if (pending == 0) return false
+        act { undo.undoLast() }
+        return true
+    }
+
+    private suspend fun latest(month: YearMonth): BudgetUiState.Ready? = BudgetUiMapper.budget(
+        service.latestMonth(month),
+        categories.observeCategories(includeArchived = true).first(),
+        emptyList(),
+    ) as? BudgetUiState.Ready
+
+    /** Writes [plan] only over the very amounts it was made from. */
+    private suspend fun apply(month: YearMonth, plan: AllocatePlan): AllocationEdit = service.edit(month) { now ->
+        if (plan.before.any { (categoryId, before) -> (now[categoryId] ?: Money(0, before.currency)) != before }) {
+            throw DomainException.Conflict("Суммы изменились, повторите")
+        }
+        plan.after
+    }
+
+    private fun record(edit: AllocationEdit, whole: Boolean = false, text: () -> String) {
+        if (!edit.isEmpty) undo.record(text()) { service.revert(edit, whole) }
+    }
+
+    private fun act(action: suspend () -> Unit) {
+        pending++
+        viewModelScope.launch {
+            try {
+                // A write half done when the screen goes would leave no step to take it back.
+                withContext(NonCancellable) {
+                    turn.withLock {
+                        try {
+                            action()
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Throwable) {
+                            // Throwable: a failure in the browser's database is not an Exception.
+                            messageChannel.send("Не получилось: ${error.message}")
+                        }
+                    }
+                }
+            } finally {
+                pending--
+            }
+        }
+    }
+}

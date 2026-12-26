@@ -69,6 +69,7 @@ internal object BudgetUiMapper {
                     overspent = (month as? BudgetMonth.Active)?.overspent()?.map { it.categoryId }?.toSet().orEmpty()
                         .let { ids -> envelopes.filter { it.categoryId in ids } },
                     uncategorized = uncategorized(snapshot.uncategorized, month.mainCurrency),
+                    past = snapshot.previous.map { pastMonth(it, byId) },
                 )
             }
         }
