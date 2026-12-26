@@ -1,10 +1,15 @@
 package app.moneta.feature.reconcile.ui
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.runtime.remember
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -13,7 +18,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -29,6 +37,7 @@ import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
@@ -39,10 +48,15 @@ import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
+import app.moneta.feature.reconcile.di.reconcileModule
+import app.moneta.feature.reconcile.logic.FileState
 import app.moneta.feature.reconcile.logic.ReconcileEdits
 import app.moneta.feature.reconcile.logic.ReconcileMemory
+import app.moneta.feature.reconcile.logic.ReconcilePage
 import app.moneta.feature.reconcile.logic.ReconcileViewModel
 import app.moneta.feature.reconcile.logic.SYNTHETIC_STATEMENT_FILE
+import app.moneta.imports.statement.StatementParser
+import app.moneta.imports.statement.model.StatementParseResult
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +69,9 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
+import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -87,6 +103,7 @@ class WideReconcileScreenTest {
     private val operations = application.koin.get<OperationRepository>()
     private val clock = TestTimeSource()
     private var scene: ImageComposeScene? = null
+    private val stores = mutableListOf<ViewModelStore>()
     private var time = 0L
 
     @BeforeTest
@@ -97,6 +114,7 @@ class WideReconcileScreenTest {
     @AfterTest
     fun tearDown() {
         scene?.close()
+        stores.forEach { it.clear() }
         application.close()
         Dispatchers.resetMain()
     }
@@ -123,8 +141,9 @@ class WideReconcileScreenTest {
         operations.create(OperationInput(LocalDate(2026, 11, dayOfMonth), details, null, emptySet()))
     }
 
-    private fun show(card: AccountId) {
-        val memory = ReconcileMemory()
+    private val memory = ReconcileMemory()
+
+    private fun show(card: AccountId, picked: Boolean = true): ReconcileViewModel {
         val viewModel = ReconcileViewModel(
             card,
             operations,
@@ -133,10 +152,25 @@ class WideReconcileScreenTest {
             application.koin.get<PayeeRepository>(),
             { flowOf(day) },
             dispatcher,
+            memory.sessionOf(card, wide = true),
         )
         val edits = ReconcileEdits(
             operations, accounts, application.koin.get<SavingsGoalRepository>(), UndoHistory(), CoroutineScope(dispatcher),
         )
+        val navigator = object : Navigator {
+            override fun navigateTo(route: Route) = Unit
+            override fun navigateBack() = Unit
+        }
+        if (picked) {
+            viewModel.pickedFile("statement.xls", SYNTHETIC_STATEMENT_FILE.encodeToByteArray())
+            frames()
+            viewModel.compare()
+        }
+        compose(null) { ReconcileScreen(viewModel, navigator, memory, edits, clock) }
+        return viewModel
+    }
+
+    private fun compose(models: ViewModelStoreOwner?, content: @Composable () -> Unit) {
         val life = object : LifecycleOwner {
             val registry = LifecycleRegistry.createUnsafe(this)
             override val lifecycle: Lifecycle get() = registry
@@ -145,20 +179,15 @@ class WideReconcileScreenTest {
         val navigation = object : NavigationEventDispatcherOwner {
             override val navigationEventDispatcher = NavigationEventDispatcher()
         }
-        val navigator = object : Navigator {
-            override fun navigateTo(route: Route) = Unit
-            override fun navigateBack() = Unit
-        }
-        viewModel.pickedFile("statement.xls", SYNTHETIC_STATEMENT_FILE.encodeToByteArray())
-        frames()
-        viewModel.compare()
         scene = ImageComposeScene(1440, 900, Density(1f), coroutineContext = dispatcher) {
+            val owner = models ?: remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
             CompositionLocalProvider(
+                LocalViewModelStoreOwner provides owner,
                 LocalLifecycleOwner provides life,
                 LocalNavigationEventDispatcherOwner provides navigation,
                 LocalWindowLayout provides WindowLayout(1440.dp, 900.dp),
             ) {
-                MonetaTheme(darkTheme = false) { ReconcileScreen(viewModel, navigator, memory, edits, clock) }
+                MonetaTheme(darkTheme = false, content = content)
             }
         }
         frames(40)
@@ -181,15 +210,67 @@ class WideReconcileScreenTest {
         return Offset(if (second) main + MAIN_WIDTH + GAP + INSIDE else main + INSIDE, bounds.center.y)
     }
 
-    private fun click(at: Offset) {
+    private fun click(at: Offset, modifiers: PointerKeyboardModifiers = PointerKeyboardModifiers()) {
         scene?.sendPointerEvent(PointerEventType.Move, at)
-        scene?.sendPointerEvent(PointerEventType.Press, at)
-        scene?.sendPointerEvent(PointerEventType.Release, at)
+        // The modifiers reach the table only with the buttons told as well.
+        listOf(PointerEventType.Press, PointerEventType.Release).forEach { type ->
+            scene?.sendPointerEvent(
+                type,
+                at,
+                buttons = PointerButtons(isPrimaryPressed = type == PointerEventType.Press),
+                keyboardModifiers = modifiers,
+                button = PointerButton.Primary,
+            )
+        }
         frames()
     }
 
     private fun amounts(): List<Long> = run {
         operations.observeOperations().first().map { (it.details as OperationDetails.Expense).amountMinor }.sorted()
+    }
+
+    /** The screen of the route, with the models and the memory of the app's own module. */
+    private fun showRoute(card: AccountId) {
+        application.koin.loadModules(
+            listOf(
+                reconcileModule,
+                module {
+                    single { UndoHistory() }
+                    single<TodaySource> { TodaySource { flowOf(day) } }
+                },
+            ),
+        )
+        val models = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore().also(stores::add)
+        }
+        val navigator = object : Navigator {
+            override fun navigateTo(route: Route) = Unit
+            override fun navigateBack() = Unit
+        }
+        compose(models) { KoinIsolatedContext(application) { ReconcileRouteScreen(navigator, card.value.toString()) } }
+    }
+
+    private fun texts(): List<String> = nodes().flatMap { it.strings() }
+
+    @Test
+    fun `WHEN the route opens on a wide window EXPECT the remembered rows`() {
+        // Prepare
+        val card = card()
+        showRoute(card)
+        val parsed = StatementParser.parse("statement.xls", SYNTHETIC_STATEMENT_FILE) as StatementParseResult.Parsed
+        val kept = application.koin.get<ReconcileMemory>().sessionOf(card, wide = true)
+        kept.state.value = kept.state.value.copy(file = FileState.Loaded(parsed.statement), page = ReconcilePage.Result)
+        frames()
+        scene?.close()
+        stores.forEach { it.clear() }
+        val expected = true
+
+        // Do
+        showRoute(card)
+
+        // Check
+        val actual = texts().any { "BIG MARKET" in it }
+        assertEquals(expected, actual)
     }
 
     @Test
@@ -247,6 +328,73 @@ class WideReconcileScreenTest {
 
         // Check
         val actual = amounts()
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN delete is clicked with Shift or Ctrl EXPECT nothing deleted`() {
+        // Prepare
+        val card = card()
+        expense(card, 77_700, 22)
+        show(card)
+        // Not by the amount: with one operation the balance above the table reads the same.
+        val at = actionAt("22 ноя", second = true)
+        // The plain click at the end shows that the place is the right one.
+        val expected = listOf(listOf(77_700L), emptyList())
+
+        // Do
+        click(at, PointerKeyboardModifiers(isShiftPressed = true))
+        clock += 500.milliseconds
+        click(at, PointerKeyboardModifiers(isMetaPressed = true))
+        val withModifiers = amounts()
+        clock += 500.milliseconds
+        click(at)
+
+        // Check
+        val actual = listOf(withModifiers, amounts())
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the rows moved by themselves EXPECT a click right after it dropped`() {
+        // Prepare
+        val card = card()
+        val first = expense(card, 77_700, 22)
+        expense(card, 88_800, 21)
+        show(card)
+        val at = actionAt("−777", second = true)
+        val expected = listOf(88_800L)
+
+        // Do
+        run { operations.delete(first) }
+        frames()
+        click(at)
+
+        // Check
+        val actual = amounts()
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a screen whose session was not kept gets a statement EXPECT it remembered`() {
+        // Prepare
+        val card = card()
+        val other = run {
+            accounts.create(AccountInput("Вторая", AccountType.CARD, CurrencyCode("AMD"), true, false, 0, day, null))
+        }
+        val parsed = StatementParser.parse("statement.xls", SYNTHETIC_STATEMENT_FILE) as StatementParseResult.Parsed
+        val switched = memory.sessionOf(card, wide = true)
+        switched.state.value = switched.state.value.copy(accountId = other, file = FileState.Loaded(parsed.statement))
+        memory.keep(switched)
+        val viewModel = show(card, picked = false)
+        val expected = viewModel.kept
+
+        // Do
+        viewModel.pickedFile("statement.xls", SYNTHETIC_STATEMENT_FILE.encodeToByteArray())
+        frames()
+
+        // Check
+        val actual = memory.sessionOf(card, wide = true)
         assertEquals(expected, actual)
     }
 }

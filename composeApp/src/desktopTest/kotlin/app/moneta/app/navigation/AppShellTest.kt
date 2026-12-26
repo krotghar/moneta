@@ -284,7 +284,7 @@ class AppShellTest {
     }
 
     @Test
-    fun `WHEN the reconciliation is left and opened again EXPECT the choice kept and the panel shown`() {
+    fun `WHEN a reconciliation switched to another account is asked for again EXPECT the card's own and the panel shown`() {
         // Prepare
         seed()
         addBankAccount()
@@ -299,7 +299,7 @@ class AppShellTest {
         openReconciliation()
 
         // Check
-        val actual = listOf(chosen("Зарплатная"), has("Аналитика"))
+        val actual = listOf(chosen("Карта"), has("Аналитика"))
         assertEquals(expected, actual)
     }
 

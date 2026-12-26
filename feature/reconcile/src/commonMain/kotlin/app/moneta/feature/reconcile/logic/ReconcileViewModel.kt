@@ -66,6 +66,8 @@ class ReconcileViewModel internal constructor(
 
     private val session = kept.state
     private var parsing: Job? = null
+    /** The session as it was before the file being read now. */
+    private var replaced: ReconcileSession? = null
     private val messageChannel = Channel<ReconcileMessage>(Channel.BUFFERED)
 
     private data class Live(val accountId: AccountId, val statement: Statement, val operations: List<Operation>, val balance: Money?)
@@ -118,6 +120,7 @@ class ReconcileViewModel internal constructor(
         val account = accountId?.let(names.accountsById::get) ?: return null
         val statement = (current.file as? FileState.Loaded)?.statement ?: return null
         if (current.page != ReconcilePage.Result || account.currency != statement.currency) return null
+        if (account.id != current.accountId) return null
         val ready = data?.takeIf { it.accountId == accountId && it.statement === statement } ?: return null
         val reconciliation = reconcile(statement, account.id, account.currency, ready.operations, current.ignored, current.kept)
         return WideReconcile.result(statement, account, reconciliation, ready.balance, names, current.showMatched)
@@ -128,10 +131,12 @@ class ReconcileViewModel internal constructor(
         val file = ReconcileUiMapper.file(current.file, account?.currency)
         val statement = (current.file as? FileState.Loaded)?.statement
         val canCompare = file is FileUi.Loaded && account != null
+        // The decisions and the result belong to the account of the session, never to the one that took its place.
+        val page = if (canCompare && accountId == current.accountId) current.page else ReconcilePage.Start
         val ready = data?.takeIf { it.accountId == accountId && it.statement === statement }
         var result: ResultUi? = null
         var sheet: SheetUi? = null
-        if (current.page == ReconcilePage.Result && canCompare && statement != null && ready != null) {
+        if (page == ReconcilePage.Result && canCompare && statement != null && ready != null) {
             val reconciliation = reconcile(statement, account.id, account.currency, ready.operations, current.ignored, current.kept)
             result = ReconcileUiMapper.result(statement, account, reconciliation, ready.balance, names, current.tab, current.showAllMatched)
             sheet = when (val target = current.sheet) {
@@ -146,7 +151,7 @@ class ReconcileViewModel internal constructor(
             accounts = ReconcileUiMapper.chips(names.accounts),
             selectedAccountId = accountId,
             file = file,
-            page = if (canCompare) current.page else ReconcilePage.Start,
+            page = page,
             canCompare = canCompare,
             result = result,
             sheet = sheet,
@@ -171,7 +176,8 @@ class ReconcileViewModel internal constructor(
         bytes: ByteArray,
         replace: (before: ReconcileSession, change: () -> Unit) -> Unit,
     ) {
-        val before = session.value
+        if (session.value.file != FileState.Loading) replaced = session.value
+        val before = replaced ?: session.value
         session.update { it.copy(file = FileState.Loading, page = ReconcilePage.Start, sheet = null) }
         parsing?.cancel()
         parsing = viewModelScope.launch {
@@ -188,6 +194,8 @@ class ReconcileViewModel internal constructor(
             replace(before) {
                 session.update {
                     it.copy(
+                        // Pinned here: an account added or renamed later does not take the statement over.
+                        accountId = ui.value.selectedAccountId ?: it.accountId,
                         file = file, ignored = emptySet(), kept = emptySet(), showAllMatched = false, showMatched = false,
                         tab = ReconcileTab.MissingApp,
                     )
@@ -206,7 +214,16 @@ class ReconcileViewModel internal constructor(
 
     fun compare() {
         if (!ui.value.canCompare) return
-        session.update { it.copy(page = ReconcilePage.Result, sheet = null) }
+        val account = ui.value.selectedAccountId
+        session.update {
+            val shown = it.copy(page = ReconcilePage.Result, sheet = null)
+            // The account of the session is gone: the one on the screen starts without its decisions.
+            if (it.accountId == account) {
+                shown
+            } else {
+                shown.copy(accountId = account, ignored = emptySet(), kept = emptySet(), showAllMatched = false, showMatched = false)
+            }
+        }
     }
 
     fun back() = session.update { it.copy(page = ReconcilePage.Start, sheet = null) }
@@ -303,9 +320,10 @@ class ReconcileViewModel internal constructor(
         change { operations.markReconciled(ids) }
     }
 
-    /** A file still being read is given up with the screen; the kept session would stay «loading» for ever. */
+    /** A file still being read is given up with the screen: the kept session goes back to what it had. */
     override fun onCleared() {
-        if (parsing != null) session.update { if (it.file == FileState.Loading) it.copy(file = FileState.Empty) else it }
+        val before = replaced ?: return
+        session.update { if (it.file == FileState.Loading) it.copy(file = before.file, page = before.page) else it }
     }
 
     private fun send(message: ReconcileMessage) {

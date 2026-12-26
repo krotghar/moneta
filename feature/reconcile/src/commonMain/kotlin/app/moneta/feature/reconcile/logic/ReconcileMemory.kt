@@ -24,13 +24,21 @@ internal class KeptSession(val accountId: AccountId?) {
 class ReconcileMemory {
     private val sessions = mutableMapOf<AccountId?, KeptSession>()
 
-    /** A narrow screen always starts anew. */
+    /**
+     * A narrow screen always starts anew, and so does a route whose reconciliation was switched to another account:
+     * «Сверить» of an account does not open the one of another.
+     */
     internal fun sessionOf(accountId: AccountId?, wide: Boolean): KeptSession =
-        sessions[accountId]?.takeIf { wide } ?: KeptSession(accountId)
+        sessions[accountId]?.takeIf { wide && (accountId == null || it.state.value.accountId == accountId) }
+            ?: KeptSession(accountId)
 
+    /** A session without a statement does not take the place of one that has it. */
     internal fun keep(session: KeptSession) {
-        sessions[session.accountId] = session
+        val old = sessions[session.accountId]
+        if (old == null || session.loaded() || !old.loaded()) sessions[session.accountId] = session
     }
+
+    private fun KeptSession.loaded() = state.value.file is FileState.Loaded
 
     /** Forgets everything; a screen still shown goes back to its start. */
     fun clear() = sessions.values.forEach { it.reset() }

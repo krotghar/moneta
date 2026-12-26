@@ -29,6 +29,7 @@ import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.navigation.Navigator
+import app.moneta.feature.reconcile.logic.FileUi
 import app.moneta.feature.reconcile.logic.ReconcileArgs
 import app.moneta.feature.reconcile.logic.ReconcileEdits
 import app.moneta.feature.reconcile.logic.ReconcileMemory
@@ -73,7 +74,8 @@ internal fun ReconcileScreen(
         }
     }
     val wide = isWideLayout()
-    LaunchedEffect(viewModel, wide) { if (wide) memory.keep(viewModel.kept) }
+    // Again once a file is there: a session without one may have been refused.
+    LaunchedEffect(viewModel, wide, state.file is FileUi.Loaded) { if (wide) memory.keep(viewModel.kept) }
     // The wide actions take themselves back through the shell; here only why one was not written.
     if (wide) LaunchedEffect(edits) { edits.messages.collect { snackbar.showSnackbar(it) } }
     val currentWide by rememberUpdatedState(wide)
