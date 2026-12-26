@@ -77,7 +77,8 @@ internal val LocalCellEdit = staticCompositionLocalOf<CellEditHost?> { null }
  * changed; `false` keeps the field, with a red frame, and so does a paste of several lines or cells into an [end] field. Ctrl/Cmd+Z in a field showing the text it opened with
  * closes it and reaches [MtShortcuts]; with another text it stays the field's. A focused field leaving with the table writes too. [arrowsMove] — Up and Down write and move too.
  * [onText] follows the text of the field, from the one it opens with. [onCancel] is called before Esc closes the field,
- * however the key has reached it.
+ * however the key has reached it. [onRefused] tells the refused paste, and `null` once a change of the text has taken it
+ * back.
  */
 @Composable
 fun MtCellField(
@@ -90,6 +91,7 @@ fun MtCellField(
     arrowsMove: Boolean = false,
     onText: (String) -> Unit = {},
     onCancel: () -> Unit = {},
+    onRefused: (String?) -> Unit = {},
 ) {
     val host = LocalCellEdit.current ?: return
     val colors = MonetaTheme.colors
@@ -127,9 +129,11 @@ fun MtCellField(
         cancelled()
         host.cancel()
     }
+    val tellRefused by rememberUpdatedState(onRefused)
     fun change(next: TextFieldValue) {
         if (next.text != value.text) {
             rejected = false
+            if (refused) tellRefused(null)
             refused = false
         }
         value = next
@@ -151,6 +155,7 @@ fun MtCellField(
             end && inserted.hasBreaks() -> {
                 refused = true
                 rejected = true
+                tellRefused(inserted)
             }
             else -> press(over().typed(inserted.inOneLine()))
         }

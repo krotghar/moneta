@@ -267,6 +267,14 @@ internal fun budgetColumns(
     }
 }
 
+private const val MESSAGE_LENGTH = 40
+
+/** Pasted cells in one line, short enough for a message. */
+private fun inMessage(pasted: String): String {
+    val line = pasted.split('\t', '\r', '\n').filter { it.isNotEmpty() }.joinToString(" ")
+    return if (line.length <= MESSAGE_LENGTH) line else line.take(MESSAGE_LENGTH) + "\u2026"
+}
+
 /**
  * The field of «Распределено»; under it — what the typed change or expression comes to. Closed by anything but Esc with
  * a text that is no amount, it says so.
@@ -283,11 +291,18 @@ private fun AllocatedField(
     val opened = remember { AllocateEditor.seed(row.allocated, digits) }
     var text by remember { mutableStateOf(opened) }
     var cancelled by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf<String?>(null) }
     var height by remember { mutableIntStateOf(0) }
     val latestRow by rememberUpdatedState(row)
     DisposableEffect(Unit) {
         onDispose {
-            if (!cancelled && text != opened && AllocationInput.parse(text, digits) == null) onRejected(latestRow, text)
+            val paste = refused
+            when {
+                cancelled -> Unit
+                // The field does not hold the paste: it has to be told of on its own.
+                paste != null -> onRejected(latestRow, inMessage(paste))
+                text != opened && AllocationInput.parse(text, digits) == null -> onRejected(latestRow, text)
+            }
         }
     }
     Box(Modifier.fillMaxSize().onSizeChanged { height = it.height }) {
@@ -304,6 +319,7 @@ private fun AllocatedField(
             arrowsMove = true,
             onText = { text = it },
             onCancel = { cancelled = true },
+            onRefused = { refused = it },
         )
         val preview = allocationPreview(text, row.allocated, digits) ?: return@Box
         val colors = MonetaTheme.colors

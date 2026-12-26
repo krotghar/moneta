@@ -1955,20 +1955,69 @@ class WideBudgetTest {
         assertEquals<Triple<Map<CategoryId, Long>, Boolean, String?>>(expected, actual)
     }
 
-    @Test
-    fun `WHEN a field with a refused paste left by a click on another cell EXPECT nothing written and no message`() {
-        // Prepare
+    /** «Food» in edit refused [pasted] and was left by a click on «Rent»: what got to the budget and what was told. */
+    private fun leftAfterPaste(pasted: String, then: () -> Unit = {}): Pair<Map<CategoryId, Long>, List<String>> {
         seed()
         show()
         press(Key.Enter)
-        type("11000\t12000")
-        val expected = emptyMap<CategoryId, Long>() to false
+        type("78")
+        type(pasted)
+        then()
+        click(cell("Rent"))
+        return allocations(december) to texts().filter { it.startsWith("Не записано") }
+    }
+
+    @Test
+    fun `WHEN a field with a refused paste left by a click on another cell EXPECT the paste told as not written`() {
+        // Prepare
+        val expected = emptyMap<CategoryId, Long>() to listOf("Не записано: 11000 12000 \u2014 Food")
 
         // Do
-        click(cell("Rent"))
-        val actual = allocations(december) to texts().any { it.startsWith("Не записано") }
+        val actual = leftAfterPaste("11000\r\n12000\n")
 
         // Check
-        assertEquals<Pair<Map<CategoryId, Long>, Boolean>>(expected, actual)
+        assertEquals<Pair<Map<CategoryId, Long>, List<String>>>(expected, actual)
     }
+
+    @Test
+    fun `WHEN a long refused paste left EXPECT it cut in the message`() {
+        // Prepare
+        val expected = emptyMap<CategoryId, Long>() to
+            listOf("Не записано: 11000 12000 13000 14000 15000 16000 1700\u2026 \u2014 Food")
+
+        // Do
+        val actual = leftAfterPaste("11000\t12000\t13000\t14000\t15000\t16000\t17000\t18000")
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a refused paste cancelled with Esc EXPECT no message`() {
+        // Prepare
+        val expected = emptyMap<CategoryId, Long>() to emptyList<String>()
+
+        // Do
+        val actual = leftAfterPaste("11000\t12000") { press(Key.Escape) }
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the text is corrected after a refused paste EXPECT the number written and no message`() {
+        // Prepare
+        val silent = emptyList<String>()
+
+        // Do
+        val (written, told) = leftAfterPaste("11000\t12000") {
+            field()!!.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("9"))
+            frames()
+            press(Key.Enter)
+        }
+
+        // Check
+        assertEquals(mapOf(food to 900L) to silent, written to told)
+    }
+
 }
