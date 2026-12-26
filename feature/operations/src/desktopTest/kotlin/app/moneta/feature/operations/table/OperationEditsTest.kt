@@ -156,6 +156,51 @@ class OperationEditsTest {
         assertEquals(expected, actual)
     }
 
+    /** The comment of the family is written right before every [OperationRepository.change]. */
+    private fun familyComments(vararg comments: String): OperationRepository {
+        val left = comments.toMutableList()
+        return object : OperationRepository by operations {
+            override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
+                operations.update(ids.single(), input(ids.single())!!.copy(comment = left.removeAt(0)))
+                return operations.change(ids, change)
+            }
+        }
+    }
+
+    @Test
+    fun `WHEN family changes the comment right before the write EXPECT category written and the comment kept`() = runTest(dispatcher) {
+        // Prepare
+        val seed = seed()
+        val id = seed.lunch()
+        val edits = editsWith(familyComments("family"))
+        val expected = OperationInput(day, OperationDetails.Expense(seed.card, 150_000, seed.taxi, seed.shop), "family", setOf(seed.trip))
+
+        // Do
+        edits.apply(id, FieldEdit.SetCategory(seed.taxi))
+        advanceUntilIdle()
+        val actual = input(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN family changes the comment right before the undo is written EXPECT category returned and the comment kept`() = runTest(dispatcher) {
+        // Prepare
+        val seed = seed()
+        val id = seed.lunch()
+        editsWith(familyComments("before", "family")).apply(id, FieldEdit.SetCategory(seed.taxi))
+        advanceUntilIdle()
+        val expected = OperationInput(day, OperationDetails.Expense(seed.card, 150_000, seed.food, seed.shop), "family", setOf(seed.trip))
+
+        // Do
+        undo.undoLast()
+        val actual = input(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     @Test
     fun `WHEN edit is undone after family changed another field EXPECT only the edited one returned`() = runTest(dispatcher) {
         // Prepare

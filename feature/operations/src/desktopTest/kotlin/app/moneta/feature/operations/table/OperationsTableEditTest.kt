@@ -998,4 +998,48 @@ class OperationsTableEditTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    /** «second» of another month is on the card, the mark is on «first», which is clicked just now. */
+    private fun clickMarkedUnderUnlistedCard(): Seed {
+        val seed = seedOfOnePayee(LocalDate(2026, 11, 19))
+        show(1000)
+        screen.click(screen.cell("first", "Дата"))
+        screen.frames(30)
+        screen.click(screen.cardLine("19 ноя"))
+        screen.frames(30)
+        check(screen.cardComment() == "second" && screen.isCurrent("first"))
+        screen.clickAtOnce(screen.cell("first", "Дата"))
+        return seed
+    }
+
+    @Test
+    fun `WHEN Del follows a click on the marked row under a card the list has no row for EXPECT the clicked one deleted`() {
+        // Prepare
+        val seed = clickMarkedUnderUnlistedCard()
+        val expected = setOf(seed.second, seed.third)
+
+        // Do
+        screen.press(Key.Delete)
+        val actual = stand.all().map { it.id }.toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN C follows a click on the marked row under a card the list has no row for EXPECT the category of the clicked one`() {
+        // Prepare
+        val food = stand.run { stand.category("Еда") }
+        val seed = clickMarkedUnderUnlistedCard()
+        val expected = listOf(food, null)
+
+        // Do
+        screen.press(Key.C)
+        screen.type("еда")
+        screen.press(Key.Enter)
+        val actual = listOf(seed.first, seed.second).map(::category)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
