@@ -228,19 +228,6 @@ private fun screensOf(
             screen("expected-plain") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Expected) },
             wideScreen("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
             wideScreen("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(cafe)) },
-            wideScreen("edit") { vm ->
-                BudgetScreen(
-                    vm, PREVIEW_MONTH, allocate, tables,
-                    initialSheet = BudgetSheet.Envelope(cafe),
-                    initialEdit = EnvelopeEdit(cafe, PREVIEW_MONTH, "36300", fresh = false),
-                )
-            },
-            wideScreen("move") { vm ->
-                BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialMove = EnvelopeMove(PREVIEW_MONTH, MoveEnd.Free, MoveEnd.Envelope(cafe), "6300"))
-            },
-            wideScreen("allocate-cafe") { vm ->
-                BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialAllocate = PREVIEW_MONTH, initialAllocateFocus = cafe)
-            },
         ) + shellScreens("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) } +
             shellScreens("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(cafe)) } +
             shellScreens("before-start", PREVIEW_MONTH.minusMonth().minusMonth().minusMonth()) { vm ->

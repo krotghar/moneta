@@ -139,7 +139,11 @@ internal fun EnvelopeActions(
     take: TakeRequest,
 ) {
     if (!state.canEdit) return
-    quickAmountsOf(state, envelope.categoryId, currentMonth).forEach { quick ->
+    // The release works on the current month, so past months do not offer it.
+    val releases = envelope.archived && (envelope.available?.total?.amountMinor ?: 0L) > 0L &&
+        state.month >= maxOf(currentMonth, state.startMonth)
+    // The release takes the rest of later months too: the smaller action of the same name is not listed beside it.
+    quickAmountsOf(state, envelope.categoryId, currentMonth).filterNot { releases && it.kind == QuickKind.ReturnRest }.forEach { quick ->
         CardAction(quickIcon(quick.kind), quick.label, AllocateEditor.plain(quick.amount)) { actions.write(envelope, quick.input) }
     }
     val ends = EnvelopeMover.ends(state)
@@ -155,8 +159,7 @@ internal fun EnvelopeActions(
         }
         if (!envelope.archived && available.amountMinor >= 0) MoveBlock(state, ends, self, take = false, actions.move)
     }
-    // The release works on the current month, so past months do not offer it.
-    if (envelope.archived && (available?.amountMinor ?: 0L) > 0L && state.month >= maxOf(currentMonth, state.startMonth)) {
+    if (releases) {
         CardAction("undo", "Вернуть остаток в Свободные") { actions.release(envelope) }
     }
 }

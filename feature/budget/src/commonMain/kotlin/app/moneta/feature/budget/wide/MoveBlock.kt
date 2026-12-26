@@ -1,6 +1,20 @@
 package app.moneta.feature.budget.wide
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,7 +33,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.MtAnchoredMenu
 import app.moneta.core.designsystem.component.MtMenuEntry
-import app.moneta.core.designsystem.component.TextInputField
+import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.component.WideButton
 import app.moneta.core.designsystem.component.WideButtonStyle
 import app.moneta.core.designsystem.component.menuAnchor
@@ -85,27 +99,28 @@ internal fun MoveBlock(
         Modifier.fillMaxWidth().padding(start = CardSide, end = CardSide, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        TextInputField(
-            icon = "payments",
-            value = text,
-            onValueChange = {
-                text = it
-                invalid = false
-            },
-            placeholder = if (take) "Сколько взять" else "Сколько перевести",
-            isError = invalid,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { choose() }),
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            AmountField(
+                value = text,
+                onValueChange = {
+                    text = it
+                    invalid = false
+                },
+                description = if (take) "Сколько взять" else "Сколько перевести",
+                invalid = invalid,
+                onDone = ::choose,
+                modifier = Modifier.weight(1f),
+            )
+            WideButton(
+                if (take) "Откуда…" else "Куда…",
+                ::choose,
+                Modifier.menuAnchor { anchor = it },
+                style = WideButtonStyle.Outlined,
+            )
+        }
         if (invalid) {
             Text("Введите сумму больше нуля", style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.error)
         }
-        WideButton(
-            if (take) "Откуда…" else "Куда…",
-            ::choose,
-            Modifier.menuAnchor { anchor = it },
-            style = WideButtonStyle.Outlined,
-        )
     }
     val amount = choosing ?: return
     val entries = EnvelopeMover.choices(ends, self.end).map { other ->
@@ -122,4 +137,47 @@ internal fun MoveBlock(
         }
     }
     MtAnchoredMenu(anchor, entries, { choosing = null }, searchHint = "Найти конверт", width = MENU_WIDTH)
+}
+
+/** The amount of a move, as high as the button beside it: the field of a sheet is too heavy for a card. */
+@Composable
+private fun AmountField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    description: String,
+    invalid: Boolean,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MonetaTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(8.dp)
+    val frame = when {
+        invalid -> colors.error
+        focused -> colors.primary
+        else -> colors.outlineVariant
+    }
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.semantics { contentDescription = description },
+        singleLine = true,
+        textStyle = MonetaTheme.typography.bodyMedium.copy(
+            color = colors.onSurface, textAlign = TextAlign.End, fontFeatureSettings = "tnum",
+        ),
+        cursorBrush = SolidColor(colors.primary),
+        interactionSource = interaction,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        decorationBox = { field ->
+            Box(
+                Modifier.height(denseHeight(34.dp))
+                    .background(colors.surfaceContainerLowest, shape)
+                    .border(if (focused || invalid) 2.dp else 1.dp, frame, shape)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) { field() }
+        },
+    )
 }

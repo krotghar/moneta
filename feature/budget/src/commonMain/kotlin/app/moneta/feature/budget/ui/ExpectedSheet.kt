@@ -1,5 +1,8 @@
 package app.moneta.feature.budget.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,7 +30,7 @@ internal fun ExpectedSheet(
     val expected = state.expected ?: return
     if (state.free == null) return
     val colors = MonetaTheme.colors
-    BreakdownSheet(Modifier.verticalScroll(rememberScrollState())) {
+    val content: @Composable ColumnScope.() -> Unit = {
         if (showTitle) Text(
             expectedSheetTitle(state.month),
             style = MonetaTheme.typography.titleMedium,
@@ -63,4 +66,7 @@ internal fun ExpectedSheet(
         }
         ExpectedSum("Ожидается", expected.total)
     }
+    val scroll = Modifier.verticalScroll(rememberScrollState())
+    // The card has its header above: the room a sheet keeps at its top would be a gap there.
+    if (showTitle) BreakdownSheet(scroll, content) else Column(scroll.fillMaxWidth().padding(bottom = Spacing.space4), content = content)
 }

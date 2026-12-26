@@ -928,4 +928,107 @@ class WideBudgetTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN a digit pressed on an envelope row EXPECT its field opened with it and nothing given to the shell`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = "Food" to emptyList<MtShortcut>()
+
+        // Do
+        hit(Key.Five, '5')
+        val actual = edited() to shell.toList()
+
+        // Check
+        assertEquals<Pair<String?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another card opened from a card EXPECT the keys still the table's`() {
+        // Prepare
+        seed()
+        show()
+        repeat(3) { press(Key.DirectionDown) }
+        clickText("Rent")
+        val expected = "Rent" to emptyList<MtShortcut>()
+
+        // Do
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        hit(Key.Five, '5')
+        val actual = edited() to shell.toList()
+
+        // Check
+        assertEquals<Pair<String?, List<MtShortcut>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the rest of an archived envelope returned from its card EXPECT this and later months cleared and one step back`() {
+        // Prepare
+        seed()
+        money()
+        allocate(december, food, 10_000)
+        allocate(january, food, 700)
+        await { categories.update(food, foodInput.copy(archived = true)) }
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = Triple(1, 0L to 0L, 10_000L to 700L)
+        val offered = texts().count { it == "Вернуть остаток в Свободные" }
+
+        // Do
+        clickText("Вернуть остаток в Свободные")
+        val returned = allocations(december)[food] to allocations(january)[food]
+        await { undo.undoLast() }
+        val actual = Triple(offered, returned, allocations(december)[food] to allocations(january)[food])
+
+        // Check
+        assertEquals<Triple<Int, Pair<Long?, Long?>, Pair<Long?, Long?>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN all covered from the card of overspending EXPECT every envelope brought to zero and one step back`() {
+        // Prepare
+        seed()
+        money()
+        allocate(december, food, -700)
+        allocate(december, rent, -300)
+        show()
+        clickText("2 конверта")
+        val expected = mapOf(food to 0L, rent to 0L) to mapOf(food to -700L, rent to -300L)
+
+        // Do
+        clickText("Покрыть все")
+        val covered = allocations(december)
+        await { undo.undoLast() }
+        val actual = covered to allocations(december)
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Map<CategoryId, Long>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a quick amount chosen in the menu of a row EXPECT it written and one step back`() {
+        // Prepare
+        seed()
+        money()
+        allocate(november, food, 30_000)
+        allocate(december, food, 10_000)
+        show()
+        rightClick("Food")
+        val expected = 30_000L to 10_000L
+
+        // Do
+        // The card beside has the same action: the menu is the window opened last.
+        click(nodes().last { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Как в ноябре" } == true }.boundsInWindow)
+        val written = allocations(december)[food]
+        await { undo.undoLast() }
+        val actual = written to allocations(december)[food]
+
+        // Check
+        assertEquals<Pair<Long?, Long?>>(expected, actual)
+    }
 }
