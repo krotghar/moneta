@@ -113,7 +113,7 @@ class OperationsTableScreenTest {
         // Do
         val before = screen.row("аренда").orEmpty().substringAfter("Карта, ").substringBefore(",")
         screen.longPress(screen.cell("аренда", "Счёт"))
-        screen.click("Провести")
+        screen.clickInMenu("Провести")
         val actual = before to screen.row("аренда").orEmpty().take(expected.second.length)
 
         // Check
@@ -134,7 +134,7 @@ class OperationsTableScreenTest {
         }
         val screen = show(1440)
         screen.longPress(screen.cell("аренда", "Счёт"))
-        screen.click("Провести")
+        screen.clickInMenu("Провести")
         val expected = Triple(true, null, november)
 
         // Do

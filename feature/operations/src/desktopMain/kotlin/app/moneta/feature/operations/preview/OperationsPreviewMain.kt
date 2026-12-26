@@ -47,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.todayIn
 import org.jetbrains.skia.EncodedImageFormat
 import org.koin.compose.KoinIsolatedContext
@@ -145,7 +146,7 @@ private fun previewKoin(today: LocalDate, url: String = JdbcSqliteDriver.IN_MEMO
     // «Today» is fixed so the preview does not depend on the real date; the clock steps by a millisecond on every
     // reading, so rows created one after another have different creation times.
     val steppingClock = object : Clock {
-        private val millis = AtomicLong(PREVIEW_CLOCK_START_MILLIS)
+        private val millis = AtomicLong(if (today == PREVIEW_TODAY) PREVIEW_CLOCK_START_MILLIS else today.atStartOfDayIn(AppCalendar.timeZone).toEpochMilliseconds())
         override fun now(): Instant = Instant.fromEpochMilliseconds(millis.getAndIncrement())
     }
     val fixed = module {

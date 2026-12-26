@@ -6,6 +6,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
@@ -58,6 +60,7 @@ private object NoNavigator : Navigator {
 internal class TableScreen(private val stand: TableStand, width: Int = 1440, height: Int = 800, start: FeedDetail? = null) : AutoCloseable {
     val guard = MtLeaveGuard()
     private var time = 0L
+    private var shown by mutableStateOf(true)
     private val back = DirectNavigationEventInput()
     private val navigation = object : NavigationEventDispatcherOwner {
         override val navigationEventDispatcher = NavigationEventDispatcher().also { it.addInput(back) }
@@ -82,7 +85,7 @@ internal class TableScreen(private val stand: TableStand, width: Int = 1440, hei
                     MtWindowLayout {
                         MtShortcutRoot {
                             Deletions()
-                            Box { FeedRoute(NoNavigator, FeedStart(detail = start)) }
+                            if (shown) Box { FeedRoute(NoNavigator, FeedStart(detail = start)) }
                         }
                     }
                 }
@@ -140,11 +143,21 @@ internal class TableScreen(private val stand: TableStand, width: Int = 1440, hei
 
     fun markedRows(): Int = nodes().count { it.size.width > 500 && it.config.getOrNull(SemanticsProperties.Selected) == true }
 
-    /** The text of the open field, or `null`. */
-    fun field(description: String): String? = nodes().firstOrNull {
+    private fun fieldNode(description: String): SemanticsNode? = nodes().firstOrNull {
         it.config.getOrNull(SemanticsProperties.EditableText) != null &&
             it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(description) == true
-    }?.config?.getOrNull(SemanticsProperties.EditableText)?.text
+    }
+
+    /** The text of the open field, or `null`. */
+    fun field(description: String): String? = fieldNode(description)?.config?.getOrNull(SemanticsProperties.EditableText)?.text
+
+    fun fieldBounds(description: String): Rect = checkNotNull(fieldNode(description)) { "No field «$description»" }.boundsInWindow
+
+    /** The user goes to another section. */
+    fun leave() {
+        shown = false
+        frames()
+    }
 
     fun bounds(text: String): Rect = checkNotNull(nodes().firstOrNull { text in it.strings() }) { "No «$text»: ${texts()}" }.boundsInWindow
 
@@ -154,6 +167,9 @@ internal class TableScreen(private val stand: TableStand, width: Int = 1440, hei
         val header = nodes().first { node -> node.strings().any { it.removeSuffix(" ↓").removeSuffix(" ↑") == column } }.boundsInWindow
         return Offset(header.center.x, row.center.y)
     }
+
+    /** The same words may be on the card under the menu. */
+    fun clickInMenu(text: String) = click(nodes().last { text in it.strings() }.boundsInWindow.center)
 
     fun click(text: String) = click(bounds(text).center)
 

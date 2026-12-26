@@ -43,6 +43,8 @@ internal sealed interface TableMenu {
 
     class Row(val key: String, override val anchor: Rect) : TableMenu
     class Category(val key: String, override val anchor: Rect) : TableMenu
+    class Account(val key: String, override val anchor: Rect) : TableMenu
+    class Tags(val key: String, override val anchor: Rect) : TableMenu
     class PostDate(val occurrence: PlannedOccurrence, val way: PostWay.AskDate, override val anchor: Rect) : TableMenu
 }
 

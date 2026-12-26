@@ -68,6 +68,12 @@ internal fun wideFeedPreviews(): List<PreviewScreen> = wideWindows.flatMap { (wi
     listOf(
         wide("feed-wide"),
         wide("feed-wide-operation") { FeedDetail.Operation(it.purchase) },
+        wide("feed-wide-todo") { FeedDetail.Operation(it.uncategorized) },
+        wide("feed-wide-foreign") { FeedDetail.Operation(it.foreign) },
+        wide("feed-wide-exchange") { FeedDetail.Operation(it.exchange) },
+        wide("feed-wide-debt") { FeedDetail.Operation(it.debt) },
+        wide("feed-wide-reconciled") { FeedDetail.Operation(it.reconciled) },
+        wide("feed-wide-form") { FeedDetail.Edit(it.purchase) },
         wide("feed-wide-planned") { FeedDetail.Planned(it.overdue) },
         wide("feed-wide-new") { FeedDetail.New },
         wide("feed-wide-search", query = "север"),

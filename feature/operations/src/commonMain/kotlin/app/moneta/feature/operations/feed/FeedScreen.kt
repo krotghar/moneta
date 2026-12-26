@@ -105,6 +105,7 @@ import app.moneta.feature.operations.table.OperationsTable
 import app.moneta.feature.operations.table.TableCard
 import app.moneta.feature.operations.table.TableMenus
 import app.moneta.feature.operations.table.TableUiState
+import app.moneta.feature.operations.table.card.MonthSummaryCard
 import app.moneta.feature.operations.table.rememberTableHost
 import kotlinx.datetime.YearMonth
 import org.koin.compose.koinInject
@@ -190,7 +191,7 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
             }
         },
         card = { text -> if (host != null) TableCard(FeedDetail.decode(text), host, table as? TableUiState.Content, navigator) },
-        empty = {},
+        empty = { if (host != null && table is TableUiState.Content) MonthSummaryCard(table, host.model) },
     )
 }
 

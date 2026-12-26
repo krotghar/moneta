@@ -142,7 +142,7 @@ internal sealed interface TableUiState {
 /** The operations of the wide layout: one subscription to all of them, filtered and sorted in memory. */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class OperationsTableViewModel(
-    operations: OperationRepository,
+    private val operations: OperationRepository,
     accounts: AccountRepository,
     categories: CategoryRepository,
     payees: PayeeRepository,
@@ -253,6 +253,8 @@ internal class OperationsTableViewModel(
             active?.envelopes?.associateBy { it.categoryId }.orEmpty()
         }
         .catch { emit(emptyMap()) }
+
+    suspend fun exists(id: OperationId): Boolean = operations.observeOperation(id).first() != null
 
     /** `null` — all time. The month is what the user wants to see now, so what looks through all time goes. */
     fun setMonth(month: YearMonth?) {

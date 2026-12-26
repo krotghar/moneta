@@ -12,13 +12,18 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.operation.accountIds
+import app.moneta.core.model.operation.primaryAccountId
 import app.moneta.core.model.tag.TagId
+import app.moneta.feature.operations.feed.FilterChoices
 import app.moneta.feature.operations.picker.logic.CategoryTree
 import app.moneta.feature.operations.table.logic.EditAccess
 import app.moneta.feature.operations.table.logic.EditField
+import app.moneta.feature.operations.table.logic.FieldEdit
 import app.moneta.feature.operations.table.logic.TableMonths
+import app.moneta.feature.operations.table.logic.TableRefs
 import app.moneta.feature.operations.table.logic.TableRow
 import kotlinx.datetime.YearMonth
 
@@ -33,6 +38,13 @@ internal fun TableMenus(host: TableHost, content: TableUiState.Content?) {
             MtAnchoredMenu(menu.anchor, rowEntries(host, row, menu), close)
         }
         is TableMenu.Category -> CategoryPicker(host, content.base, menu, close)
+        is TableMenu.Account -> content.base.row(menu.key)?.operation?.let { operation ->
+            MtAnchoredMenu(menu.anchor, otherAccounts(host, content.base.refs, operation), close, width = 330.dp)
+        }
+        is TableMenu.Tags -> content.base.row(menu.key)?.operation?.let { operation ->
+            val entries = operationTags(host, content.base.refs, operation)
+            MtAnchoredMenu(menu.anchor, entries, close, searchHint = "Метка".takeIf { entries.size > FilterChoices.SEARCH_FROM })
+        }
         is TableMenu.PostDate -> MtAnchoredMenu(
             menu.anchor,
             listOf(
@@ -66,6 +78,27 @@ private fun rowEntries(host: TableHost, row: TableRow, menu: TableMenu.Row): Lis
         MtMenuEntry.Divider,
         MtMenuEntry.Item("Удалить", icon = "delete", danger = true) { host.delete(id) },
     )
+}
+
+/** Live accounts of the same currency: another one would change the amount. */
+private fun otherAccounts(host: TableHost, refs: TableRefs, operation: Operation): List<MtMenuEntry> {
+    val current = operation.details.primaryAccountId()
+    val currency = refs.names.accounts[current]?.currency
+    return refs.accounts.filter { it.id == current || (!it.archived && it.currency == currency) }.map { account ->
+        MtMenuEntry.Item(account.name, selected = account.id == current) { host.edits.apply(operation.id, FieldEdit.SetAccount(account.id)) }
+    }
+}
+
+/** A click puts one tag on or takes it off; the others stay. */
+private fun operationTags(host: TableHost, refs: TableRefs, operation: Operation): List<MtMenuEntry> {
+    val tags = refs.names.tags.values.filter { !it.archived || it.id in operation.tagIds }.sortedBy { it.name.lowercase() }
+    if (tags.isEmpty()) return listOf(MtMenuEntry.Header("Меток пока нет: новая добавляется в форме"))
+    return tags.map { tag ->
+        val on = tag.id in operation.tagIds
+        MtMenuEntry.Item(tag.name, icon = if (tag.name == ASSISTANT_TAG) "smart_toy" else "sell", selected = on) {
+            host.edits.apply(operation.id, FieldEdit.SetTag(tag.id, !on))
+        }
+    }
 }
 
 internal fun monthEntries(content: TableUiState.Content, onPick: (YearMonth?) -> Unit): List<MtMenuEntry> = buildList {

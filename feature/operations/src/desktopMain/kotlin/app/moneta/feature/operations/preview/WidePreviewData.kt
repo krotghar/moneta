@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.preview
 
+import app.moneta.core.budget.BudgetService
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minus
 import org.koin.core.Koin
 
@@ -101,6 +103,10 @@ internal suspend fun seedWidePreviewData(koin: Koin, today: LocalDate): PreviewW
     add(11, OperationDetails.Income(card, 65_000_000, salary, null), "за ноябрь")
     add(12, OperationDetails.Expense(usdCard, 1_299, taxi, driver), "из аэропорта", setOf(trip, ai))
 
+    val budget = koin.get<BudgetService>()
+    listOf(daily to 250_000L, eatingOut to 40_000L, clothes to 20_000L).forEach { (category, drams) ->
+        budget.setAllocated(category, YearMonth(today.year, today.month), Money(drams * 100, CurrencyCode("AMD")))
+    }
     val author = operations.observeOperation(purchase).first()!!.meta.authorId
     koin.get<PreviewAuthors>().names.value = mapOf(author to "Вера")
     val overdue = koin.get<RecurringPlanner>().observeAwaiting().first().first { it.date < today }

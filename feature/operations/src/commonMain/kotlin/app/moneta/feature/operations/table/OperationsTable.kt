@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -217,7 +218,7 @@ private fun StepButton(icon: String, description: String, enabled: Boolean, onCl
     }
 }
 
-/** «12 операций · −118 600 ֏ · +650 000 ֏», the income in its colour; the count goes when there is no room for all. */
+/** «12 операций · −118 600 ֏ · +650 000 ֏», the income in its colour; without room for all the count goes first, then the income. */
 @Composable
 private fun Totals(totals: TableTotals?, showCount: Boolean, modifier: Modifier) {
     val colors = MonetaTheme.colors
@@ -227,10 +228,10 @@ private fun Totals(totals: TableTotals?, showCount: Boolean, modifier: Modifier)
 
     val amounts = totals?.amounts?.split(SEPARATOR).orEmpty().map { withCurrencyGlyphs(it) }
 
-    fun text(withCount: Boolean) = buildAnnotatedString {
+    fun text(withCount: Boolean, shown: Int = amounts.size) = buildAnnotatedString {
         if (totals == null) return@buildAnnotatedString
         if (withCount) append(operationCount(totals.count))
-        amounts.forEachIndexed { index, amount ->
+        amounts.take(shown).forEachIndexed { index, amount ->
             if (index > 0 || withCount) append(SEPARATOR)
             withStyle(SpanStyle(color = if ('+' in amount) income else colors.onSurface, fontWeight = FontWeight.SemiBold)) {
                 append(amount)
@@ -238,10 +239,15 @@ private fun Totals(totals: TableTotals?, showCount: Boolean, modifier: Modifier)
         }
     }
     BoxWithConstraints(modifier) {
+        fun fits(text: AnnotatedString) = measurer.measure(text, style, maxLines = 1).size.width <= constraints.maxWidth
         val full = text(withCount = true)
-        val fits = showCount && measurer.measure(full, style, maxLines = 1).size.width <= constraints.maxWidth
+        val both = text(withCount = false)
         Text(
-            if (fits) full else text(withCount = false),
+            when {
+                showCount && fits(full) -> full
+                fits(both) -> both
+                else -> text(withCount = false, shown = 1)
+            },
             style = style,
             color = colors.onSurfaceVariant,
             maxLines = 1,
