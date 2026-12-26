@@ -12,6 +12,11 @@ private val USD = CurrencyCode("USD")
 private const val SEP = "\u2006\u2060"
 private const val MAX_MINOR = 99_999_999_999_900L
 
+/** Typed, copied from a sheet or from moneta itself. */
+private val SPACES = listOf(" ", "\u00A0", "\u2009", "\u202F", "\u2006", SEP)
+
+private fun withEverySpace(text: String): List<String> = SPACES.map { text.replace(" ", it) }
+
 class AllocationInputTest {
 
     @Test
@@ -114,6 +119,39 @@ class AllocationInputTest {
             "5000/0", "5000/(1)", "1/0+1", "5000+", "+", "-", "/2", "*5000", "abc", "45,005", "45.000", "45,000",
             "45,", ",5", "4,5,6", "+-5", "--5", "5*-1", "5**2", "1234567890123", "999999999999,01",
             "999999999999+1", "999999*9999999", "1+".repeat(32) + "1",
+        )
+        val expected = texts.map { null }
+
+        // Do
+        val actual = texts.map { AllocationInput.parse(it, 2) }
+
+        // Check
+        assertEquals<List<AllocationInput?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spaces of any kind split thousands EXPECT the amount accepted`() {
+        // Prepare
+        val texts = listOf("45 000", "1 234 567,50", "+5 000", "30 000 / 2", " 45 000 \u058F\n").flatMap(::withEverySpace)
+        val expected = listOf<AllocationInput?>(
+            AllocationInput.Set(4_500_000), AllocationInput.Set(123_456_750), AllocationInput.Add(500_000),
+            AllocationInput.Set(1_500_000), AllocationInput.Set(4_500_000),
+        ).flatMap { input -> SPACES.map { input } }
+
+        // Do
+        val actual = texts.map { AllocationInput.parse(it, 2) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN numbers would be glued across a space or a line EXPECT not an amount`() {
+        // Prepare
+        val texts = listOf("11000 12000", "45 00", "4500 000", "0045 000", "45  000", "45 000,5 0", "45 000 ,5")
+            .flatMap(::withEverySpace) + listOf(
+            "11000\n12000", "11000\r\n12000", "11000\t12000", "11 000\n120 000", "11 000\t120 000", "45\n000", "45\t000",
+            "11 000 \u058F 120 000 \u058F", "11 000\u00A0\u058F\n120 000\u00A0\u058F", "45\u058F000", "+5 000\n3 000",
         )
         val expected = texts.map { null }
 

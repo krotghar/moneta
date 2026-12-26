@@ -16,10 +16,10 @@ internal sealed interface AllocationInput {
     companion object {
         /**
          * `45000` sets, a leading `+` or `-` adds, `*` and `/` go first; the result is rounded once, half away from
-         * zero. `null` — not an amount: nothing is to be written.
+         * zero. A space inside a number only parts its thousands. `null` — not an amount: nothing is to be written.
          */
         fun parse(text: String, minorDigits: Int): AllocationInput? {
-            if (text.length > MAX_LENGTH) return null
+            if (text.length > MAX_LENGTH || !spacesPartThousands(text)) return null
             val clean = normalize(text)
             if (clean.isEmpty()) return Set(0)
             val adds = clean.first() == '+' || clean.first() == '-'
@@ -87,6 +87,9 @@ private const val MAX_LENGTH = 64
 private const val MAX_INTEGER_DIGITS = 12
 private const val MAX_WHOLE = 999_999_999_999L
 private const val OPERATORS = "+-*/"
+/** As typed, before [normalize]. */
+private val OPERATOR_SPELLINGS = charArrayOf('+', '-', '*', '/', '\u2212', '\u2013', '\u00D7', '\u00F7')
+private val GROUPED = Regex("[0-9]{1,3}( [0-9]{3})+([,.][0-9]*)?")
 
 private fun scaleOf(minorDigits: Int): Long {
     var scale = 1L
@@ -95,6 +98,18 @@ private fun scaleOf(minorDigits: Int): Long {
 }
 
 private fun limitOf(minorDigits: Int): Long = MAX_WHOLE * scaleOf(minorDigits)
+
+/** Several cells pasted at once must not be read as one number. */
+private fun spacesPartThousands(text: String): Boolean =
+    text.replace("\u2060", "").split(*OPERATOR_SPELLINGS).all { operand ->
+        val number = operand.trim { it.isSpaceOrSign() }
+        if (number.none { it.isSpaceOrSign() }) return@all true
+        // Every kind of space counts as one, a line break and a tab do not.
+        GROUPED.matches(number.map { if (it.category == CharCategory.SPACE_SEPARATOR) ' ' else it }.joinToString(""))
+    }
+
+private fun Char.isSpaceOrSign(): Boolean =
+    isWhitespace() || category == CharCategory.SPACE_SEPARATOR || category == CharCategory.CURRENCY_SYMBOL
 
 /** Without spaces of any kind and currency signs; one spelling of every operator and of the decimal separator. */
 private fun normalize(text: String): String = buildString {

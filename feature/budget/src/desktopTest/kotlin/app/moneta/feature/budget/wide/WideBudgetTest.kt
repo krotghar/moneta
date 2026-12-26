@@ -1753,4 +1753,21 @@ class WideBudgetTest {
         // Check
         assertEquals<Pair<Map<CategoryId, Long>, Boolean>>(expected, actual)
     }
+
+    @Test
+    fun `WHEN two cells of a sheet put into a field EXPECT the field to stay and nothing written`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.Enter)
+        val expected = emptyMap<CategoryId, Long>() to "Food"
+
+        // Do
+        type("11000\n12000")
+        press(Key.Enter)
+        val actual = allocations(december) to edited()
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, String?>>(expected, actual)
+    }
 }
