@@ -36,11 +36,11 @@ import app.moneta.core.designsystem.component.FabMenuItem
 import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.MtCardHeader
 import app.moneta.core.designsystem.component.MtMoreButton
-import app.moneta.core.designsystem.component.PlannedOperationRow
+import app.moneta.core.designsystem.component.dashedBorder
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.component.WideButton
 import app.moneta.core.designsystem.component.WideButtonStyle
 import app.moneta.core.designsystem.component.WideSize
-import app.moneta.core.designsystem.component.iconName
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -50,6 +50,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.account.goal.SavingsGoalId
 import app.moneta.core.model.account.hasBankStatement
+import app.moneta.core.model.money.Money
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.navigation.LoanScheduleRoute
 import app.moneta.core.navigation.Navigator
@@ -96,7 +97,6 @@ internal fun AccountCard(
 
     val account = content.account
     val plan = content.plan
-    val loan = plan as? CardPlan.Loan
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             // The terms of a deposit or a loan do not fit the one line of a header.
@@ -122,30 +122,14 @@ internal fun AccountCard(
                     is CardPlan.GoalOnly -> GoalBlock(plan.goal)
                     is CardPlan.Deposit -> {
                         plan.goal?.let { GoalBlock(it) }
-                        DepositBlock(plan, viewModel::toggleSchedule)
+                        Deposit(plan, viewModel::toggleSchedule)
                     }
-                    is CardPlan.Loan -> {
-                        val schedule = { navigator.navigateTo(LoanScheduleRoute(accountId)) }
-                        LoanBlocks(
-                            plan,
-                            onCreateRule = { navigator.navigateTo(RecurringFormRoute(loanAccountId = accountId)) },
-                            onOpenRules = { navigator.navigateTo(RecurringRoute) },
-                            onOpenSchedule = schedule,
-                        )
-                        if (loan?.schedule == true && loan.next != null) {
-                            LinkRow(FULL_SCHEDULE_LINK, "chevron_right", leadingIcon = "table_rows", onClick = schedule)
-                        }
-                    }
+                    is CardPlan.Loan -> Loan(plan, accountId, navigator)
                     null -> Unit
                 }
-                goals?.let { Goals(it, accountId, onShow) }
-                content.planned?.let { planned ->
-                    Planned(
-                        planned,
-                        navigator,
-                        onSkip = viewModel::skipInCard,
-                    )
-                }
+                // A loan has no money to save; goals it already has stay visible.
+                goals?.takeIf { account.type != AccountType.LOAN || it.goals.goals.isNotEmpty() }?.let { Goals(it, accountId, onShow) }
+                content.planned?.let { Planned(it, navigator, onSkip = viewModel::skipInCard) }
                 Recent(content, navigator) { slots.openOperations(id) }
             }
         }
@@ -191,6 +175,79 @@ private fun SectionTitle(title: String, modifier: Modifier = Modifier, action: @
     }
 }
 
+/** A clickable line of two: what it is and, under it, the figure, so that neither breaks in a narrow card. */
+@Composable
+private fun PlanLine(icon: String, label: String, value: String, trailingIcon: String, onClick: (() -> Unit)?) {
+    val colors = MonetaTheme.colors
+    val click = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
+    Row(
+        Modifier.fillMaxWidth().clip(MtShapes.sm).then(click).padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MtIcon(icon, size = 18.dp, tint = colors.onSurfaceVariant)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text(
+                withCurrencyGlyphs(value),
+                style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                color = colors.onSurface,
+            )
+        }
+        if (onClick != null) MtIcon(trailingIcon, size = 18.dp, tint = colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(text, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
+}
+
+@Composable
+private fun Deposit(plan: CardPlan.Deposit, onToggle: () -> Unit) {
+    val first = plan.accruals.firstOrNull() ?: return
+    if (plan.expanded) {
+        DepositBlock(plan, onToggle)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PlanLine("percent", "Проценты ${first.date}", first.interest, "expand_more", onToggle)
+        Note(DEPOSIT_NOTE)
+    }
+}
+
+@Composable
+private fun Loan(plan: CardPlan.Loan, accountId: String, navigator: Navigator) {
+    val openSchedule = { navigator.navigateTo(LoanScheduleRoute(accountId)) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val rule = plan.rule
+        if (rule != null) {
+            LinkRow(text = rule.text, trailingIcon = "chevron_right", leadingIcon = "event_repeat") { navigator.navigateTo(RecurringRoute) }
+        } else if (plan.next != null) {
+            Column(
+                Modifier.fillMaxWidth().dashedBorder(1.5.dp, MonetaTheme.extendedColors.planned, MtShapes.md).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Note(NO_RULE_BANNER)
+                WideButton(
+                    "Создать",
+                    { navigator.navigateTo(RecurringFormRoute(loanAccountId = accountId)) },
+                    style = WideButtonStyle.Planned,
+                )
+            }
+        }
+        plan.next?.let {
+            PlanLine("calendar_month", "Следующий платёж ${it.date}", it.payment, "chevron_right", openSchedule.takeIf { plan.schedule })
+        }
+        if (plan.schedule) {
+            LinkRow("Весь график платежей", "chevron_right", leadingIcon = "table_rows", onClick = openSchedule)
+            Note(LOAN_NOTE)
+        } else {
+            plan.note?.let { Note(it) }
+        }
+    }
+}
+
 @Composable
 private fun Goals(ui: AccountGoalsUi, accountId: String, onShow: (AccountsDetail) -> Unit) {
     val colors = MonetaTheme.colors
@@ -214,7 +271,8 @@ private fun Goals(ui: AccountGoalsUi, accountId: String, onShow: (AccountsDetail
                 color = if (block.unassignedNegative) colors.error else colors.onSurfaceVariant,
             )
         }
-        if (block.canSplit || block.unassignedNegative || block.closed.isNotEmpty()) {
+        val hasGoals = block.open.isNotEmpty() || block.closed.isNotEmpty()
+        if (hasGoals && (block.canSplit || block.unassignedNegative || block.closed.isNotEmpty())) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (block.canSplit) {
                     WideButton("Разложить", { onShow(AccountsDetail.Split(accountId)) }, style = WideButtonStyle.Outlined)
@@ -271,39 +329,68 @@ private fun Planned(block: AccountPlannedBlock, navigator: Navigator, onSkip: (O
         }
         block.rows.forEach { item ->
             when (item) {
-                is AccountPlannedRow.Future -> PlannedOperationRow(
+                is AccountPlannedRow.Future -> PlannedLine(
                     title = item.row.title,
-                    subtitle = item.row.subtitle,
-                    icon = item.row.avatar.iconName,
-                    badge = item.badge,
+                    caption = item.badge,
                     amount = item.row.amount,
+                    kind = item.row.amountKind,
                     onClick = { navigator.navigateTo(OperationEditorRoute(item.row.id.value.toString())) },
-                    onSkip = null,
-                    onPost = null,
-                    amountKind = item.row.amountKind,
                 )
                 is AccountPlannedRow.Recurring -> {
                     val row = item.row
                     val rule = row.key.recurringOperationId.value.toString()
-                    PlannedOperationRow(
+                    PlannedLine(
                         title = row.title,
-                        subtitle = row.subtitle,
-                        icon = row.icon,
-                        badge = row.badge,
+                        caption = "${row.badge} · ${row.subtitle}",
                         amount = row.amount,
+                        kind = row.amountKind,
                         onClick = { navigator.navigateTo(RecurringFormRoute(recurringId = rule)) },
-                        onSkip = if (row.actionable) ({ onSkip(row.key) }) else null,
-                        onPost = if (row.actionable) {
-                            { navigator.navigateTo(OperationEditorRoute(recurringId = rule, occurrenceDate = row.key.date.toString())) }
-                        } else {
-                            null
-                        },
-                        amountKind = row.amountKind,
-                        badgeLate = row.overdue,
-                    )
+                        late = row.overdue,
+                    ) {
+                        if (row.actionable) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                WideButton(
+                                    "Провести",
+                                    { navigator.navigateTo(OperationEditorRoute(recurringId = rule, occurrenceDate = row.key.date.toString())) },
+                                    style = WideButtonStyle.Planned,
+                                )
+                                WideButton("Пропустить", { onSkip(row.key) }, style = WideButtonStyle.Text)
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlannedLine(
+    title: String,
+    caption: String,
+    amount: Money,
+    kind: AmountKind,
+    onClick: () -> Unit,
+    late: Boolean = false,
+    actions: @Composable () -> Unit = {},
+) {
+    val colors = MonetaTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(MtShapes.sm).clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MonetaTheme.typography.bodyMedium, color = colors.onSurface)
+                Text(
+                    withCurrencyGlyphs(caption),
+                    style = MonetaTheme.typography.bodySmall,
+                    color = if (late) colors.error else MonetaTheme.extendedColors.planned,
+                )
+            }
+            Amount(amount, kind, style = MonetaTheme.amountTypography.small)
+        }
+        actions()
     }
 }
 
@@ -313,7 +400,13 @@ private fun Recent(state: AccountCardUiState.Content, navigator: Navigator, onOp
     val colors = MonetaTheme.colors
     var left = if (LocalWindowLayout.current.size == WideSize.ExtraLarge) RECENT_TALL else RECENT
     Column {
-        SectionTitle(if (state.operations.isEmpty()) "Операций пока нет" else "Последние операции") {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (state.operations.isEmpty()) "Операций пока нет" else "Последние операции",
+                style = MonetaTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
             WideButton("Открыть таблицей", onOpenTable, style = WideButtonStyle.Text, padding = 8.dp)
         }
         for (day in state.operations) {

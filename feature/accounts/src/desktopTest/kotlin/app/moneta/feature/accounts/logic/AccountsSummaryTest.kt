@@ -193,7 +193,13 @@ class AccountsSummaryTest {
     fun `WHEN people owe both ways EXPECT debts group with sums, net and names`() = runTest {
         // Prepare
         val rates = converter.table(emptySet(), today)
-        val expected = DebtsGroup(Money(50_000, AMD), Money(20_000, AMD), Money(30_000, AMD), "Арам", "Карен", false)
+        val expected = DebtsGroup(
+            Money(50_000, AMD), Money(20_000, AMD), Money(30_000, AMD), "Арам", "Карен", false,
+            listOf(
+                DebtItem(payeeOf(1), "Арам", Money(50_000, AMD), null),
+                DebtItem(payeeOf(2), "Карен", Money(-20_000, AMD), null),
+            ),
+        )
 
         // Do
         val actual = AccountsSummaryBuilder.compute(listOf(cashAmd), balances, AMD, rates, today, listOf(aramOwes, karenIsOwed)).debts
@@ -221,7 +227,7 @@ class AccountsSummaryTest {
     fun `WHEN every person is settled EXPECT debts group marked all settled`() = runTest {
         // Prepare
         val rates = converter.table(emptySet(), today)
-        val expected = DebtsGroup(Money(0, AMD), Money(0, AMD), Money(0, AMD), "", "", true)
+        val expected = DebtsGroup(Money(0, AMD), Money(0, AMD), Money(0, AMD), "", "", true, listOf(DebtItem(payeeOf(6), "Норайр", Money(0, AMD), null)))
 
         // Do
         val actual = AccountsSummaryBuilder.compute(listOf(cashAmd), balances, AMD, rates, today, listOf(settledPerson)).debts
@@ -247,7 +253,10 @@ class AccountsSummaryTest {
     fun `WHEN debt currency has no rate EXPECT it out of sums and currency reported`() = runTest {
         // Prepare
         val rates = converter.table(setOf(USD), today)
-        val expected = DebtsGroup(Money(0, AMD), Money(0, AMD), Money(0, AMD), "Сурен", "", false) to setOf(USD)
+        val expected = DebtsGroup(
+            Money(0, AMD), Money(0, AMD), Money(0, AMD), "Сурен", "", false,
+            listOf(DebtItem(payeeOf(7), "Сурен", Money(100, USD), null)),
+        ) to setOf(USD)
 
         // Do
         val summary = AccountsSummaryBuilder.compute(emptyList(), emptyMap(), AMD, rates, today, listOf(dollarDebtor))
@@ -265,6 +274,20 @@ class AccountsSummaryTest {
 
         // Do
         val actual = AccountsSummaryBuilder.compute(emptyList(), emptyMap(), AMD, rates, today, listOf(dollarDebtor)).debts?.owedToMe
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the user owes in another currency EXPECT the item signed in both currencies`() = runTest {
+        // Prepare
+        val rates = table(RateSource.CBA)
+        val owedDollars = DebtPerson(payeeOf(8), "Ани", listOf(DebtBalance(USD, -100, today, 100, 0)), today)
+        val expected = listOf(DebtItem(payeeOf(8), "Ани", Money(-100, USD), Money(-40_000, AMD)))
+
+        // Do
+        val actual = AccountsSummaryBuilder.compute(emptyList(), emptyMap(), AMD, rates, today, listOf(owedDollars)).debts?.items
 
         // Check
         assertEquals(expected, actual)
