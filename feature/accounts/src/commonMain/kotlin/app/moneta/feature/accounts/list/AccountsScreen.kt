@@ -28,8 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
@@ -89,9 +87,9 @@ fun AccountsScreen(navigator: Navigator, slots: AccountsSlots = AccountsSlots())
     AccountsScreen(navigator, initialDetail = null, slots = slots)
 
 /**
- * On a wide window the card, the edit form or the new-account form of the selected account is at the right
- * ([AccountsDetail] in an [MtCardLayout], [initialDetail] seeds it for previews); on a narrow one an account opens as a screen of its own.
- * Narrowing the window keeps the selection: it is not shown there and comes back with the width.
+ * On a wide window a table with the card or a form of the chosen record at the right ([AccountsDetail] in an
+ * [MtCardLayout], [initialDetail] seeds it for previews); on a narrow one a list, and an account opens as a screen of its
+ * own. Narrowing the window keeps the selection: it is not shown there and comes back with the width.
  */
 @Composable
 internal fun AccountsScreen(navigator: Navigator, initialDetail: AccountsDetail?, slots: AccountsSlots = AccountsSlots()) {
@@ -109,35 +107,34 @@ internal fun AccountsScreen(navigator: Navigator, initialDetail: AccountsDetail?
             if (kept != card.shown) card.replace(kept)
         }
     }
-    val onNew: () -> Unit = { if (wide) card.show(AccountsDetail.New()) else navigator.navigateTo(AccountEditorRoute()) }
     MtCardLayout(
         state = card,
         main = {
-            Box(Modifier.fillMaxSize()) {
-                AccountsContent(
-                    state = state,
-                    selectedId = (card.shown as? AccountsDetail.Card)?.accountId.takeIf { wide },
-                    onAdd = onNew,
-                    onOpen = { id ->
-                        if (wide) card.show(AccountsDetail.Card(id.value.toString())) else navigator.navigateTo(AccountEditorRoute(id.value.toString()))
-                    },
-                    onOpenDebts = { navigator.navigateTo(DebtsRoute) },
-                    onOpenBudget = { navigator.navigateTo(BudgetRoute()) },
-                )
-                MtFabMenu(
-                    expanded = menuExpanded,
-                    onExpandedChange = { menuExpanded = it },
-                    items = listOf(
-                        FabMenuItem("Операция", "receipt_long") { navigator.navigateTo(OperationEditorRoute()) },
-                        FabMenuItem("Долг", "handshake") { navigator.navigateTo(DebtEntryRoute()) },
-                        FabMenuItem("Счёт", "account_balance_wallet") { onNew() },
-                    ),
-                )
+            if (wide) {
+                AccountsTable(state, card, navigator, slots)
+            } else {
+                Box(Modifier.fillMaxSize()) {
+                    AccountsContent(
+                        state = state,
+                        onAdd = { navigator.navigateTo(AccountEditorRoute()) },
+                        onOpen = { navigator.navigateTo(AccountEditorRoute(it.value.toString())) },
+                        onOpenDebts = { navigator.navigateTo(DebtsRoute) },
+                        onOpenBudget = { navigator.navigateTo(BudgetRoute()) },
+                    )
+                    MtFabMenu(
+                        expanded = menuExpanded,
+                        onExpandedChange = { menuExpanded = it },
+                        items = listOf(
+                            FabMenuItem("Операция", "receipt_long") { navigator.navigateTo(OperationEditorRoute()) },
+                            FabMenuItem("Долг", "handshake") { navigator.navigateTo(DebtEntryRoute()) },
+                            FabMenuItem("Счёт", "account_balance_wallet") { navigator.navigateTo(AccountEditorRoute()) },
+                        ),
+                    )
+                }
             }
         },
         card = { shown -> AccountsDetailPane(navigator, shown, card, slots) },
-        empty = { AccountsPlaceholder(onAdd = { card.show(AccountsDetail.New()) }) },
-        minCardWidth = 360.dp,
+        empty = { AccountsEmptyCard(state) },
         modifier = Modifier.background(MonetaTheme.colors.surface),
     )
     // Handlers are called last registered first: registered anew when the menu opens, this one takes «back» before the
@@ -152,23 +149,8 @@ internal fun AccountsScreen(navigator: Navigator, initialDetail: AccountsDetail?
 }
 
 @Composable
-private fun AccountsPlaceholder(onAdd: () -> Unit) {
-    val colors = MonetaTheme.colors
-    Column(
-        Modifier.fillMaxSize().padding(Spacing.space8),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.space3, Alignment.CenterVertically),
-    ) {
-        MtIcon("account_balance_wallet", size = 48.dp, tint = colors.onSurfaceVariant)
-        Text("Выберите счёт", style = MonetaTheme.typography.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
-        MtButton("Добавить счёт", onAdd, icon = "add")
-    }
-}
-
-@Composable
 private fun AccountsContent(
     state: AccountsUiState,
-    selectedId: String?,
     onAdd: () -> Unit,
     onOpen: (AccountId) -> Unit,
     onOpenDebts: () -> Unit,
@@ -184,7 +166,7 @@ private fun AccountsContent(
         }
         when (state) {
             AccountsUiState.Loading -> Unit
-            is AccountsUiState.Content -> AccountsList(state, selectedId, onAdd, onOpen, onOpenDebts, onOpenBudget)
+            is AccountsUiState.Content -> AccountsList(state, onAdd, onOpen, onOpenDebts, onOpenBudget)
         }
     }
 }
@@ -192,7 +174,6 @@ private fun AccountsContent(
 @Composable
 private fun AccountsList(
     state: AccountsUiState.Content,
-    selectedId: String?,
     onAdd: () -> Unit,
     onOpen: (AccountId) -> Unit,
     onOpenDebts: () -> Unit,
@@ -216,8 +197,8 @@ private fun AccountsList(
                 }
             }
         }
-        group(summary.inBudget, "В бюджете", "donut_large", true, selectedId, onOpen)
-        group(summary.offBudget, OFF_BUDGET_GROUP_TITLE, "account_balance", false, selectedId, onOpen)
+        group(summary.inBudget, "В бюджете", "donut_large", true, onOpen)
+        group(summary.offBudget, OFF_BUDGET_GROUP_TITLE, "account_balance", false, onOpen)
         summary.debts?.let { debts -> debtsGroup(debts, state.mainCurrency, onOpenDebts) }
         if (summary.hidden.isNotEmpty()) {
             item {
@@ -229,7 +210,7 @@ private fun AccountsList(
                     icon = if (hiddenExpanded) "visibility" else "visibility_off",
                 )
             }
-            if (hiddenExpanded) rows(summary.hidden, selectedId, onOpen, withBudgetLabel = true)
+            if (hiddenExpanded) rows(summary.hidden, onOpen, withBudgetLabel = true)
         }
         capitalLine(summary)?.let { line ->
             item {
@@ -252,7 +233,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.group(
     title: String,
     icon: String,
     primaryIcon: Boolean,
-    selectedId: String?,
     onOpen: (AccountId) -> Unit,
 ) {
     if (group.items.isEmpty()) return
@@ -264,7 +244,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.group(
             trailing = formatAmount(group.total, AmountSign.Auto),
         )
     }
-    rows(group.items, selectedId, onOpen, withBudgetLabel = false)
+    rows(group.items, onOpen, withBudgetLabel = false)
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.debtsGroup(debts: DebtsGroup, main: CurrencyCode, onOpen: () -> Unit) {
@@ -292,7 +272,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.debtsGroup(debts: Deb
 /** [withBudgetLabel]: the «вне бюджета» chip, needed only where the group does not say it (hidden accounts). */
 private fun androidx.compose.foundation.lazy.LazyListScope.rows(
     items: List<AccountItem>,
-    selectedId: String?,
     onOpen: (AccountId) -> Unit,
     withBudgetLabel: Boolean,
 ) {
@@ -303,11 +282,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.rows(
             icon = item.icon,
             balance = item.balance,
             onClick = { onOpen(item.id) },
-            modifier = if (item.id.value.toString() == selectedId) {
-                Modifier.background(MonetaTheme.colors.secondaryContainer).semantics { selected = true }
-            } else {
-                Modifier
-            },
             convertedBalance = item.converted,
             budgetLabel = if (withBudgetLabel && item.offBudgetLabel) OFF_BUDGET_LABEL else null,
             goal = item.goal?.let { strip -> { AccountGoalStrip(strip.fraction, strip.caption) } },
@@ -321,7 +295,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.rows(
  * should not blink in between. It hides at once.
  */
 @Composable
-private fun settledGap(gap: Money?): Money? {
+internal fun settledGap(gap: Money?): Money? {
     var settled by remember { mutableStateOf(gap) }
     LaunchedEffect(gap) {
         if (gap == null) {
@@ -427,7 +401,7 @@ private fun CardCaption(text: String, icon: String?) {
     }
 }
 
-private fun missingRatesText(summary: AccountsSummary): String? {
+internal fun missingRatesText(summary: AccountsSummary): String? {
     val codes = summary.missingRates.map { it.value }
     return when (codes.size) {
         0 -> null

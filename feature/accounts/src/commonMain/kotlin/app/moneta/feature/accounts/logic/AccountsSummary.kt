@@ -9,10 +9,12 @@ import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.account.plan.progress
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.debt.DebtPerson
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.rate.ExchangeRate
 import app.moneta.core.model.rate.RateSource
 import app.moneta.core.rates.Conversion
@@ -52,7 +54,12 @@ data class DebtsGroup(
     val namesOwedToMe: String,
     val namesIOwe: String,
     val allSettled: Boolean,
+    /** Each person in each currency, settled ones with a zero. */
+    val items: List<DebtItem> = emptyList(),
 )
+
+/** [saldo] is positive when the person owes the user; [converted] is it in the main currency, as [AccountItem.converted]. */
+data class DebtItem(val payeeId: PayeeId, val name: String, val saldo: Money, val converted: Money?)
 
 data class AccountsSummary(
     val total: Money,
@@ -76,7 +83,13 @@ data class AccountsSummary(
  * budget accounts (at today's rates) differs from their sum, `null` when it is less than a whole unit: the budget counts
  * foreign operations at their own dates' rates, so a currency account drifts by revaluation.
  */
-data class BudgetEquation(val inEnvelopes: Money, val free: Money, val gap: Money?)
+data class BudgetEquation(
+    val inEnvelopes: Money,
+    val free: Money,
+    val gap: Money?,
+    /** What is available in «Без категории»; it is a part of [inEnvelopes]. */
+    val uncategorized: Money = Money.zero(inEnvelopes.currency),
+)
 
 internal object BudgetEquationBuilder {
 
@@ -89,7 +102,8 @@ internal object BudgetEquationBuilder {
         val free = month.free.total
         val gap = budgetAccounts - inEnvelopes - free
         val unit = 10.0.pow(CurrencyMinorUnits.of(main)).toLong()
-        return BudgetEquation(inEnvelopes, free, gap.takeIf { abs(it.amountMinor) >= unit })
+        val uncategorized = month.envelopes.firstOrNull { it.categoryId == CategoryId.UNCATEGORIZED }?.available?.total
+        return BudgetEquation(inEnvelopes, free, gap.takeIf { abs(it.amountMinor) >= unit }, uncategorized ?: Money.zero(main))
     }
 }
 
@@ -191,8 +205,13 @@ internal object AccountsSummaryBuilder {
         var owe = Money.zero(main)
         val owedNames = mutableListOf<String>()
         val oweNames = mutableListOf<String>()
+        val items = mutableListOf<DebtItem>()
         for (person in people) {
-            for (balance in person.balances.filter { it.saldoMinor != 0L }) {
+            for (balance in person.balances) {
+                if (balance.saldoMinor == 0L) {
+                    items += DebtItem(person.payeeId, person.name, Money(0, balance.currency), null)
+                    continue
+                }
                 val amount = Money(abs(balance.saldoMinor), balance.currency)
                 val inMain = if (balance.currency == main) {
                     amount
@@ -208,6 +227,8 @@ internal object AccountsSummaryBuilder {
                         }
                     }
                 }
+                val converted = inMain?.takeIf { balance.currency != main }?.let { if (balance.saldoMinor > 0) it else -it }
+                items += DebtItem(person.payeeId, person.name, Money(balance.saldoMinor, balance.currency), converted)
                 val names = if (balance.saldoMinor > 0) owedNames else oweNames
                 if (person.name !in names) names += person.name
                 if (inMain != null) if (balance.saldoMinor > 0) owed += inMain else owe += inMain
@@ -220,6 +241,7 @@ internal object AccountsSummaryBuilder {
             namesOwedToMe = namesLine(owedNames),
             namesIOwe = namesLine(oweNames),
             allSettled = owedNames.isEmpty() && oweNames.isEmpty(),
+            items = items,
         )
     }
 

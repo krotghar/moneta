@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -40,7 +39,6 @@ import kotlin.uuid.Uuid
 private val DATE_WIDTH = 120.dp
 private val START_PADDING = 56.dp
 private val END_PADDING = 24.dp
-private val WIDE_TABLE_MAX_WIDTH = 960.dp
 
 /** The full schedule of a loan (`LoanScheduleRoute`): landscape only, a table with interest and principal. */
 @Composable
@@ -65,6 +63,8 @@ internal fun LoanScheduleContent(schedule: LoanScheduleUi, onBack: () -> Unit) {
     ScheduleFrame(schedule.title, schedule.summary, onBack) {
         if (schedule.rows.isEmpty()) {
             Message(schedule.note.orEmpty())
+        } else if (isWideLayout()) {
+            LoanScheduleTable(schedule)
         } else {
             ScheduleTable(schedule)
         }
@@ -98,9 +98,8 @@ private fun Message(text: String) {
 private fun ScheduleTable(schedule: LoanScheduleUi) {
     val colors = MonetaTheme.colors
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = schedule.firstVisible)
-    // On a wide window the table keeps a readable width at the middle instead of spreading over the whole of it.
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(if (isWideLayout()) Modifier.widthIn(max = WIDE_TABLE_MAX_WIDTH).fillMaxSize() else Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(start = START_PADDING, end = END_PADDING).height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Дата", style = MonetaTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.width(DATE_WIDTH))
                 listOf("Платёж", "Проценты", "Тело", "Остаток").forEach {

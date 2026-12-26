@@ -24,6 +24,13 @@ import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SettingsRepository
+import app.moneta.core.model.budget.AllocationChange
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.repository.BudgetRepository
+import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.SavingsGoalRepository
+import app.moneta.core.model.account.goal.SavingsGoalInput
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import org.koin.core.Koin
@@ -110,4 +117,59 @@ internal suspend fun seedLoanRule(koin: Koin, ids: PreviewIds) {
             rule = RecurrenceRule(LocalDate(2026, 12, 20), null, PeriodUnit.MONTH, 1, monthDay = 20),
         ),
     )
+}
+
+/**
+ * What the wide «Счета» shows besides: debts (one in two currencies, one settled), this month's operations with a
+ * transfer between accounts, half a year of history, goals, a budget allocation and a hidden account. The phone previews
+ * are seeded without it.
+ */
+internal suspend fun seedWidePreviewData(koin: Koin, ids: PreviewIds, today: LocalDate) {
+    val accounts = koin.get<AccountRepository>()
+    val categories = koin.get<CategoryRepository>()
+    val operations = koin.get<OperationRepository>()
+    val payees = koin.get<PayeeRepository>()
+    val goals = koin.get<SavingsGoalRepository>()
+
+    val food = categories.create(CategoryInput(null, "Продукты", CategoryKind.EXPENSE, false, 0, "shopping_cart"))
+    val salary = categories.create(CategoryInput(null, "Зарплата", CategoryKind.INCOME, false, 0, "payments"))
+    suspend fun add(date: LocalDate, details: OperationDetails, comment: String? = null) {
+        operations.create(OperationInput(date, details, comment, emptySet()))
+    }
+    for (month in 7..11) {
+        add(LocalDate(today.year, month, 3), OperationDetails.Income(ids.card, amd(320_000), salary, null))
+        add(LocalDate(today.year, month, 9), OperationDetails.Expense(ids.card, amd(190_000 + month * 7_000L), food, null))
+        add(LocalDate(today.year, month, 12), OperationDetails.Transfer(ids.card, amd(100_000), ids.deposit, amd(100_000), null))
+        add(LocalDate(today.year, month, 24), OperationDetails.Transfer(ids.card, amd(20_000), ids.cash, amd(20_000), null))
+    }
+    add(today, OperationDetails.Income(ids.card, amd(650_000), salary, null), "Зарплата за ноябрь")
+    add(today, OperationDetails.Expense(ids.card, amd(48_600), food, null))
+    add(today, OperationDetails.Expense(ids.card, amd(12_400), null, null))
+    add(today, OperationDetails.Expense(ids.usdCard, 4_250, food, null))
+    add(today, OperationDetails.Transfer(ids.card, amd(40_000), ids.cash, amd(40_000), null))
+    add(today, OperationDetails.Transfer(ids.card, amd(38_750), ids.usdCard, 10_000, null))
+    add(today, OperationDetails.Transfer(ids.card, amd(150_000), ids.deposit, amd(150_000), null))
+
+    val aram = payees.create("Арам")
+    val karine = payees.create("Карине")
+    val levon = payees.create("Левон")
+    add(LocalDate(today.year, 10, 2), OperationDetails.Debt(ids.card, amd(45_000), DebtDirection.GIVEN, aram))
+    add(LocalDate(today.year, 10, 14), OperationDetails.Debt(ids.usdCard, 10_000, DebtDirection.GIVEN, aram))
+    add(LocalDate(today.year, 11, 5), OperationDetails.Debt(ids.cash, amd(30_000), DebtDirection.RECEIVED, karine))
+    add(LocalDate(today.year, 9, 5), OperationDetails.Debt(ids.cash, amd(15_000), DebtDirection.GIVEN, levon))
+    add(LocalDate(today.year, 9, 25), OperationDetails.Debt(ids.cash, amd(15_000), DebtDirection.RECEIVED, levon))
+
+    koin.get<BudgetRepository>().setAllocations(
+        listOf(AllocationChange(food, YearMonth(today.year, today.month), Money(amd(260_000), AMD))),
+    )
+
+    accounts.updatePlanning(ids.deposit, null, null)
+    val vacation = goals.create(ids.deposit, SavingsGoalInput("Отпуск", amd(900_000), LocalDate(today.year + 1, 6, 1)))
+    val repair = goals.create(ids.deposit, SavingsGoalInput("Ремонт на кухне и в прихожей", amd(2_000_000), null))
+    goals.move(today, mapOf(vacation to amd(540_000), repair to amd(800_000)))
+
+    accounts.create(
+        AccountInput("Накопления на образование детей", AccountType.BANK_ACCOUNT, USD, false, false, 512_000, LocalDate(today.year, 1, 1), null),
+    )
+    accounts.create(AccountInput("Старая карта", AccountType.CARD, AMD, true, true, amd(1_200), LocalDate(2025, 1, 1), null))
 }
