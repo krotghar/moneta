@@ -57,6 +57,8 @@ internal sealed interface DebtEntryUiState {
         val amount: AmountFieldUi,
         /** The saldo the typed amount leads to. */
         val hint: String?,
+        /** A return in another currency than the debt leaves the debt open. */
+        val otherCurrencyNote: String? = null,
         val accounts: List<AccountChipUi>,
         val showMoreAccounts: Boolean,
         /** `null` — the debt does not touch an envelope (a received one, or an off-budget account). */

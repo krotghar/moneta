@@ -35,6 +35,12 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import org.koin.compose.koinInject
+import app.moneta.feature.operations.table.OperationEdits
+import app.moneta.core.designsystem.component.isWideLayout
+import app.moneta.core.designsystem.component.MtShortcuts
+import app.moneta.core.designsystem.component.MtShortcut
+import androidx.compose.ui.input.key.Key
 import app.moneta.core.designsystem.component.MtFieldEscape
 import app.moneta.core.designsystem.component.AmountField
 import app.moneta.core.designsystem.component.ButtonVariant
@@ -91,7 +97,10 @@ internal fun DebtEntryHost(navigator: Navigator, payeeId: String?, kind: String?
             kind?.let { name -> DebtEntryKind.entries.firstOrNull { it.name == name } },
         )
     }
-    DebtEntryScreen(navigator, target)
+    // A wide window shows the undo history: the save gets its step, and Ctrl/Cmd+Z pressed right after it waits.
+    val edits = if (isWideLayout()) koinInject<OperationEdits>() else null
+    if (edits != null) MtShortcuts { it == MtShortcut(Key.Z, command = true) && edits.undoAfterWrites() }
+    DebtEntryScreen(navigator, target, journal = edits?.forms)
 }
 
 /**
@@ -222,6 +231,7 @@ private fun ColumnScope.DebtEntryContent(
         if (state.hint != null) {
             Text(state.hint, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
         }
+        state.otherCurrencyNote?.let { Text(it, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant) }
         if (state.post?.switchVisible == true) {
             SwitchRow(
                 title = "Новая сумма для следующих",

@@ -89,6 +89,7 @@ class DebtPersonViewModel(
             if (undoable && previous != null && previous != wanted) {
                 undo.record("Переименовано: $wanted") {
                     check(currentName() == wanted) { "Renamed since" }
+                    check(payees.findByName(previous).let { it == null || it == payeeId }) { "The name is taken" }
                     payees.rename(payeeId, previous)
                 }
             }
