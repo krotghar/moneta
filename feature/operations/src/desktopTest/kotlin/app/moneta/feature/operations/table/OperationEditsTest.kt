@@ -899,6 +899,25 @@ class OperationEditsTest {
     }
 
     @Test
+    fun `WHEN the family has changed and deleted the operation again EXPECT the undo to leave it deleted`() = runTest(dispatcher) {
+        // Prepare
+        val id = seed().lunch()
+        editsWith().delete(id)
+        advanceUntilIdle()
+        operations.restore(id)
+        operations.update(id, input(id)!!.copy(comment = "family"))
+        operations.delete(id)
+        val expected = null to "Не вернуть: операцию с тех пор изменили"
+
+        // Do
+        undo.undoLast()
+        val actual = stored(id) to undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the operation is already deleted elsewhere EXPECT a message and no step`() = runTest(dispatcher) {
         // Prepare
         val id = seed().lunch()

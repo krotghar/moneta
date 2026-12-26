@@ -21,26 +21,29 @@ internal data class BulkOutcome(val asked: Int, val done: Int, val same: Int, va
 
     private fun alreadySome(): String? = if (same > 0) "у $same уже так" else null
 
-    private fun skippedText(): String? = skipped.filterValues { it > 0 }.entries
-        .sortedWith(compareByDescending<Map.Entry<BulkSkip, Int>> { it.value }.thenBy { it.key.ordinal })
-        .takeIf { it.isNotEmpty() }
-        ?.joinToString(", ", prefix = "пропущено: ") { (reason, count) -> "$count ${words(reason, count)}" }
-
-    private fun words(reason: BulkSkip, count: Int): String = when (reason) {
-        BulkSkip.Gone -> ruPlural(count, "уже удалена", "уже удалены", "уже удалено")
-        BulkSkip.Planned -> ruPlural(count, "плановая", "плановые", "плановых")
-        BulkSkip.Reconciled -> ruPlural(count, "сверена", "сверены", "сверено")
-        BulkSkip.Transfer -> ruPlural(count, "перевод", "перевода", "переводов")
-        BulkSkip.Debt -> ruPlural(count, "долг", "долга", "долгов")
-        BulkSkip.Income -> ruPlural(count, "доход", "дохода", "доходов")
-        BulkSkip.Foreign -> "в чужой валюте"
-        BulkSkip.OtherCurrency -> "в другой валюте"
-        BulkSkip.Future -> "с будущей датой"
-        BulkSkip.Goal -> ruPlural(count, "связана с целью", "связаны с целью", "связано с целью")
-        BulkSkip.NoField -> "без этого поля"
-    }
+    private fun skippedText(): String? = skipReasons(skipped)?.let { "пропущено: $it" }
 
     private fun operations(count: Int): String = "$count ${ruPlural(count, "операция", "операции", "операций")}"
+}
+
+/** «2 дохода, 1 перевод», the most frequent first; `null` — nothing is left out. */
+internal fun skipReasons(skipped: Map<BulkSkip, Int>): String? = skipped.filterValues { it > 0 }.entries
+    .sortedWith(compareByDescending<Map.Entry<BulkSkip, Int>> { it.value }.thenBy { it.key.ordinal })
+    .takeIf { it.isNotEmpty() }
+    ?.joinToString(", ") { (reason, count) -> "$count ${words(reason, count)}" }
+
+private fun words(reason: BulkSkip, count: Int): String = when (reason) {
+    BulkSkip.Gone -> ruPlural(count, "уже удалена", "уже удалены", "уже удалено")
+    BulkSkip.Planned -> ruPlural(count, "плановая", "плановые", "плановых")
+    BulkSkip.Reconciled -> ruPlural(count, "сверена", "сверены", "сверено")
+    BulkSkip.Transfer -> ruPlural(count, "перевод", "перевода", "переводов")
+    BulkSkip.Debt -> ruPlural(count, "долг", "долга", "долгов")
+    BulkSkip.Income -> ruPlural(count, "доход", "дохода", "доходов")
+    BulkSkip.Foreign -> "в чужой валюте"
+    BulkSkip.OtherCurrency -> "в другой валюте"
+    BulkSkip.Future -> "с будущей датой"
+    BulkSkip.Goal -> ruPlural(count, "связана с целью", "связаны с целью", "связано с целью")
+    BulkSkip.NoField -> "без этого поля"
 }
 
 /** Deleting this many at once, or a reconciled operation among several, is asked about first. */

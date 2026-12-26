@@ -119,8 +119,12 @@ internal class OperationEdits(
 
     /** Its step brings the operation back with everything it was linked to: a goal, an occurrence of a rule. */
     fun delete(id: OperationId) = launchEdit(GONE, failed = "Не удалось удалить") {
-        operations.delete(id)
-        turns.record("Операция удалена") { operations.restore(id) }
+        val deleted = operations.deleteAll(setOf(id))
+        if (deleted.isEmpty()) throw DomainException.NotFound("Operation", id.value.toString())
+        turns.record("Операция удалена") {
+            // The family's own deletion or edit of it stands.
+            if (operations.restoreAll(deleted).isEmpty()) throw UndoRefused("Не вернуть: операцию с тех пор изменили")
+        }
     }
 
     /**

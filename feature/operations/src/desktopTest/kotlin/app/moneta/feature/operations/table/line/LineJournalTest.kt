@@ -3,6 +3,7 @@ package app.moneta.feature.operations.table.line
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
@@ -146,6 +147,25 @@ class LineJournalTest {
         // Do
         undo()
         val actual = amounts() to names()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family changed the added operation EXPECT the undo to say why it stays`() {
+        // Prepare
+        val seed = seed()
+        add(seed)
+        stand.run {
+            val id = stand.operations.observeOperations().first().single().id
+            stand.operations.change(setOf(id)) { OperationInput(it.date, it.details, "семья", it.tagIds) }
+        }
+        val expected = listOf(150_000L) to "Не вернуть: операцию с тех пор изменили"
+
+        // Do
+        undo()
+        val actual = amounts() to notice()
 
         // Check
         assertEquals(expected, actual)

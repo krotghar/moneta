@@ -40,6 +40,7 @@ import app.moneta.feature.operations.feed.FeedRequests
 import app.moneta.feature.operations.feed.FeedSearch
 import app.moneta.feature.operations.table.logic.MonthSummary
 import app.moneta.feature.operations.table.logic.PostWay
+import app.moneta.feature.operations.table.logic.SelectionSummary
 import app.moneta.feature.operations.table.logic.TableCounters
 import app.moneta.feature.operations.table.logic.TableFilter
 import app.moneta.feature.operations.table.logic.TableMatcher
@@ -89,6 +90,8 @@ internal class TableBase(
     val uncategorizedIds: Set<OperationId>,
     val goalAccounts: Set<AccountId>,
     val goalOperations: Set<OperationId>,
+    /** The budget has named what is to be sorted out, or failed to: until then «Разнести» may be empty for a moment. */
+    val uncategorizedKnown: Boolean = true,
 ) {
     val refs: TableRefs get() = operations.refs
     val counters: TableCounters = TableCounters.of(uncategorizedIds, expected, refs.today)
@@ -192,7 +195,7 @@ internal class OperationsTableViewModel(
 
     private class Goals(val accounts: Set<AccountId>, val operations: Set<OperationId>)
 
-    private class Inputs(val operations: List<Operation>, val refs: TableRefs, val uncategorized: Set<OperationId>, val view: PlannedView, val goals: Goals)
+    private class Inputs(val operations: List<Operation>, val refs: TableRefs, val uncategorized: Set<OperationId>?, val view: PlannedView, val goals: Goals)
 
     private val choice = MutableStateFlow(Choice())
 
@@ -220,10 +223,10 @@ internal class OperationsTableViewModel(
     }
 
     /** The table does not wait for the budget: the marks and the counter follow. */
-    private val uncategorized: Flow<Set<OperationId>> = budget.observeUncategorized()
-        .map { lines -> lines.mapTo(mutableSetOf()) { it.operationId } as Set<OperationId> }
+    private val uncategorized: Flow<Set<OperationId>?> = budget.observeUncategorized()
+        .map { lines -> lines.mapTo(mutableSetOf()) { it.operationId } as Set<OperationId>? }
         .catch { emit(emptySet()) }
-        .onStart { emit(emptySet()) }
+        .onStart { emit(null) }
         .distinctUntilChanged()
 
     private val goalState: Flow<Goals> = combine(goals.observeGoals(), goals.observeMoves()) { goalList, moves ->
@@ -252,6 +255,39 @@ internal class OperationsTableViewModel(
         .map { shown -> MonthSummary.of(shown.rows.mapNotNull { it.operation }, shown.base.refs, SUMMARY_LINES) }
         .flowOn(computeDispatcher)
         .shared(null)
+
+    private val markedKeys = MutableStateFlow(emptySet<String>())
+
+    /**
+     * The keys of the marked rows, kept here while the table leaves the screen. Some of them may not be shown: whatever
+     * acts takes those that are.
+     */
+    val marks: Set<String> get() = markedKeys.value
+
+    fun setMarks(keys: Set<String>) {
+        markedKeys.value = keys
+    }
+
+    /** What the marked rows come to; counted apart, so the marking does not wait for it. */
+    val selection: StateFlow<SelectionSummary?> = combine(state, markedKeys, ::Pair)
+        .conflate()
+        .map { (state, keys) ->
+            val content = state as? TableUiState.Content
+            if (content == null || keys.isEmpty()) {
+                null
+            } else {
+                SelectionSummary.of(content.rows.filter { it.key in keys }, content.base.refs).takeIf { it.count > 0 }
+            }
+        }
+        .flowOn(computeDispatcher)
+        .shared(null)
+
+    /** «Открыть таблицей» of an envelope: all the operations of the category in the month, whatever narrowed the table. */
+    fun showCategory(id: CategoryId, month: YearMonth) {
+        query = ""
+        requests.selectAccount(null)
+        choice.update { Choice(monthChosen = true, month = month, last = month, categoryId = id, sort = it.sort) }
+    }
 
     /** What is left in the envelopes of [month]; empty before the start of the budget and until it is counted. */
     fun envelopes(month: YearMonth): Flow<Map<CategoryId, Envelope>> = budget.observeMonth(month)
@@ -309,7 +345,7 @@ internal class OperationsTableViewModel(
 
     private fun build(input: Inputs, previous: TableBase?): TableBase {
         val sortedOut = input.operations.mapNotNullTo(mutableSetOf()) { operation ->
-            operation.id.takeIf { it in input.uncategorized && operation.details.categoryId() == null }
+            operation.id.takeIf { it in input.uncategorized.orEmpty() && operation.details.categoryId() == null }
         }
         val samePlan = previous != null && previous.refs === input.refs && previous.expected == input.view.expected
         return TableBase(
@@ -319,6 +355,7 @@ internal class OperationsTableViewModel(
             uncategorizedIds = sortedOut,
             goalAccounts = input.goals.accounts,
             goalOperations = input.goals.operations,
+            uncategorizedKnown = input.uncategorized != null,
         )
     }
 

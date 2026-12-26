@@ -233,8 +233,9 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
         button: PointerButton = PointerButton.Primary,
         meta: Boolean = false,
         ctrl: Boolean = false,
+        shift: Boolean = false,
     ) {
-        clickAtOnce(at, button, meta, ctrl)
+        clickAtOnce(at, button, meta, ctrl, shift)
         frames(8)
     }
 
@@ -244,8 +245,9 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
         button: PointerButton = PointerButton.Primary,
         meta: Boolean = false,
         ctrl: Boolean = false,
+        shift: Boolean = false,
     ) {
-        val modifiers = PointerKeyboardModifiers(isMetaPressed = meta, isCtrlPressed = ctrl)
+        val modifiers = PointerKeyboardModifiers(isMetaPressed = meta, isCtrlPressed = ctrl, isShiftPressed = shift)
         scene.sendPointerEvent(PointerEventType.Move, at, timeMillis = time / 1_000_000)
         listOf(PointerEventType.Press, PointerEventType.Release).forEach { type ->
             scene.sendPointerEvent(

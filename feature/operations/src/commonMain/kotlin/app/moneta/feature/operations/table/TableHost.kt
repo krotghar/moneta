@@ -59,6 +59,9 @@ internal sealed interface TableMenu {
     class Account(val key: String, override val anchor: Rect) : TableMenu
     class Tags(val key: String, override val anchor: Rect) : TableMenu
     class PostDate(val occurrence: PlannedOccurrence, val way: PostWay.AskDate, override val anchor: Rect) : TableMenu
+
+    /** A field of the marked rows; [keys] — the ones marked when it was opened. */
+    class Bulk(val field: BulkField, val keys: Set<String>, override val anchor: Rect) : TableMenu
 }
 
 /** The actions of the operations table, shared by its cells, menus, keys and card. */
@@ -72,6 +75,12 @@ internal class TableHost(
     private val scope: CoroutineScope,
 ) {
     var menu by mutableStateOf<TableMenu?>(null)
+
+    /** What an action on the marked rows waits to be told. */
+    var bulkAsk by mutableStateOf<BulkAsk?>(null)
+
+    /** The buttons of the bar, in window pixels: their menus open from them. */
+    val barAnchors = mutableMapOf<BulkField, Rect>()
 
     /** The card lies over the table: only a click opens it. */
     var cardOverlays: Boolean = false
@@ -130,6 +139,16 @@ internal class TableHost(
 
     fun row(key: String?): TableRow? = base?.row(key)
 
+    /**
+     * The marked rows that are shown, in their order: whatever acts on the marks takes these and nothing else. Read at
+     * the moment of the action.
+     */
+    fun selected(): List<TableRow> {
+        val marked = table.marked
+        if (marked.isEmpty()) return emptyList()
+        return (model.state.value as? TableUiState.Content)?.rows?.filter { it.key in marked }.orEmpty()
+    }
+
     fun access(row: TableRow, field: EditField): EditAccess = base?.access(row, field) ?: EditAccess.None(null)
 
     /** The card and the marked row are always about one operation. Over the table a closed card stays closed. */
@@ -167,8 +186,9 @@ internal class TableHost(
         when (hit.gesture) {
             MtTableGesture.Menu -> menu = TableMenu.Row(hit.key, Rect(hit.at, hit.at))
             MtTableGesture.Click -> {
-                if (cardOverlays) openCard(hit.key) else card.show(hit.key)
                 val marks = hit.shift || hit.command
+                // Over the table the card would cover the rows still being marked.
+                if (!cardOverlays) card.show(hit.key) else if (!marks) openCard(hit.key)
                 if (hit.column == TableColumn.CATEGORY && !marks && !asking) openCategory(row, hit.cell)
             }
             MtTableGesture.DoubleClick -> {
@@ -313,7 +333,8 @@ internal class TableHost(
         if (shortcut == MtShortcut(Key.Z, command = true)) return edits.undoAfterWrites()
         // A key meant for the form must not act on the table; `target` has nothing for a form either.
         if (guard?.formOpen == true) return false
-        if (menu != null || table.editing != null || shortcut.shift) return false
+        if (menu != null || bulkAsk != null || table.editing != null || shortcut.shift) return false
+        bulkKey(shortcut)?.let { return it }
         if (shortcut.command) {
             when (shortcut.key) {
                 Key.F -> searchFocus.requestFocus()
@@ -337,13 +358,18 @@ internal class TableHost(
 
     /** One press deletes one operation, however long the key is held. */
     private fun deleteTarget(): Boolean {
-        val held = pressRepeats ?: (deletePressedAt?.let { it.elapsedNow() < REPEAT_GAP } == true)
-        pressRepeats = null
-        deletePressedAt = TimeSource.Monotonic.markNow()
-        if (held) return true
+        if (heldDelete()) return true
         val operation = target()?.operation ?: return false
         delete(operation.id)
         return true
+    }
+
+    /** `true` — the key of this press has already deleted and is still down. */
+    fun heldDelete(): Boolean {
+        val held = pressRepeats ?: (deletePressedAt?.let { it.elapsedNow() < REPEAT_GAP } == true)
+        pressRepeats = null
+        deletePressedAt = TimeSource.Monotonic.markNow()
+        return held
     }
 
     /**
@@ -370,10 +396,21 @@ internal class TableHost(
     var cardCategory: Rect? = null
 
     fun delete(id: OperationId) {
-        cancelOpening()
-        if (FeedDetail.decode(card.shown).let { it != null && it.afterDelete(id) == null }) card.replace(null)
-        nothingChosen = true
+        forget(setOf(id))
         edits.delete(id)
+    }
+
+    /** [planned] — marked rows that wait and cannot be deleted. */
+    fun delete(ids: Set<OperationId>, planned: Int) {
+        forget(ids)
+        edits.bulk.delete(ids, planned)
+    }
+
+    private fun forget(ids: Set<OperationId>) {
+        cancelOpening()
+        val detail = FeedDetail.decode(card.shown)
+        if (detail != null && ids.any { detail.afterDelete(it) == null }) card.replace(null)
+        nothingChosen = true
     }
 
     /** The record of the card is gone: deleted, skipped or posted elsewhere. */
@@ -461,7 +498,7 @@ internal fun rememberTableHost(card: MtCardState<String>): TableHost {
     val edits = koinInject<OperationEdits>()
     val scope = rememberCoroutineScope()
     val doubleClick = LocalViewConfiguration.current.doubleTapTimeoutMillis
-    val table = rememberMtTableState<String>()
+    val table = rememberMtTableState(model.marks)
     val guard = LocalLeaveGuard.current
     val overlays = LocalWindowLayout.current.size?.cardOverlays == true
     val host = remember(model, edits, card, table, guard, scope) { TableHost(model, edits, card, table, guard, scope) }

@@ -30,6 +30,7 @@ import app.moneta.feature.operations.table.logic.EditAccess
 import app.moneta.feature.operations.table.logic.EditField
 import app.moneta.feature.operations.table.logic.EditRules
 import app.moneta.feature.operations.table.logic.FieldEdit
+import app.moneta.feature.operations.table.logic.PostSkip
 import app.moneta.feature.operations.table.logic.PostWay
 import app.moneta.feature.operations.table.logic.current
 import app.moneta.feature.operations.table.logic.join
@@ -129,13 +130,15 @@ internal class BulkEdits(
                 }
                 val occurrence = PlannedOccurrence(rule, key.date)
                 val way = PostWay.of(occurrence, accountList, day, goalAccounts)
+                val skip = PostSkip.of(occurrence, way, day)
                 val date = postDate(rule, key.date, day)
-                val input = if (way == PostWay.Now) postInput(rule, date, accountList) else null
-                when {
-                    !occurrence.isDue(day) -> leave(PostSkip.NotDue)
-                    way is PostWay.AskDate -> leave(PostSkip.PastMonth)
-                    input == null || date > day -> leave(PostSkip.NeedsForm)
-                    else -> try {
+                val input = if (skip == null) postInput(rule, date, accountList) else null
+                if (skip != null) {
+                    leave(skip)
+                } else if (input == null || date > day) {
+                    leave(PostSkip.NeedsForm)
+                } else {
+                    try {
                         posted[recurring.post(key.recurringOperationId, key.date, input)] = input
                     } catch (_: DomainException.Conflict) {
                         leave(PostSkip.Posted)
@@ -150,20 +153,8 @@ internal class BulkEdits(
         }
     }
 
-    private enum class PostSkip { PastMonth, NeedsForm, NotDue, Posted, Gone }
-
     private fun postedText(done: Int, asked: Int, left: Map<PostSkip, Int>): String {
-        val reasons = left.entries
-            .sortedWith(compareByDescending<Map.Entry<PostSkip, Int>> { it.value }.thenBy { it.key.ordinal })
-            .map { (reason, count) ->
-                "$count " + when (reason) {
-                    PostSkip.PastMonth -> "за прошлый месяц"
-                    PostSkip.NeedsForm -> ruPlural(count, "нужна форма", "нужны формы", "нужны формы")
-                    PostSkip.NotDue -> ruPlural(count, "ещё не наступила", "ещё не наступили", "ещё не наступило")
-                    PostSkip.Posted -> ruPlural(count, "уже проведена", "уже проведены", "уже проведено")
-                    PostSkip.Gone -> ruPlural(count, "уже удалена", "уже удалены", "уже удалено")
-                }
-            }
+        val reasons = PostSkip.reasons(left)
         val why = if (reasons.isEmpty()) null else join(*reasons.toTypedArray())
         return when (done) {
             asked -> "Проведено: $done ${ruPlural(done, "платёж", "платежа", "платежей")}"

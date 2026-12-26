@@ -103,11 +103,15 @@ import app.moneta.core.designsystem.component.MtCardState
 import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.component.SheetWideStyle
 import app.moneta.core.designsystem.component.isWideLayout
+import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.feature.operations.table.OperationsTable
 import app.moneta.feature.operations.table.TableCard
 import app.moneta.feature.operations.table.TableMenus
 import app.moneta.feature.operations.table.TableUiState
 import app.moneta.feature.operations.table.card.MonthSummaryCard
+import app.moneta.feature.operations.table.card.SelectionCard
+import app.moneta.feature.operations.table.TableHost
+import app.moneta.feature.operations.table.logic.SelectionSummary
 import app.moneta.feature.operations.table.rememberTableHost
 import kotlinx.datetime.YearMonth
 import org.koin.compose.koinInject
@@ -123,6 +127,9 @@ private val SNACKBAR_BOTTOM = 88.dp
 
 /** On a wide window «Вернуть» of the undo history stands at the right of it. */
 private val WIDE_SNACKBAR_BOTTOM = 20.dp
+
+/** The strip of the bar of the marked rows, under the table. */
+private val BAR_STRIP = 64.dp
 
 /** The entry form and its keypad are made for 360. */
 private val FORM_CARD_WIDTH = 360.dp
@@ -167,6 +174,14 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
         if (wide) card.show(FeedDetail.New.encode()) else navigator.navigateTo(OperationEditorRoute())
     }
     val host = if (wide) rememberTableHost(card) else null
+    val categoryPending by requests.categoryPending.collectAsState()
+    LaunchedEffect(categoryPending, host) {
+        if (host == null || categoryPending == null) return@LaunchedEffect
+        val asked = requests.takeCategory() ?: return@LaunchedEffect
+        host.leaveField()
+        host.model.showCategory(asked.categoryId, asked.month)
+    }
+    val barShown by requests.barShown.collectAsState()
     val table = host?.model?.state?.collectAsState()?.value
     if (host != null) {
         LaunchedEffect(host) {
@@ -195,13 +210,41 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
                     PhoneFeed(navigator, start, syncViewModel, snackbar, card, FeedDetail.decode(detailText.value))
                 }
                 // On a phone above the chip «К сегодня» and the «+» of the shell.
-                val bottom = if (wide) WIDE_SNACKBAR_BOTTOM else SNACKBAR_BOTTOM
+                val bottom = when {
+                    !wide -> SNACKBAR_BOTTOM
+                    barShown -> WIDE_SNACKBAR_BOTTOM + BAR_STRIP
+                    else -> WIDE_SNACKBAR_BOTTOM
+                }
                 FeedSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom))
             }
         },
-        card = { text -> if (host != null) TableCard(FeedDetail.decode(text), host, table as? TableUiState.Content, navigator) },
-        empty = { if (host != null && table is TableUiState.Content) MonthSummaryCard(table, host) },
+        card = { text ->
+            if (host != null) {
+                val detail = FeedDetail.decode(text)
+                // An open form stays, whatever is marked.
+                val marked = if (detail.isForm) null else severalMarked(host)
+                if (marked != null && table is TableUiState.Content) {
+                    SelectionCard(marked, host, table)
+                } else {
+                    TableCard(detail, host, table as? TableUiState.Content, navigator)
+                }
+            }
+        },
+        empty = {
+            if (host != null && table is TableUiState.Content) {
+                val marked = severalMarked(host)
+                if (marked != null) SelectionCard(marked, host, table) else MonthSummaryCard(table, host)
+            }
+        },
     )
+}
+
+/** What several marked rows come to, where the card stands beside the table and does not cover it. */
+@Composable
+private fun severalMarked(host: TableHost): SelectionSummary? {
+    val summary by host.model.selection.collectAsState()
+    if (LocalWindowLayout.current.size?.cardOverlays != false) return null
+    return summary?.takeIf { it.count >= 2 }
 }
 
 @Composable

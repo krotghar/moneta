@@ -3,6 +3,7 @@ package app.moneta.feature.operations.table.line
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.undo.UndoRefused
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.Money
@@ -17,7 +18,7 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.operations.table.UndoTurns
-import app.moneta.feature.operations.table.deleteUnchanged
+import app.moneta.feature.operations.table.toInput
 import app.moneta.feature.operations.table.logic.TableRefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -70,8 +71,10 @@ internal class LineJournal(
 
     private suspend fun create(input: OperationInput): suspend () -> Unit {
         val id = operations.create(input)
-        // Заход 4: `deleteAll(setOf(id))` with the same check, in one transaction.
-        return { operations.deleteUnchanged(id, input) }
+        return {
+            val deleted = operations.deleteAll(setOf(id)) { it.toInput() == input && !it.reconciled }
+            if (deleted.isEmpty()) throw UndoRefused("Не вернуть: операцию с тех пор изменили")
+        }
     }
 
     /** Nothing is read after the write: a failure there would report a written line as lost, to be typed again. */
@@ -79,8 +82,10 @@ internal class LineJournal(
         val rule = OneTimePlan.input(input)
         val id = recurring.create(rule)
         return {
-            check(recurring.observeRecurringOperation(id).first()?.toInput() == rule) { "Changed since it was written" }
-            check(recurring.observeHandled().first().none { it.recurringOperationId == id }) { "The payment is handled already" }
+            if (recurring.observeRecurringOperation(id).first()?.toInput() != rule) throw UndoRefused("Не вернуть: платёж с тех пор изменили")
+            if (recurring.observeHandled().first().any { it.recurringOperationId == id }) {
+                throw UndoRefused("Не вернуть: платёж уже проведён или пропущен")
+            }
             recurring.delete(id)
         }
     }

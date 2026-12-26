@@ -107,9 +107,22 @@ internal fun OperationsTable(host: TableHost, state: TableUiState, onRecurring: 
         TableTitle(host, content, onRecurring)
         if (content == null) return@Column
         FollowFilter(host, content.filter)
+        KeepMarks(host, content)
         TableFilters(host, content)
-        if (content.rows.isEmpty()) EmptyTable(host.model, content) else Rows(host, content)
+        Box(Modifier.weight(1f)) {
+            if (content.rows.isEmpty()) EmptyTable(host.model, content) else Rows(host, content)
+        }
+        BulkStrip(host, content)
     }
+}
+
+@Composable
+private fun KeepMarks(host: TableHost, content: TableUiState.Content) {
+    LaunchedEffect(host) { snapshotFlow { host.table.marked }.collect(host.model::setMarks) }
+    // Without rows the table is gone and would keep the marks for those that come back. Not for «Разнести» before the
+    // budget has named its rows.
+    val nothing = content.rows.isEmpty() && (content.filter.view != TableView.Uncategorized || content.base.uncategorizedKnown)
+    LaunchedEffect(nothing) { if (nothing) host.table.clearMarks() }
 }
 
 /** Not for the filter the table is opened with: its place is restored with the screen. */
@@ -133,11 +146,10 @@ private fun Rows(host: TableHost, content: TableUiState.Content) {
     val extended = MonetaTheme.extendedColors
     val shown by rememberUpdatedState(content)
     val showAuthor = content.base.refs.authors.isNotEmpty()
-    val columns = remember(widths, extended, showAuthor, host) {
-        tableColumns(TableLook(widths, extended, showAuthor) { shown }, host.edits)
+    val check = MonetaTheme.colors.primary
+    val columns = remember(widths, extended, showAuthor, host, check) {
+        tableColumns(TableLook(widths, extended, showAuthor) { shown }, host.edits, check)
     }
-    // Marking rows has nothing to act on yet.
-    LaunchedEffect(host.table) { snapshotFlow { host.table.marked }.collect { if (it.isNotEmpty()) host.table.clearMarks() } }
     val today = content.base.refs.today
     MtTable(
         rows = content.rows,

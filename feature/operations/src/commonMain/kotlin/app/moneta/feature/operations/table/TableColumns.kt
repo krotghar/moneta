@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.table
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -16,6 +17,7 @@ import app.moneta.core.designsystem.table.MtCellEdit
 import app.moneta.core.designsystem.table.MtCellOutcome
 import app.moneta.core.designsystem.table.MtCellScope
 import app.moneta.core.designsystem.table.MtTableColumn
+import app.moneta.core.designsystem.table.mtCheckColumn
 import app.moneta.core.designsystem.theme.ExtendedColors
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
@@ -83,7 +85,7 @@ internal class TableLook(
 )
 
 /** The columns by [look]; they hold no row of their own, so they are kept while the window and the theme are the same. */
-internal fun tableColumns(look: TableLook, edits: OperationEdits): List<MtTableColumn<TableRow>> {
+internal fun tableColumns(look: TableLook, edits: OperationEdits, checkColor: Color): List<MtTableColumn<TableRow>> {
     val widths = look.widths
     val colors = look.colors
 
@@ -108,8 +110,7 @@ internal fun tableColumns(look: TableLook, edits: OperationEdits): List<MtTableC
     fun MtCellScope.tagsWidth(tags: List<TagLabel>): Dp = tags.fold(0.dp) { sum, tag -> sum + tagWidth(tag.name, tag.icon) }
 
     return listOfNotNull(
-        // Room for the check boxes, as wide as `mtCheckColumn`.
-        MtTableColumn("lead", "", 28.dp) {},
+        mtCheckColumn(checkColor),
         MtTableColumn(
             TableColumn.DATE, "Дата", widths.date, sortable = true,
             hint = { row ->

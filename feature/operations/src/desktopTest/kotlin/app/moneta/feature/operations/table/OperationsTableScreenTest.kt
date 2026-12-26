@@ -86,15 +86,15 @@ class OperationsTableScreenTest {
     }
 
     @Test
-    fun `WHEN Cmd click marks a row EXPECT the mark dropped`() {
+    fun `WHEN Cmd click marks a row EXPECT it marked and the bar shown`() {
         // Prepare
         seed()
         val screen = show(1440)
-        val expected = 0
+        val expected = 1 to true
 
         // Do
         screen.click(screen.cell("кофе", "Счёт"), meta = true)
-        val actual = screen.markedRows()
+        val actual = screen.markedRows() to screen.hasPart("Выбрано 1 · −")
 
         // Check
         assertEquals(expected, actual)

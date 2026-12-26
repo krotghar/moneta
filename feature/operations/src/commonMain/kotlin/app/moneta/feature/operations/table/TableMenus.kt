@@ -32,6 +32,7 @@ import kotlinx.datetime.YearMonth
 /** The menu opened by [TableHost], over the table or its card. */
 @Composable
 internal fun TableMenus(host: TableHost, content: TableUiState.Content?) {
+    if (content != null) BulkDialogs(host, content)
     val menu = host.menu ?: return
     val close = { if (host.menu === menu) host.menu = null }
     if (content == null) return
@@ -42,6 +43,7 @@ internal fun TableMenus(host: TableHost, content: TableUiState.Content?) {
         is TableMenu.Category -> content.base.row(menu.key) == null
         is TableMenu.Account -> content.base.row(menu.key) == null
         is TableMenu.Tags -> content.base.row(menu.key) == null
+        is TableMenu.Bulk -> host.selected().none { it.key in menu.keys }
     }
     if (gone) {
         LaunchedEffect(menu) { close() }
@@ -74,6 +76,7 @@ private fun OpenMenu(host: TableHost, content: TableUiState.Content, menu: Table
             close,
             width = 260.dp,
         )
+        is TableMenu.Bulk -> BulkMenu(host, content, menu, close)
     }
 }
 

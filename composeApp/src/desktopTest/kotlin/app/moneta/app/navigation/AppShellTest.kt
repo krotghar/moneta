@@ -30,6 +30,7 @@ import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
@@ -460,6 +461,27 @@ class AppShellTest {
             await("the operation") { has("кофе", part = true) }
             has("кофе", part = true) && !has("Не удалось вернуть")
         }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rows of the table are marked EXPECT the message of the undo above their bar`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        koin.get<UndoHistory>().record("Шаг") {}
+        await("the message") { has("Шаг") }
+        fun bottom(): Float = nodes().first { "Шаг" in it.strings() }.boundsInWindow.bottom
+        val before = bottom()
+        click("кофе", part = true, atStart = true)
+        val expected = 64f
+
+        // Do
+        press(Key.A, command = true)
+        await("the bar") { has("Выбрано 1", part = true) }
+        val actual = before - bottom()
 
         // Check
         assertEquals(expected, actual)
