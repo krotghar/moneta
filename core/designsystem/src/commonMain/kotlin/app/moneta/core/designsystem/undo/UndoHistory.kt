@@ -1,0 +1,82 @@
+package app.moneta.core.designsystem.undo
+
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
+
+private const val STEPS_KEPT = 60
+private const val FAILED_TEXT = "Не удалось вернуть"
+
+internal class UndoStep(val undo: suspend () -> Unit)
+
+/** A message to show. Every one is a new instance, so a repeated text is a new message with its own time on screen. */
+class UndoNotice internal constructor(val text: String, internal val step: UndoStep?) {
+    /** `false` — the message of a failed undo: there is nothing to offer. */
+    val canUndo: Boolean get() = step != null
+}
+
+/** What can be taken back, the last [STEPS_KEPT] edits, in memory only. Call from the main thread. */
+class UndoHistory {
+    private val steps = ArrayDeque<UndoStep>()
+    private val running = Mutex()
+    private var generation = 0
+
+    private val _notice = MutableStateFlow<UndoNotice?>(null)
+    val notice: StateFlow<UndoNotice?> = _notice.asStateFlow()
+
+    /** Call after the edit is written. */
+    fun record(text: String, undo: suspend () -> Unit) {
+        val step = UndoStep(undo)
+        steps.addLast(step)
+        if (steps.size > STEPS_KEPT) steps.removeFirst()
+        _notice.value = UndoNotice(text, step)
+    }
+
+    /** Ctrl/Cmd+Z. */
+    suspend fun undoLast() {
+        run(steps.removeLastOrNull() ?: return)
+    }
+
+    /** «Вернуть» of a message: that very edit, not the last one. Does nothing if it is already taken back. */
+    suspend fun undo(notice: UndoNotice) {
+        val step = notice.step ?: return
+        if (steps.remove(step)) run(step)
+    }
+
+    /** The message has been on screen long enough, or was closed. The edit stays in the history. */
+    fun dismiss(notice: UndoNotice) {
+        _notice.compareAndSet(notice, null)
+    }
+
+    fun clear() {
+        generation++
+        steps.clear()
+        _notice.value = null
+    }
+
+    /** [step] is already out of [steps], so nothing runs it twice. */
+    private suspend fun run(step: UndoStep) {
+        if (_notice.value?.step === step) _notice.value = null
+        val asked = generation
+        // The caller's scope may go with the message: an edit half taken back would be lost.
+        withContext(NonCancellable) {
+            // In the order asked: two undos of one field must not overtake each other.
+            running.withLock {
+                if (asked != generation) return@withLock
+                try {
+                    step.undo()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // Throwable: a failure in the browser's database is not an Exception.
+                    if (asked == generation) _notice.value = UndoNotice(FAILED_TEXT, null)
+                }
+            }
+        }
+    }
+}

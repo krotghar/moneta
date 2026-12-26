@@ -32,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,10 +61,28 @@ val WideLayoutMinWidth: Dp = 840.dp
 /** Lower windows stay narrow: a phone turned to landscape is 800–930 wide but only 360–430 high. */
 val WideLayoutMinHeight: Dp = 480.dp
 
+/**
+ * Steps of the wide layout, each from [minWidth] up: the widths of the side panel and of the card next to the table.
+ * Screens branch on these instead of setting thresholds of their own.
+ */
+enum class WideSize(val minWidth: Dp, val sidebarWidth: Dp, val cardWidth: Dp) {
+    Compact(WideLayoutMinWidth, 64.dp, 340.dp),
+    Medium(1200.dp, 204.dp, 296.dp),
+    Large(1400.dp, 224.dp, 324.dp),
+    ExtraLarge(1800.dp, 252.dp, 380.dp),
+    ;
+
+    /** The card lies over the table instead of taking room next to it. */
+    val cardOverlays: Boolean get() = this == Compact
+}
+
 /** Size of the app window. [isWide] — side rail and two columns instead of the bottom bar and one column. */
 @Immutable
 data class WindowLayout(val width: Dp, val height: Dp) {
     val isWide: Boolean get() = width >= WideLayoutMinWidth && height >= WideLayoutMinHeight
+
+    /** `null` — the phone layout. */
+    val size: WideSize? get() = if (isWide) WideSize.entries.last { width >= it.minWidth } else null
 }
 
 /** The window size set by [MtWindowLayout]; without it the layout is narrow (feature previews, tests). */
@@ -79,6 +98,20 @@ fun MtWindowLayout(modifier: Modifier = Modifier, content: @Composable () -> Uni
         CompositionLocalProvider(LocalWindowLayout provides WindowLayout(maxWidth, maxHeight)) { content() }
     }
 }
+
+/** Height of a row or a button that is touched rather than clicked. */
+private val TouchTargetHeight: Dp = 44.dp
+
+/** The app is worked with a finger. Follows the platform; previews and tests may provide the other value. */
+val LocalTouchInput = staticCompositionLocalOf { platformTouchInput }
+
+internal expect val platformTouchInput: Boolean
+
+/** [height] is what a mouse needs; under a finger it grows to 44 dp. */
+@Composable
+fun denseHeight(height: Dp): Dp = denseHeight(height, LocalTouchInput.current)
+
+internal fun denseHeight(height: Dp, touch: Boolean): Dp = if (touch) maxOf(height, TouchTargetHeight) else height
 
 /** How [MtAdaptiveSheet] shows on a wide window. */
 enum class SheetWideStyle {

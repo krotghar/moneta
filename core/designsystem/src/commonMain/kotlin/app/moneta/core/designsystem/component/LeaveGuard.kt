@@ -1,0 +1,140 @@
+package app.moneta.core.designsystem.component
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+
+/** An open editor, as [MtLeaveGuard] sees it. */
+interface MtGuardedForm {
+    /** Something typed would be lost. Read at the moment of leaving. */
+    val dirty: Boolean
+
+    /** Starts saving; answered, now or later, by [MtLeaveGuard.saved] or [MtLeaveGuard.failed]. */
+    fun save()
+
+    /** Closes the editor, dropping what was typed. */
+    fun close()
+}
+
+/**
+ * Asks before a move that would lose what was typed. One per shell. The open editor [attach]es itself; every move that
+ * may close it goes through [leave]. While [asking], the editor shows the question and answers with [save], [discard]
+ * or [stay].
+ */
+@Stable
+class MtLeaveGuard {
+    private var form by mutableStateOf<MtGuardedForm?>(null)
+    private var pending: (() -> Unit)? = null
+    private var passing = 0
+
+    /** An editor is on screen, changed or not. */
+    val formOpen: Boolean get() = form != null
+
+    /** A move waits for the answer. */
+    var asking by mutableStateOf(false)
+        private set
+
+    /** [save] was called and is not answered yet. */
+    var saving by mutableStateOf(false)
+        private set
+
+    fun attach(form: MtGuardedForm) {
+        this.form = form
+        reset()
+    }
+
+    /** A waiting move is dropped. Does nothing if another editor has taken the place of [form]. */
+    fun detach(form: MtGuardedForm) {
+        if (this.form !== form) return
+        this.form = null
+        reset()
+    }
+
+    /** Runs [move] at once if nothing would be lost, otherwise after the answer. Of several moves the last one waits. */
+    fun leave(move: () -> Unit) {
+        if (passing > 0) {
+            move()
+            return
+        }
+        if (form?.dirty != true) {
+            pending = null
+            asking = false
+            pass(move)
+            return
+        }
+        pending = move
+        // A save under way answers for itself: the move follows it.
+        if (!saving) asking = true
+    }
+
+    /** Runs [move] without asking, as do the calls of [leave] made from inside it. */
+    fun pass(move: () -> Unit) {
+        passing++
+        try {
+            move()
+        } finally {
+            passing--
+        }
+    }
+
+    /** «Сохранить», of the editor or of the question. */
+    fun save() {
+        val open = form ?: return
+        asking = false
+        if (saving) return
+        saving = true
+        open.save()
+    }
+
+    /**
+     * [form] is saved. If a move waits, the editor closes and the move runs; otherwise [show] shows the result. Ignored
+     * when another editor is open by now.
+     */
+    fun saved(form: MtGuardedForm, show: () -> Unit = {}) {
+        val open = this.form
+        if (open != null && open !== form) return
+        val move = pending
+        reset()
+        pass {
+            if (move == null) {
+                show()
+            } else {
+                form.close()
+                move()
+            }
+        }
+    }
+
+    /** [form] is not saved: the user stays to correct it. */
+    fun failed(form: MtGuardedForm) {
+        if (this.form === form) reset()
+    }
+
+    /** «Не сохранять», or the editor's own «Отмена»: closes it and runs the waiting move. */
+    fun discard() {
+        val open = form ?: return
+        val move = pending
+        reset()
+        pass {
+            open.close()
+            move?.invoke()
+        }
+    }
+
+    /** «Остаться». */
+    fun stay() {
+        pending = null
+        asking = false
+    }
+
+    private fun reset() {
+        pending = null
+        asking = false
+        saving = false
+    }
+}
+
+/** `null` — no shell around (the phone layout, previews): moves are not guarded. */
+val LocalLeaveGuard = staticCompositionLocalOf<MtLeaveGuard?> { null }
