@@ -87,6 +87,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import app.moneta.core.designsystem.component.denseHeight
+import app.moneta.core.designsystem.component.EarlyKey
+import app.moneta.core.designsystem.component.capturesPageKeys
 import app.moneta.core.designsystem.component.earlyKeyOf
 import app.moneta.core.designsystem.component.shortcutOf
 import app.moneta.core.designsystem.icon.MtIcon
@@ -769,6 +771,6 @@ private val cursorKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.MoveHo
 /** A key pressed before the field got the focus; `false` — a combination, not for a field. */
 private fun <K : Any> bufferKey(state: MtTableState<K>, event: KeyEvent): Boolean {
     if (event.isCtrlPressed || event.isMetaPressed) return false
-    earlyKeyOf(event)?.let(state::press)
+    earlyKeyOf(event)?.takeUnless { capturesPageKeys && it is EarlyKey.Text }?.let(state::press)
     return true
 }

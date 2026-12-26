@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.input.TextFieldValue
 import app.moneta.core.designsystem.component.EarlyKey
 import app.moneta.core.designsystem.component.capturePageKeys
+import app.moneta.core.designsystem.component.changeOf
 import app.moneta.core.designsystem.component.keyBetween
 import app.moneta.core.designsystem.component.typed
 import kotlin.math.floor
@@ -29,13 +30,16 @@ internal class CellEdit<K : Any>(val cell: MtCell<K>, val typed: String) {
     var receive: ((EarlyKey) -> Unit)? = null
 
     /** What the field shows. */
-    var text: () -> String? = { null }
+    var shown: () -> TextFieldValue = { TextFieldValue() }
 
     /** What the input behind the field holds: the last text composed or typed there. */
     var input = TextFieldValue()
 
     /** The user has typed, or placed the cursor. Until then the first character replaces the whole text. */
     var touched = typed.isNotEmpty()
+
+    /** The user has changed the text. Until then the field writes nothing, whatever it shows. */
+    var changed = typed.isNotEmpty()
 
     /** The field has had the focus: from now on the keys are its own. */
     var reached = false
@@ -101,10 +105,10 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
     private fun open(edit: CellEdit<K>?) {
         stopCapture()
         session = edit
-        stopCapture = if (edit == null) ({}) else capturePageKeys({ edit.early.isEmpty() && it == edit.text() }, ::press)
+        stopCapture = if (edit == null) ({}) else capturePageKeys({ edit.early.isEmpty() && it == edit.shown().text }, ::press)
     }
 
-    /** A key for the field that is opening. Without one there is nobody to take it. */
+    /** A key for the open field. Without one there is nobody to take it. */
     internal fun press(key: EarlyKey) {
         val edit = session ?: return
         edit.early += key
@@ -124,24 +128,29 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState) {
 
     /**
      * What the input of the field of [edit] says it holds now; returns what the field shall show, `null` — nothing new.
-     * A closed field takes nothing: what was typed is for the one that opens after it, as with the characters a browser
-     * sends right after Enter. The first characters typed into a field nobody touched replace its text whole, whatever
-     * the input has selected: its selection may come later than the characters.
+     * A closed field is not listened to: as it goes away, Compose reports the text it was last composed with, that is the
+     * one before the last characters. What is typed or pasted into a field nobody touched replaces its text whole.
      */
     internal fun hear(edit: CellEdit<K>, next: TextFieldValue): TextFieldValue? {
-        val key = keyBetween(edit.input, next)
+        if (session !== edit) return null
+        val before = edit.input
+        val key = keyBetween(before, next)
+        val change = changeOf(edit.shown(), before, next)
         edit.input = next
-        if (session !== edit) {
-            key?.let(::press)
-            return null
-        }
-        if (edit.touched || key == null) return next
+        if (key != null) edit.changed = true
+        if (edit.touched || key == null) return change
         edit.touched = true
         return when {
             key !is EarlyKey.Text -> TextFieldValue()
-            next.text == key.text -> next
-            else -> TextFieldValue().typed(key.text)
+            // The text was not selected: a character may come sooner than the selection.
+            before.selection.collapsed || isOneMore(before.text, next) -> TextFieldValue().typed(key.text)
+            else -> next
         }
+    }
+
+    private fun isOneMore(before: String, next: TextFieldValue): Boolean {
+        val caret = next.selection.end
+        return before.isNotEmpty() && caret > 0 && next.text.removeRange(caret - 1, caret) == before
     }
 
     /** Makes the row current and scrolls to it, if it is in the list. The caller knows the row: `onCurrent` is not called. */
