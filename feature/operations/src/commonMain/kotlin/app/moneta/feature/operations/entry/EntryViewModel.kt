@@ -461,6 +461,8 @@ internal class EntryViewModel(
         val digits = minorDigits(old, loaded, slot)
         val edit = old.amountOf(slot).edit(key, digits, old.caret.positionIn(slot, old.amountOf(slot)))
         val caret = edit.caret?.let { AmountCaret(slot, edit.amount, it) }
+        // A key without effect is not typing: the rate and the source of the amounts stay.
+        if (edit.amount == old.amountOf(slot)) return@change old.copy(caret = caret)
         if (slot == AmountSlot.From) {
             old.copy(amount = edit.amount, caret = caret, pristine = false)
         } else {
@@ -469,7 +471,9 @@ internal class EntryViewModel(
     }
 
     fun clearAmount() = change { old, loaded ->
-        if (effectiveSlot(old, loaded) == AmountSlot.From) {
+        val slot = effectiveSlot(old, loaded)
+        if (old.amountOf(slot) == AmountExpression()) return@change old.copy(caret = null)
+        if (slot == AmountSlot.From) {
             old.copy(amount = old.amount.cleared(), caret = null, pristine = false)
         } else {
             old.copy(toAmount = old.toAmount.cleared(), caret = null).withTypedAccountAmount(old, loaded)
