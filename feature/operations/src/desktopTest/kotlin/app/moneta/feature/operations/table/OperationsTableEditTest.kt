@@ -10,6 +10,7 @@ import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.FeedRequests
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.datetime.LocalDate
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -743,6 +744,92 @@ class OperationsTableEditTest {
         screen.press(Key.Enter)
         screen.frames()
         val actual = (stand.stored(id)!!.details as OperationDetails.Expense).categoryId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows Del or a category taken by Enter before it is written EXPECT that very edit taken back`() {
+        // Prepare
+        val seed = seed()
+        show()
+        screen.doubleClick(screen.cell("third", AMOUNT))
+        screen.type("900")
+        screen.press(Key.Enter)
+        screen.frames()
+        val expected = listOf(90_000L to 3, 90_000L to 3)
+
+        // Do
+        screen.click(screen.cell("first", "Счёт"))
+        screen.down(Key.Delete)
+        screen.down(Key.Z, command = true)
+        screen.frames(40)
+        val afterDel = amount(seed.third) to stand.all().size
+        screen.up(Key.Delete)
+        screen.up(Key.Z, command = true)
+        val food = stand.run { stand.category("Еда") }
+        screen.click(screen.cell("first", "Счёт"))
+        screen.press(Key.C)
+        screen.type("еда")
+        val gate = CompletableDeferred<Unit>()
+        stand.writeGate = gate
+        screen.down(Key.Enter)
+        // The menu leaves with the next frame: until then the keys are its own.
+        screen.frames(4)
+        screen.down(Key.Z, command = true)
+        gate.complete(Unit)
+        screen.frames(40)
+        val category = (stand.stored(seed.first)!!.details as OperationDetails.Expense).categoryId
+        val actual = listOf(afterDel, amount(seed.third) to (if (category == food) 0 else stand.all().size))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z comes with nothing under way EXPECT the last edit taken back by the shell`() {
+        // Prepare
+        val seed = seed()
+        show()
+        screen.doubleClick(screen.cell("third", AMOUNT))
+        screen.type("900")
+        screen.press(Key.Enter)
+        screen.frames()
+        val expected = 350_000L
+
+        // Do
+        screen.press(Key.Z, command = true)
+        val actual = amount(seed.third)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows Enter in an amount while it is written EXPECT that very edit taken back`() {
+        // Prepare
+        val seed = seed()
+        show()
+        screen.doubleClick(screen.cell("third", AMOUNT))
+        screen.type("900")
+        screen.press(Key.Enter)
+        screen.frames()
+        screen.doubleClick(screen.cell("first", AMOUNT))
+        screen.type("700")
+        val gate = CompletableDeferred<Unit>()
+        stand.writeGate = gate
+        val expected = 150_000L to 90_000L
+
+        // Do
+        screen.press(Key.Enter)
+        // Out of the cell that has opened: a field in edit keeps the combination.
+        screen.press(Key.Escape)
+        screen.down(Key.Z, command = true)
+        screen.frames()
+        gate.complete(Unit)
+        screen.frames(40)
+        val actual = amount(seed.first) to amount(seed.third)
 
         // Check
         assertEquals(expected, actual)

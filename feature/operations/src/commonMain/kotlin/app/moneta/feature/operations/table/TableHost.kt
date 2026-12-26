@@ -280,6 +280,8 @@ internal class TableHost(
     }
 
     fun onShortcut(shortcut: MtShortcut): Boolean {
+        // Whatever is open: the write it is pressed after may be the form's, and the next cell may be opening.
+        if (shortcut == MtShortcut(Key.Z, command = true)) return edits.undoAfterWrites()
         // A key meant for the form must not act on the table; `target` has nothing for a form either.
         if (guard?.formOpen == true) return false
         if (menu != null || table.editing != null || shortcut.shift) return false

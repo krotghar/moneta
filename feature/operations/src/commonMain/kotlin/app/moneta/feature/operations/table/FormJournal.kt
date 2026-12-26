@@ -1,6 +1,5 @@
 package app.moneta.feature.operations.table
 
-import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.goal.SavingsGoalId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.ExternalRef
@@ -20,20 +19,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 
 /**
  * The repositories for the entry form in the card of the table: they write as the real ones and record how to take each
- * save back. A step gives up if what the form wrote has been changed since. [mutex] — the one of the table's own edits.
+ * save back. A step gives up if what the form wrote has been changed since. [turns] — shared with the table's own edits.
  */
 internal class FormJournal(
     private val realOperations: OperationRepository,
     private val realRecurring: RecurringOperationRepository,
     private val realGoals: SavingsGoalRepository,
-    private val undo: UndoHistory,
-    private val mutex: Mutex,
+    private val turns: UndoTurns,
     private val onDelete: (OperationId) -> Unit,
 ) {
     /** The goal of an operation before a save and after it: the form links the goal once the operation is written. */
@@ -48,13 +44,13 @@ internal class FormJournal(
             externalRef: ExternalRef?,
             originalPayee: String?,
             recurringOperationId: RecurringOperationId?,
-        ): OperationId = mutex.withLock {
+        ): OperationId = turns.write {
             val id = realOperations.create(input, externalRef, originalPayee, recurringOperationId)
             recordNew(id, input, "Операция добавлена")
             id
         }
 
-        override suspend fun update(id: OperationId, input: OperationInput) = mutex.withLock {
+        override suspend fun update(id: OperationId, input: OperationInput) = turns.write {
             val goal = read { realGoals.goalOf(id) }
             val before = realOperations.change(setOf(id)) { input }.singleOrNull()
                 ?: throw DomainException.NotFound("Operation", id.value.toString())
@@ -63,44 +59,38 @@ internal class FormJournal(
     }
 
     val recurring: RecurringOperationRepository = object : RecurringOperationRepository by realRecurring {
-        override suspend fun create(input: RecurringOperationInput, externalRef: ExternalRef?): RecurringOperationId = mutex.withLock {
+        override suspend fun create(input: RecurringOperationInput, externalRef: ExternalRef?): RecurringOperationId = turns.write {
             val id = realRecurring.create(input, externalRef)
-            val written = rule(id) ?: return@withLock id
-            undo.record("Платёж запланирован") {
-                mutex.withLock {
-                    check(rule(id) == written) { CHANGED }
-                    checkWaiting(id)
-                    realRecurring.delete(id)
-                }
+            val written = rule(id) ?: return@write id
+            turns.record("Платёж запланирован") {
+                check(rule(id) == written) { CHANGED }
+                checkWaiting(id)
+                realRecurring.delete(id)
             }
             id
         }
 
-        override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput) = mutex.withLock {
+        override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput) = turns.write {
             val before = rule(id)
             realRecurring.update(id, input)
             val written = rule(id)
-            if (before == null || written == null || written == before) return@withLock
-            undo.record("Платёж изменён") {
-                mutex.withLock {
-                    check(rule(id) == written) { CHANGED }
-                    checkWaiting(id)
-                    realRecurring.update(id, before)
-                }
+            if (before == null || written == null || written == before) return@write
+            turns.record("Платёж изменён") {
+                check(rule(id) == written) { CHANGED }
+                checkWaiting(id)
+                realRecurring.update(id, before)
             }
         }
 
-        override suspend fun plan(id: OperationId, input: OperationInput): RecurringOperationId = mutex.withLock {
+        override suspend fun plan(id: OperationId, input: OperationInput): RecurringOperationId = turns.write {
             val planned = realRecurring.plan(id, input)
-            val written = rule(planned) ?: return@withLock planned
-            undo.record("Операция перенесена") {
-                mutex.withLock {
-                    check(rule(planned) == written) { CHANGED }
-                    checkWaiting(planned)
-                    // The operation first: if the second write fails, there is one record too many, not one too few.
-                    realOperations.restore(id)
-                    realRecurring.delete(planned)
-                }
+            val written = rule(planned) ?: return@write planned
+            turns.record("Операция перенесена") {
+                check(rule(planned) == written) { CHANGED }
+                checkWaiting(planned)
+                // The operation first: if the second write fails, there is one record too many, not one too few.
+                realOperations.restore(id)
+                realRecurring.delete(planned)
             }
             planned
         }
@@ -110,7 +100,7 @@ internal class FormJournal(
             occurrenceDate: LocalDate,
             operation: OperationInput,
             ruleUpdate: RecurringOperationInput?,
-        ): OperationId = mutex.withLock {
+        ): OperationId = turns.write {
             val before = rule(id)
             val posted = realRecurring.post(id, occurrenceDate, operation, ruleUpdate)
             val written = rule(id)
@@ -123,18 +113,16 @@ internal class FormJournal(
     }
 
     val goals: SavingsGoalRepository = object : SavingsGoalRepository by realGoals {
-        override suspend fun link(operationId: OperationId, date: LocalDate, goalId: SavingsGoalId?) = mutex.withLock {
+        override suspend fun link(operationId: OperationId, date: LocalDate, goalId: SavingsGoalId?) = turns.write {
             val before = realGoals.goalOf(operationId)
             realGoals.link(operationId, date, goalId)
             val saved = goalChange?.takeIf { it.id == operationId }
             goalChange = null
             when {
                 saved != null -> saved.after = goalId
-                before != goalId -> undo.record("Цель операции изменена") {
-                    mutex.withLock {
-                        check(realGoals.goalOf(operationId) == goalId) { CHANGED }
-                        realGoals.link(operationId, date, before)
-                    }
+                before != goalId -> turns.record("Цель операции изменена") {
+                    check(realGoals.goalOf(operationId) == goalId) { CHANGED }
+                    realGoals.link(operationId, date, before)
                 }
             }
         }
@@ -170,11 +158,9 @@ internal class FormJournal(
 
     private fun recordNew(id: OperationId, written: OperationInput, text: String, also: suspend () -> Unit = {}) {
         goalChange = GoalChange(id, before = null)
-        undo.record(text) {
-            mutex.withLock {
-                realOperations.deleteUnchanged(id, written)
-                also()
-            }
+        turns.record(text) {
+            realOperations.deleteUnchanged(id, written)
+            also()
         }
     }
 
@@ -185,20 +171,18 @@ internal class FormJournal(
         if (written.sameAs(before)) return
         val goals = GoalChange(id, goal)
         goalChange = goals
-        undo.record("Операция изменена") {
-            mutex.withLock {
-                check(realGoals.goalOf(id) == goals.after) { CHANGED }
-                // Before the operation: a goal that is gone would leave it half taken back.
-                check(goal == null || realGoals.observeGoals().first().any { it.id == goal }) { "The goal is gone" }
-                val undone = realOperations.change(setOf(id)) { fresh ->
-                    check(fresh.sameAs(written)) { CHANGED }
-                    before.toInput()
-                }
-                check(undone.isNotEmpty()) { "The operation is gone" }
-                if (before.reconciled) realOperations.markReconciled(setOf(id))
-                // With the same goal too: the move carries the date of the operation.
-                if (goals.after != null || goal != null) realGoals.link(id, before.date, goal)
+        turns.record("Операция изменена") {
+            check(realGoals.goalOf(id) == goals.after) { CHANGED }
+            // Before the operation: a goal that is gone would leave it half taken back.
+            check(goal == null || realGoals.observeGoals().first().any { it.id == goal }) { "The goal is gone" }
+            val undone = realOperations.change(setOf(id)) { fresh ->
+                check(fresh.sameAs(written)) { CHANGED }
+                before.toInput()
             }
+            check(undone.isNotEmpty()) { "The operation is gone" }
+            if (before.reconciled) realOperations.markReconciled(setOf(id))
+            // With the same goal too: the move carries the date of the operation.
+            if (goals.after != null || goal != null) realGoals.link(id, before.date, goal)
         }
     }
 }

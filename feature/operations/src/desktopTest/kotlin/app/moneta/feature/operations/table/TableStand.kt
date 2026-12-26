@@ -30,6 +30,7 @@ import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.operations.di.operationsModule
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,9 @@ internal class TableStand : AutoCloseable {
     /** Every [OperationRepository.change] fails, as when the database cannot be written. */
     var failWrites = false
 
+    /** Every [OperationRepository.change] waits for it. */
+    var writeGate: CompletableDeferred<Unit>? = null
+
     private val fixed = module {
         single { OperationEdits(Failing(get()), get(), get(), get(), get(), get(), get(), get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
         single<TodaySource> { TodaySource { day } }
@@ -89,6 +93,7 @@ internal class TableStand : AutoCloseable {
 
     private inner class Failing(private val real: OperationRepository) : OperationRepository by real {
         override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
+            writeGate?.await()
             check(!failWrites) { "The disk is full" }
             return real.change(ids, change)
         }

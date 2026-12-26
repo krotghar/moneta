@@ -44,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -920,6 +921,175 @@ class OperationEditsTest {
         editsWith(broken).post(key) { posted = it }
         advanceUntilIdle()
         val actual = Triple(posted != null, undo.notice.value?.text, messages.toList())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** Every change takes a second. */
+    private fun slow(): OperationRepository = object : OperationRepository by operations {
+        override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
+            delay(1_000)
+            return operations.change(ids, change)
+        }
+
+        override suspend fun delete(id: OperationId) {
+            delay(1_000)
+            operations.delete(id)
+        }
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z comes before the edit is written EXPECT that edit taken back and the one before kept`() = runTest(dispatcher) {
+        // Prepare
+        val id = seed().lunch()
+        val edits = editsWith(slow())
+        edits.apply(id, FieldEdit.SetComment("before"))
+        advanceUntilIdle()
+        val expected = Triple(true, 150_000L, "before")
+
+        // Do
+        edits.apply(id, FieldEdit.SetAmount(200_000))
+        val taken = edits.undoAfterWrites()
+        advanceUntilIdle()
+        val stored = stored(id)
+        val actual = Triple(taken, (stored?.details as OperationDetails.Expense).amountMinor, stored.comment)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the write waited for is refused, fails or changes nothing EXPECT the edit before kept`() = runTest(dispatcher) {
+        // Prepare
+        val id = seed().lunch()
+        var broken = false
+        val repository = object : OperationRepository by operations {
+            override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
+                check(!broken) { "The disk is full" }
+                return operations.change(ids, change)
+            }
+        }
+        val edits = editsWith(repository)
+        edits.apply(id, FieldEdit.SetComment("before"))
+        advanceUntilIdle()
+        val expected = List(3) { true to "before" }
+
+        // Do
+        val actual = listOf(
+            { edits.apply(id, FieldEdit.SetDate(LocalDate(2027, 1, 1))) },
+            { edits.apply(id, FieldEdit.SetComment("before")) },
+            {
+                broken = true
+                edits.apply(id, FieldEdit.SetAmount(200_000))
+            },
+        ).map { edit ->
+            edit()
+            val taken = edits.undoAfterWrites()
+            advanceUntilIdle()
+            taken to stored(id)?.comment
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z comes twice after two edits under way EXPECT both taken back and the one before kept`() = runTest(dispatcher) {
+        // Prepare
+        val seed = seed()
+        val id = seed.lunch()
+        val edits = editsWith(slow())
+        edits.apply(id, FieldEdit.SetComment("before"))
+        advanceUntilIdle()
+        val expected = OperationInput(day, OperationDetails.Expense(seed.card, 150_000, seed.food, seed.shop), "before", setOf(seed.trip))
+
+        // Do
+        edits.apply(id, FieldEdit.SetAmount(200_000))
+        edits.apply(id, FieldEdit.SetAmount(300_000))
+        edits.undoAfterWrites()
+        edits.undoAfterWrites()
+        advanceUntilIdle()
+        val actual = input(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another edit follows Ctrl+Z EXPECT it kept`() = runTest(dispatcher) {
+        // Prepare
+        val id = seed().lunch()
+        val edits = editsWith(slow())
+        val expected = 150_000L to "after"
+
+        // Do
+        edits.apply(id, FieldEdit.SetAmount(200_000))
+        edits.undoAfterWrites()
+        edits.apply(id, FieldEdit.SetComment("after"))
+        advanceUntilIdle()
+        val stored = stored(id)
+        val actual = (stored?.details as OperationDetails.Expense).amountMinor to stored.comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows a deletion at once EXPECT the operation back and the edit before kept`() = runTest(dispatcher) {
+        // Prepare
+        val id = seed().lunch()
+        val edits = editsWith(slow())
+        edits.apply(id, FieldEdit.SetComment("before"))
+        advanceUntilIdle()
+        val expected = "before"
+
+        // Do
+        edits.delete(id)
+        edits.undoAfterWrites()
+        advanceUntilIdle()
+        val actual = stored(id)?.comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z follows posting, skipping and a payee at once EXPECT each taken back`() = runTest(dispatcher) {
+        // Prepare
+        val seed = seed()
+        val id = seed.lunch()
+        val key = rent(seed)
+        val edits = editsWith(slow())
+        edits.apply(id, FieldEdit.SetComment("before"))
+        advanceUntilIdle()
+        val expected = List(3) { listOf(LocalDate(2026, 11, 28)) to OperationInput(day, OperationDetails.Expense(seed.card, 150_000, seed.food, seed.shop), "before", setOf(seed.trip)) }
+
+        // Do
+        val actual = listOf({ edits.post(key) }, { edits.skip(key) }, { edits.setPayee(id, "Bakery") }).map { act ->
+            act()
+            edits.undoAfterWrites()
+            advanceUntilIdle()
+            awaited() to operations.observeOperations().first().single().let { OperationInput(it.date, it.details, it.comment, it.tagIds) }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing is under way EXPECT Ctrl+Z left to the shell`() = runTest(dispatcher) {
+        // Prepare
+        val id = seed().lunch()
+        val edits = editsWith()
+        edits.apply(id, FieldEdit.SetComment("before"))
+        advanceUntilIdle()
+        val expected = false to "before"
+
+        // Do
+        val taken = edits.undoAfterWrites()
+        advanceUntilIdle()
+        val actual = taken to stored(id)?.comment
 
         // Check
         assertEquals(expected, actual)

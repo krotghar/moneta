@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
@@ -42,7 +43,9 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import app.moneta.core.designsystem.component.LocalLeaveGuard
 import app.moneta.core.designsystem.component.MtLeaveGuard
+import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.MtShortcutRoot
+import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.MtWindowLayout
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.navigation.Navigator
@@ -51,6 +54,7 @@ import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.FeedRoute
 import app.moneta.feature.operations.feed.FeedStart
+import kotlinx.coroutines.launch
 import org.jetbrains.skia.Bitmap
 import org.koin.compose.KoinIsolatedContext
 
@@ -90,6 +94,7 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
                     MtWindowLayout(Modifier.width(window.dp)) {
                         MtShortcutRoot {
                             Deletions()
+                            ShellUndo()
                             if (shown) Box { FeedRoute(NoNavigator, FeedStart(detail = start)) }
                         }
                     }
@@ -107,6 +112,15 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
             val id = pending ?: return@LaunchedEffect
             stand.undo.record("Операция удалена") { deletion.undo(id) }
             deletion.settle(id)
+        }
+    }
+
+    /** Ctrl/Cmd+Z the section has not taken. */
+    @Composable
+    private fun ShellUndo() {
+        val scope = rememberCoroutineScope()
+        MtShortcuts { shortcut ->
+            (shortcut == MtShortcut(Key.Z, command = true)).also { if (it) scope.launch { stand.undo.undoLast() } }
         }
     }
 

@@ -43,9 +43,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -61,13 +58,13 @@ internal class OperationEdits(
     private val goals: SavingsGoalRepository,
     private val recurring: RecurringOperationRepository,
     private val today: TodaySource,
-    private val undo: UndoHistory,
-    private val scope: CoroutineScope,
+    undo: UndoHistory,
+    scope: CoroutineScope,
 ) {
-    private val mutex = Mutex()
+    private val turns = UndoTurns(undo, scope)
 
     /** The same for the entry form in the card, which writes a whole operation. */
-    val forms: FormJournal = FormJournal(operations, recurring, goals, undo, mutex, ::delete)
+    val forms: FormJournal = FormJournal(operations, recurring, goals, turns, ::delete)
     private val messageChannel = Channel<String>(Channel.BUFFERED)
 
     /** Why an edit was not written. */
@@ -77,7 +74,7 @@ internal class OperationEdits(
         val asked = edit.normalized()
         val references = references(id, asked)
         val previous = write(id, asked, references) ?: return@launchEdit
-        undo.record(textOf(asked, previous, references)) { mutex.withLock { takeBack(id, asked, previous) } }
+        turns.record(textOf(asked, previous, references)) { takeBack(id, asked, previous) }
     }
 
     /** Blank — no payee; a name nobody has yet makes a new one, which goes away with the undo. */
@@ -95,18 +92,19 @@ internal class OperationEdits(
             if (created != null && previous == null) deleteUnused(created)
         }
         val before = previous ?: return@launchEdit
-        undo.record(if (created != null) "Новый получатель: $typed" else textOf(edit, before, references)) {
-            mutex.withLock {
-                takeBack(id, edit, before)
-                created?.let { deleteUnused(it) }
-            }
+        turns.record(if (created != null) "Новый получатель: $typed" else textOf(edit, before, references)) {
+            takeBack(id, edit, before)
+            created?.let { deleteUnused(it) }
         }
     }
+
+    /** Ctrl/Cmd+Z: `false` — no write is under way, and the combination is the shell's. See [UndoTurns.undoAfterWrites]. */
+    fun undoAfterWrites(): Boolean = turns.undoAfterWrites()
 
     /** Its step brings the operation back with everything it was linked to: a goal, an occurrence of a rule. */
     fun delete(id: OperationId) = launchEdit(GONE, failed = "Не удалось удалить") {
         operations.delete(id)
-        undo.record("Операция удалена") { mutex.withLock { operations.restore(id) } }
+        turns.record("Операция удалена") { operations.restore(id) }
     }
 
     /**
@@ -127,9 +125,7 @@ internal class OperationEdits(
                 return@launchEdit
             }
             val posted = recurring.post(key.recurringOperationId, key.date, input)
-            undo.record("Проведено ${RuDates.dayMonthShort(chosen, day)}") {
-                mutex.withLock { operations.deleteUnchanged(posted, input) }
-            }
+            turns.record("Проведено ${RuDates.dayMonthShort(chosen, day)}") { operations.deleteUnchanged(posted, input) }
             onPosted(posted)
         }
 
@@ -141,14 +137,12 @@ internal class OperationEdits(
         recurring.skip(key.recurringOperationId, key.date)
         // The second click on a card that is still there: one skip, one step.
         if (handled) return@launchEdit
-        undo.record("Пропущено ${RuDates.dayMonthShort(key.date, day)}") {
-            mutex.withLock { recurring.unskip(key.recurringOperationId, key.date) }
-        }
+        turns.record("Пропущено ${RuDates.dayMonthShort(key.date, day)}") { recurring.unskip(key.recurringOperationId, key.date) }
     }
 
-    private fun launchEdit(notFound: String, conflict: String = FAILED, failed: String = FAILED, block: suspend () -> Unit): Job = scope.launch {
+    private fun launchEdit(notFound: String, conflict: String = FAILED, failed: String = FAILED, block: suspend () -> Unit): Job = turns.launchWrite {
         try {
-            mutex.withLock { block() }
+            block()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {

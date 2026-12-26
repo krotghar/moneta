@@ -15,7 +15,11 @@ import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.toInput
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
+import app.moneta.feature.operations.table.logic.FieldEdit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -278,6 +282,26 @@ class FormJournalTest {
         // Do
         undo()
         val actual = stand.stored(seed.id)?.comment to stand.undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl+Z comes while the form is writing EXPECT its save taken back and the edit before kept`() {
+        // Prepare
+        val seed = seed()
+        val edits = stand.koin.get<OperationEdits>()
+        stand.run { edits.apply(seed.id, FieldEdit.SetComment("first")).join() }
+        val before = checkNotNull(stand.stored(seed.id)).toInput()
+        val expected = true to before
+
+        // Do
+        val saving = CoroutineScope(Dispatchers.Main).launch { journal.operations.update(seed.id, before.copy(date = december(12))) }
+        val taken = edits.undoAfterWrites()
+        stand.run { saving.join() }
+        stand.dispatcher.scheduler.runCurrent()
+        val actual = taken to stand.stored(seed.id)?.toInput()
 
         // Check
         assertEquals(expected, actual)
