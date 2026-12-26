@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.shortcutOf
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
-import app.moneta.core.designsystem.table.MtCellField
+import app.moneta.core.designsystem.table.MtCellEdit
 import app.moneta.core.designsystem.table.MtRowKind
 import app.moneta.core.designsystem.table.MtSort
 import app.moneta.core.designsystem.table.MtTable
@@ -91,8 +91,8 @@ internal fun TableShowcase(state: MtTableState<String> = rememberMtTableState(),
         listOf(
             mtCheckColumn<SampleRow>(colors.primary),
             MtTableColumn("date", "Дата", 60.dp) { text(it.date, muted) },
-            MtTableColumn("payee", "Получатель", 130.dp, 1.1f, hint = { it.payee }, editor = { row ->
-                MtCellField(names[row.id] ?: row.payee, "Получатель", { names[row.id] = it; true })
+            MtTableColumn("payee", "Получатель", 130.dp, 1.1f, hint = { it.payee }, edit = { row ->
+                MtCellEdit(names[row.id] ?: row.payee, "Получатель", { names[row.id] = it; true })
             }) { text(names[it.id] ?: it.payee) },
             MtTableColumn("category", "Категория", 150.dp, 1.2f, framed = { !it.group }) {
                 if (!it.group) {
@@ -104,8 +104,8 @@ internal fun TableShowcase(state: MtTableState<String> = rememberMtTableState(),
                 row.tag?.let { tag(it, extended.tag(TagColor.entries.first()), "smart_toy") }
                 text(row.note, muted)
             },
-            MtTableColumn("sum", "Сумма", 122.dp, end = true, sortable = true, editor = { row ->
-                MtCellField(
+            MtTableColumn("sum", "Сумма", 122.dp, end = true, sortable = true, edit = { row ->
+                MtCellEdit(
                     (sums[row.id] ?: row.sum).toString(),
                     "Сумма",
                     { text -> text.toLongOrNull()?.let { sums[row.id] = it } != null },

@@ -2,6 +2,7 @@ package app.moneta.core.designsystem.component
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
@@ -10,7 +11,7 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 
-/** A key for a text field, taken before the field can hear of it. Kept in order and given to the field when it can take it. */
+/** A key for a text field, taken before the field hears of it. */
 internal sealed interface EarlyKey {
     data class Text(val text: String) : EarlyKey
     data object Backspace : EarlyKey
@@ -20,7 +21,7 @@ internal sealed interface EarlyKey {
     data object Up : EarlyKey
     data object Down : EarlyKey
 
-    /** Ctrl or Cmd with Z: made by the table and the page, [earlyKeyOf] keeps no combinations. */
+    /** Ctrl or Cmd with Z: made by the table and the page, [earlyKeyOf] knows no combinations. */
     data object Undo : EarlyKey
 
     /** A key that edits the text or moves the cursor in it; [shift] — with the selection. */
@@ -29,9 +30,9 @@ internal sealed interface EarlyKey {
 
 internal enum class EditAction { Left, Right, Home, End, Delete, SelectAll }
 
-/** `null` — not a key to keep: a combination, a modifier, another arrow. */
+/** `null` — a combination or a modifier. */
 internal fun earlyKeyOf(event: KeyEvent): EarlyKey? {
-    if (event.isCtrlPressed || event.isMetaPressed) return null
+    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed && event.key != Key.Unknown && typedChar(event) == null) return null
     return when (event.key) {
         Key.Escape -> EarlyKey.Escape
         Key.Enter, Key.NumPadEnter -> EarlyKey.Enter(event.isShiftPressed)
@@ -39,6 +40,11 @@ internal fun earlyKeyOf(event: KeyEvent): EarlyKey? {
         Key.Backspace -> EarlyKey.Backspace
         Key.DirectionUp -> EarlyKey.Up
         Key.DirectionDown -> EarlyKey.Down
+        Key.DirectionLeft -> EarlyKey.Edit(EditAction.Left, event.isShiftPressed)
+        Key.DirectionRight -> EarlyKey.Edit(EditAction.Right, event.isShiftPressed)
+        Key.MoveHome -> EarlyKey.Edit(EditAction.Home, event.isShiftPressed)
+        Key.MoveEnd -> EarlyKey.Edit(EditAction.End, event.isShiftPressed)
+        Key.Delete -> if (event.isShiftPressed) null else EarlyKey.Edit(EditAction.Delete)
         else -> typedChar(event)?.let { EarlyKey.Text(it.toString()) }
     }
 }

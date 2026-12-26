@@ -53,12 +53,16 @@ internal var keyPage: KeyPage? = platformKeyPage()
 internal val capturesPageKeys: Boolean get() = keyPage != null
 
 internal interface PageCapture {
+    /** A key was left to the field, and those after it wait until it has heard that one. */
+    val isWaiting: Boolean
+
     /** Gives at once the keys that wait: the field is about to close. */
     fun flush()
 
     fun stop()
 
     object None : PageCapture {
+        override val isWaiting: Boolean get() = false
         override fun flush() = Unit
         override fun stop() = Unit
     }
@@ -67,64 +71,40 @@ internal interface PageCapture {
 /**
  * In a browser a key reaches a field a frame after it is pressed, through the input element behind the field. That is too
  * late when the fields change meanwhile, and Compose mixes up characters and Backspace pressed in one frame. So every
- * key [EarlyKey] knows is taken from the page at once and given to [onKey], until [PageCapture.stop]. [isReady] tells by
- * its text that the focused input is the one of this field, [shown] is what the field shows. The keys pressed in another
- * input are not taken, nor are those of a field under a menu. The rest, as the combinations and an input method, goes its
+ * key [EarlyKey] knows is taken from the page at once and given to [onKey], until [PageCapture.stop]. [isOurs] — the
+ * field has the focus or is about to get it, whatever input the page has now; [shown] is what the field shows. The keys of a
+ * field under a menu are not taken. The rest, as the combinations and an input method, goes its
  * usual way, and the keys after it wait until the field has heard it. Elsewhere nothing is done.
  */
-internal fun capturePageKeys(isReady: (inputText: String) -> Boolean, shown: () -> TextFieldValue, onKey: (EarlyKey) -> Unit): PageCapture =
-    keyPage?.let { CapturedKeys(it, isReady, shown, onKey) } ?: PageCapture.None
+internal fun capturePageKeys(isOurs: () -> Boolean, shown: () -> TextFieldValue, onKey: (EarlyKey) -> Unit): PageCapture =
+    keyPage?.let { CapturedKeys(it, isOurs, shown, onKey) } ?: PageCapture.None
 
 /** The fields that take keys, the one opened last at the end: the keys are its. */
 private val captures = mutableListOf<CapturedKeys>()
 
 private class CapturedKeys(
     private val page: KeyPage,
-    private val isReady: (String) -> Boolean,
+    private val hasFocus: () -> Boolean,
     private val shown: () -> TextFieldValue,
     private val onKey: (EarlyKey) -> Unit,
 ) : PageCapture {
-    private val before = page.active
-
-    /** The element behind the field; `null` until it is there. */
-    private var input: PageElement? = null
-
     /** The field is hearing something of its own: what is pressed meanwhile. */
     private var waiting: MutableList<EarlyKey>? = null
     private var turn = 0
-    private var stopped = false
+    override val isWaiting: Boolean get() = waiting != null
     private val forget = page.listen(::hearKey, ::hearInput, ::isStrayCursor, ::giveWay)
 
     init {
         captures += this
-        watch()
     }
 
-    /** The element is known before another one can have the focus: the first key may come long after. */
-    private fun watch(): Unit = page.onFrame {
-        if (!stopped && !isKnown()) watch()
-    }
-
-    private fun isKnown(): Boolean {
-        val active = page.active
-        if (input == null && active != before && active?.text?.let(isReady) == true) input = active
-        return input != null
-    }
-
-    /** Whether a key pressed now is for this field. */
-    private fun isOurs(): Boolean {
-        if (captures.lastOrNull() !== this) return false
-        val active = page.active
-        return if (isKnown()) active == input else active == before || active?.text == null
-    }
+    private fun isOurs(): Boolean = captures.lastOrNull() === this && hasFocus()
 
     private fun hearKey(event: PageKey): Boolean {
         if (event.key in MODIFIERS || event.isPaste()) return false
         val key = earlyKeyOf(event, page.isApple)
-        // A field on the page hears Ctrl+Z itself: in a changed text that is its own undo.
-        val own = key == null || key == EarlyKey.Undo && isKnown()
-        if (own) giveWay()
-        return !own && key != null && take(key)
+        if (key == null) giveWay()
+        return key != null && take(key)
     }
 
     /** An on-screen keyboard, a dictation or a tool may type without `keydown`. A taken `keydown` has no input. */
@@ -162,7 +142,7 @@ private class CapturedKeys(
     }
 
     private fun giveWay() {
-        if (!isOurs() || input == null) return
+        if (!isOurs()) return
         if (waiting == null) waiting = mutableListOf()
         val asked = ++turn
         // The field hears of it with the next frame.
@@ -178,7 +158,6 @@ private class CapturedKeys(
     }
 
     override fun stop() {
-        stopped = true
         turn++
         captures -= this
         forget()

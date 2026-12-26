@@ -87,10 +87,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import app.moneta.core.designsystem.component.denseHeight
-import app.moneta.core.designsystem.component.EarlyKey
-import app.moneta.core.designsystem.component.capturesPageKeys
 import app.moneta.core.designsystem.component.UndoShortcut
-import app.moneta.core.designsystem.component.earlyKeyOf
 import app.moneta.core.designsystem.component.rememberShortcutPass
 import app.moneta.core.designsystem.component.shortcutOf
 import app.moneta.core.designsystem.icon.MtIcon
@@ -111,7 +108,7 @@ internal object TableMetrics {
 }
 
 /** What the handlers of the table read: always the latest, however long ago they were set up. */
-private class TableData<T : Any, K : Any>(
+internal class TableData<T : Any, K : Any>(
     val rows: List<T>,
     val keys: TableRows<K>,
     val columns: List<MtTableColumn<T>>,
@@ -123,8 +120,10 @@ private class TableData<T : Any, K : Any>(
     fun canEdit(row: Int, column: Int): Boolean {
         val spec = columns.getOrNull(column) ?: return false
         val item = rows.getOrNull(row) ?: return false
-        return spec.editor != null && spec.editable(item)
+        return spec.edit != null && spec.editable(item)
     }
+
+    fun editOf(row: Int, column: Int): MtCellEdit? = rows.getOrNull(row)?.let { columns.getOrNull(column)?.edit?.invoke(it) }
 
     fun canEdit(cell: MtCell<K>): Boolean {
         val row = keys.indexOf(cell.key) ?: return false
@@ -139,8 +138,8 @@ private class Pointer {
 }
 
 /**
- * A table of thousands of rows, all [rowHeight] high (44 dp under a finger). Rows are drawn, not composed: only the cell
- * in edit is a component. Arrows, Home, End, Page keys, Space, Ctrl/Cmd+A and Esc (with rows marked or a field open) are
+ * A table of thousands of rows, all [rowHeight] high (44 dp under a finger). Rows are drawn, not composed: only the field
+ * of the cell in edit is a component. Arrows, Home, End, Page keys, Space, Ctrl/Cmd+A and Esc (with rows marked or a field open) are
  * the table's own, the rest goes to [onKey] and then further. [onCurrent] follows the cursor, [onHit] the pointer.
  * Sorting is the caller's: a click on a sortable header only asks by [onSort].
  */
@@ -173,6 +172,7 @@ fun <T : Any, K : Any> MtTable(
     val data = rememberUpdatedState(latest)
     val current by rememberUpdatedState(onCurrent)
     val pointer = remember { Pointer() }
+    val pass = rememberShortcutPass()
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val total = constraints.maxWidth
@@ -190,8 +190,10 @@ fun <T : Any, K : Any> MtTable(
             val view = state.view
             view.rows = keys
             view.columns = columns.map { it.key }
-            view.editable = columns.indices.filter { columns[it].editor != null }
+            view.editable = columns.indices.filter { columns[it].edit != null }
             view.editableCell = latest::canEdit
+            view.editOf = latest::editOf
+            view.passUndo = { pass(UndoShortcut) }
             view.slots = slots
             view.rowPx = with(density) { height.roundToPx().toFloat() }
             view.gap = with(density) { TableMetrics.Gap.toPx() }
@@ -214,7 +216,7 @@ fun <T : Any, K : Any> MtTable(
                         val taken = tableKey(state, data.value, event)
                         if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) state.view.escapeTaken = taken
                         // What is typed in a focused field bubbles up here: it is not for the caller.
-                        taken || (state.session?.holdsFocus != true && data.value.onKey(event))
+                        taken || (state.editing == null && data.value.onKey(event))
                     }
                     .focusable()
                     .hover(pointer)
@@ -235,18 +237,15 @@ fun <T : Any, K : Any> MtTable(
                         TableRow(row, key(row), height, columns, slots, painter, state, kind(row), rowDescription(row), data)
                     }
                 }
-                CellEditor(state, data, slots, height)
+                CellField(state, data, slots, height)
                 CellHint(state, data, pointer, slots)
                 TableScrollbar(state.list, Modifier.align(Alignment.CenterEnd))
             }
         }
         // Last: effects leave in reverse order, so a field leaving with the table finds it already detached.
         DisposableEffect(state) {
-            state.view.attached = true
-            onDispose {
-                state.view.attached = false
-                state.leave()
-            }
+            state.attach()
+            onDispose { state.detach() }
         }
     }
 }
@@ -259,8 +258,8 @@ private fun <T : Any, K : Any> FollowRows(state: MtTableState<K>, data: TableDat
     LaunchedEffect(data.keys, data.columns, editing, canEdit) { state.rowsChanged() }
     // The field is shown when it opens (the commit before a move may have reordered the rows) and stays in view when
     // the table gets lower, as under a keyboard.
-    LaunchedEffect(state.session) {
-        val cell = state.editing ?: return@LaunchedEffect
+    LaunchedEffect(editing) {
+        val cell = editing ?: return@LaunchedEffect
         var height = Int.MAX_VALUE
         snapshotFlow { state.list.layoutInfo.viewportSize.height }.collect {
             if (it < height) state.reveal(cell.key)
@@ -462,95 +461,6 @@ private fun <T : Any, K : Any> TableHeader(
     }
 }
 
-/** The field of the cell in edit, over the list: scrolling its row away does not drop it. */
-@Composable
-private fun <T : Any, K : Any> CellEditor(
-    state: MtTableState<K>,
-    data: State<TableData<T, K>>,
-    slots: List<ColumnSlot>,
-    rowHeight: Dp,
-) {
-    val edit = state.session ?: return
-    val index = data.value.keys.indexOf(edit.cell.key) ?: return
-    val columnIndex = data.value.columns.indexOfFirst { it.key == edit.cell.column }
-    val column = data.value.columns.getOrNull(columnIndex) ?: return
-    val editor = column.editor ?: return
-    val slot = slots.getOrNull(columnIndex) ?: return
-    val row = data.value.rows.getOrNull(index) ?: return
-    if (!column.editable(row)) return
-    val density = LocalDensity.current
-    val pad = TableMetrics.FieldPadding
-    val pass = rememberShortcutPass()
-    key(edit) {
-        val host = remember {
-            CellEditHost(
-                edit = edit,
-                finish = { move, commit -> state.finish(edit, move, commit) },
-                cancel = {
-                    if (state.session === edit) {
-                        state.view.escapeTaken = true
-                        state.closeEditor()
-                    }
-                },
-                alive = { state.session === edit && data.value.canEdit(edit.cell) },
-                returnFocus = { state.focus() },
-                undo = {
-                    // Presses that wait behind this one have no field to wait for.
-                    val presses = 1 + edit.early.count { it == EarlyKey.Undo }
-                    edit.early.clear()
-                    // Now, not when the field is gone: what is pressed next is the table's.
-                    edit.holdsFocus = false
-                    if (state.session === edit) state.closeEditor()
-                    state.focus()
-                    repeat(presses) { pass(UndoShortcut) }
-                },
-                ready = { state.deliver(edit) },
-                hear = { state.hear(edit, it) },
-            )
-        }
-        Box(
-            Modifier
-                .offset {
-                    val rect = state.cellRect(data.value.keys.indexOf(edit.cell.key) ?: index, slot)
-                    val inset = (state.view.rowPx - (rowHeight - 8.dp).toPx()) / 2
-                    IntOffset((rect.left - pad.toPx()).roundToInt(), (rect.top + inset).roundToInt())
-                }
-                .size(with(density) { slot.width.toDp() } + pad * 2, rowHeight - 8.dp)
-                // Until the next frame the closed field still has the focus: its keys are for the one that opens.
-                .onPreviewKeyEvent { event ->
-                    if (state.session === edit) {
-                        if (event.key in cursorKeys) edit.touched = true
-                        return@onPreviewKeyEvent false
-                    }
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
-                    if (event.key == Key.Escape) state.view.escapeTaken = true
-                    // The last field of the move: there is no next one to keep the combination for.
-                    if (state.session == null && shortcutOf(event) == UndoShortcut) {
-                        host.undo()
-                        return@onPreviewKeyEvent true
-                    }
-                    bufferKey(state, event)
-                }
-                .pointerInput(edit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (state.view.isExtraClick(down.uptimeMillis)) {
-                            down.consume()
-                            do {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                event.changes.forEach { it.consume() }
-                            } while (event.changes.any { it.pressed })
-                        } else {
-                            edit.touched = true
-                        }
-                    }
-                },
-        ) {
-            CompositionLocalProvider(LocalCellEdit provides host) { editor(row) }
-        }
-    }
-}
-
 private data class HintTarget(val row: Int, val column: Int, val scroll: Float, val presses: Int)
 
 private data class Hint(val text: String, val at: IntOffset)
@@ -744,16 +654,20 @@ private suspend fun AwaitPointerEventScope.awaitRelease(down: PointerInputChange
 /** The keys the table takes itself. */
 private fun <T : Any, K : Any> tableKey(state: MtTableState<K>, data: TableData<T, K>, event: KeyEvent): Boolean {
     val down = event.type == KeyEventType.KeyDown
-    val edit = state.session
-    if (edit != null) {
+    if (state.editing != null) {
+        // The field is on its way: what is typed now is for it.
+        if (state.field.awaited) return down && state.typed(event)
         // Keys of the field bubble up here: they stay its own.
-        if (edit.holdsFocus) return false
-        if (!edit.reached) return down && bufferKey(state, event)
+        if (state.field.focused) return false
+    } else if (down && state.field.shown && shortcutOf(event) == UndoShortcut) {
+        // Right after the cell has closed the shell still takes the field for open.
+        state.view.passUndo()
+        return true
     }
     if (!down) return false
     if (event.key == Key.Escape) {
         return when {
-            edit != null -> {
+            state.editing != null -> {
                 state.closeEditor()
                 true
             }
@@ -789,20 +703,5 @@ private fun <T : Any, K : Any> tableKey(state: MtTableState<K>, data: TableData<
     if (rows.size == 0) return false
     state.select(state.selection.move(rows, step, shortcut.shift))
     state.current?.let { state.reveal(it) }
-    return true
-}
-
-/** They place the cursor: what is typed next goes there. */
-private val cursorKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd)
-
-/** A key pressed before the field got the focus; `false` — a combination, not for a field. */
-private fun <K : Any> bufferKey(state: MtTableState<K>, event: KeyEvent): Boolean {
-    // Kept in its turn: the field decides by its text whose the combination is.
-    if (shortcutOf(event) == UndoShortcut) {
-        state.press(EarlyKey.Undo)
-        return true
-    }
-    if (event.isCtrlPressed || event.isMetaPressed) return false
-    earlyKeyOf(event)?.takeUnless { capturesPageKeys && it is EarlyKey.Text }?.let(state::press)
     return true
 }

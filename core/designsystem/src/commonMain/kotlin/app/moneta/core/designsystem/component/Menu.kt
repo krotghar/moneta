@@ -266,8 +266,8 @@ private fun AnchoredMenu(anchor: Rect, entries: List<MtMenuEntry>, onDismiss: ()
 private class MenuState {
     var closed = false
 
-    /** The query the input was last given. */
-    var composed = TextFieldValue()
+    /** The search has had the focus: until then what is typed is for it, wherever the focus is. */
+    var reached = false
 
     var place: LayoutCoordinates? = null
 
@@ -300,7 +300,6 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
 
     val latest by rememberUpdatedState(entries)
     val state = remember { MenuState() }
-    SideEffect { state.composed = query }
 
     /** By the query of this very moment: Enter may come before the next composition. */
     fun matching() = menuEntries(latest, query.text).filterIsInstance<MtMenuEntry.Item>().filter { it.enabled }
@@ -330,12 +329,13 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
             EarlyKey.Escape -> close()
             EarlyKey.Up -> cursor = menuStep(cursor, -1, matching().size)
             EarlyKey.Down -> cursor = menuStep(cursor, 1, matching().size)
-            is EarlyKey.Tab, EarlyKey.Undo -> Unit
+            EarlyKey.Undo -> search(TextFieldValue())
+            is EarlyKey.Tab -> Unit
         }
     }
     if (searchHint != null && !touch) {
         DisposableEffect(Unit) {
-            val keys = capturePageKeys({ it == state.composed.text || it == query.text }, { query }, ::take)
+            val keys = capturePageKeys({ fieldFocused || !state.reached }, { query }, ::take)
             onDispose { keys.stop() }
         }
     }
@@ -422,7 +422,10 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(fieldFocus)
-                        .onFocusChanged { fieldFocused = it.isFocused }
+                        .onFocusChanged {
+                            fieldFocused = it.isFocused
+                            if (it.isFocused) state.reached = true
+                        }
                         .semantics { contentDescription = searchHint },
                 )
             }
