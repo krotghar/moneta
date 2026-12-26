@@ -8,9 +8,11 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -39,8 +41,12 @@ import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.operations.feed.FeedRequests
 import app.moneta.sync.client.InMemorySyncTokenStore
@@ -75,6 +81,8 @@ private const val PHONE = 390
 private const val AWAIT_MILLIS = 20_000L
 private const val QUESTION = "Есть несохранённые правки"
 private const val NO_MATCHES = "Ничего не нашлось"
+private const val RULE = "аренда"
+private const val RULE_TEXT = "5-го"
 private val AMD = CurrencyCode("AMD")
 private val day = LocalDate(2026, 12, 1)
 
@@ -136,6 +144,19 @@ class AppShellTest {
         koin.get<OperationRepository>().create(OperationInput(day, OperationDetails.Expense(card, 1_500_00, null, null), "кофе", emptySet()))
     }
 
+    private fun seedRule() {
+        val job = CoroutineScope(dispatcher).async {
+            koin.get<RecurringOperationRepository>().create(
+                RecurringOperationInput(
+                    OperationDetails.Expense(checkNotNull(cash), 700_00, null, null),
+                    RULE,
+                    RecurrenceRule(LocalDate(2026, 12, 5), null, PeriodUnit.MONTH, 1, monthDay = 5),
+                ),
+            )
+        }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+    }
+
     private fun frames(count: Int = 20) = repeat(count) {
         time += 16_000_000L
         scene?.render(time)
@@ -190,9 +211,10 @@ class AppShellTest {
 
     private fun has(text: String, part: Boolean = false): Boolean = texts().any { if (part) text in it else it == text }
 
-    private fun click(text: String, part: Boolean = false, atStart: Boolean = false) {
+    private fun click(text: String, part: Boolean = false, atStart: Boolean = false, last: Boolean = false) {
         await("«$text»") { has(text, part) }
-        val bounds = nodes().first { node -> node.strings().any { if (part) text in it else it == text } }.boundsInWindow
+        val found = nodes().filter { node -> node.strings().any { if (part) text in it else it == text } }
+        val bounds = (if (last) found.last() else found.first()).boundsInWindow
         val at = Offset(if (atStart) bounds.left + 1 else bounds.center.x, bounds.center.y)
         scene?.sendPointerEvent(PointerEventType.Move, at)
         scene?.sendPointerEvent(PointerEventType.Press, at)
@@ -460,6 +482,170 @@ class AppShellTest {
             await("the operation") { has("кофе", part = true) }
             has("кофе", part = true) && !has("Не удалось вернуть")
         }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun SemanticsNode.typed(): String? = config.getOrNull(SemanticsProperties.EditableText)?.text
+
+    private fun fields(): List<String> = nodes().mapNotNull { it.typed() }
+
+    private fun field(value: String): SemanticsNode? = nodes().firstOrNull { it.typed() == value }
+
+    /** Replaces what the field holding [value] holds, as typing does: synthetic key events do not reach a text field. */
+    private fun type(value: String, text: String) {
+        await("the field «$value»") { field(value) != null }
+        field(value)?.config?.getOrNull(SemanticsActions.SetText)?.action?.invoke(AnnotatedString(text))
+        frames()
+    }
+
+    /** The form of a rule opened from the planned operation of the feed, with another amount typed into it. */
+    private fun typedRuleForm() {
+        click(RULE, part = true, atStart = true)
+        await("the planned card") { has("Правило") }
+        click(RULE_TEXT, part = true)
+        await("the rule form") { has("Изменения только для будущих повторов.") }
+        type("700", "7700")
+        check(field("7700") != null) { "Nothing typed: ${fields()}" }
+    }
+
+    @Test
+    fun `WHEN the rule form is opened from the feed EXPECT the side panel`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        val expected = true
+
+        // Do
+        typedRuleForm()
+        val actual = has("Новая операция")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the panel is used over a typed rule EXPECT the question each time`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        typedRuleForm()
+        val expected = List(3) { true }
+
+        // Do
+        val actual = listOf("Счета", "Наличные", "Новая операция").map { target ->
+            click(target)
+            has(QUESTION).also { click("Остаться") }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a jump is chosen over a typed rule EXPECT the question first`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        typedRuleForm()
+        val expected = true to "Операции"
+
+        // Do
+        press(Key.K, command = true)
+        click("Распределить деньги")
+        await("the question") { has(QUESTION) }
+        val actual = has(QUESTION) to selected()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the rule form is closed EXPECT the feed it was opened from`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        typedRuleForm()
+        val expected = "Операции" to false
+
+        // Do
+        click("Закрыть")
+        click("Не сохранять")
+        await("the feed") { has("кофе", part = true) }
+        val actual = selected() to has("Изменения только для будущих повторов.")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a typed rule is dropped for another section EXPECT the feed there on return`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        typedRuleForm()
+        click("Счета")
+        click("Не сохранять")
+        await("the accounts") { selected() == "Счета" }
+        val expected = false to false
+
+        // Do
+        click("Операции")
+        await("the feed") { has("кофе", part = true) }
+        val actual = (field("7700") != null) to has("Изменения только для будущих повторов.")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a typed rule is dropped for a jump inside its section EXPECT the screen of the jump`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        typedRuleForm()
+        val expected = true to false
+
+        // Do
+        press(Key.K, command = true)
+        click("Разобрать операции без категории")
+        click("Не сохранять")
+        frames(60)
+        val actual = has("Без категории", part = true) to has("Изменения только для будущих повторов.")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the rule form of an account card is closed EXPECT the side panel there and the card again`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        click("Счета")
+        // The second one: the first is the account of the side panel, which leads to the feed.
+        await("the accounts") { texts().count { it == "Наличные" } > 1 }
+        click("Наличные", last = true)
+        await("the planned row") { has(RULE, part = true) }
+        click(RULE, part = true)
+        await("the sheet") { has(RULE_TEXT, part = true) }
+        click(RULE_TEXT, part = true)
+        await("the rule form") { has("Изменения только для будущих повторов.") }
+        val expected = listOf(true, false, true)
+        val panel = has("Новая операция")
+
+        // Do
+        click("Закрыть")
+        await("the card") { !has("Изменения только для будущих повторов.") }
+        val actual = listOf(panel, has("Изменения только для будущих повторов."), selected() == "Счета")
 
         // Check
         assertEquals(expected, actual)

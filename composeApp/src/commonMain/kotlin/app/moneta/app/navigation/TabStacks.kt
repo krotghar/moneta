@@ -96,7 +96,6 @@ private val panellessRoutes = listOf(
     DebtEntryRoute::class,
     ImportRoute::class,
     ReconcileRoute::class,
-    RecurringFormRoute::class,
 )
 
 /** Whether the side panel of a wide window is shown. */
