@@ -162,6 +162,26 @@ class CurrencyCardViewModelTest {
     }
 
     @Test
+    fun `WHEN a rate is typed for another day while the official one downloads EXPECT it kept`() {
+        // Prepare
+        val rates = StoredRates(fridayRate, mondayManual)
+        val download = CompletableDeferred<Unit>()
+        rates.download = download
+        val model = model(rates)
+        val expected = "401"
+
+        // Do
+        model.clear()
+        model.pick(friday)
+        model.onRate("401")
+        download.complete(Unit)
+        val actual = model.state.value.input
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the download fails with an error EXPECT the removed rate to be taken back`() = runTest {
         // Prepare
         val rates = StoredRates(mondayManual)

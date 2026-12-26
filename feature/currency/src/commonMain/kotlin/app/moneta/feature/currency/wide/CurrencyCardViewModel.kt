@@ -168,8 +168,10 @@ internal class CurrencyCardViewModel(
             withContext(NonCancellable) {
                 try {
                     val previous = stored(date)?.takeIf { it.source == RateSource.MANUAL } ?: return@withContext
+                    // Before the download: what is typed while it runs stays.
+                    draft.update { if (it.typedFor == date) it.copy(typed = null, typedFor = null) else it }
                     val failed = removeManual(date, previous.rate)
-                    draft.update { it.copy(typed = null, typedFor = null, notice = HistoryNotice.OFFICIAL_NOT_LOADED.takeIf { failed }) }
+                    draft.update { it.copy(notice = HistoryNotice.OFFICIAL_NOT_LOADED.takeIf { failed }) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
