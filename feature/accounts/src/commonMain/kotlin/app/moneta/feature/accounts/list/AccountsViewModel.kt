@@ -113,7 +113,7 @@ class AccountsViewModel(
         .mapLatest { (accountList, balanceList, day, chosenMain, debtList, payeeList, budgetMonth, strips) ->
             val main = chosenMain ?: RatesCalendar.AMD
             val people = DebtLedger.people(debtList, accountList.associate { it.id to it.currency }, payeeList, day)
-            val foreign = (accountList.filter { !it.archived }.map { it.currency } + people.flatMap { person -> person.balances.map { it.currency } }).toSet() + main
+            val foreign = (accountList.filter { !it.archived || it.inBudget }.map { it.currency } + people.flatMap { person -> person.balances.map { it.currency } }).toSet() + main
             val rates = rateConverter.table(foreign, day)
             val balances = balanceList.associate { it.accountId to it.balance }
             AccountsUiState.Content(
