@@ -63,8 +63,8 @@ android {
         applicationId = "app.moneta"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 30
-        versionName = "1.2.1"
+        versionCode = 31
+        versionName = "1.2.2"
         buildConfigField("String", "UPDATE_SERVER_URL", "null")
     }
 
