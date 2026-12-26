@@ -251,6 +251,11 @@ private fun screensOf(
                 val archived = checkNotNull(categories.archivedWithRemainder)
                 BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(archived))
             } +
+            shellScreens("free") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Free) } +
+            shellScreens("menu") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialMenu = cafe) } +
+            shellScreens("take") { vm ->
+                BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(cafe), initialTake = cafe)
+            } +
             // Last: a field leaving with its screen writes what is typed in it.
             shellScreens("edit") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialEditing = cafe to "+5000") }
         PreviewScenario.Covers -> listOf(
@@ -317,6 +322,8 @@ private fun screensOf(
         PreviewScenario.TreeNotice -> listOf(
             screen("budget-tree-notice") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
         ) + shellScreens("notice") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) }
+        PreviewScenario.History -> shellScreens("history") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) } +
+            shellScreens("history-past") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialPast = true) }
         PreviewScenario.Recurring -> listOf(
             screen("budget-recurring", PREVIEW_NEXT_MONTH) { vm -> BudgetScreen(vm, PREVIEW_NEXT_MONTH, allocate, tables) },
             screen("envelope-expected", PREVIEW_NEXT_MONTH) { vm ->

@@ -22,12 +22,13 @@ internal fun ExpectedSheet(
     state: BudgetUiState.Ready,
     onOpenOperation: (OperationId) -> Unit,
     onPostRecurring: (RecurringOperationId, LocalDate) -> Unit = { _, _ -> },
+    showTitle: Boolean = true,
 ) {
     val expected = state.expected ?: return
     if (state.free == null) return
     val colors = MonetaTheme.colors
     BreakdownSheet(Modifier.verticalScroll(rememberScrollState())) {
-        Text(
+        if (showTitle) Text(
             expectedSheetTitle(state.month),
             style = MonetaTheme.typography.titleMedium,
             color = colors.onSurface,

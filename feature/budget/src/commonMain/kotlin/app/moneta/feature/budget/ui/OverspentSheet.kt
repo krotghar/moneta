@@ -53,12 +53,18 @@ internal fun uncategorizedTitle(uncategorized: UncategorizedUi): String =
 
 /** The envelopes below zero; a row opens the envelope's sheet, where it is covered. */
 @Composable
-internal fun OverspentSheet(state: BudgetUiState.Ready, onOpen: (CategoryId) -> Unit, onCoverAll: () -> Unit) {
+internal fun OverspentSheet(
+    state: BudgetUiState.Ready,
+    onOpen: (CategoryId) -> Unit,
+    onCoverAll: () -> Unit,
+    /** `false` in the card of a wide window, which has a header of its own. */
+    showTitle: Boolean = true,
+) {
     val colors = MonetaTheme.colors
     val currency = state.mainCurrency
     val total = state.overspent.map { minusOf(it, currency) }.sum(currency)
     BreakdownSheet(Modifier.verticalScroll(rememberScrollState())) {
-        Text(
+        if (showTitle) Text(
             withCurrencyGlyphs("Перерасход · ${formatAmount(total, AmountSign.None)}"),
             style = MonetaTheme.typography.titleMedium,
             color = colors.onSurface,

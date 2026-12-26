@@ -1,8 +1,10 @@
 package app.moneta.feature.budget.state
 
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
 import app.moneta.feature.budget.ui.RuDates
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.minusMonth
 
 internal enum class QuickKind { Cover, LastAllocated, LastSpent, Usual, ReturnRest, CloseFreeMinus }
 
@@ -38,4 +40,16 @@ internal fun quickAmounts(
         val taken = figures.was - chip.value
         add(QuickAmount(kind, label, taken, AllocationInput.Add(-taken.amountMinor)))
     }
+}
+
+/** [quickAmounts] of an envelope of the shown month; nothing where no amount may be written. */
+internal fun quickAmountsOf(state: BudgetUiState.Ready, categoryId: CategoryId, currentMonth: YearMonth): List<QuickAmount> {
+    val free = state.free?.total
+    val envelope = state.envelopes.firstOrNull { it.categoryId == categoryId }
+    if (!state.canEdit || free == null || envelope == null || envelope.isHiddenArchived()) return emptyList()
+    val row = rowsOf(state).firstOrNull { it.categoryId == categoryId } ?: return emptyList()
+    val uncovered = state.groups.firstOrNull { it.categoryId == categoryId }?.uncoveredTotal ?: Money.zero(free.currency)
+    val usual = usualSpent(state.past, currentMonth, state.mainCurrency) { it.envelopes[categoryId]?.spent }
+    val figures = EnvelopeEditFigures.of(envelope, free, lastMonthSpent = null, childrenUncovered = uncovered)
+    return quickAmounts(row, figures, usual, state.month.minusMonth())
 }

@@ -40,6 +40,13 @@ import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.WindowLayout
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.undo.UndoHistory
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
@@ -251,6 +258,62 @@ class WideBudgetTest {
 
     private fun allocations(month: YearMonth): Map<CategoryId, Long> = await {
         budget.observeAllocations(month, month).first().associate { it.categoryId to it.amount.amountMinor }
+    }
+
+    /** Keys that arrive before the chosen month does: nothing runs between them. */
+    private fun tap(key: Key, char: Char? = null) {
+        listOf(KeyEventType.KeyDown, KeyEventType.KeyUp).forEach { type ->
+            scene!!.sendKeyEvent(KeyEvent(key, type, codePoint = char?.code ?: 0))
+        }
+    }
+
+    private fun tapDigits(digits: String) = digits.forEach { digit ->
+        val keys = listOf(Key.Zero, Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
+        tap(keys[digit - '0'], digit)
+    }
+
+    private fun label(text: String): SemanticsNode? =
+        nodes().firstOrNull { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true }
+
+    private fun clickText(text: String) = click(label(text)!!.boundsInWindow)
+
+    private fun rightClick(description: String) {
+        val bounds = described(description)!!.boundsInWindow
+        val at = Offset(bounds.center.x, bounds.center.y)
+        scene!!.sendPointerEvent(PointerEventType.Move, at)
+        scene!!.sendPointerEvent(
+            PointerEventType.Press, at, buttons = PointerButtons(isSecondaryPressed = true), button = PointerButton.Secondary,
+        )
+        scene!!.sendPointerEvent(PointerEventType.Release, at, buttons = PointerButtons(), button = PointerButton.Secondary)
+        frames()
+    }
+
+    private fun allocate(month: YearMonth, category: CategoryId, amount: Long) =
+        await { budget.setAllocations(listOf(AllocationChange(category, month, Money(amount, AMD)))) }
+
+    private fun money(): AccountId = await {
+        accounts.create(
+            AccountInput(
+                "Card", AccountType.CARD, AMD, inBudget = true, archived = false,
+                startBalanceMinor = 1_000_000, startDate = LocalDate(2026, 1, 1), loanTerms = null,
+            ),
+        )
+    }
+
+    private fun spend(account: AccountId, date: LocalDate, amount: Long) = await {
+        operations.create(OperationInput(date, OperationDetails.Expense(account, amount, food, null), null, emptySet()))
+    }
+
+    /** Opens the card of «Food», presses [action] and takes it back: what «Food» had after each. */
+    private fun quick(action: String): Pair<Long?, Long?> {
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        clickText(action)
+        val written = allocations(december)[food]
+        await { undo.undoLast() }
+        frames()
+        return written to allocations(december)[food]
     }
 
     @Test
@@ -487,8 +550,8 @@ class WideBudgetTest {
         }
         await {
             accounts.create(
-            app.moneta.core.model.account.AccountInput(
-                "Card", app.moneta.core.model.account.AccountType.CARD, AMD, inBudget = true, archived = false,
+            AccountInput(
+                "Card", AccountType.CARD, AMD, inBudget = true, archived = false,
                 startBalanceMinor = 100_000, startDate = LocalDate(2026, 1, 1), loanTerms = null,
             ),
             )
@@ -582,6 +645,285 @@ class WideBudgetTest {
         frames()
         // The button of «Свободно» says the same: the screen itself shows the keypad.
         val actual = open to (described("Следующий месяц") == null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN month changed and an amount typed before it came EXPECT all of it in the new month`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = Triple(mapOf(food to 4_500_000L), emptyMap<CategoryId, Long>(), "Rent")
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tapDigits("45000")
+        tap(Key.Enter)
+        frames()
+        val actual = Triple(allocations(january), allocations(december), edited())
+
+        // Check
+        assertEquals<Triple<Map<CategoryId, Long>, Map<CategoryId, Long>, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN typing goes on after the new month is asked but not shown EXPECT the field opened with all of it there`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = Triple(mapOf(food to 4_500_000L), emptyMap<CategoryId, Long>(), "Food")
+
+        // Do
+        tap(Key.RightBracket, ']')
+        scene!!.render(time)
+        tapDigits("45")
+        scene!!.render(time)
+        tapDigits("000")
+        frames()
+        val open = edited()
+        press(Key.Enter)
+        val actual = Triple(allocations(january), allocations(december), open)
+
+        // Check
+        assertEquals<Triple<Map<CategoryId, Long>, Map<CategoryId, Long>, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two amounts finished before the month came EXPECT each in its row of the new month`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = mapOf(food to 500L, rent to 700L) to emptyMap<CategoryId, Long>()
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tapDigits("5")
+        tap(Key.Enter)
+        tapDigits("7")
+        tap(Key.Enter)
+        frames()
+        val actual = allocations(january) to allocations(december)
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Map<CategoryId, Long>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc pressed before the month came EXPECT what was typed dropped`() {
+        // Prepare
+        seed()
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = Triple(emptyMap<CategoryId, Long>(), emptyMap<CategoryId, Long>(), null)
+
+        // Do
+        tap(Key.RightBracket, ']')
+        tapDigits("5")
+        tap(Key.Escape)
+        frames()
+        val actual = Triple(allocations(january), allocations(december), edited())
+
+        // Check
+        assertEquals<Triple<Map<CategoryId, Long>, Map<CategoryId, Long>, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN covering clicked in the card EXPECT the shown amount added and one step back`() {
+        // Prepare
+        seed()
+        money()
+        allocate(december, food, -700)
+        val expected = 0L to -700L
+
+        // Do
+        val actual = quick("Покрыть из Свободных")
+
+        // Check
+        assertEquals<Pair<Long?, Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN as last month clicked in the card EXPECT that amount set and one step back`() {
+        // Prepare
+        seed()
+        money()
+        allocate(november, food, 30_000)
+        allocate(december, food, 10_000)
+        val expected = 30_000L to 10_000L
+
+        // Do
+        val actual = quick("Как в ноябре")
+
+        // Check
+        assertEquals<Pair<Long?, Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN spent last month clicked in the card EXPECT that amount set and one step back`() {
+        // Prepare
+        seed()
+        spend(money(), LocalDate(2026, 11, 5), 50_000)
+        allocate(november, food, 30_000)
+        allocate(december, food, 10_000)
+        val expected = 50_000L to 10_000L
+
+        // Do
+        val actual = quick("Потрачено в ноябре")
+
+        // Check
+        assertEquals<Pair<Long?, Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN usual spending clicked in the card EXPECT the average set and one step back`() {
+        // Prepare
+        seed()
+        val account = money()
+        spend(account, LocalDate(2026, 10, 5), 20_000)
+        spend(account, LocalDate(2026, 11, 5), 40_000)
+        allocate(december, food, 10_000)
+        val expected = 30_000L to 10_000L
+
+        // Do
+        val actual = quick("Сколько обычно тратим")
+
+        // Check
+        assertEquals<Pair<Long?, Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN returning the rest clicked in the card EXPECT it taken off and one step back`() {
+        // Prepare
+        seed()
+        money()
+        allocate(december, food, 10_000)
+        val expected = 0L to 10_000L
+
+        // Do
+        val actual = quick("Вернуть остаток в Свободные")
+
+        // Check
+        assertEquals<Pair<Long?, Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN closing the minus of free money clicked in the card EXPECT it taken off and one step back`() {
+        // Prepare
+        seed()
+        allocate(december, food, 10_000)
+        val expected = 0L to 10_000L
+
+        // Do
+        val actual = quick("Закрыть минус Свободных")
+
+        // Check
+        assertEquals<Pair<Long?, Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing chosen EXPECT the card of free money, and no old actions on an envelope card`() {
+        // Prepare
+        seed()
+        show()
+        val free = label("Свободно") != null
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        val expected = true to emptyList<String>()
+
+        // Do
+        val actual = free to texts().filter { it.startsWith("Изменить сумму") || it == "Перевести" || it.startsWith("Покрыть из конверта") }
+
+        // Check
+        assertEquals<Pair<Boolean, List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN moved through the card EXPECT the sum of both kept and one step back`() {
+        // Prepare
+        seed()
+        money()
+        allocate(december, food, 10_000)
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        clickText("Перевести в другой конверт")
+        clickText("Куда…")
+        val expected = mapOf(food to 0L, rent to 10_000L) to mapOf(food to 10_000L, rent to 0L)
+
+        // Do
+        clickText("Rent")
+        val moved = allocations(december)
+        await { undo.undoLast() }
+        val actual = moved to allocations(december)
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, Map<CategoryId, Long>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one end changed after a move from the card EXPECT undo to write nothing and say so`() {
+        // Prepare
+        seed()
+        money()
+        allocate(december, food, 10_000)
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        clickText("Перевести в другой конверт")
+        clickText("Куда…")
+        clickText("Rent")
+        await { service.setAllocated(rent, december, Money(900, AMD)) }
+        val expected = mapOf(food to 0L, rent to 900L) to "Не удалось вернуть"
+
+        // Do
+        await { undo.undoLast() }
+        val actual = allocations(december) to undo.notice.value?.text
+
+        // Check
+        assertEquals<Pair<Map<CategoryId, Long>, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN taking asked from the menu of a row EXPECT the block of the card opened and the minus covered`() {
+        // Prepare
+        seed()
+        money()
+        allocate(december, food, -700)
+        allocate(december, rent, 5_000)
+        show()
+        rightClick("Food")
+        clickText("Взять из другого конверта…")
+        val expected = mapOf(food to 0L, rent to 4_300L)
+
+        // Do
+        clickText("Откуда…")
+        clickText("Rent")
+        val actual = allocations(december)
+
+        // Check
+        assertEquals<Map<CategoryId, Long>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN changing the amount chosen in the menu of a row EXPECT its field opened`() {
+        // Prepare
+        seed()
+        show()
+        rightClick("Rent")
+        val expected = "Rent"
+
+        // Do
+        clickText("Изменить сумму")
+        val actual = edited()
 
         // Check
         assertEquals(expected, actual)

@@ -26,7 +26,7 @@ internal sealed interface BudgetKeyAction {
     data object Swallow : BudgetKeyAction
 }
 
-private const val AMOUNT_STARTS = "0123456789+-\u2212"
+internal const val AMOUNT_STARTS = "0123456789+-\u2212"
 
 /** What a key does outside a field; [typed] — its character, [row] — the current row. `null` — not the table's key. */
 internal fun budgetKey(shortcut: MtShortcut, typed: Char?, row: BudgetRow?): BudgetKeyAction? {

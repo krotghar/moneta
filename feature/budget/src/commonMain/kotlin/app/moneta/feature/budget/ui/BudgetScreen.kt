@@ -157,6 +157,9 @@ internal fun BudgetScreen(
     /** Wide window only: the past months shown, a cell opened with the text typed. */
     initialPast: Boolean = false,
     initialEditing: Pair<CategoryId, String>? = null,
+    /** Wide window only: the menu of a row opened, «Взять из другого конверта» of a card expanded. */
+    initialMenu: CategoryId? = null,
+    initialTake: CategoryId? = null,
     onBack: (() -> Unit)? = null,
     onOpenOperation: (OperationId) -> Unit = {},
     onPostRecurring: (RecurringOperationId, LocalDate) -> Unit = { _, _ -> },
@@ -293,7 +296,9 @@ internal fun BudgetScreen(
                     currentMonth = currentMonth,
                     tableViewModel = tables,
                     card = card,
-                    cardContent = { item -> DetailPane { sheetContent(current, item, { card.show(it) }, { card.replace(null) }, {}) } },
+                    selectedMonth = viewModel.selectedMonth,
+                    onOpenOperation = onOpenOperation,
+                    onPostRecurring = onPostRecurring,
                     snackbar = snackbar,
                     collapsed = collapsedGroups.split(',').filter { it.isNotEmpty() }.toSet(),
                     onToggleGroup = toggle,
@@ -307,6 +312,8 @@ internal fun BudgetScreen(
                     onEditCategories = onEditCategories,
                     initialPast = initialPast,
                     initialEditing = initialEditing,
+                    initialMenu = initialMenu,
+                    initialTake = initialTake,
                 )
             } else MtCardLayout(
                 state = card,
@@ -691,7 +698,7 @@ private fun Modifier.rowSelection(selected: Boolean?): Modifier = when (selected
 
 /** The card of a wide window: a breakdown sheet's content in a column of a readable width. */
 @Composable
-internal fun DetailPane(content: @Composable () -> Unit) {
+private fun DetailPane(content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxSize().background(MonetaTheme.colors.surfaceContainerLow),
         horizontalAlignment = Alignment.CenterHorizontally,

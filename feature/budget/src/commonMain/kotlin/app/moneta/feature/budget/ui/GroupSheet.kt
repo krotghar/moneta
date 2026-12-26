@@ -184,23 +184,8 @@ private fun GroupAvailableTab(
     val uncovered = group.uncovered
     val poolMinus = Money(maxOf(0L, -(pool.available?.total?.amountMinor ?: 0L)), main)
     val missing = group.uncoveredTotal + poolMinus
-    val nextMonth = state.month.plusMonth()
     if (missing.amountMinor > 0) {
-        val parts = listOfNotNull(
-            "перерасход напрямую на ${formatAmount(poolMinus, AmountSign.None)}".takeIf { poolMinus.amountMinor > 0 },
-            if (uncovered.isEmpty()) {
-                null
-            } else {
-                val who = if (uncovered.size == 1) "${uncovered.single().name} в минусе" else "подкатегории в минусе"
-                "$who на ${formatAmount(group.uncoveredTotal, AmountSign.None)}"
-            },
-        )
-        val lead = if (uncovered.isNotEmpty()) "Родителю не хватило: " else ""
-        BreakdownAlert(
-            (lead + parts.joinToString(", ")).replaceFirstChar { it.uppercase() } + ". Если не покрыть до конца " +
-                "${RuDates.genitive(state.month)}, сумма спишется из Свободных ${RuDates.genitive(nextMonth)}.",
-            modifier = Modifier.padding(top = Spacing.space4),
-        )
+        BreakdownAlert(groupWarning(state, group, poolMinus), modifier = Modifier.padding(top = Spacing.space4))
         FlowRow(
             Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4),
             horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
@@ -224,6 +209,23 @@ private fun GroupAvailableTab(
             if (!pool.archived) onMove?.let { MoveButton { it(null) } }
         }
     }
+}
+
+/** What is not covered in the group and what happens to it; [poolMinus] — the own envelope's own minus. */
+internal fun groupWarning(state: BudgetUiState.Ready, group: EnvelopeGroupUi, poolMinus: Money): String {
+    val uncovered = group.uncovered
+    val parts = listOfNotNull(
+        "перерасход напрямую на ${formatAmount(poolMinus, AmountSign.None)}".takeIf { poolMinus.amountMinor > 0 },
+        if (uncovered.isEmpty()) {
+            null
+        } else {
+            val who = if (uncovered.size == 1) "${uncovered.single().name} в минусе" else "подкатегории в минусе"
+            "$who на ${formatAmount(group.uncoveredTotal, AmountSign.None)}"
+        },
+    )
+    val lead = if (uncovered.isNotEmpty()) "Родителю не хватило: " else ""
+    return (lead + parts.joinToString(", ")).replaceFirstChar { it.uppercase() } + ". Если не покрыть до конца " +
+        "${RuDates.genitive(state.month)}, сумма спишется из Свободных ${RuDates.genitive(state.month.plusMonth())}."
 }
 
 /** «Свои деньги «Коммуналка»»: carryover, allocation, direct spending and what it gave to the subcategories. */

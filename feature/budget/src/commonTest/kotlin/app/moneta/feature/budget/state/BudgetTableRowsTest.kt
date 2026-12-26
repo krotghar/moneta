@@ -108,6 +108,23 @@ private val shown = BudgetSnapshot.Ready(
 )
 private val state = BudgetUiMapper.budget(shown, categories, emptyList()) as BudgetUiState.Ready
 
+/** «Old» spent exactly what was allocated to it: archived, with a month but no money. */
+private val oldSpentOut = BudgetUiMapper.budget(
+    BudgetSnapshot.Ready(
+        BudgetCalculator.calculate(
+            input.copy(
+                operations = input.operations + Operation(
+                    OperationId(Uuid.parse("00000000-0000-0000-0000-000000000207")), LocalDate(2026, 12, 7),
+                    OperationDetails.Expense(card, 1_000, old, null), null, emptySet(), null, null, null, meta,
+                ),
+            ),
+            december,
+        ).month(december),
+    ),
+    categories,
+    emptyList(),
+) as BudgetUiState.Ready
+
 /** As [withoutOwnMoney], the parent archived: its own envelope is in the month with no line in any figure. */
 private val archivedParent = BudgetUiMapper.budget(
     BudgetSnapshot.Ready(
@@ -199,10 +216,12 @@ class BudgetTableRowsTest {
     }
 
     @Test
-    fun `WHEN group has no own money EXPECT its own row only while the group or the row is current`() {
+    fun `WHEN group has no own money EXPECT its own row only while a row of the group is current`() {
         // Prepare
-        val currents = listOf(null, BudgetRowKey.Envelope(rent), BudgetRowKey.Group(home), BudgetRowKey.Envelope(home))
-        val expected = listOf(false, false, true, true)
+        val currents = listOf(
+            null, BudgetRowKey.Envelope(food), BudgetRowKey.Envelope(rent), BudgetRowKey.Group(home), BudgetRowKey.Envelope(home),
+        )
+        val expected = listOf(false, false, true, true, true)
 
         // Do
         val actual = currents.map { current ->
@@ -328,5 +347,31 @@ class BudgetTableRowsTest {
 
         // Check
         assertEquals<List<BudgetRowKey>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN archived envelope holds no money EXPECT its row shown and closed to edits`() {
+        // Prepare
+        val expected = listOf<Pair<BudgetRowKey, Boolean>>(BudgetRowKey.Envelope(old) to false)
+
+        // Do
+        val actual = budgetRows(oldSpentOut, emptySet(), december, null)
+            .filter { it.key == BudgetRowKey.Envelope(old) }.map { it.key to it.editable }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope is below zero EXPECT no mark of a shortage and the hint kept`() {
+        // Prepare
+        val expected = null to "перерасход"
+
+        // Do
+        val row = budgetRows(state, emptySet(), december, null).first { it.key == BudgetRowKey.Uncategorized }
+        val actual = row.mark to row.note
+
+        // Check
+        assertEquals<Pair<RowMark?, String?>>(expected, actual)
     }
 }

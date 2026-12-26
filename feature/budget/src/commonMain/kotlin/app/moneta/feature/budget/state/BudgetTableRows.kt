@@ -79,7 +79,8 @@ internal fun budgetRows(
             note = envelopeNote(envelope)?.text,
             mark = markOf(envelope),
             archived = envelope.archived,
-            editable = state.canEdit && key is BudgetRowKey.Envelope,
+            // As on the phone, no new money goes into an archived category that holds none.
+            editable = state.canEdit && key is BudgetRowKey.Envelope && !envelope.isHiddenArchived(),
             collapsed = null,
         )
     }
@@ -132,7 +133,9 @@ internal fun budgetRows(
         if (folded) continue
         val own = group.own
         // An archived parent takes no new money: its own row is there only as any archived one, with something in the month.
-        val asked = current == BudgetRowKey.Group(id) || current == BudgetRowKey.Envelope(id)
+        // Any row of the group keeps it: the rows under the pointer move less.
+        val asked = current == BudgetRowKey.Group(id) || current == BudgetRowKey.Envelope(id) ||
+            group.envelopes.any { current == BudgetRowKey.Envelope(it.categoryId) }
         if (own != null && !own.isHiddenRow() && (own.archived || asked || own.hasMonthFigures())) {
             rows += envelopeRow(own, BudgetRowKey.Envelope(id), "Свои деньги", null, child = true)
         }
@@ -161,7 +164,8 @@ private fun refundsOf(envelopes: List<EnvelopeUi>, currency: CurrencyCode): Mone
     envelopes.flatMap { it.activity.lines }.map { it.amount }.filter { it.amountMinor > 0 }.sum(currency)
 
 private fun markOf(envelope: EnvelopeUi): RowMark? = when {
-    envelope.expectedExceedsAvailable -> RowMark.Short
+    // Below zero the red capsule says it already.
+    envelope.expectedExceedsAvailable && (envelope.available?.total?.amountMinor ?: 0L) >= 0L -> RowMark.Short
     envelope.role == EnvelopeRole.Child && (envelope.covered?.total?.amountMinor ?: 0L) > 0L -> RowMark.Covered
     (envelope.expected?.total?.amountMinor ?: 0L) > 0L -> RowMark.Planned
     else -> null
