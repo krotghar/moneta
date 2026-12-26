@@ -5,6 +5,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.feature.operations.feed.FeedDetail
+import app.moneta.feature.operations.feed.FeedRequests
 import kotlinx.datetime.LocalDate
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -485,6 +486,43 @@ class OperationsTableEditTest {
         screen.click("Ждут «Провести» 0")
         screen.frames()
         val actual = amount(seed.first)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the panel changes the account with a typed amount EXPECT it written before the row goes`() {
+        // Prepare
+        val seed = seed()
+        // With a row of its own: an empty table would leave the screen, and it writes by itself then.
+        val other = stand.run { stand.account("Другой").also { stand.add(december(5), OperationDetails.Expense(it, 100, null, null)) } }
+        show()
+        screen.doubleClick(screen.cell("first", AMOUNT))
+        screen.type("700")
+        val expected = 70_000L to null
+
+        // Do
+        stand.koin.get<FeedRequests>().selectAccount(other)
+        screen.frames()
+        val actual = amount(seed.first) to screen.row("first")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter follows a click at once on a compact window EXPECT the field and no card over it`() {
+        // Prepare
+        seed()
+        show(1000)
+        screen.click(screen.cell("first", "Счёт"))
+        val expected = "1500" to false
+
+        // Do
+        screen.press(Key.Enter)
+        screen.frames(30)
+        val actual = screen.field(AMOUNT) to screen.has("Закрыть")
 
         // Check
         assertEquals(expected, actual)

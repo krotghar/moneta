@@ -34,6 +34,7 @@ import app.moneta.feature.operations.feed.FeedSums
 import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
 import app.moneta.feature.operations.picker.emptyTransferTitle
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.number
 
 /** What the rows are made of besides the operations. Rows are kept while it is the same instance. */
 internal class TableRefs(
@@ -80,7 +81,10 @@ internal class TableRow(
     val uncategorized: Boolean,
     today: LocalDate,
 ) {
-    val dateText: String by lazy(LazyThreadSafetyMode.NONE) { RuDates.dayMonthShort(date, today) }
+    /** «28 янв», of another year «28.01.27»: with a name of the month it would not fit the column. */
+    val dateText: String by lazy(LazyThreadSafetyMode.NONE) {
+        if (date.year == today.year) RuDates.dayMonthShort(date) else listOf(date.day, date.month.number, date.year % 100).joinToString(".") { it.twoDigits() }
+    }
 
     val amountText: String by lazy(LazyThreadSafetyMode.NONE) {
         formatAmount(
@@ -97,6 +101,8 @@ internal class TableRow(
     fun access(field: EditField, accounts: Map<AccountId, Account>, today: LocalDate, linkedToGoal: Boolean = false): EditAccess =
         operation?.let { EditRules.access(it, field, accounts, today, linkedToGoal) } ?: EditAccess.None(null)
 }
+
+private fun Int.twoDigits(): String = toString().padStart(2, '0')
 
 /** The rows of all operations, in the order of the repository, with what they were made of. */
 internal class TableRows(val refs: TableRefs, val rows: List<TableRow>)

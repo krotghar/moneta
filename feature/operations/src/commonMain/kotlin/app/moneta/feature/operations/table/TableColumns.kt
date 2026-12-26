@@ -64,7 +64,7 @@ internal class TableWidths(
 ) {
     companion object {
         fun of(window: WindowLayout): TableWidths = when (window.size) {
-            WideSize.Medium -> TableWidths(58.dp, 120.dp, 1.2f, 130.dp, 1.3f, 112.dp, null, 0f, null, 118.dp, weekday = false)
+            WideSize.Medium -> TableWidths(60.dp, 120.dp, 1.2f, 130.dp, 1.3f, 112.dp, null, 0f, null, 118.dp, weekday = false)
             WideSize.ExtraLarge -> TableWidths(78.dp, 180.dp, 1f, 230.dp, 1.2f, 170.dp, 200.dp, 1.3f, 64.dp, 150.dp, weekday = true)
             else -> TableWidths(
                 60.dp, 130.dp, 1.1f, 150.dp, 1.2f, 124.dp, 90.dp.takeIf { window.width >= CommentFrom }, 0.9f, null, 122.dp, weekday = false,
@@ -109,7 +109,7 @@ internal fun tableColumns(look: TableLook, edits: OperationEdits): List<MtTableC
             TableColumn.DATE, "Дата", widths.date, sortable = true,
             hint = { row ->
                 val base = look.content()?.base
-                hint(RuDates.weekdayShort(row.date.dayOfWeek), base?.dayTotal(row.date)?.let { "расходы за день $it" })
+                hint(fullDate(row.date), base?.dayTotal(row.date)?.let { "расходы за день $it" })
             },
         ) { row ->
             val content = look.content()
@@ -223,6 +223,9 @@ private const val WAITS = "ждёт"
 private const val SORT_OUT = "Разнести"
 
 private val TagLabel.icon: String? get() = "smart_toy".takeIf { name == ASSISTANT_TAG }
+
+/** «28 января 2027, чт». */
+private fun fullDate(date: LocalDate): String = "${RuDates.dayMonth(date)} ${date.year}, ${RuDates.weekdayShort(date.dayOfWeek)}"
 
 internal val TableRow.details: OperationDetails? get() = operation?.details ?: occurrence?.rule?.details
 

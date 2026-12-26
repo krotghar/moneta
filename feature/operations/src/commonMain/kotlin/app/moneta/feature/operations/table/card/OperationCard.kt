@@ -262,8 +262,7 @@ private fun Others(operation: Operation, host: TableHost, base: TableBase) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val muted = MonetaTheme.colors.onSurfaceVariant
-                val dateWidth = if (other.date.year == base.refs.today.year) 56.dp else 86.dp
-                CardText(other.dateText, Modifier.width(dateWidth).alignByBaseline(), muted)
+                CardText(other.dateText, Modifier.width(60.dp).alignByBaseline(), muted)
                 CardLine(other.category, other.amountText, MonetaTheme.colors.onSurface, muted, modifier = Modifier.weight(1f).alignByBaseline())
             }
         }

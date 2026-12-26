@@ -86,6 +86,7 @@ internal suspend fun seedWidePreviewData(koin: Koin, today: LocalDate): PreviewW
     }
     listOf(1, 2, 4, 5, 8, 10, 11, 14, 16, 18, 19, 22).forEach { day -> add(day, expense(cash, 900L + day * 130, eatingOut, coffee), "капучино") }
     listOf(2, 7, 12, 15, 21).forEach { day -> add(day, expense(card, 1_200L + day * 90, taxi, driver)) }
+    listOf(363 to 5_400L, 363 to 8_900L, 350 to 12_000L).forEach { (day, sum) -> add(day, expense(card, sum, daily, market)) }
     val purchase = add(0, expense(card, 14_600, daily, market), "на выходные", setOf(ai))
     val uncategorized = add(0, expense(card, 4_300, null, market))
     add(1, expense(card, 6_150, null, pharmacy), "витамины")

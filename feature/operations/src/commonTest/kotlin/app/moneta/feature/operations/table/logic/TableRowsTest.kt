@@ -190,4 +190,17 @@ class TableRowsTest {
         // Check
         assertEquals<List<EditAccess>>(expected, actual)
     }
+
+    @Test
+    fun `WHEN operations are of this year and of others EXPECT the short date and the one in figures`() {
+        // Prepare
+        val expected = listOf("28 янв", "28.01.27", "9 дек", "09.12.25")
+        val dates = listOf(LocalDate(2026, 1, 28), LocalDate(2027, 1, 28), LocalDate(2026, 12, 9), LocalDate(2025, 12, 9))
+
+        // Do
+        val actual = TableRowMapper.map(dates.map { expense.copy(date = it) }, refsWith(), emptySet()).rows.map { it.dateText }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
