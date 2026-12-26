@@ -1,5 +1,8 @@
 package app.moneta.feature.operations.feed
 
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.groupThousands
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.Operation
@@ -135,6 +138,37 @@ class FeedSearchTest {
 
         // Do
         val actual = found("  ")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN amount is found by its whole part EXPECT it highlighted with thousands separators`() {
+        // Prepare
+        val search = FeedSearch.of("41 300")
+        val whole = groupThousands("41300")
+        val expected = listOf(whole, "", "")
+
+        // Do
+        val actual = listOf(Money(-4_130_050, AMD), Money(4_130_050_000, AMD), Money(14_130_000, AMD))
+            .map { search.highlightIn(formatAmount(it, AmountSign.Auto)) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN text has the query in another case EXPECT the query highlighted, otherwise nothing`() {
+        // Prepare
+        val expected = listOf("пицц", "", "")
+
+        // Do
+        val actual = listOf(
+            FeedSearch.of("ПИЦЦ ").highlightIn("Пиццерия"),
+            FeedSearch.of("кафе").highlightIn("Пиццерия"),
+            FeedSearch.EMPTY.highlightIn("Пиццерия"),
+        )
 
         // Check
         assertEquals(expected, actual)

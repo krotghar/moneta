@@ -1,7 +1,9 @@
 package app.moneta.feature.operations.entry.logic
 
 import app.moneta.core.designsystem.component.KeypadKey
+import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.groupThousands
+import app.moneta.core.model.money.CurrencyCode
 
 internal sealed interface AmountResult {
     data object Empty : AmountResult
@@ -245,6 +247,35 @@ internal data class AmountExpression(
             val start = operandStart(text, at)
             val end = text.indexOfAny(OPERATOR_SYMBOLS, start).takeIf { it >= 0 } ?: text.length
             return text.substring(start, end)
+        }
+
+        /**
+         * An amount typed or pasted as text: numbers with `+` and `−` between them. `null` when it cannot be read as it is:
+         * nothing is dropped or guessed, so «1,234» is not 1,23. Only the sign of the account's own [currency] may follow.
+         * Blank text is an empty expression.
+         */
+        fun parse(text: String, minorDigits: Int, currency: CurrencyCode): AmountExpression? {
+            val compact = text.filterNot { it.isWhitespace() || it in SPACES }
+                .removeSuffix(currencySymbol(currency))
+                .map { MEANT[it] ?: it }
+                .joinToString("")
+            if (compact.isEmpty()) return if (text.isBlank()) AmountExpression() else null
+            if (!compact.all(::isParsed)) return null
+            val operands = compact.split(*OPERATOR_SYMBOLS)
+            if (operands.any { !isWholeNumber(it, minorDigits) }) return null
+            val operators = compact.filter(::isOperator).map { symbol -> AmountOperator.entries.first { it.symbol == symbol } }
+            return AmountExpression(operands, operators)
+        }
+
+        private const val SPACES = "\u00A0\u2006\u2009\u202F\u2060"
+        private val MEANT = mapOf('.' to ',', '-' to AmountOperator.Minus.symbol, '–' to AmountOperator.Minus.symbol)
+
+        private fun isParsed(char: Char): Boolean = char in '0'..'9' || char == ',' || isOperator(char)
+
+        private fun isWholeNumber(operand: String, minorDigits: Int): Boolean {
+            val parts = operand.split(',')
+            val fraction = parts.getOrNull(1)
+            return parts.size <= 2 && parts[0].length in 1..MAX_INT_DIGITS && (fraction == null || fraction.length in 1..minorDigits)
         }
 
         /** [padFraction]: a non-zero fraction keeps all [minorDigits] digits (`9 687,50`), a zero one is dropped. */
