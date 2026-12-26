@@ -5,6 +5,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.component.AmountFieldKind
 import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
@@ -730,6 +731,188 @@ class DebtEntryViewModelTest {
         viewModel.save()
         advanceUntilIdle()
         val actual = debts().single { it.accountId == card }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a dollar debt is returned from a dram account EXPECT the note naming the dollar account`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = accounts.create(dollarInput)
+        val person = payees.create("Арам")
+        operations.create(OperationInput(today, OperationDetails.Debt(dollars, 10_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.RETURN))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected: String? = "Долг 100,00\u00A0$ так не закроется — выберите счёт «Dollars»"
+
+        // Do
+        viewModel.selectAccount(card)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtEntryUiState.Ready).otherCurrencyNote
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no open dollar account EXPECT the note without an account`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = accounts.create(dollarInput)
+        val person = payees.create("Арам")
+        operations.create(OperationInput(today, OperationDetails.Debt(dollars, 10_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        accounts.update(dollars, dollarInput.copy(archived = true))
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.RETURN))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected: String? = "Долг 100,00\u00A0$ так не закроется"
+
+        // Do
+        viewModel.selectAccount(card)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtEntryUiState.Ready).otherCurrencyNote
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a dollar debt is returned from the dollar account EXPECT no note`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = accounts.create(dollarInput)
+        val person = payees.create("Арам")
+        operations.create(OperationInput(today, OperationDetails.Debt(dollars, 10_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.RETURN))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected: String? = null
+
+        // Do
+        viewModel.selectAccount(dollars)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtEntryUiState.Ready).otherCurrencyNote
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a dollar debt is returned from a dram account EXPECT the form says the user returns`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = accounts.create(dollarInput)
+        val person = payees.create("Арам")
+        operations.create(OperationInput(today, OperationDetails.Debt(dollars, 10_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.RETURN))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = Triple("Вернул", "Вы возвращаете", AmountFieldKind.Expense)
+
+        // Do
+        viewModel.selectAccount(card)
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtEntryUiState.Ready).let { Triple(it.segments[2], it.amount.label, it.amount.kind) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a dollar debt was partly returned in drams EXPECT the next return is given too`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = accounts.create(dollarInput)
+        val person = payees.create("Арам")
+        operations.create(OperationInput(planDate, OperationDetails.Debt(dollars, 10_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        operations.create(OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.RETURN))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = OperationDetails.Debt(card, 700, DebtDirection.GIVEN, person)
+
+        // Do
+        viewModel.selectAccount(card)
+        viewModel.type(7)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single { it.amountMinor == 700L }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN return is chosen before the person the user owes EXPECT a given debt`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = accounts.create(dollarInput)
+        val person = payees.create("Арам")
+        operations.create(OperationInput(today, OperationDetails.Debt(card, 10_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.New())
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = OperationDetails.Debt(card, 700, DebtDirection.GIVEN, person)
+
+        // Do
+        viewModel.setSegment(DebtEntryKind.RETURN.ordinal)
+        viewModel.selectPerson(person)
+        viewModel.selectAccount(card)
+        viewModel.type(7)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single { it.amountMinor == 700L }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the user returns and the person is changed to one without debts EXPECT a given debt`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = accounts.create(dollarInput)
+        val person = payees.create("Арам")
+        val karen = payees.create("Карен")
+        operations.create(OperationInput(today, OperationDetails.Debt(card, 10_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.RETURN))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = OperationDetails.Debt(card, 700, DebtDirection.GIVEN, karen)
+
+        // Do
+        viewModel.selectPerson(karen)
+        viewModel.type(7)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single { it.amountMinor == 700L }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the debt turns around while the return is open EXPECT the money goes the chosen way`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = accounts.create(dollarInput)
+        val person = payees.create("Арам")
+        operations.create(OperationInput(today, OperationDetails.Debt(card, 10_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.RETURN))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = OperationDetails.Debt(card, 700, DebtDirection.GIVEN, person)
+
+        // Do
+        operations.create(OperationInput(today, OperationDetails.Debt(card, 30_000, DebtDirection.GIVEN, person), null, emptySet()))
+        advanceUntilIdle()
+        viewModel.type(7)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single { it.amountMinor == 700L }
 
         // Check
         assertEquals(expected, actual)

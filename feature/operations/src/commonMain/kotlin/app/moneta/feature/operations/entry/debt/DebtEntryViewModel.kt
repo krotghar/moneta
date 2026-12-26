@@ -202,20 +202,22 @@ internal class DebtEntryViewModel(
 
     /** The side of the button «Вернул» or «Вернули» of the person, on an account in the currency of such a debt. */
     private fun DebtDraft.openedAsReturn(loaded: DebtEntryData, day: LocalDate): DebtDraft {
-        val open = DebtEntryMapper.openDebts(loaded, personId, day, except = null)
-        val iReturn = DebtEntryMapper.iOwe(open, currency = null)
-        val currencies = open.filterValues { if (iReturn) it < 0 else it > 0 }.keys
+        val person = DebtEntryMapper.person(loaded, personId, day, except = null)
+        val iReturn = person?.userReturns == true
+        val currencies = with(DebtEntryMapper) { person?.debtsOf(iReturn).orEmpty() }.map { it.currency }
         val fitting = loaded.accounts.filter { !it.archived && it.currency in currencies }
         val account = fitting.firstOrNull { it.id == accountId } ?: fitting.firstOrNull { it.inBudget } ?: fitting.firstOrNull()
         return copy(iReturn = iReturn, accountId = account?.id ?: accountId)
     }
 
-    private fun DebtDraft.withReturnSide(): DebtDraft {
+    /** [settledSide] — for a person without open debts. */
+    private fun DebtDraft.withReturnSide(settledSide: Boolean = false): DebtDraft {
         val loaded = data.value
         val day = today.value
         if (kind != DebtEntryKind.RETURN || loaded == null || day == null) return this
         val currency = loaded.accounts.firstOrNull { it.id == accountId }?.currency
-        return copy(iReturn = DebtEntryMapper.iOwe(DebtEntryMapper.openDebts(loaded, personId, day, editId), currency))
+        val person = DebtEntryMapper.person(loaded, personId, day, editId)
+        return copy(iReturn = if (person == null || person.settled) settledSide else DebtEntryMapper.iOwe(person, currency))
     }
 
     fun setSegment(index: Int) = change { old ->
@@ -227,7 +229,7 @@ internal class DebtEntryViewModel(
 
     private fun DebtDraft.withPerson(id: PayeeId?, newName: String?): DebtDraft {
         val next = copy(personId = id, newPersonName = newName)
-        return if (id == personId) next else next.withReturnSide()
+        return if (id == personId) next else next.withReturnSide(settledSide = iReturn)
     }
 
     /** The name from the «Новый» dialog: the person is created on save, or an existing one with this name is taken. */

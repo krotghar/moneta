@@ -34,7 +34,7 @@ internal object DebtEntryTexts {
         saldoMinor: Long,
         amountMinor: Long,
         currency: CurrencyCode,
-        iOwe: Boolean = saldoMinor < 0,
+        iOwe: Boolean,
     ): String? {
         if (amountMinor <= 0) return null
         val direction = kind.direction(iOwe)
@@ -47,6 +47,12 @@ internal object DebtEntryTexts {
             kind != DebtEntryKind.RETURN && saldoMinor != 0L && abs(next) < abs(saldoMinor) -> "Взаимозачёт: станет ${standing(next, currency)}"
             else -> "Станет: ${standing(next, currency)}"
         }
+    }
+
+    /** The debt [saldoMinor] a return from an account of another currency does not close; [accountName] would. */
+    fun otherCurrencyNote(saldoMinor: Long, currency: CurrencyCode, accountName: String?): String {
+        val note = "Долг ${money(saldoMinor, currency)} так не закроется"
+        return if (accountName == null) note else "$note — выберите счёт «$accountName»"
     }
 
     /** The hint of an edit: [nextSaldoMinor] is what the saldo becomes with the edited operation as typed. */
