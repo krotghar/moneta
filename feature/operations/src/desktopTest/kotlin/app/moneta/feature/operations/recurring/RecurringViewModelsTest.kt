@@ -7,6 +7,7 @@ import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.component.KeypadKey
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
@@ -24,6 +25,7 @@ import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
@@ -50,6 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.DayOfWeek
@@ -93,8 +96,11 @@ class RecurringViewModelsTest {
         application.close()
     }
 
+    private val history = UndoHistory()
+    private val edits = RuleEdits(rules, history)
+
     private fun formViewModel(route: RecurringFormRoute) =
-        RecurringFormViewModel(route, rules, accounts, categories, payees, operations, application.koin.get(), defaultAccount)
+        RecurringFormViewModel(route, rules, accounts, categories, payees, operations, application.koin.get(), edits, defaultAccount)
 
     @Test
     fun `WHEN new rule typed and saved EXPECT monthly expense created on the default account`() = runTest(dispatcher) {
@@ -532,6 +538,366 @@ class RecurringViewModelsTest {
         // Do
         viewModel.save()
         val actual = viewModel.messages.first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private suspend fun storedRules() = rules.observeRecurringOperations().first()
+
+    private suspend fun stored(id: RecurringOperationId) = storedRules().single { it.id == id }.let {
+        RecurringOperationInput(it.details, it.comment, it.rule, it.trackFrom)
+    }
+
+    private fun TestScope.undo() {
+        launch { history.undoLast() }
+        advanceUntilIdle()
+        runCurrent()
+    }
+
+    private fun TestScope.existing(id: RecurringOperationId) = opened(RecurringFormRoute(recurringId = id.value.toString()))
+
+    @Test
+    fun `WHEN creation taken back EXPECT no rules`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = opened()
+        viewModel.setAmountText(AmountSlot.From, "100")
+        submitted(viewModel)
+        val expected = 0
+
+        // Do
+        undo()
+        val actual = storedRules().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN removal taken back EXPECT the rule back with its posted repeat still handled`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = rule(card)
+        rules.post(id, monthly.startDate, OperationInput(monthly.startDate, OperationDetails.Expense(card, 1_200_000, null, null), null, emptySet()))
+        val viewModel = existing(id)
+        viewModel.remove {}
+        advanceUntilIdle()
+        val expected = listOf(id) to setOf(OccurrenceKey(id, monthly.startDate))
+
+        // Do
+        undo()
+        val actual = storedRules().map { it.id } to rules.observeHandled().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN removal of a rule with a deleted account taken back EXPECT the reason shown and the rule still deleted`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val viewModel = existing(rule(card))
+        viewModel.remove {}
+        advanceUntilIdle()
+        accounts.delete(card)
+        val expected = "Не вернуть: счёт, категория или получатель правила удалены" to 0
+
+        // Do
+        undo()
+        val actual = history.notice.value?.text to storedRules().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edit of amount and schedule taken back EXPECT both and trackFrom as before`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = rules.create(RecurringOperationInput(OperationDetails.Expense(card, 1_200_000, null, null), null, monthly, today))
+        val expected = stored(id)
+        val viewModel = existing(id)
+        viewModel.setAmountText(AmountSlot.From, "500")
+        viewModel.setStepText("2")
+        submitted(viewModel)
+
+        // Do
+        undo()
+        val actual = stored(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family changed the comment after the edit EXPECT undo to keep it`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = rule(card)
+        val viewModel = existing(id)
+        viewModel.setAmountText(AmountSlot.From, "500")
+        viewModel.setComment("Mine")
+        submitted(viewModel)
+        rules.update(id, stored(id).copy(comment = "Theirs"))
+        val expected = RecurringOperationInput(OperationDetails.Expense(card, 1_200_000, null, null), "Theirs", monthly)
+
+        // Do
+        undo()
+        val actual = stored(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule saved and removed from the phone EXPECT nothing to take back`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = opened()
+        viewModel.setAmountText(AmountSlot.From, "100")
+        val expected = 1
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        undo()
+        val actual = storedRules().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN submitted twice during one write EXPECT one rule and an answer to each`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = opened()
+        viewModel.setAmountText(AmountSlot.From, "100")
+        val answers = mutableListOf<RuleOutcome>()
+
+        // Do
+        viewModel.submit { answers += it }
+        viewModel.submit { answers += it }
+        advanceUntilIdle()
+        val id = storedRules().single().id
+        val expected = listOf<RuleOutcome>(RuleOutcome.Saved(id), RuleOutcome.Saved(id))
+
+        // Check
+        assertEquals(expected, answers)
+    }
+
+    @Test
+    fun `WHEN the rule was deleted while the form was open EXPECT submit refused`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = rule(card)
+        val viewModel = existing(id)
+        rules.delete(id)
+        val expected = RuleOutcome.Failed("Правило уже удалено")
+
+        // Do
+        val actual = submitted(viewModel)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a name nobody has typed as payee EXPECT it created with the rule`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = opened()
+        viewModel.setAmountText(AmountSlot.From, "100")
+        viewModel.setPayeeText(" Shop ")
+
+        // Do
+        submitted(viewModel)
+        val shop = payees.observePayees().first().single()
+        val expected = "Shop" to shop.id
+        val actual = shop.name to (storedRules().single().details as OperationDetails.Expense).payeeId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a known payee typed in another case EXPECT it taken and none created`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val shop = payees.create("Shop")
+        val viewModel = opened()
+        viewModel.setAmountText(AmountSlot.From, "100")
+        val expected = listOf(shop) to shop
+
+        // Do
+        viewModel.setPayeeText("shop")
+        submitted(viewModel)
+        val actual = payees.observePayees().first().map { it.id } to (storedRules().single().details as OperationDetails.Expense).payeeId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN opened from an operation and submitted EXPECT the rule of its payment`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val details = OperationDetails.Expense(card, 4_000, null, null)
+        val operation = operations.create(OperationInput(today, details, "Sub", emptySet()))
+        val viewModel = opened(RecurringFormRoute(fromOperationId = operation.value.toString(), unit = PeriodUnit.WEEK.name, step = 2))
+        val start = LocalDate(2026, 12, 15)
+        val rule = RecurrenceRule(start, null, PeriodUnit.WEEK, 2, weekdays = setOf(today.dayOfWeek))
+        val expected = RecurringOperationInput(details, "Sub", rule)
+
+        // Do
+        submitted(viewModel)
+        val actual = stored(storedRules().single().id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN opened for a loan and submitted EXPECT a transfer to the loan`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val terms = LoanTerms(FixedDecimal.parse("12"), LocalDate(2026, 11, 20), 12, PeriodUnit.MONTH, false, null, null)
+        val loan = accounts.create(AccountInput("Loan", AccountType.LOAN, AMD, false, false, -120_000_000, LocalDate(2026, 11, 20), terms))
+        val viewModel = opened(RecurringFormRoute(loanAccountId = loan.value.toString()))
+        val expected: OperationDetails = OperationDetails.Transfer(card, 10_661_855, loan, 10_661_855, null)
+
+        // Do
+        submitted(viewModel)
+        val actual = storedRules().single().details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private suspend fun amountOf(id: RecurringOperationId) = (stored(id).details as OperationDetails.Expense).amountMinor
+
+    /** A form opened on a rule of 12 000, which then gets [theirs] from the family. */
+    private suspend fun TestScope.openedThenChanged(
+        theirs: (RecurringOperationInput) -> RecurringOperationInput,
+    ): Pair<RecurringOperationId, RecurringFormViewModel> {
+        val id = rule(accounts.create(cardInput))
+        val viewModel = existing(id)
+        rules.update(id, theirs(stored(id)))
+        advanceUntilIdle()
+        return id to viewModel
+    }
+
+    private fun RecurringOperationInput.amount(minor: Long) = copy(details = (details as OperationDetails.Expense).copy(amountMinor = minor))
+
+    @Test
+    fun `WHEN the family changed the amount and the comment is edited here EXPECT both kept`() = runTest(dispatcher) {
+        // Prepare
+        val (id, viewModel) = openedThenChanged { it.amount(900_000) }
+        val expected = 900_000L to "Mine"
+
+        // Do
+        viewModel.setComment("Mine")
+        submitted(viewModel)
+        val actual = amountOf(id) to stored(id).comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family changed the schedule and the amount is edited here EXPECT both kept`() = runTest(dispatcher) {
+        // Prepare
+        val theirs = monthly.copy(step = 3)
+        val (id, viewModel) = openedThenChanged { it.copy(rule = theirs, trackFrom = LocalDate(2027, 1, 1)) }
+        val expected = Triple(50_000L, theirs, LocalDate(2027, 1, 1))
+
+        // Do
+        viewModel.setAmountText(AmountSlot.From, "500")
+        submitted(viewModel)
+        val actual = Triple(amountOf(id), stored(id).rule, stored(id).trackFrom)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family changed the category and the amount is edited here EXPECT both kept`() = runTest(dispatcher) {
+        // Prepare
+        val food = categories.create(CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null))
+        val (id, viewModel) = openedThenChanged { it.copy(details = (it.details as OperationDetails.Expense).copy(categoryId = food)) }
+        val expected = 50_000L to food
+
+        // Do
+        viewModel.setAmountText(AmountSlot.From, "500")
+        submitted(viewModel)
+        val actual = amountOf(id) to (stored(id).details as OperationDetails.Expense).categoryId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN both changed the amount EXPECT the one saved here`() = runTest(dispatcher) {
+        // Prepare
+        val (id, viewModel) = openedThenChanged { it.amount(900_000) }
+        val expected = 50_000L
+
+        // Do
+        viewModel.setAmountText(AmountSlot.From, "500")
+        submitted(viewModel)
+        val actual = amountOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN saved over the family's edit EXPECT the form to show it`() = runTest(dispatcher) {
+        // Prepare
+        val (_, viewModel) = openedThenChanged { it.amount(900_000) }
+        val expected = AmountExpression.ofMinor(900_000, 2).display to false
+
+        // Do
+        viewModel.setComment("Mine")
+        submitted(viewModel)
+        val actual = viewModel.ready().text(RuleField.Amount) to viewModel.ready().dirty
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN undone after saving over the family's edit EXPECT that edit untouched`() = runTest(dispatcher) {
+        // Prepare
+        val (id, viewModel) = openedThenChanged { it.amount(900_000) }
+        viewModel.setComment("Mine")
+        submitted(viewModel)
+        val expected = 900_000L to null
+
+        // Do
+        undo()
+        val actual = amountOf(id) to stored(id).comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family turned the rule into a transfer and the amount is edited here EXPECT refused and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        val wallet = accounts.create(cardInput.copy(name = "Wallet"))
+        val (id, viewModel) = openedThenChanged {
+            val from = (it.details as OperationDetails.Expense).accountId
+            it.copy(details = OperationDetails.Transfer(from, 1_200_000, wallet, 1_200_000, null))
+        }
+        val theirs = stored(id)
+        viewModel.setAmountText(AmountSlot.From, "500")
+        val expected = RuleOutcome.Failed("Правило изменили на другом устройстве — закройте и откройте заново") to theirs
+
+        // Do
+        val outcome = submitted(viewModel)
+        val actual = outcome to stored(id)
 
         // Check
         assertEquals(expected, actual)

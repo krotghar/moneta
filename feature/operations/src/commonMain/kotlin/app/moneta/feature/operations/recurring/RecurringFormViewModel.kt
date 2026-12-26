@@ -42,6 +42,7 @@ import app.moneta.feature.operations.picker.PayeePick
 import app.moneta.feature.operations.recurring.logic.RecurringFormState
 import app.moneta.feature.operations.recurring.logic.RecurringListMapper
 import app.moneta.feature.operations.recurring.logic.RecurringRefs
+import app.moneta.feature.operations.recurring.logic.mergedInput
 import app.moneta.feature.operations.recurring.logic.RuleEnding
 import app.moneta.feature.operations.recurring.logic.RuleKind
 import app.moneta.feature.operations.recurring.logic.RuleResult
@@ -62,6 +63,10 @@ import kotlin.uuid.Uuid
 
 private const val STOP_TIMEOUT_MILLIS = 5_000L
 internal const val NEW_RULE_TITLE = "Новая регулярная"
+private const val NOT_SAVED = "Не удалось сохранить правило"
+private const val NOT_DELETED = "Не удалось удалить правило"
+private const val DELETED_ELSEWHERE = "Правило уже удалено"
+private const val CHANGED_ELSEWHERE = "Правило изменили на другом устройстве — закройте и откройте заново"
 
 /** The records the form chooses from. */
 internal data class RuleFormData(
@@ -73,7 +78,7 @@ internal data class RuleFormData(
 }
 
 /** The fields of the form a failed save can point at; those with a typed text also keep it. */
-internal enum class RuleField { Amount, Account, ToAccount, ToAmount, Step, MonthDay, StartDate, EndDate, Count }
+internal enum class RuleField { Amount, Account, ToAccount, ToAmount, Payee, Step, MonthDay, StartDate, EndDate, Count }
 
 internal sealed interface RuleOutcome {
     data class Saved(val id: RecurringOperationId) : RuleOutcome
@@ -104,6 +109,7 @@ internal sealed interface RecurringFormUiState {
         fun text(field: RuleField): String = typed[field]?.text ?: when (field) {
             RuleField.Amount -> form.amount.asText()
             RuleField.ToAmount -> form.toAmount.asText()
+            RuleField.Payee -> data.payees.firstOrNull { it.id == form.payeeId }?.name.orEmpty()
             RuleField.Step -> form.shownStep.toString()
             RuleField.MonthDay -> form.monthDay.toString()
             RuleField.Count -> form.count.toString()
@@ -125,9 +131,10 @@ internal class RecurringFormViewModel(
     private val recurring: RecurringOperationRepository,
     accounts: AccountRepository,
     categories: CategoryRepository,
-    payees: PayeeRepository,
+    private val payees: PayeeRepository,
     private val operations: OperationRepository,
     private val todaySource: TodaySource,
+    private val edits: RuleEdits,
     private val defaultAccount: DefaultAccountPreference = DefaultAccountPreference.None,
 ) : ViewModel() {
 
@@ -145,6 +152,9 @@ internal class RecurringFormViewModel(
     private val typed = MutableStateFlow<Map<RuleField, TypedText>>(emptyMap())
     private var original: RecurringOperation? = null
     private var busy = false
+
+    /** Who waits for the answer of the [submit] under way. */
+    private val submitting = mutableListOf<(RuleOutcome) -> Unit>()
 
     private val data: StateFlow<RuleFormData?> = combine(
         accounts.observeAccounts(includeArchived = true),
@@ -164,7 +174,8 @@ internal class RecurringFormViewModel(
                     RecurringFormUiState.Ready(
                         current, loaded, loadState.isEdit, loadState.title, loadState.today, keypadVisible,
                         dirty = current.meaning() != loadState.initial.meaning() ||
-                            texts.any { (field, text) -> !text.valid && current.shows(field, loaded) },
+                            texts.any { (field, text) -> !text.valid && current.shows(field, loaded) } ||
+                            newPayee(current, loaded, texts) != null,
                         typed = texts,
                     )
                 }
@@ -235,7 +246,11 @@ internal class RecurringFormViewModel(
         null
     }
 
-    fun setKind(kind: RuleKind) = change { old, loaded -> old.withKind(kind, loaded.accounts) }
+    fun setKind(kind: RuleKind) = change { old, loaded ->
+        // Income and expense do not share a payee: what was typed for one does not come to the other.
+        if (kind == RuleKind.Income || old.kind == RuleKind.Income) forget(RuleField.Payee)
+        old.withKind(kind, loaded.accounts)
+    }
 
     fun onKey(key: KeypadKey) = change { old, loaded ->
         val slot = effectiveSlot(old, loaded)
@@ -289,9 +304,31 @@ internal class RecurringFormViewModel(
 
     fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id) }
 
-    fun applyPayee(pick: PayeePick) = change { old, _ -> old.copy(payeeId = pick.id) }
+    fun applyPayee(pick: PayeePick) = change { old, _ ->
+        forget(RuleField.Payee)
+        old.copy(payeeId = pick.id)
+    }
 
-    fun clearPayee() = change { old, _ -> old.copy(payeeId = null) }
+    fun clearPayee() = change { old, _ ->
+        forget(RuleField.Payee)
+        old.copy(payeeId = null)
+    }
+
+    /** The name as typed; one nobody has yet becomes a new payee when the rule is saved. */
+    fun setPayeeText(text: String) {
+        val loaded = data.value ?: return
+        typed.update { it + (RuleField.Payee to TypedText(text, true)) }
+        change { old, _ -> old.copy(payeeId = payeeNamed(text, loaded)?.id) }
+    }
+
+    private fun payeeNamed(name: String, loaded: RuleFormData): Payee? =
+        loaded.payees.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
+
+    /** The typed name that no payee has; `null` — nothing to create. */
+    private fun newPayee(current: RecurringFormState, loaded: RuleFormData, texts: Map<RuleField, TypedText>): String? {
+        if (current.kind != RuleKind.Expense || current.payeeId != null) return null
+        return texts[RuleField.Payee]?.text?.trim()?.takeIf { it.isNotEmpty() && payeeNamed(it, loaded) == null }
+    }
 
     fun setComment(comment: String) = change { old, _ -> old.withComment(comment) }
 
@@ -380,50 +417,108 @@ internal class RecurringFormViewModel(
     }
 
     /** The phone's «Сохранить»: a failure goes to [messages], success to [closed]. */
-    fun save() = write(checkDates = false) { outcome, _, _ ->
-        when (outcome) {
-            is RuleOutcome.Saved -> closedChannel.trySend(Unit)
-            is RuleOutcome.Invalid -> messageChannel.trySend(outcome.text)
-            is RuleOutcome.Failed -> messageChannel.trySend(outcome.text)
+    fun save() {
+        write(checkDates = false) { outcome, _ ->
+            when (outcome) {
+                is RuleOutcome.Saved -> closedChannel.trySend(Unit)
+                is RuleOutcome.Invalid -> messageChannel.trySend(outcome.text)
+                is RuleOutcome.Failed -> messageChannel.trySend(outcome.text)
+            }
         }
     }
 
-    /** The card's «Сохранить»: the form stays open on the saved rule. */
-    fun submit(onResult: (RuleOutcome) -> Unit) = write(checkDates = true) { outcome, written, texts ->
-        if (outcome is RuleOutcome.Saved) rebase(outcome.id, written, texts)
-        onResult(outcome)
+    /**
+     * The card's «Сохранить»: the form stays open on the saved rule. Every call gets one answer; a call made while the
+     * rule is being written gets the answer of that write.
+     */
+    fun submit(onResult: (RuleOutcome) -> Unit) {
+        if (submitting.isNotEmpty()) {
+            submitting += onResult
+            return
+        }
+        submitting += onResult
+        val started = write(checkDates = true) { outcome, written ->
+            if (written != null) {
+                record(written)
+                rebase(written)
+            }
+            val waiting = submitting.toList()
+            submitting.clear()
+            waiting.forEach { it(outcome) }
+        }
+        if (!started) {
+            submitting.clear()
+            onResult(RuleOutcome.Failed(NOT_SAVED))
+        }
     }
 
-    /** [onDone] also gets the form and the typed texts as they were taken to be written. */
-    private fun write(
-        checkDates: Boolean,
-        onDone: suspend (RuleOutcome, RecurringFormState, Map<RuleField, TypedText>) -> Unit,
-    ) {
-        val current = form.value ?: return
-        val loaded = data.value ?: return
-        val ready = load.value as? Load.Ready ?: return
+    private class Refused(val text: String) : Exception()
+
+    /** What a successful write was made of. */
+    private class Written(
+        val id: RecurringOperationId,
+        val before: RecurringOperation?,
+        val form: RecurringFormState,
+        val texts: Map<RuleField, TypedText>,
+    )
+
+    /** `false` — there is nothing to write yet, or another write is under way. */
+    private fun write(checkDates: Boolean, onDone: suspend (RuleOutcome, Written?) -> Unit): Boolean {
+        var current = form.value ?: return false
+        val loaded = data.value ?: return false
+        val ready = load.value as? Load.Ready ?: return false
         val texts = typed.value
-        if (busy) return
+        if (busy) return false
         busy = true
         viewModelScope.launch {
             val rule = original
             val hasHandled = rule != null && recurring.observeHandled().first().any { it.recurringOperationId == rule.id }
-            val result = current.toInput(loaded.accounts, rule, hasHandled, ready.today)
+            var result = current.toInput(loaded.accounts, rule, hasHandled, ready.today)
             val invalid = check(current, loaded, texts, result, checkDates)
-            val outcome = if (invalid != null) {
-                invalid
-            } else {
-                val input = (result as RuleResult.Valid).input
-                try {
-                    val id = if (rule == null) recurring.create(input) else rule.id.also { recurring.update(it, input) }
-                    RuleOutcome.Saved(id)
-                } catch (error: DomainException) {
-                    RuleOutcome.Failed(saveErrorText(error))
+            var written: Written? = null
+            val outcome = invalid ?: try {
+                // The card lays the edit over the rule as it is now; the phone writes its form whole.
+                val merging = checkDates && rule != null
+                val before = if (merging) recurring.observeRecurringOperation(rule.id).first() else null
+                val name = newPayee(current, loaded, texts)
+                // Asked before the payee is created: a refused save leaves nothing behind.
+                if (merging) {
+                    if (before == null || before.meta.deletedAt != null) throw Refused(DELETED_ELSEWHERE)
+                    mergedInput(current, ready.initial, before, loaded.accounts, hasHandled, ready.today)
                 }
+                if (name != null) {
+                    val id = payees.findByName(name) ?: payees.create(name)
+                    current = current.copy(payeeId = id)
+                    form.update { it?.copy(payeeId = id) }
+                }
+                if (merging) {
+                    result = mergedInput(current, ready.initial, requireNotNull(before), loaded.accounts, hasHandled, ready.today)
+                } else if (name != null) {
+                    result = current.toInput(loaded.accounts, rule, hasHandled, ready.today)
+                }
+                when (val outcomeOfForm = result) {
+                    is RuleResult.Invalid -> RuleOutcome.Invalid(fieldOf(outcomeOfForm.error, current, loaded), outcomeOfForm.error.text)
+                    is RuleResult.Valid -> {
+                        val id = if (rule == null) {
+                            recurring.create(outcomeOfForm.input)
+                        } else {
+                            rule.id.also { recurring.update(it, outcomeOfForm.input) }
+                        }
+                        written = Written(id, before, current, texts)
+                        RuleOutcome.Saved(id)
+                    }
+                }
+            } catch (error: Refused) {
+                RuleOutcome.Failed(error.text)
+            } catch (error: DomainException.Conflict) {
+                RuleOutcome.Failed(if (checkDates) CHANGED_ELSEWHERE else saveErrorText(error))
+            } catch (error: DomainException) {
+                RuleOutcome.Failed(saveErrorText(error))
             }
             if (outcome !is RuleOutcome.Saved) busy = false
-            onDone(outcome, current, texts)
+            onDone(outcome, written)
         }
+        return true
     }
 
     /** What keeps the form from being saved, in the order of its fields. */
@@ -476,16 +571,48 @@ internal class RecurringFormViewModel(
         }
     }
 
+    private suspend fun record(written: Written) {
+        val before = written.before
+        if (before == null) {
+            edits.created(written.id)
+        } else {
+            recurring.observeRecurringOperation(written.id).first()?.let { edits.changed(before, it) }
+        }
+    }
+
     /** The saved rule becomes the one the form edits, what was written — its initial value. */
-    private suspend fun rebase(id: RecurringOperationId, saved: RecurringFormState, texts: Map<RuleField, TypedText>) {
-        val rule = recurring.observeRecurringOperation(id).first() ?: return
+    private suspend fun rebase(written: Written) {
+        busy = false
+        val rule = recurring.observeRecurringOperation(written.id).first() ?: return
         val loaded = data.value ?: return
         val ready = load.value as? Load.Ready ?: return
         original = rule
-        load.value = Load.Ready(true, RecurringListMapper.title(rule, loaded.refs), ready.today, saved)
-        typed.compareAndSet(texts, emptyMap())
+        // The form follows the rule, which may hold what the family changed; unless it was typed in during the write.
+        var initial = written.form
+        if (typed.value == written.texts && form.value?.meaning() == written.form.meaning()) {
+            initial = RecurringFormState.fromRule(rule, loaded.accounts)
+            typed.value = emptyMap()
+            form.value = initial
+        }
+        load.value = Load.Ready(true, RecurringListMapper.title(rule, loaded.refs), ready.today, initial)
         keypad.value = false
-        busy = false
+    }
+
+    /** The card's «Удалить»: without a question, taken back by «Вернуть». [onResult] gets `null` or why it failed. */
+    fun remove(onResult: (String?) -> Unit) {
+        val rule = original ?: return onResult(NOT_DELETED)
+        if (busy) return onResult(NOT_DELETED)
+        busy = true
+        viewModelScope.launch {
+            try {
+                recurring.delete(rule.id)
+                edits.deleted(rule.id)
+                onResult(null)
+            } catch (_: DomainException) {
+                busy = false
+                onResult(NOT_DELETED)
+            }
+        }
     }
 
     fun delete() {
@@ -498,7 +625,7 @@ internal class RecurringFormViewModel(
                 closedChannel.send(Unit)
             } catch (_: DomainException) {
                 busy = false
-                messageChannel.send("Не удалось удалить правило")
+                messageChannel.send(NOT_DELETED)
             }
         }
     }
@@ -506,7 +633,7 @@ internal class RecurringFormViewModel(
     private fun saveErrorText(error: DomainException): String = when (error) {
         is DomainException.NotFound -> "Счёт, категория или получатель были удалены — выберите заново"
         is DomainException.InvalidInput -> "Проверьте расписание и суммы"
-        is DomainException.Conflict -> "Не удалось сохранить правило"
+        is DomainException.Conflict -> NOT_SAVED
     }
 
     private fun change(transform: (RecurringFormState, RuleFormData) -> RecurringFormState) {
@@ -537,6 +664,7 @@ internal class RecurringFormViewModel(
         RuleField.MonthDay -> interval == PeriodUnit.MONTH && calendarMonth
         RuleField.EndDate -> ending == RuleEnding.Date
         RuleField.Count -> ending == RuleEnding.Count
+        RuleField.Payee -> kind == RuleKind.Expense
         RuleField.Amount, RuleField.Account, RuleField.ToAccount, RuleField.Step, RuleField.StartDate -> true
     }
 

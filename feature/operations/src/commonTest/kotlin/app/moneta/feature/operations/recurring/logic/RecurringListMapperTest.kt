@@ -146,4 +146,23 @@ class RecurringListMapperTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN rules mapped EXPECT the six nearest awaited dates with overdue ones first`() {
+        // Prepare
+        val expected = listOf(
+            LocalDate(2026, 11, 28),
+            LocalDate(2026, 12, 1),
+            LocalDate(2026, 12, 2),
+            LocalDate(2026, 12, 10),
+            LocalDate(2026, 12, 16),
+            LocalDate(2026, 12, 28),
+        )
+
+        // Do
+        val actual = RecurringListMapper.map(allRules, finishedHandled, refs, today).upcoming.map { it.date }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

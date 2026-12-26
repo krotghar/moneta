@@ -174,9 +174,9 @@ internal data class RecurringFormState(
     }
 
     /** The «Ближайшие» line: the next dates from [today] (or from the start, when it is later). */
-    fun nextDates(today: LocalDate): String {
+    fun nextDates(today: LocalDate, count: Int = if (interval == PeriodUnit.YEAR) YEAR_PREVIEW else PREVIEW): String {
         val rule = rule() ?: return NO_DATES
-        val dates = rule.firstDates(maxOf(startDate, today), if (interval == PeriodUnit.YEAR) YEAR_PREVIEW else PREVIEW)
+        val dates = rule.firstDates(maxOf(startDate, today), count)
         if (dates.isEmpty()) return NO_DATES
         return dates.joinToString(" · ") { date ->
             when {

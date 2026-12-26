@@ -5,6 +5,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.navigation.RecurringFormRoute
 import app.moneta.feature.operations.recurring.RecurringFormViewModel
 import app.moneta.feature.operations.recurring.RecurringListViewModel
@@ -12,6 +13,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.koin.core.parameter.parametersOf
 import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,7 +31,7 @@ class RecurringModuleTest {
                 MonetaDatabase.Schema,
             )
         }
-        val application = koinApplication { modules(databaseModule(platform), recurringModule) }
+        val application = koinApplication { modules(databaseModule(platform), recurringModule, module { single { UndoHistory() } }) }
         val koin = application.koin
         val expected = 2
 

@@ -22,7 +22,9 @@ import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringPlan
 import app.moneta.core.model.recurring.isOneTime
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 internal data class RecurringRowUi(
     val id: RecurringOperationId,
@@ -40,9 +42,14 @@ internal data class RecurringRowUi(
     val overdue: Boolean,
 )
 
+/** One awaited date of a rule. */
+internal data class UpcomingUi(val date: LocalDate, val title: String, val amount: Money, val amountKind: AmountKind)
+
 internal data class RecurringListUi(
     val active: List<RecurringRowUi>,
     val finished: List<RecurringRowUi>,
+    /** The nearest awaited dates of all rules, overdue ones first. */
+    val upcoming: List<UpcomingUi> = emptyList(),
 ) {
     val isEmpty: Boolean get() = active.isEmpty() && finished.isEmpty()
 }
@@ -69,6 +76,10 @@ internal class RecurringRefs(
 
 internal object RecurringListMapper {
     private const val SEPARATOR = " · "
+    private const val UPCOMING = 6
+
+    /** Far enough for a yearly rule to show its date. */
+    private const val UPCOMING_YEARS = 2
 
     private class Entry(val next: LocalDate?, val title: String, val row: RecurringRowUi)
 
@@ -92,7 +103,13 @@ internal object RecurringListMapper {
             .map { rule -> Entry(null, title(rule, refs), row(rule, null, true, refs, today)) }
             .sortedBy { it.title.lowercase() }
             .map { it.row }
-        return RecurringListUi(active, finished)
+        val upcoming = RecurringPlan.expected(live, handled, today.plus(UPCOMING_YEARS, DateTimeUnit.YEAR))
+            .take(UPCOMING)
+            .map { occurrence ->
+                val (amount, kind) = amountOf(occurrence.rule.details, refs)
+                UpcomingUi(occurrence.date, title(occurrence.rule, refs), amount, kind)
+            }
+        return RecurringListUi(active, finished, upcoming)
     }
 
     fun title(rule: RecurringOperation, refs: RecurringRefs): String = title(rule.details, rule.comment, refs)

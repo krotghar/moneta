@@ -30,6 +30,8 @@ import app.moneta.core.designsystem.component.Amount
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFab
+import app.moneta.core.designsystem.component.MtSectionHeader
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.icon.MtIcons
@@ -42,6 +44,7 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.RecurringFormRoute as RecurringFormDestination
 import app.moneta.feature.operations.recurring.logic.RecurringListUi
 import app.moneta.feature.operations.recurring.logic.RecurringRowUi
+import app.moneta.feature.operations.recurring.wide.RecurringSection
 import org.koin.compose.viewmodel.koinViewModel
 
 private const val FINISHED_ALPHA = 0.64f
@@ -53,6 +56,10 @@ private const val HELP = "Регулярные сами не проводятс�
 
 @Composable
 internal fun RecurringListRoute(navigator: Navigator) {
+    if (isWideLayout()) {
+        RecurringSection(header = { actions -> MtSectionHeader("Регулярные", onBack = navigator::navigateBack, actions = actions) })
+        return
+    }
     val viewModel = koinViewModel<RecurringListViewModel>()
     val state by viewModel.state.collectAsState()
     RecurringListScreen(
