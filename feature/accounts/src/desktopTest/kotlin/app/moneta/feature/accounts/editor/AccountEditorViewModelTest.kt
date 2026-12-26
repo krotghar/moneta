@@ -6,6 +6,8 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
@@ -503,6 +505,73 @@ class AccountEditorViewModelTest {
         viewModel.save(fullCard)
         advanceUntilIdle()
         val actual = accounts.observeAccounts().first().map { listOf(it.rateBank, it.paymentSystem, it.countInSavings, it.goal) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account added from the card and taken back EXPECT no account`() = runTest(dispatcher) {
+        // Prepare
+        val undo = UndoHistory()
+        val viewModel = AccountEditorViewModel(accounts, settings, { flowOf(yerevanToday) }, undo)
+        viewModel.saveInCard(fullCard)
+        advanceUntilIdle()
+        val expected = emptyList<Account>()
+
+        // Do
+        undo.undoLast()
+        val actual = accounts.observeAccounts().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family renamed the new account EXPECT undo refused and the account kept`() = runTest(dispatcher) {
+        // Prepare
+        val undo = UndoHistory()
+        val viewModel = AccountEditorViewModel(accounts, settings, { flowOf(yerevanToday) }, undo)
+        viewModel.saveInCard(cardForm)
+        advanceUntilIdle()
+        val account = accounts.observeAccounts().first().single()
+        accounts.update(account.id, account.toInput().copy(name = "Семейная"))
+        val expected = listOf("Семейная") to "Не удалось вернуть"
+
+        // Do
+        undo.undoLast()
+        val actual = accounts.observeAccounts().first().map { it.name } to undo.notice.value?.text
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the date typed is not a date EXPECT nothing created and the field named`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        viewModel.draft.typeDate("startDate", "31.02", cardForm.startDate, false)
+        val expected = SaveResult.Failed("startDate") to emptyList<Account>()
+
+        // Do
+        viewModel.saveInCard(cardForm)
+        advanceUntilIdle()
+        val actual = viewModel.saveResults.first() to accounts.observeAccounts().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only a payment is typed for a loan EXPECT nothing created`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel()
+        val expected = SaveResult.Failed("loanAmount") to emptyList<Account>()
+
+        // Do
+        viewModel.saveInCard(cardForm.copy(type = AccountType.LOAN, manualPayment = "64300"))
+        advanceUntilIdle()
+        val actual = viewModel.saveResults.first() to accounts.observeAccounts().first()
 
         // Check
         assertEquals(expected, actual)
