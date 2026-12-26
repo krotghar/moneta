@@ -12,12 +12,23 @@ import kotlin.coroutines.cancellation.CancellationException
 private const val STEPS_KEPT = 60
 private const val FAILED_TEXT = "Не удалось вернуть"
 
-internal class UndoStep(val undo: suspend () -> Unit)
+/**
+ * Thrown by an undo that could not do its work; [text] is shown to the user. By default nothing was taken back, and the
+ * step stays in the history. [partial] — a part was taken back: the step is done.
+ */
+class UndoRefused(val text: String, val partial: Boolean = false) : Exception(text)
+
+internal class UndoStep(val undo: suspend () -> Unit) {
+    var refused = false
+}
 
 /** A message to show. Every one is a new instance, so a repeated text is a new message with its own time on screen. */
 class UndoNotice internal constructor(val text: String, internal val step: UndoStep?) {
     /** `false` — the message of a failed undo: there is nothing to offer. */
     val canUndo: Boolean get() = step != null
+
+    /** The undo was refused and can be tried again, by the button only: Ctrl/Cmd+Z goes on to the edits before it. */
+    val isRetry: Boolean = step?.refused == true
 }
 
 /** What can be taken back, the last [STEPS_KEPT] edits, in memory only. Call from the main thread. */
@@ -37,9 +48,11 @@ class UndoHistory {
         _notice.value = UndoNotice(text, step)
     }
 
-    /** Ctrl/Cmd+Z. */
+    /** Ctrl/Cmd+Z. A refused step does not stand in the way of the edits before it: it is tried again after them. */
     suspend fun undoLast() {
-        run(steps.removeLastOrNull() ?: return)
+        val step = steps.lastOrNull { !it.refused } ?: steps.lastOrNull() ?: return
+        steps.remove(step)
+        run(step)
     }
 
     /** «Вернуть» of a message: that very edit, not the last one. Does nothing if it is already taken back. */
@@ -72,6 +85,13 @@ class UndoHistory {
                     step.undo()
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: UndoRefused) {
+                    if (asked != generation) return@withLock
+                    if (!e.partial) {
+                        step.refused = true
+                        steps.addLast(step)
+                    }
+                    _notice.value = UndoNotice(e.text, step.takeUnless { e.partial })
                 } catch (e: Throwable) {
                     // Throwable: a failure in the browser's database is not an Exception.
                     if (asked == generation) _notice.value = UndoNotice(FAILED_TEXT, null)
