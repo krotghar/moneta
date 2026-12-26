@@ -8,6 +8,7 @@ import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.operation.OperationId
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.feed.FeedRequests
+import app.moneta.feature.reconcile.logic.ReconcileMemory
 import app.moneta.sync.client.engine.SyncStatus
 import kotlinx.coroutines.flow.first
 
@@ -55,7 +56,11 @@ internal fun recordDeletion(id: OperationId, deletion: OperationDeletion, histor
  * Forgets what belongs to the family the device has left or changed, a web tab signing out included. Lives as long as
  * the app, so a change that happened while the shell was not on screen (the sign-in gate of the web) is seen too.
  */
-internal class FamilyScope(private val history: UndoHistory, private val feed: FeedRequests) {
+internal class FamilyScope(
+    private val history: UndoHistory,
+    private val feed: FeedRequests,
+    private val reconciliations: ReconcileMemory,
+) {
     private var seen = false
     private var device: String? = null
 
@@ -65,6 +70,7 @@ internal class FamilyScope(private val history: UndoHistory, private val feed: F
         if (seen && now != device) {
             history.clear()
             feed.selectAccount(null)
+            reconciliations.clear()
         }
         seen = true
         device = now

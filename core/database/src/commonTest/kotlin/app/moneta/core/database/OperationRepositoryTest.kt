@@ -696,6 +696,67 @@ class OperationRepositoryTest {
     }
 
     @Test
+    fun `WHEN the mark is set EXPECT the changed operations returned and only they logged`() = runTest(dispatcher) {
+        // Prepare
+        val plain = repository.create(expenseInput)
+        val marked = repository.create(expenseInput)
+        repository.markReconciled(setOf(marked))
+        val expected = setOf(plain) to listOf("CREATE", "CREATE", "UPDATE", "UPDATE")
+
+        // Do
+        val changed = repository.setReconciled(setOf(plain, marked), true)
+        val actual = changed to operationLog()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the mark is cleared EXPECT it gone and the update logged`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInput)
+        repository.markReconciled(setOf(id))
+        val expected = Triple(setOf(id), false, listOf("CREATE", "UPDATE", "UPDATE"))
+
+        // Do
+        val changed = repository.setReconciled(setOf(id), false)
+        val actual = Triple(changed, repository.observeOperation(id).first()?.reconciled, operationLog())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the mark is refused for an operation EXPECT it neither written nor returned`() = runTest(dispatcher) {
+        // Prepare
+        val first = repository.create(expenseInput)
+        val second = repository.create(incomeInput)
+        val expected = Triple(setOf(first), mapOf(first to true, second to false), listOf("CREATE", "CREATE", "UPDATE"))
+
+        // Do
+        val changed = repository.setReconciled(setOf(first, second), true) { it.id == first }
+        val actual = Triple(changed, repository.observeOperations().first().associate { it.id to it.reconciled }, operationLog())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a deleted operation is given the mark EXPECT nothing changed or logged`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInput)
+        repository.delete(id)
+        val expected = emptySet<OperationId>() to listOf("CREATE", "DELETE")
+
+        // Do
+        val changed = repository.setReconciled(setOf(id), true)
+        val actual = changed to operationLog()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN reconciled operation gets other comment and category EXPECT flag kept`() = runTest(dispatcher) {
         // Prepare
         val expected = true to listOf("CREATE", "UPDATE", "UPDATE")

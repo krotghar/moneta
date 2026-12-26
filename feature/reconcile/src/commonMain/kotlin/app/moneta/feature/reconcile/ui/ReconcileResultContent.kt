@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -62,7 +61,6 @@ internal fun ReconcileResultContent(
     onMarkMatched: () -> Unit,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = Spacing.space4,
-    selection: Selection? = null,
 ) {
     val colors = MonetaTheme.colors
     Column(modifier.fillMaxSize()) {
@@ -92,8 +90,8 @@ internal fun ReconcileResultContent(
         )
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             when (result.tab) {
-                ReconcileTab.MissingApp -> missingAppItems(result.missingApp, onOpenRow, selection)
-                ReconcileTab.MissingStatement -> missingStatementItems(result.missingStatement, onOpenOperation, selection)
+                ReconcileTab.MissingApp -> missingAppItems(result.missingApp, onOpenRow)
+                ReconcileTab.MissingStatement -> missingStatementItems(result.missingStatement, onOpenOperation)
                 ReconcileTab.Matched -> matchedItems(result.matched, onShowAllMatched, onMarkMatched)
             }
             item { Box(Modifier.height(bottomPadding)) }
@@ -152,37 +150,24 @@ private fun SummaryLine(
     }
 }
 
-/** The open row on a wide screen, where it is highlighted; null on a narrow one. */
-internal class Selection(val key: String?)
-
-internal fun statementRowKey(index: Int): String = "row-$index"
-
-internal fun operationRowKey(id: OperationId): String = "operation-${id.value}"
-
-private fun Selection?.of(key: String): Boolean? = this?.let { it.key == key }
-
-private fun LazyListScope.missingAppItems(tab: MissingAppTab, onOpenRow: (Int) -> Unit, selection: Selection?) {
+private fun LazyListScope.missingAppItems(tab: MissingAppTab, onOpenRow: (Int) -> Unit) {
     if (tab.rows.isEmpty()) {
         item(key = "empty-app") { EmptyText(ReconcileTexts.EMPTY_MISSING) }
         return
     }
     item(key = "header-app") { GroupHeader(tab.header) }
-    items(tab.rows, key = { statementRowKey(it.index) }) { row ->
-        StatementRowItem(row, selection.of(statementRowKey(row.index))) { onOpenRow(row.index) }
+    items(tab.rows, key = { "row-${it.index}" }) { row ->
+        StatementRowItem(row) { onOpenRow(row.index) }
     }
 }
 
-private fun LazyListScope.missingStatementItems(
-    tab: MissingStatementTab,
-    onOpenOperation: (OperationId) -> Unit,
-    selection: Selection?,
-) {
+private fun LazyListScope.missingStatementItems(tab: MissingStatementTab, onOpenOperation: (OperationId) -> Unit) {
     if (tab.rows.isEmpty()) {
         item(key = "empty-statement") { EmptyText(ReconcileTexts.EMPTY_MISSING) }
         return
     }
     item(key = "header-statement") { GroupHeader(tab.header) }
-    items(tab.rows, key = { operationRowKey(it.id) }) { operation ->
+    items(tab.rows, key = { "operation-${it.id.value}" }) { operation ->
         ListItem(
             avatar = { Avatar(operation.avatar) },
             title = operation.title,
@@ -190,7 +175,6 @@ private fun LazyListScope.missingStatementItems(
             amount = operation.signedAmount,
             onClick = { onOpenOperation(operation.id) },
             divider = true,
-            selected = selection.of(operationRowKey(operation.id)),
         )
     }
 }
@@ -280,7 +264,7 @@ private fun Avatar(avatar: OperationAvatar) {
 }
 
 @Composable
-private fun StatementRowItem(row: MissingAppRowUi, selected: Boolean?, onClick: () -> Unit) {
+private fun StatementRowItem(row: MissingAppRowUi, onClick: () -> Unit) {
     ListItem(
         avatar = {
             Box(
@@ -294,14 +278,10 @@ private fun StatementRowItem(row: MissingAppRowUi, selected: Boolean?, onClick: 
         onClick = onClick,
         divider = true,
         hint = row.hint,
-        selected = selected,
     )
 }
 
-/**
- * A row of the lists: 40 dp avatar, title and amount, subtitle and chevron or [trailing], an optional hint plate under them.
- * [selected] is null on a narrow screen; on a wide one the open row is highlighted.
- */
+/** A row of the lists: 40 dp avatar, title and amount, subtitle and chevron or [trailing], an optional hint plate under them. */
 @Composable
 private fun ListItem(
     avatar: @Composable () -> Unit,
@@ -314,22 +294,13 @@ private fun ListItem(
     verticalPadding: Dp = 10.dp,
     hint: String? = null,
     trailing: (@Composable () -> Unit)? = null,
-    selected: Boolean? = null,
 ) {
     val colors = MonetaTheme.colors
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .then(
-                    when {
-                        onClick == null -> Modifier
-                        selected == null -> Modifier.clickable(role = Role.Button, onClick = onClick)
-                        else -> Modifier
-                            .background(if (selected) colors.secondaryContainer else Color.Transparent)
-                            .selectable(selected = selected, role = Role.Button, onClick = onClick)
-                    },
-                )
+                .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
                 .padding(horizontal = Spacing.space4, vertical = verticalPadding),
             horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
             verticalAlignment = Alignment.Top,
@@ -372,8 +343,7 @@ private fun ListItem(
                         Modifier
                             .padding(top = Spacing.space1)
                             .clip(MtShapes.sm)
-                            // On the highlighted row the plate would merge with the highlight.
-                            .background(if (selected == true) colors.surface else colors.secondaryContainer)
+                            .background(colors.secondaryContainer)
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
                         verticalAlignment = Alignment.CenterVertically,

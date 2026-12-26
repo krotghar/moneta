@@ -7,9 +7,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.hasBankStatement
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.TodaySource
-import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
-import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationFilter
@@ -30,7 +28,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -56,7 +53,7 @@ private const val TOLERANCE_DAYS = 3
  *
  * [initialAccountId] is the account of the route; without a live card or bank account of that id the first one is chosen.
  */
-class ReconcileViewModel(
+class ReconcileViewModel internal constructor(
     private val initialAccountId: AccountId?,
     private val operations: OperationRepository,
     private val accounts: AccountRepository,
@@ -64,9 +61,10 @@ class ReconcileViewModel(
     payees: PayeeRepository,
     todaySource: TodaySource,
     private val parseDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    internal val kept: KeptSession = KeptSession(initialAccountId),
 ) : ViewModel() {
 
-    private val session = MutableStateFlow(ReconcileSession(initialAccountId))
+    private val session = kept.state
     private var parsing: Job? = null
     private val messageChannel = Channel<ReconcileMessage>(Channel.BUFFERED)
 
@@ -111,6 +109,20 @@ class ReconcileViewModel(
 
     val messages: Flow<ReconcileMessage> = messageChannel.receiveAsFlow()
 
+    /** The table of the wide screen. Lazy: a phone never counts it; kept, so a return finds the rows at once. */
+    internal val wide: StateFlow<WideResultUi?> = combine(session, lookups, effectiveAccountId, live) { current, names, accountId, data ->
+        buildWide(current, names, accountId, data)
+    }.stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    private fun buildWide(current: ReconcileSession, names: ReconcileLookups, accountId: AccountId?, data: Live?): WideResultUi? {
+        val account = accountId?.let(names.accountsById::get) ?: return null
+        val statement = (current.file as? FileState.Loaded)?.statement ?: return null
+        if (current.page != ReconcilePage.Result || account.currency != statement.currency) return null
+        val ready = data?.takeIf { it.accountId == accountId && it.statement === statement } ?: return null
+        val reconciliation = reconcile(statement, account.id, account.currency, ready.operations, current.ignored, current.kept)
+        return WideReconcile.result(statement, account, reconciliation, ready.balance, names, current.showMatched)
+    }
+
     private fun buildState(current: ReconcileSession, names: ReconcileLookups, accountId: AccountId?, data: Live?): ReconcileUiState {
         val account = accountId?.let(names.accountsById::get)
         val file = ReconcileUiMapper.file(current.file, account?.currency)
@@ -142,11 +154,24 @@ class ReconcileViewModel(
     }
 
     fun selectAccount(id: AccountId) = session.update {
-        it.copy(accountId = id, page = ReconcilePage.Start, sheet = null, ignored = emptySet(), kept = emptySet(), showAllMatched = false)
+        it.copy(
+            accountId = id, page = ReconcilePage.Start, sheet = null, ignored = emptySet(), kept = emptySet(),
+            showAllMatched = false, showMatched = false,
+        )
     }
 
-    /** The bytes of the chosen file; a new file starts the session over. */
-    fun pickedFile(name: String, bytes: ByteArray) {
+    fun showMatched(show: Boolean) = session.update { it.copy(showMatched = show) }
+
+    /**
+     * The bytes of the chosen file; a new file starts the session over. [replace] is given the session of before the
+     * choice and the change that applies the read file.
+     */
+    internal fun pickedFile(
+        name: String,
+        bytes: ByteArray,
+        replace: (before: ReconcileSession, change: () -> Unit) -> Unit,
+    ) {
+        val before = session.value
         session.update { it.copy(file = FileState.Loading, page = ReconcilePage.Start, sheet = null) }
         parsing?.cancel()
         parsing = viewModelScope.launch {
@@ -158,11 +183,20 @@ class ReconcileViewModel(
                 is StatementParseResult.Failed -> FileState.Failed(FileError.NoTable)
                 is StatementParseResult.Parsed -> FileState.Loaded(parsed.statement)
             }
-            session.update {
-                it.copy(file = file, ignored = emptySet(), kept = emptySet(), showAllMatched = false, tab = ReconcileTab.MissingApp)
+            // Not loading any more: everything was forgotten meanwhile.
+            if (session.value.file != FileState.Loading) return@launch
+            replace(before) {
+                session.update {
+                    it.copy(
+                        file = file, ignored = emptySet(), kept = emptySet(), showAllMatched = false, showMatched = false,
+                        tab = ReconcileTab.MissingApp,
+                    )
+                }
             }
         }
     }
+
+    fun pickedFile(name: String, bytes: ByteArray) = pickedFile(name, bytes) { _, change -> change() }
 
     /** The system chooser could not give the file. */
     fun pickFailed() {
@@ -269,6 +303,11 @@ class ReconcileViewModel(
         change { operations.markReconciled(ids) }
     }
 
+    /** A file still being read is given up with the screen; the kept session would stay «loading» for ever. */
+    override fun onCleared() {
+        if (parsing != null) session.update { if (it.file == FileState.Loading) it.copy(file = FileState.Empty) else it }
+    }
+
     private fun send(message: ReconcileMessage) {
         messageChannel.trySend(message)
     }
@@ -284,41 +323,4 @@ class ReconcileViewModel(
     }
 
     private fun Operation.toInput(details: OperationDetails) = OperationInput(date, details, comment, tagIds)
-
-    private fun withAmount(
-        details: OperationDetails,
-        accountId: AccountId,
-        amountMinor: Long,
-        currencies: Map<AccountId, CurrencyCode>,
-    ): OperationDetails? = when (details) {
-        is OperationDetails.Expense -> details.takeIf { it.accountId == accountId }?.copy(
-            amountMinor = amountMinor,
-            conversionSource = if (details.original != null) ConversionSource.BANK_CARD else details.conversionSource,
-        )
-        is OperationDetails.Income -> details.takeIf { it.accountId == accountId }?.copy(
-            amountMinor = amountMinor,
-            conversionSource = if (details.original != null) ConversionSource.BANK_CARD else details.conversionSource,
-        )
-        is OperationDetails.Debt -> details.takeIf { it.accountId == accountId }?.copy(amountMinor = amountMinor)
-        is OperationDetails.Transfer -> {
-            // Within one currency both sides are the same amount; across currencies only this side is known.
-            val sameCurrency = currencies[details.fromAccountId] == currencies[details.toAccountId]
-            when (accountId) {
-                details.fromAccountId -> if (sameCurrency) details.copy(fromAmountMinor = amountMinor, toAmountMinor = amountMinor) else details.copy(fromAmountMinor = amountMinor)
-                details.toAccountId -> if (sameCurrency) details.copy(fromAmountMinor = amountMinor, toAmountMinor = amountMinor) else details.copy(toAmountMinor = amountMinor)
-                else -> null
-            }
-        }
-    }
-
-    private fun withAccount(details: OperationDetails, accountId: AccountId, target: AccountId): OperationDetails? = when (details) {
-        is OperationDetails.Expense -> details.takeIf { it.accountId == accountId }?.copy(accountId = target)
-        is OperationDetails.Income -> details.takeIf { it.accountId == accountId }?.copy(accountId = target)
-        is OperationDetails.Debt -> details.takeIf { it.accountId == accountId }?.copy(accountId = target)
-        is OperationDetails.Transfer -> when (accountId) {
-            details.fromAccountId -> details.copy(fromAccountId = target)
-            details.toAccountId -> details.copy(toAccountId = target)
-            else -> null
-        }
-    }
 }
