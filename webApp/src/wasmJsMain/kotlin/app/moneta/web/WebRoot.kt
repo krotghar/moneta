@@ -21,6 +21,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +52,8 @@ import app.moneta.sync.client.web.WebSignInNote
 import app.moneta.sync.client.web.WebSignInProblem
 import app.moneta.sync.client.web.WebTabState
 import app.moneta.sync.client.web.formatWebCode
+import kotlin.time.Clock
+import kotlinx.coroutines.delay
 
 private const val SKELETON_ROWS = 18
 
@@ -129,7 +136,7 @@ private fun WideSignIn(state: WebTabState.SignIn, onRetry: () -> Unit) {
                 }
                 CodeProblem(state.problem)
                 Box(Modifier.widthIn(max = 360.dp)) {
-                    Body("На чужом компьютере после работы нажмите «Выйти».")
+                    ForeignComputerNote(state.expiresAt)
                 }
             } else {
                 NoCode(state.problem, onRetry)
@@ -155,6 +162,33 @@ private fun Code(code: String) {
         fontWeight = FontWeight.Medium,
         color = MonetaTheme.colors.onSurface,
     )
+}
+
+/**
+ * How long the code works, while it does, and what to do on someone else's computer. The clock is read here, so only
+ * this line is redrawn every second.
+ */
+@Composable
+private fun ForeignComputerNote(expiresAt: Long?) {
+    var left by remember(expiresAt) { mutableLongStateOf(millisLeft(expiresAt)) }
+    LaunchedEffect(expiresAt) {
+        while (left > 0) {
+            // Up to the next whole second of what is left.
+            delay((left - 1) % 1000 + 1)
+            left = millisLeft(expiresAt)
+        }
+    }
+    val countdown = if (left > 0) "Код действует ещё ${countdownText(left)}. " else ""
+    Body("${countdown}На чужом компьютере после работы нажмите «Выйти».")
+}
+
+// [expiresAt] is by the server clock; a browser clock that is off shifts the countdown, the sign-in does not depend on it.
+private fun millisLeft(expiresAt: Long?): Long = if (expiresAt == null) 0 else expiresAt - Clock.System.now().toEpochMilliseconds()
+
+/** `4:32`; a started second counts. */
+private fun countdownText(millis: Long): String {
+    val seconds = (millis + 999) / 1000
+    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
 @Composable

@@ -43,6 +43,17 @@ data class CurrencyHistoryState(
     val notice: HistoryNotice?,
 )
 
+private const val WORD_JOINER = '\u2060'
+
+/** The typed number; `null` when it is not one. */
+internal fun parseManualRate(input: String): FixedDecimal? = try {
+    FixedDecimal.parse(input.filterNot { it.isWhitespace() || it == WORD_JOINER }.replace(',', '.'))
+} catch (_: NumberFormatException) {
+    null
+} catch (_: ArithmeticException) {
+    null
+}
+
 /** Rate history of one currency to AMD for the last year, with manual edit and reset. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CurrencyHistoryViewModel(
@@ -72,13 +83,7 @@ class CurrencyHistoryViewModel(
      * Returns the validation error, `null` when the rate was accepted and is being saved.
      */
     fun setManualRate(date: LocalDate, input: String): ManualRateError? {
-        val rate = try {
-            FixedDecimal.parse(input.filterNot { it.isWhitespace() || it == WORD_JOINER }.replace(',', '.'))
-        } catch (_: NumberFormatException) {
-            null
-        } catch (_: ArithmeticException) {
-            null
-        }
+        val rate = parseManualRate(input)
         today.value = RatesCalendar.today(clock)
         val error = when {
             rate == null -> ManualRateError.NOT_A_NUMBER
@@ -121,6 +126,5 @@ class CurrencyHistoryViewModel(
 
     private companion object {
         val HISTORY_PERIOD = DatePeriod(years = 1)
-        const val WORD_JOINER = '\u2060'
     }
 }

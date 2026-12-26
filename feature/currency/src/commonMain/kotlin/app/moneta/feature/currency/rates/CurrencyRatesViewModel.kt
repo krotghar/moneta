@@ -32,11 +32,12 @@ sealed interface RefreshStatus {
     data class Finished(val result: RefreshResult) : RefreshStatus
 }
 
-/** [today] is the Yerevan date the rows are shown for. */
+/** [today] is the Yerevan date the rows are shown for; [loaded] is `false` until the rows have been read. */
 data class CurrencyRatesState(
     val rows: List<CurrencyRateRow>,
     val refresh: RefreshStatus,
     val today: LocalDate,
+    val loaded: Boolean = true,
 )
 
 /** The "Currencies and rates" list: tracked currencies with their current rate to AMD. */
@@ -63,11 +64,11 @@ class CurrencyRatesViewModel(
         }
     }
 
-    val state: StateFlow<CurrencyRatesState> = combine(rows, refreshStatus, today, ::CurrencyRatesState)
+    val state: StateFlow<CurrencyRatesState> = combine(rows, refreshStatus, today) { rows, refresh, day -> CurrencyRatesState(rows, refresh, day) }
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
-            CurrencyRatesState(emptyList(), RefreshStatus.Idle, today.value),
+            CurrencyRatesState(emptyList(), RefreshStatus.Idle, today.value, loaded = false),
         )
 
     fun refresh() {
