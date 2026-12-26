@@ -74,7 +74,7 @@ internal fun ReconcileScreen(
         }
     }
     val wide = isWideLayout()
-    // Again once a file is there: a session without one may have been refused.
+    // Again once a file is there: it takes the place of the earlier one of the account.
     LaunchedEffect(viewModel, wide, state.file is FileUi.Loaded) { if (wide) memory.keep(viewModel.kept) }
     // The wide actions take themselves back through the shell; here only why one was not written.
     if (wide) LaunchedEffect(edits) { edits.messages.collect { snackbar.showSnackbar(it) } }

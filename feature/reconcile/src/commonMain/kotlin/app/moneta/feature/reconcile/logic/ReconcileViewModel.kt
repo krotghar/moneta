@@ -323,7 +323,11 @@ class ReconcileViewModel internal constructor(
     /** A file still being read is given up with the screen: the kept session goes back to what it had. */
     override fun onCleared() {
         val before = replaced ?: return
-        session.update { if (it.file == FileState.Loading) it.copy(file = before.file, page = before.page) else it }
+        session.update {
+            // Another account chosen meanwhile: the earlier statement comes back, not as its result.
+            val page = if (it.accountId == before.accountId) before.page else ReconcilePage.Start
+            if (it.file == FileState.Loading) it.copy(file = before.file, page = page) else it
+        }
     }
 
     private fun send(message: ReconcileMessage) {

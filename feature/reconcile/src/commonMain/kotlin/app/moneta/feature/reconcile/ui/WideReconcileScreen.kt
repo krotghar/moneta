@@ -107,8 +107,8 @@ internal fun WideReconcileScreen(
     val pause = remember(clock) { ClickPause(clock) }
     var menu by remember { mutableStateOf<RowMenu?>(null) }
 
-    // Rows that moved by themselves, by a sync or a late write, put another one under the pointer too.
-    val order = result.visible.map { it.key }
+    // Rows that moved by themselves or got another pair, by a sync or a late write, put another action under the pointer.
+    val order = result.visible.map { Triple(it.key, it.kind, it.operation?.id) }
     val first = remember { order }
     var moved by remember { mutableStateOf(false) }
     LaunchedEffect(order) {

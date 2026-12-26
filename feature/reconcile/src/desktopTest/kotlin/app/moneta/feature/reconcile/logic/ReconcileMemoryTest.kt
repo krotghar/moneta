@@ -70,7 +70,7 @@ class ReconcileMemoryTest {
         AccountInput(name, AccountType.CARD, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null),
     )
 
-    private fun viewModel(card: AccountId, wide: Boolean) = ReconcileViewModel(
+    private fun viewModel(card: AccountId?, wide: Boolean) = ReconcileViewModel(
         card,
         operations,
         accounts,
@@ -82,7 +82,7 @@ class ReconcileMemoryTest {
     )
 
     /** A wide screen with the statement compared and one row ignored, kept as the screen keeps it. */
-    private fun TestScope.sorted(card: AccountId): ReconcileViewModel {
+    private fun TestScope.sorted(card: AccountId?): ReconcileViewModel {
         val viewModel = viewModel(card, wide = true)
         memory.keep(viewModel.kept)
         backgroundScope.launch { viewModel.wide.collect {} }
@@ -197,6 +197,58 @@ class ReconcileMemoryTest {
 
         // Check
         val actual = viewModel.kept.state.value
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a reconciliation started from one card is about another EXPECT it opened from that card only`() = runTest(dispatcher) {
+        // Prepare
+        val card = card()
+        val other = card("Вторая")
+        val viewModel = sorted(card)
+        viewModel.selectAccount(other)
+        advanceUntilIdle()
+        viewModel.compare()
+        advanceUntilIdle()
+        val expected = listOf(true, false)
+
+        // Do
+        val actual = listOf(other, card).map { memory.sessionOf(it, wide = true) === viewModel.kept }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sorted on a route without an account EXPECT it opened from the card of its account`() = runTest(dispatcher) {
+        // Prepare
+        val card = card()
+        val viewModel = sorted(null)
+        val expected = viewModel.kept
+
+        // Do
+        val actual = memory.sessionOf(card, wide = true)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account is switched while a file is read and the screen goes EXPECT the start`() = runTest(dispatcher) {
+        // Prepare
+        val card = card()
+        val other = card("Вторая")
+        val viewModel = sorted(card)
+        val expected = ReconcilePage.Start to other
+
+        // Do
+        viewModel.pickedFile("second.xls", SYNTHETIC_STATEMENT_FILE.encodeToByteArray())
+        viewModel.selectAccount(other)
+        cleared(viewModel)
+        advanceUntilIdle()
+
+        // Check
+        val actual = viewModel.kept.state.value.let { it.page to it.accountId }
         assertEquals(expected, actual)
     }
 

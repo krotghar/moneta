@@ -50,6 +50,7 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
 import app.moneta.feature.reconcile.di.reconcileModule
 import app.moneta.feature.reconcile.logic.FileState
+import app.moneta.feature.reconcile.logic.KeptSession
 import app.moneta.feature.reconcile.logic.ReconcileEdits
 import app.moneta.feature.reconcile.logic.ReconcileMemory
 import app.moneta.feature.reconcile.logic.ReconcilePage
@@ -258,8 +259,9 @@ class WideReconcileScreenTest {
         val card = card()
         showRoute(card)
         val parsed = StatementParser.parse("statement.xls", SYNTHETIC_STATEMENT_FILE) as StatementParseResult.Parsed
-        val kept = application.koin.get<ReconcileMemory>().sessionOf(card, wide = true)
+        val kept = KeptSession(card)
         kept.state.value = kept.state.value.copy(file = FileState.Loaded(parsed.statement), page = ReconcilePage.Result)
+        application.koin.get<ReconcileMemory>().keep(kept)
         frames()
         scene?.close()
         stores.forEach { it.clear() }
@@ -376,7 +378,7 @@ class WideReconcileScreenTest {
     }
 
     @Test
-    fun `WHEN a screen whose session was not kept gets a statement EXPECT it remembered`() {
+    fun `WHEN a statement is picked on a new screen EXPECT it remembered for its account`() {
         // Prepare
         val card = card()
         val other = run {
@@ -395,6 +397,44 @@ class WideReconcileScreenTest {
 
         // Check
         val actual = memory.sessionOf(card, wide = true)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a sync gives a row a pair EXPECT a click right after it dropped`() {
+        // Prepare
+        val card = card()
+        show(card)
+        val at = actionAt("BIG MARKET")
+        val expected = listOf(980_000L)
+
+        // Do
+        expense(card, 980_000, 15)
+        frames()
+        click(at)
+
+        // Check
+        val actual = amounts()
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a sync gives a row another pair EXPECT a click right after it dropped`() {
+        // Prepare
+        val card = card()
+        val first = expense(card, 980_000, 15)
+        show(card)
+        val at = actionAt("BIG MARKET")
+        val expected = listOf(970_000L)
+
+        // Do
+        run { operations.delete(first) }
+        expense(card, 970_000, 15)
+        frames()
+        click(at)
+
+        // Check
+        val actual = amounts()
         assertEquals(expected, actual)
     }
 }
