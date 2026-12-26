@@ -84,7 +84,7 @@ internal fun MtUndoToast(history: UndoHistory, modifier: Modifier, millis: Long)
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Вернуть", style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = colors.inversePrimary)
-                if (!LocalTouchInput.current) KeyHint(if (LocalApplePlatform.current) "Cmd Z" else "Ctrl Z", colors.inversePrimary)
+                if (!LocalTouchInput.current && !shown.isRetry) KeyHint(if (LocalApplePlatform.current) "Cmd Z" else "Ctrl Z", colors.inversePrimary)
             }
         }
     }
