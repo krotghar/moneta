@@ -21,6 +21,7 @@ import app.moneta.sync.client.web.WebTabLock
 import app.moneta.sync.client.web.WebTabState
 import app.moneta.sync.protocol.api.ApiErrors
 import app.moneta.sync.protocol.api.PullResponse
+import app.moneta.sync.protocol.api.WebLoginStartResponse
 import app.moneta.sync.protocol.api.WebLoginStatusResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -397,5 +398,24 @@ class WebTabTest {
 
         // Check
         assertEquals(WebTabState.Outdated, flow.state.value)
+    }
+
+    @Test
+    fun `WHEN the tab shows a code EXPECT the expiry the server gave with it`() = runBlocking<Unit> {
+        // Prepare
+        var started: WebLoginStartResponse? = null
+        val tab = newTab { api ->
+            object : SyncApi by api {
+                override suspend fun startWebLogin(server: String, request: app.moneta.sync.protocol.api.WebLoginStartRequest) =
+                    api.startWebLogin(server, request).also { started = it }
+            }
+        }
+
+        // Do
+        val actual = running(tab.flow()).awaitState { it is WebTabState.SignIn && it.code != null }
+
+        // Check
+        val expected = WebTabState.SignIn(code = started?.code, expiresAt = started?.expiresAt)
+        assertEquals(expected, actual)
     }
 }

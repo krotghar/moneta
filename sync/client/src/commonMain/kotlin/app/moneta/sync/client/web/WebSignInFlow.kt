@@ -20,8 +20,16 @@ import kotlinx.coroutines.flow.first
 sealed interface WebTabState {
     data object Starting : WebTabState
 
-    /** The code to enter on the phone ([code] `null` while it is being requested or after [problem]); [note] — why again. */
-    data class SignIn(val code: String?, val problem: WebSignInProblem? = null, val note: WebSignInNote? = null) : WebTabState
+    /**
+     * The code to enter on the phone ([code] `null` while it is being requested or after [problem]); [note] — why again;
+     * [expiresAt] — until when the code works, epoch milliseconds by the server clock.
+     */
+    data class SignIn(
+        val code: String?,
+        val problem: WebSignInProblem? = null,
+        val note: WebSignInNote? = null,
+        val expiresAt: Long? = null,
+    ) : WebTabState
 
     /** The first load: [received] records so far; [problem] — stopped, waits for [WebSignInFlow.retry]. */
     data class Loading(val received: Int, val problem: WebSignInProblem? = null) : WebTabState
@@ -124,7 +132,7 @@ class WebSignInFlow(
                 waitForRetry(WebTabState.SignIn(null, WebSignInProblem.Offline, note = note))
                 continue
             }
-            _state.value = WebTabState.SignIn(start.code, note = note)
+            _state.value = WebTabState.SignIn(start.code, note = note, expiresAt = start.expiresAt)
             while (true) {
                 delay(pollMillis)
                 val status = try {
@@ -134,19 +142,19 @@ class WebSignInFlow(
                         404 -> break
                         426 -> return null
                         else -> {
-                            _state.value = WebTabState.SignIn(start.code, WebSignInProblem.ServerError, note = note)
+                            _state.value = WebTabState.SignIn(start.code, WebSignInProblem.ServerError, note = note, expiresAt = start.expiresAt)
                             continue
                         }
                     }
                 } catch (_: SyncNetworkException) {
-                    _state.value = WebTabState.SignIn(start.code, WebSignInProblem.Offline, note = note)
+                    _state.value = WebTabState.SignIn(start.code, WebSignInProblem.Offline, note = note, expiresAt = start.expiresAt)
                     continue
                 }
                 val session = status.session
                 if (status.status == WebLoginStatusResponse.APPROVED && session != null) {
                     return StoredWebSession(server, session).also(store::save)
                 }
-                _state.value = WebTabState.SignIn(start.code, note = note)
+                _state.value = WebTabState.SignIn(start.code, note = note, expiresAt = start.expiresAt)
             }
             waitForRetry(WebTabState.SignIn(null, WebSignInProblem.Expired, note = note))
         }
