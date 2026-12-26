@@ -635,6 +635,7 @@ class DebtEntryCardTest {
         val person = person()
         debt(dollars, person, 10_000, DebtDirection.GIVEN)
         debt(drams, person, 50_000, DebtDirection.RECEIVED)
+        stand.run { stand.koin.get<DefaultAccountPreference>().set(drams) }
         val screen = show(person, DebtEntryKind.RETURN)
         val expected = listOf(Triple(DebtDirection.RECEIVED, dollars, 1))
 
