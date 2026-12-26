@@ -24,9 +24,12 @@ import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.TagInput
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -106,6 +109,68 @@ class AnalyticsBookSharingTest {
         // Check
         val expected = 1
         val actual = collected.size - before
+        assertEquals(expected, actual)
+    }
+
+    private fun OperationInput.withAmount(amount: Long) = copy(details = (details as OperationDetails.Expense).copy(amountMinor = amount))
+
+    @Test
+    fun `WHEN 50 edits in a row and a slow subscriber EXPECT a few books and the last one right`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        val input = OperationInput(LocalDate(2026, 11, 5), OperationDetails.Expense(card, 1, food, null), null, emptySet())
+        val id = operations.create(input)
+        val amounts = mutableListOf<Long>()
+        backgroundScope.launch {
+            service.observeBook().collect { state ->
+                amounts += (state as AnalyticsState.Ready).book.flows.single().amount.amountMinor
+                delay(1_000)
+            }
+        }
+        testScheduler.runCurrent()
+
+        // Do
+        repeat(50) {
+            operations.update(id, input.withAmount(100L + it))
+            delay(10)
+        }
+        testScheduler.advanceTimeBy(60_000)
+        val actual = (amounts.size <= 5) to amounts.last()
+
+        // Check
+        val expected = true to 149L
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN 50 edits come without a pause EXPECT books of the data in between not built`() = runTest(StandardTestDispatcher(dispatcher.scheduler)) {
+        // Prepare
+        val queue = StandardTestDispatcher(testScheduler)
+        val queued = AnalyticsService(
+            settings, accounts, categories, operations, application.koin.get(), application.koin.get(), application.koin.get(),
+            application.koin.get(), { currentDay }, queue,
+        )
+        settings.setMainCurrency(AMD)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        val input = OperationInput(LocalDate(2026, 11, 5), OperationDetails.Expense(card, 1, food, null), null, emptySet())
+        val id = operations.create(input)
+        val books = mutableListOf<AnalyticsState>()
+        backgroundScope.launch { queued.observeBook().toList(books) }
+        testScheduler.advanceTimeBy(1)
+
+        // Do
+        repeat(50) {
+            operations.update(id, input.withAmount(100L + it))
+            yield()
+        }
+        testScheduler.advanceTimeBy(1)
+        val actual = (books.size <= 5) to (books.last() as AnalyticsState.Ready).book.flows.single().amount.amountMinor
+
+        // Check
+        val expected = true to 149L
         assertEquals(expected, actual)
     }
 }

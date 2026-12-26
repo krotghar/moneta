@@ -24,6 +24,7 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.NewOperation
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.payee.PayeeId
@@ -34,6 +35,7 @@ import app.moneta.core.model.tag.TagId
 import app.moneta.core.model.tag.TagInput
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -415,6 +417,36 @@ class OperationRefreshTest {
         val actual = wholeReadsOf { database.syncQueries.reassignAuthorOperation(nextId().toString(), authorId.value.toString()) }
 
         // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN 50 edits in a row and a slow subscriber EXPECT a few lists and the last one right`() = runTest(dispatcher) {
+        // Prepare
+        prepare()
+        val id = operations.create(input())
+        val whole = mutableListOf<String?>()
+        val filtered = mutableListOf<String?>()
+        listOf(OperationFilter() to whole, OperationFilter(from = firstDay) to filtered).forEach { (filter, comments) ->
+            backgroundScope.launch {
+                operations.observeOperations(filter).collect {
+                    comments += it.single().comment
+                    delay(1_000)
+                }
+            }
+        }
+        runCurrent()
+
+        // Do
+        repeat(50) {
+            operations.update(id, input().copy(comment = "edit $it"))
+            delay(10)
+        }
+        delay(10_000)
+        val actual = listOf(whole, filtered).map { (it.size <= 5) to it.last() }
+
+        // Check
+        val expected = List(2) { true to "edit 49" }
         assertEquals(expected, actual)
     }
 
