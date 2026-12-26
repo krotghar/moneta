@@ -768,4 +768,74 @@ class OperationRepositoryTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    private suspend fun observedInputs(): Map<OperationId, OperationInput> = repository.observeOperations().first()
+        .associate { it.id to OperationInput(it.date, it.details, it.comment, it.tagIds) }
+
+    @Test
+    fun `WHEN two operations updated at once EXPECT each gets its own input and one log entry`() = runTest(dispatcher) {
+        // Prepare
+        val first = repository.create(expenseInput)
+        val second = repository.create(incomeInput)
+        val untouched = repository.create(transferInput)
+        val expected = mapOf(first to expenseWithOtherTag, second to expenseOnOtherDate, untouched to transferInput) to
+            listOf("CREATE", "CREATE", "CREATE", "UPDATE", "UPDATE")
+
+        // Do
+        repository.updateAll(mapOf(first to expenseWithOtherTag, second to expenseOnOtherDate))
+        val actual = observedInputs() to operationLog()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one of the operations updated at once is unknown EXPECT NotFound and nothing changed or logged`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(expenseInput)
+        val unknown = OperationId(operationUuid3)
+        val expected = mapOf(id to expenseInput) to listOf("CREATE")
+
+        // Do
+        assertFailsWith<DomainException.NotFound> {
+            repository.updateAll(mapOf(id to expenseWithOtherAmount, unknown to expenseInput))
+        }
+        val actual = observedInputs() to operationLog()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one of the inputs updated at once is invalid EXPECT InvalidInput and nothing changed or logged`() = runTest(dispatcher) {
+        // Prepare
+        val first = repository.create(expenseInput)
+        val second = repository.create(incomeInput)
+        val expected = mapOf(first to expenseInput, second to incomeInput) to listOf("CREATE", "CREATE")
+
+        // Do
+        assertFailsWith<DomainException.InvalidInput> {
+            repository.updateAll(mapOf(first to expenseWithOtherTag, second to sameCurrencyTransferWithDifferentAmounts))
+        }
+        val actual = observedInputs() to operationLog()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN reconciled operations updated at once EXPECT flag cleared only where the amount changed`() = runTest(dispatcher) {
+        // Prepare
+        val first = repository.create(expenseInput)
+        val second = repository.create(expenseInput)
+        repository.markReconciled(setOf(first, second))
+        val expected = mapOf(first to true, second to false)
+
+        // Do
+        repository.updateAll(mapOf(first to expenseWithOtherCommentAndCategory, second to expenseWithOtherAmount))
+        val actual = repository.observeOperations().first().associate { it.id to it.reconciled }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
