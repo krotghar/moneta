@@ -46,12 +46,12 @@ class AnalyticsSession(
     private val prewarmed = MutableStateFlow(false)
 
     /**
-     * Builds the book ahead of the first visit, once per process. The replay is dropped when the sharing stops, so a
-     * visit never shows old numbers; the service gives the built book back at once while the data is unchanged.
+     * Builds the book ahead of the first visit, once per process, and leaves: past [book], whose sharing would rebuild it
+     * on every edit for another [KEEP_BOOK_MILLIS]. The service gives the built book back while the data is unchanged.
      */
     fun prewarm() {
         if (!prewarmed.compareAndSet(expect = false, update = true)) return
-        scope.launch { book.first() }
+        scope.launch { service.observeBook().first() }
     }
 
     private val chosenPeriod = MutableStateFlow<AnalyticsPeriod?>(null)

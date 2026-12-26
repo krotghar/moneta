@@ -67,6 +67,8 @@ class AnalyticsSessionTest {
     private val accounts = application.koin.get<AccountRepository>()
     private val categories = application.koin.get<CategoryRepository>()
     private val operations = application.koin.get<OperationRepository>()
+    private val today = MutableStateFlow(LocalDate(2026, 11, 18))
+    private var bookReadings = 0
     private val service = AnalyticsService(
         settings = settings,
         accounts = accounts,
@@ -76,7 +78,10 @@ class AnalyticsSessionTest {
         recurring = application.koin.get<RecurringOperationRepository>(),
         hidden = application.koin.get<HiddenRecurringPatternRepository>(),
         rates = application.koin.get<ExchangeRateRepository>(),
-        today = { MutableStateFlow(LocalDate(2026, 11, 18)) },
+        today = {
+            bookReadings++
+            today
+        },
         computeDispatcher = dispatcher,
     )
 
@@ -104,7 +109,7 @@ class AnalyticsSessionTest {
         )
         session.prewarm()
         testScheduler.runCurrent()
-        val expected = (session.book.replayCache.single() as AnalyticsState.Ready).book
+        val expected = (service.observeBook().first() as AnalyticsState.Ready).book
         testScheduler.advanceTimeBy(BOOK_KEPT_WITHOUT_SUBSCRIBERS)
         testScheduler.runCurrent()
 
@@ -113,6 +118,61 @@ class AnalyticsSessionTest {
 
         // Check
         assertSame(expected, actual)
+    }
+
+    @Test
+    fun `WHEN prewarm done EXPECT book read once and nobody left watching the data`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        accounts.create(cardInput)
+        val session = AnalyticsSession(
+            service = service,
+            accounts = accounts,
+            categories = categories,
+            payees = application.koin.get<PayeeRepository>(),
+            tags = application.koin.get<TagRepository>(),
+            scope = backgroundScope,
+        )
+        val expected = 1 to 0
+
+        // Do
+        session.prewarm()
+        testScheduler.runCurrent()
+        val actual = bookReadings to today.subscriptionCount.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operation added right after prewarm EXPECT tab sees only freshly built book`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        val session = AnalyticsSession(
+            service = service,
+            accounts = accounts,
+            categories = categories,
+            payees = application.koin.get<PayeeRepository>(),
+            tags = application.koin.get<TagRepository>(),
+            scope = backgroundScope,
+        )
+        session.prewarm()
+        testScheduler.runCurrent()
+        val added = operations.create(
+            OperationInput(LocalDate(2026, 11, 7), OperationDetails.Expense(card, 3_000, food, null), null, emptySet()),
+        )
+        val expected = listOf(setOf(added))
+
+        // Do
+        val seen = mutableListOf<AnalyticsState>()
+        backgroundScope.launch { session.book.toList(seen) }
+        testScheduler.runCurrent()
+        val actual = seen.map { state -> (state as AnalyticsState.Ready).book.flows.map { it.operationId }.toSet() }
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test
