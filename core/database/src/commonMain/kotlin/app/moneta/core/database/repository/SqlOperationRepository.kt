@@ -13,7 +13,6 @@ import app.moneta.core.database.internal.WriteScope
 import app.moneta.core.database.internal.insertOperationRow
 import app.moneta.core.database.internal.toDb
 import app.moneta.core.database.internal.toDbDate
-import app.moneta.core.database.internal.toLocalDate
 import app.moneta.core.database.internal.toUuid
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.ExternalRef
@@ -21,7 +20,6 @@ import app.moneta.core.model.common.IdGenerator
 import app.moneta.core.model.common.shareLatest
 import app.moneta.core.model.operation.NewOperation
 import app.moneta.core.model.recurring.OccurrenceKey
-import app.moneta.core.model.recurring.OccurrenceState
 import app.moneta.core.model.repository.DeletedOperation
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationFilter
@@ -247,11 +245,10 @@ internal class SqlOperationRepository(
         return writer.write {
             ids.mapNotNull { id ->
                 val key = id.value.toString()
-                if (stored(key)?.takeIf { it.meta.deletedAt == null && accept(it) } == null) return@mapNotNull null
+                val live = stored(key)?.takeIf { it.meta.deletedAt == null && accept(it) } ?: return@mapNotNull null
+                val occurrences = if (live.recurringOperationId == null) emptyList() else database.occurrencesPostedWith(key)
                 queries.softDelete(now, now, key)
                 logChange(EntityType.OPERATION, key, ChangeType.DELETE)
-                val occurrences = database.recurringOccurrenceQueries.selectByOperation(key).executeAsList()
-                    .map { OccurrenceKey(RecurringOperationId(it.recurring_operation_id.toUuid()), it.date.toLocalDate()) }
                 stored(key)?.let { DeletedOperation(it, occurrences) }
             }
         }
@@ -281,9 +278,7 @@ internal class SqlOperationRepository(
         val row = database.recurringOccurrenceQueries
             .selectByKey(occurrence.recurringOperationId.value.toString(), occurrence.date.toDbDate())
             .executeAsOneOrNull() ?: return false
-        val other = row.operation_id
-        return row.deleted_at == null && row.state == OccurrenceState.POSTED.name && other != null && other != key &&
-            queries.selectById(other).executeAsOneOrNull() != null
+        return database.postedOperations()[row.id].let { it != null && it != key }
     }
 
     /** The row with its tags, a soft-deleted one too. */

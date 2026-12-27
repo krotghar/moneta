@@ -28,9 +28,11 @@ import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.payee.PayeeMerge
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.repository.DeletedOperation
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.model.tag.TagInput
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -114,6 +116,8 @@ class OperationRefreshTest {
     private var ruleId = RecurringOperationId(Uuid.NIL)
     private var seen: List<Operation>? = null
     private var watcher: Job? = null
+    private var deleted = listOf<DeletedOperation>()
+    private var merges = listOf<PayeeMerge>()
 
     @AfterTest
     fun tearDown() {
@@ -241,7 +245,7 @@ class OperationRefreshTest {
     private suspend fun TestScope.act() {
         now += random.nextInt(2)
         val some = ids().randomOrNull(random) ?: OperationId(nextId())
-        when (random.nextInt(22)) {
+        when (random.nextInt(26)) {
             0, 1 -> operations.create(input())
             2 -> operations.createAll(
                 List(random.nextInt(1, 6)) {
@@ -259,12 +263,19 @@ class OperationRefreshTest {
             7 -> operations.markReconciled(someIds())
             8, 9 -> operations.delete(some)
             10, 11 -> operations.restore(some)
+            22 -> deleted = operations.deleteAll(someIds()) { random.nextInt(4) != 0 }
+            23 -> operations.restoreAll(deleted)
+            24 -> merges.lastOrNull()?.let {
+                merges = merges - it
+                payees.unmerge(it)
+            }
+            25 -> operations.setReconciled(someIds(), random.nextBoolean()) { random.nextInt(4) != 0 }
             12 -> rules.plan(some, input())
             13 -> rules.post(ruleId, day(), input())
             14 -> if (payeeIds.size > 1) {
                 val (from, into) = payeeIds.shuffled(random)
                 payeeIds = payeeIds - from
-                payees.merge(from, into)
+                merges = merges + payees.merge(from, into)
             }
             15 -> tagIds.randomOrNull(random)?.let {
                 tags.delete(it)
@@ -354,6 +365,26 @@ class OperationRefreshTest {
 
         // Do
         val actual = wholeReadsOf { operations.updateAll(created.associateWith { input().copy(tagIds = tagIds.toSet()) }) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN 200 operations deleted and restored at once EXPECT the whole list not read`() = runTest(dispatcher) {
+        // Prepare
+        prepare()
+        val created = operations.createAll(List(200) { NewOperation(input(), null, null, null) }).toSet()
+        val expected = 0 to created
+
+        // Do
+        var restored = emptySet<OperationId>()
+        val reads = wholeReadsOf {
+            val taken = operations.deleteAll(created)
+            runCurrent()
+            restored = operations.restoreAll(taken)
+        }
+        val actual = reads to restored
 
         // Check
         assertEquals(expected, actual)

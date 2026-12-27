@@ -18,9 +18,6 @@ INSERT INTO recurring_occurrence VALUES ?;
 selectByKey:
 SELECT * FROM recurring_occurrence WHERE recurring_operation_id = :recurringOperationId AND date = :date;
 
-selectByOperation:
-SELECT * FROM recurring_occurrence WHERE operation_id = :operationId AND deleted_at IS NULL;
-
 updateState:
 UPDATE recurring_occurrence SET
     state = :state,

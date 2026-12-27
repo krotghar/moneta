@@ -123,6 +123,43 @@ class PostedOccurrenceTest {
     }
 
     @Test
+    fun `WHEN the first operation of a payment is alive again EXPECT the last one not restored in bulk`() = runTest(dispatcher) {
+        // Prepare
+        val rule = rule()
+        val first = postAndDelete(rule, november)
+        val second = recurring.post(rule, november, paidInTime)
+        val deleted = operations.deleteAll(setOf(second))
+        operations.restore(first)
+        val expected = emptySet<OperationId>() to listOf(first)
+
+        // Do
+        val restored = operations.restoreAll(deleted)
+        val actual = restored to operations.observeOperations().first().map { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the first operation deleted in bulk and the payment posted again EXPECT it not restored in bulk`() = runTest(dispatcher) {
+        // Prepare
+        val rule = rule()
+        val first = postAndDelete(rule, november)
+        postAndDelete(rule, november)
+        operations.restore(first)
+        val deleted = operations.deleteAll(setOf(first))
+        val last = recurring.post(rule, november, paidInTime)
+        val expected = emptySet<OperationId>() to listOf(last)
+
+        // Do
+        val restored = operations.restoreAll(deleted)
+        val actual = restored to operations.observeOperations().first().map { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN all operations of a payment deleted EXPECT it is awaited again`() = runTest(dispatcher) {
         // Prepare
         val rule = rule()

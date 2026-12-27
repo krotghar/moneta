@@ -4,7 +4,10 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.SelectPostedFromRules
 import app.moneta.core.database.SelectWithLiveOperation
 import app.moneta.core.database.internal.toLocalDate
+import app.moneta.core.database.internal.toUuid
+import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.OccurrenceState
+import app.moneta.core.model.recurring.RecurringOperationId
 import kotlin.math.abs
 
 /**
@@ -28,6 +31,13 @@ internal fun MonetaDatabase.postedOperations(occurrences: List<SelectWithLiveOpe
             if (occurrence.id !in posted) posted[occurrence.id] = operation.id
         }
     return posted
+}
+
+internal fun MonetaDatabase.occurrencesPostedWith(operationId: String): List<OccurrenceKey> {
+    val occurrences = recurringOccurrenceQueries.selectWithLiveOperation().executeAsList()
+    val posted = postedOperations(occurrences)
+    return occurrences.filter { posted[it.id] == operationId }
+        .map { OccurrenceKey(RecurringOperationId(it.recurring_operation_id.toUuid()), it.date.toLocalDate()) }
 }
 
 internal val SelectWithLiveOperation.isSkipped: Boolean get() = deleted_at == null && state == OccurrenceState.SKIPPED.name
