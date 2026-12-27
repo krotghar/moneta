@@ -10,5 +10,5 @@ import org.koin.dsl.module
 
 /** App-scoped: outlives the edit screen, so the snackbar of the shell can finish the deletion. */
 internal val deletionModule: Module = module {
-    single<OperationDeletion> { RepositoryOperationDeletion(get(), CoroutineScope(SupervisorJob() + Dispatchers.Default)) }
+    single<OperationDeletion> { RepositoryOperationDeletion(get(), get(), CoroutineScope(SupervisorJob() + Dispatchers.Default)) }
 }
