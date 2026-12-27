@@ -69,7 +69,7 @@ internal class FamilyScope(
         val now = (status as? SyncStatus.Connected)?.deviceId
         if (seen && now != device) {
             history.clear()
-            feed.selectAccount(null)
+            feed.forget()
             reconciliations.clear()
         }
         seen = true

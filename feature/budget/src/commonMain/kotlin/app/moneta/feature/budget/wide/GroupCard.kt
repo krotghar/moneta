@@ -37,7 +37,7 @@ internal fun GroupCard(
 ) {
     val members = groupMembers(state, group)
     val own = members.own
-    val operations = operationsBlock(state, members.all)
+    val operations = operationsBlock(state, members.all) { actions.openTable(group.categoryId) }
     LazyColumn(Modifier.fillMaxSize()) {
         item { MtCardHeader(group.name, onClose) }
         val total = group.available

@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,8 +108,35 @@ internal fun OperationsTable(host: TableHost, state: TableUiState, onRecurring: 
         TableTitle(host, content, onRecurring)
         if (content == null) return@Column
         FollowFilter(host, content.filter)
+        KeepMarks(host, content)
         TableFilters(host, content)
-        if (content.rows.isEmpty()) EmptyTable(host.model, content) else Rows(host, content)
+        Box(Modifier.weight(1f)) {
+            if (content.rows.isEmpty()) EmptyTable(host.model, content) else Rows(host, content)
+        }
+        BulkStrip(host, content)
+    }
+}
+
+@Composable
+private fun KeepMarks(host: TableHost, content: TableUiState.Content) {
+    LaunchedEffect(host) {
+        snapshotFlow { host.table.marked }.collect {
+            host.model.setMarks(it)
+            // The card of the selection has covered the one that was open.
+            if (it.isNotEmpty()) host.forgetReachable()
+        }
+    }
+    // Without rows the table is gone and would keep the marks for those that come back.
+    val nothing = content.hasNothing
+    LaunchedEffect(nothing) { if (nothing) host.table.clearMarks() }
+    LaunchedEffect(content.base) { host.settle(content.base) }
+    // A frame later: a menu gives the focus back to its chip as it closes, and a table left empty comes with its rows.
+    val hasRows = content.rows.isNotEmpty()
+    LaunchedEffect(host.focusAsked, hasRows) {
+        if (!host.focusAsked || !hasRows) return@LaunchedEffect
+        withFrameNanos {}
+        host.table.focus()
+        host.focusAsked = false
     }
 }
 
@@ -133,11 +161,10 @@ private fun Rows(host: TableHost, content: TableUiState.Content) {
     val extended = MonetaTheme.extendedColors
     val shown by rememberUpdatedState(content)
     val showAuthor = content.base.refs.authors.isNotEmpty()
-    val columns = remember(widths, extended, showAuthor, host) {
-        tableColumns(TableLook(widths, extended, showAuthor) { shown }, host.edits)
+    val check = MonetaTheme.colors.primary
+    val columns = remember(widths, extended, showAuthor, host, check) {
+        tableColumns(TableLook(widths, extended, showAuthor) { shown }, host.edits, check)
     }
-    // Marking rows has nothing to act on yet.
-    LaunchedEffect(host.table) { snapshotFlow { host.table.marked }.collect { if (it.isNotEmpty()) host.table.clearMarks() } }
     val today = content.base.refs.today
     MtTable(
         rows = content.rows,
@@ -402,7 +429,11 @@ private fun MenuChip(
         open = true
     }
     TableChip(label, selected, show, Modifier.menuAnchor { anchor = it }, dropdown = true)
-    if (open) MtAnchoredMenu(anchor, remember { entries() }, { open = false }, searchHint, width)
+    val close = {
+        open = false
+        host.focusAsked = true
+    }
+    if (open) MtAnchoredMenu(anchor, remember { entries() }, close, searchHint, width)
 }
 
 @Composable

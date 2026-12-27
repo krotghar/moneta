@@ -101,6 +101,7 @@ internal fun WideBudget(
     onOpenUncategorized: () -> Unit,
     onNewCategory: () -> Unit,
     onEditCategories: () -> Unit,
+    onOpenOperations: (CategoryId, YearMonth) -> Unit,
     initialPast: Boolean = false,
     initialEditing: Pair<CategoryId, String>? = null,
     initialMenu: CategoryId? = null,
@@ -371,6 +372,7 @@ internal fun WideBudget(
         coverAll = { changing(paused = false) { tableViewModel.coverAll(latestState.month) } },
         show = { show(it) },
         openOperation = { leaveCell(); onOpenOperation(it) },
+        openTable = { leaveCell(); onOpenOperations(it, latestState.month) },
         postRecurring = { id, date -> leaveCell(); onPostRecurring(id, date) },
     )
     LaunchedEffect(Unit) {

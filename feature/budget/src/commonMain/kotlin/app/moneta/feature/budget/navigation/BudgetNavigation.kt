@@ -28,14 +28,20 @@ import org.koin.core.parameter.parametersOf
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
-fun NavGraphBuilder.budgetGraph(navigator: Navigator) {
+fun NavGraphBuilder.budgetGraph(navigator: Navigator, onOpenOperations: (CategoryId, YearMonth) -> Unit) {
     composable<BudgetRoute> { entry ->
-        BudgetDestination(month = entry.toRoute<BudgetRoute>().month, envelope = null, onBack = null, navigator = navigator)
+        BudgetDestination(
+            month = entry.toRoute<BudgetRoute>().month,
+            envelope = null,
+            onBack = null,
+            navigator = navigator,
+            onOpenOperations = onOpenOperations,
+        )
     }
     composable<EnvelopeDetailsRoute> { entry ->
         val route = entry.toRoute<EnvelopeDetailsRoute>()
         val envelope = runCatching { CategoryId(Uuid.parse(route.categoryId)) }.getOrNull()
-        BudgetDestination(month = route.month, envelope = envelope, onBack = navigator::navigateBack, navigator = navigator)
+        BudgetDestination(route.month, envelope, navigator::navigateBack, navigator, onOpenOperations)
     }
 }
 
@@ -44,7 +50,13 @@ fun NavGraphBuilder.budgetGraph(navigator: Navigator) {
  * tab: it is a root, there is nothing to go back to.
  */
 @Composable
-private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: (() -> Unit)?, navigator: Navigator) {
+private fun BudgetDestination(
+    month: String?,
+    envelope: CategoryId?,
+    onBack: (() -> Unit)?,
+    navigator: Navigator,
+    onOpenOperations: (CategoryId, YearMonth) -> Unit,
+) {
     val clock = koinInject<Clock>()
     val currentMonth = remember(clock) { clock.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.yearMonth }
     val initialMonth = remember(month) { month?.let { runCatching { YearMonth.parse(it) }.getOrNull() } } ?: currentMonth
@@ -63,5 +75,6 @@ private fun BudgetDestination(month: String?, envelope: CategoryId?, onBack: (()
         onNewCategory = { navigator.navigateTo(CategoryEditorRoute()) },
         onEditCategories = { navigator.navigateTo(CategoriesRoute) },
         onOpenUncategorized = { navigator.navigateTo(UncategorizedRoute) },
+        onOpenOperations = onOpenOperations,
     )
 }

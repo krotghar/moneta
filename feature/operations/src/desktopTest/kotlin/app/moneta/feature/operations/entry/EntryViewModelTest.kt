@@ -72,6 +72,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Clock
+import app.moneta.feature.operations.entry.logic.EntryDraft
+import app.moneta.feature.operations.entry.logic.AmountExpression
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -220,6 +222,43 @@ class EntryViewModelTest {
         advanceUntilIdle()
         val ready = viewModel.state.value as EntryUiState.Ready
         val actual = ready.fromAccounts.single { it.selected }.id to ready.selectedCategoryKey
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the form starts from a line typed elsewhere EXPECT it to ask before dropping it`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val typed = EntryDraft.empty(today, card, null).copy(amount = AmountExpression(listOf("1500")), comment = "Кофе")
+        val viewModel = EntryViewModel(EntryTarget.Drafted(typed), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = true to OperationInput(today, OperationDetails.Expense(card, 150_000, null, null), "Кофе", emptySet())
+
+        // Do
+        advanceUntilIdle()
+        val edited = viewModel.edited.value
+        viewModel.save()
+        advanceUntilIdle()
+        val saved = operations.observeOperations().first().single()
+        val actual = edited to OperationInput(saved.date, saved.details, saved.comment, saved.tagIds)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the form starts from an untyped line EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val viewModel = EntryViewModel(EntryTarget.Drafted(EntryDraft.empty(today, card, null)), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = false
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
 
         // Check
         assertEquals(expected, actual)

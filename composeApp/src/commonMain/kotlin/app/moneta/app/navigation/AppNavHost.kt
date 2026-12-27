@@ -9,6 +9,7 @@ import app.moneta.app.home.HomeScreen
 import app.moneta.app.more.MoreHost
 import app.moneta.app.platformDestinations
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.navigation.HomeRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.OperationEditorRoute
@@ -27,26 +28,37 @@ import app.moneta.feature.operations.navigation.operationsGraph
 import app.moneta.feature.operations.table.OperationEditorCard
 import app.moneta.feature.reconcile.navigation.reconcileGraph
 import app.moneta.feature.sync.navigation.syncGraph
+import kotlinx.datetime.YearMonth
 
 @Composable
 internal fun AppNavHost(
     navController: NavHostController,
     navigator: Navigator,
     startDestination: Route,
-    openOperations: (AccountId) -> Unit = {},
+    openAccount: (AccountId) -> Unit = {},
+    openCategory: (CategoryId, YearMonth) -> Unit = { _, _ -> },
 ) {
-    NavHost(navController = navController, startDestination = startDestination) { appDestinations(navigator, openOperations) }
+    NavHost(navController = navController, startDestination = startDestination) {
+        appDestinations(navigator, openAccount, openCategory)
+    }
 }
 
-/** [openOperations] shows the operations of an account in «Операции»: a move between sections, which the shell makes. */
-internal fun NavGraphBuilder.appDestinations(navigator: Navigator, openOperations: (AccountId) -> Unit = {}) {
+/**
+ * [openAccount] and [openCategory] show the operations of an account, or of a category in a month, in «Операции»: a move
+ * between sections, which the shell makes.
+ */
+internal fun NavGraphBuilder.appDestinations(
+    navigator: Navigator,
+    openAccount: (AccountId) -> Unit = {},
+    openCategory: (CategoryId, YearMonth) -> Unit = { _, _ -> },
+) {
     composable<HomeRoute> { HomeScreen(navigator) }
     operationsGraph(navigator)
-    accountsGraph(navigator, accountsSlots(navigator, openOperations))
+    accountsGraph(navigator, accountsSlots(navigator, openAccount))
     debtsGraph(navigator)
     categoriesGraph(navigator)
     currencyGraph(navigator)
-    budgetGraph(navigator)
+    budgetGraph(navigator, openCategory)
     analyticsGraph(navigator) { operationId, onClose -> OperationEditorCard(navigator, operationId, onClose) }
     reconcileGraph(navigator)
     backupGraph(navigator) { MoreHost(navigator) }
