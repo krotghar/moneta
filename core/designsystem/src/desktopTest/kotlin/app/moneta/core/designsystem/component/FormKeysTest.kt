@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.unit.dp
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -247,6 +248,51 @@ class FormKeysTest {
             it.settle()
         }
         val actual = stored.filterValues(String::isNotEmpty)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Cmd Enter follows a menu with no frame EXPECT the choice and the text after it saved`() {
+        // Prepare
+        val expected = listOf("АКБА", listOf("save {$SUM=70215}"))
+
+        // Do
+        val actual = screen().use {
+            page.isHeard = true
+            page.toCompose = { key -> if (key.meta && key.key == "Enter") it.keyDownAtOnce(Key.Enter, command = true) }
+            it.draw()
+            type("7021")
+            page.press("Tab", "Tab", "Enter")
+            type("акб")
+            page.press("Enter")
+            repeat(2) { page.press(PageKey("Tab", shift = true)) }
+            type("5")
+            page.press(PageKey("Enter", "Enter", meta = true))
+            it.settle()
+            listOf(bank, log.toList())
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Cmd Enter follows a choice at once EXPECT the form saved with it`() {
+        // Prepare
+        val expected = listOf("АКБА", listOf("save {$SUM=7}"))
+
+        // Do
+        val actual = screen().use {
+            it.draw()
+            page.press("7", "Tab", "Tab", "Enter")
+            type("акб")
+            page.press("Enter")
+            page.press(PageKey("Enter", "Enter", meta = true))
+            it.settle()
+            listOf(bank, log.toList())
+        }
 
         // Check
         assertEquals(expected, actual)
