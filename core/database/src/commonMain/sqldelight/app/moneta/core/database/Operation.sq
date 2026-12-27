@@ -68,6 +68,10 @@ markReconciled:
 UPDATE operation SET reconciled = 1, updated_at = :updatedAt
 WHERE id = :id AND deleted_at IS NULL AND reconciled = 0;
 
+setReconciled:
+UPDATE operation SET reconciled = :reconciled, updated_at = :updatedAt
+WHERE id = :id AND deleted_at IS NULL AND reconciled <> :reconciled;
+
 softDelete:
 UPDATE operation SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
 

@@ -60,6 +60,8 @@ import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtExtendedFab
 import app.moneta.core.designsystem.component.MtFabStack
 import app.moneta.core.designsystem.component.MtFilterChip
+import app.moneta.core.designsystem.component.MtSectionHeader
+import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.MtSegmentedButton
 import app.moneta.core.designsystem.component.RuDatePickerDialog
 import app.moneta.core.designsystem.component.SwitchRow
@@ -91,6 +93,7 @@ import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
 import app.moneta.feature.operations.picker.emptyTransferTitle
 import app.moneta.feature.operations.picker.PayeePickerPage
 import app.moneta.feature.operations.recurring.logic.RecurringFormState
+import app.moneta.feature.operations.recurring.wide.RecurringSection
 import app.moneta.feature.operations.recurring.logic.RuleEnding
 import app.moneta.feature.operations.recurring.logic.RuleKind
 import kotlinx.coroutines.launch
@@ -117,6 +120,14 @@ private val FAB_STACK_AREA = 152.dp
 /** [menuInitiallyExpanded] opens the «⋮» menu at once: for the preview of the open menu. */
 @Composable
 internal fun RecurringFormRoute(navigator: Navigator, route: RecurringFormDestination, menuInitiallyExpanded: Boolean = false) {
+    if (isWideLayout()) {
+        RecurringSection(
+            header = { actions -> MtSectionHeader("Регулярные", onBack = navigator::navigateBack, actions = actions) },
+            start = route,
+            onStartClosed = navigator::navigateBack,
+        )
+        return
+    }
     val viewModel = koinViewModel<RecurringFormViewModel> { parametersOf(route) }
     val state by viewModel.state.collectAsState()
     var page by rememberSaveable { mutableStateOf(FormPage.Main) }

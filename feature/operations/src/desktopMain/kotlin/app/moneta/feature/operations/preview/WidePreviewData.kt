@@ -47,6 +47,10 @@ internal class PreviewWideIds(
     val debt: OperationId,
     val reconciled: OperationId,
     val overdue: OccurrenceKey,
+    /** An expense in dollars. */
+    val abroad: OperationId,
+    /** Payments of the month that wait. */
+    val waiting: List<OccurrenceKey>,
 )
 
 /** On top of [seedPreviewData]: a month of every kind of operation the table can show. No real data. */
@@ -102,7 +106,7 @@ internal suspend fun seedWidePreviewData(koin: Koin, today: LocalDate): PreviewW
     val reconciled = add(9, expense(card, 27_300, clothes, shop), "сверено")
     operations.markReconciled(setOf(reconciled))
     add(11, OperationDetails.Income(card, 65_000_000, salary, null), "за ноябрь")
-    add(12, OperationDetails.Expense(usdCard, 1_299, taxi, driver), "из аэропорта", setOf(trip, ai))
+    val abroad = add(12, OperationDetails.Expense(usdCard, 1_299, taxi, driver), "из аэропорта", setOf(trip, ai))
 
     val budget = koin.get<BudgetService>()
     listOf(daily to 250_000L, eatingOut to 40_000L, clothes to 20_000L).forEach { (category, drams) ->
@@ -110,6 +114,7 @@ internal suspend fun seedWidePreviewData(koin: Koin, today: LocalDate): PreviewW
     }
     val author = operations.observeOperation(purchase).first()!!.meta.authorId
     koin.get<PreviewAuthors>().names.value = mapOf(author to "Вера")
-    val overdue = koin.get<RecurringPlanner>().observeAwaiting().first().first { it.date < today }
-    return PreviewWideIds(purchase, uncategorized, foreign, exchange, debt, reconciled, overdue.key)
+    val awaiting = koin.get<RecurringPlanner>().observeAwaiting().first()
+    val overdue = awaiting.first { it.date < today }
+    return PreviewWideIds(purchase, uncategorized, foreign, exchange, debt, reconciled, overdue.key, abroad, awaiting.map { it.key })
 }

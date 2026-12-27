@@ -30,6 +30,8 @@ internal data class ReconcileSession(
     val ignored: Set<Int> = emptySet(),
     val kept: Set<OperationId> = emptySet(),
     val showAllMatched: Boolean = false,
+    /** The wide table shows the matched rows too. */
+    val showMatched: Boolean = false,
 )
 
 /** What a message of the screen can undo. */
@@ -42,5 +44,5 @@ sealed interface UndoAction {
 /** A snackbar of the screen; [undo] gives the «Вернуть» action. */
 data class ReconcileMessage(val text: String, val undo: UndoAction? = null)
 
-/** The parameter of the model in Koin: the account of the route, if it parsed. */
-data class ReconcileArgs(val accountId: AccountId?)
+/** The parameter of the model in Koin: the account of the route, if it parsed, and whether the screen is wide. */
+data class ReconcileArgs(val accountId: AccountId?, val wide: Boolean)

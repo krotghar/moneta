@@ -18,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
+private val USD = CurrencyCode("USD")
 private const val SEP = " ⁠"
 private const val DRAM = " ֏"
 private val today = LocalDate(2026, 12, 2)
@@ -27,6 +28,15 @@ private val aramId = PayeeId(Uuid.parse("00000000-0000-0000-0000-000000000041"))
 
 private val owedPerson = DebtPerson(aramId, "Арам", listOf(DebtBalance(AMD, 50_000, LocalDate(2026, 10, 12), 80_000, 30_000)), LocalDate(2026, 11, 25))
 private val owingPerson = DebtPerson(aramId, "Арам", listOf(DebtBalance(AMD, -20_000, LocalDate(2026, 11, 3), 20_000, 0)), LocalDate(2026, 11, 3))
+private val partlyPaidPerson = DebtPerson(
+    aramId,
+    "Арам",
+    listOf(
+        DebtBalance(AMD, 700_000, LocalDate(2026, 11, 25), 700_000, 0),
+        DebtBalance(USD, -10_000, LocalDate(2026, 11, 3), 10_000, 0),
+    ),
+    LocalDate(2026, 11, 25),
+)
 private val settledPerson = DebtPerson(aramId, "Арам", listOf(DebtBalance(AMD, 0, null, 0, 0)), LocalDate(2026, 12, 1))
 
 private fun id(n: Long) = OperationId(Uuid.fromLongs(0, n))
@@ -76,6 +86,18 @@ class DebtPersonMapperTest {
 
         // Do
         val actual = DebtPersonMapper.ui(owedPerson, emptyList(), names, today).returnLabel
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the user paid a debt back in another currency EXPECT return button still in first person`() {
+        // Prepare
+        val expected = "Вернул"
+
+        // Do
+        val actual = DebtPersonMapper.ui(partlyPaidPerson, emptyList(), names, today).returnLabel
 
         // Check
         assertEquals(expected, actual)

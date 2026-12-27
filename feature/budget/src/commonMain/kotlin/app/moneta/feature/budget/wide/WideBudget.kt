@@ -101,6 +101,7 @@ internal fun WideBudget(
     onOpenUncategorized: () -> Unit,
     onNewCategory: () -> Unit,
     onEditCategories: () -> Unit,
+    onOpenOperations: (CategoryId, YearMonth) -> Unit,
     initialPast: Boolean = false,
     initialEditing: Pair<CategoryId, String>? = null,
     initialMenu: CategoryId? = null,
@@ -277,6 +278,17 @@ internal fun WideBudget(
         return true
     }
 
+    /** Every key of the table, before the table itself. */
+    fun beforeTable(event: KeyEvent): Boolean {
+        // Before the key does its work: the Enter that moves the cursor sets it again.
+        if (event.type == KeyEventType.KeyDown && event.key in CHOOSING_KEYS) moved = false
+        if (escapeTaken && event.key == Key.Escape && event.type == KeyEventType.KeyUp) {
+            escapeTaken = false
+            return true
+        }
+        return awaiting() && hold(event)
+    }
+
     fun resolve(held: PendingEntry, abandoned: Boolean): PendingOutcome {
         // The row the typing stands in is one in edit: its field needs it listed.
         fun rowsFor(key: BudgetRowKey?) =
@@ -371,6 +383,7 @@ internal fun WideBudget(
         coverAll = { changing(paused = false) { tableViewModel.coverAll(latestState.month) } },
         show = { show(it) },
         openOperation = { leaveCell(); onOpenOperation(it) },
+        openTable = { leaveCell(); onOpenOperations(it, latestState.month) },
         postRecurring = { id, date -> leaveCell(); onPostRecurring(id, date) },
     )
     LaunchedEffect(Unit) {
@@ -439,16 +452,7 @@ internal fun WideBudget(
                     modifier = Modifier.weight(1f)
                         // The text of the table starts under the header and the strip.
                         .padding(start = 10.dp)
-                        .onPreviewKeyEvent {
-                            // Before the key does its work: the Enter that moves the cursor sets it again.
-                            if (it.type == KeyEventType.KeyDown && it.key in CHOOSING_KEYS) moved = false
-                            if (escapeTaken && it.key == Key.Escape && it.type == KeyEventType.KeyUp) {
-                                escapeTaken = false
-                                true
-                            } else {
-                                awaiting() && hold(it)
-                            }
-                        }
+                        .onPreviewKeyEvent(::beforeTable)
                         // Shift+Tab goes to the buttons of the strip, not to the links under it.
                         .focusProperties {
                             if (canFill) previous = fillButton else if (state.overspent.isNotEmpty()) previous = coverButton
@@ -483,6 +487,7 @@ internal fun WideBudget(
                         val typed = event.utf16CodePoint.takeIf { it in 32..0xFFFE }?.toChar()
                         shortcutOf(event)?.let { perform(actionOf(it, typed)) } == true
                     },
+                    onPreviewKey = ::beforeTable,
                 )
             }
         },

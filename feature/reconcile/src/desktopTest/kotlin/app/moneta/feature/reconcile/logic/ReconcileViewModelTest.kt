@@ -150,6 +150,65 @@ class ReconcileViewModelTest {
     }
 
     @Test
+    fun `WHEN an account sorting first appears EXPECT the statement stays with its account`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val viewModel = viewModel(null)
+        // The chips are on screen before a file can be picked.
+        advanceUntilIdle()
+        viewModel.pickedFile("statement.xls", SYNTHETIC_STATEMENT_FILE.encodeToByteArray())
+        advanceUntilIdle()
+        val expected = card to ReconcilePage.Result
+
+        // Do
+        accounts.create(cardInput.copy(name = "Альфа"))
+        advanceUntilIdle()
+        viewModel.compare()
+        advanceUntilIdle()
+
+        // Check
+        val actual = viewModel.ui.value.let { it.selectedAccountId to it.page }
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account of the result is archived EXPECT the start instead of another account`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        accounts.create(secondCardInput)
+        val viewModel = compared(viewModel(card))
+        val expected = ReconcilePage.Start to null
+
+        // Do
+        accounts.update(card, cardInput.copy(archived = true))
+        advanceUntilIdle()
+
+        // Check
+        val actual = viewModel.ui.value.let { it.page to it.result }
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN compared after its account is gone EXPECT the other one without the old decisions`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        accounts.create(secondCardInput)
+        val viewModel = compared(viewModel(card))
+        viewModel.ignoreRow(2)
+        accounts.update(card, cardInput.copy(archived = true))
+        advanceUntilIdle()
+        val expected = listOf(0, 1, 2, 3)
+
+        // Do
+        viewModel.compare()
+        advanceUntilIdle()
+
+        // Check
+        val actual = viewModel.ui.value.result?.missingApp?.rows?.map { it.index }?.sorted()
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a row is ignored EXPECT the difference stays`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)

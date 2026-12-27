@@ -6,10 +6,13 @@ import app.moneta.core.designsystem.component.MtGuardedForm
 import app.moneta.core.designsystem.component.MtLeaveGuard
 import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.designsystem.undo.UndoRefused
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.OperationId
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.feed.FeedRequests
+import app.moneta.feature.reconcile.logic.ReconcileMemory
 import app.moneta.sync.client.engine.SyncStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -20,8 +23,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.uuid.Uuid
 
 private val first = OperationId(Uuid.parse("00000000-0000-0000-0000-000000000001"))
@@ -38,7 +43,9 @@ private class RecordingDeletion : OperationDeletion {
 
     override fun delete(id: OperationId) = error("unexpected")
 
-    override fun undo(id: OperationId) {
+    override fun undo(id: OperationId) = error("unexpected")
+
+    override suspend fun takeBack(id: OperationId) {
         restored += id
     }
 
@@ -234,7 +241,25 @@ class ShellMovesTest {
         assertEquals(listOf(first, second), deletion.settled)
     }
 
-    private fun familyScope(history: UndoHistory, requests: FeedRequests) = FamilyScope(history, requests).apply {
+    @Test
+    fun `WHEN a deletion cannot be undone EXPECT the reason in the message`() = runTest {
+        // Prepare
+        val reason = "Не вернуть: операцию удалили раньше"
+        val deletion = object : OperationDeletion by RecordingDeletion() {
+            override suspend fun takeBack(id: OperationId): Unit = throw UndoRefused(reason)
+        }
+        val history = UndoHistory()
+        recordDeletion(first, deletion, history)
+
+        // Do
+        history.undoLast()
+        val actual = history.notice.value?.text
+
+        // Check
+        assertEquals(reason, actual)
+    }
+
+    private fun familyScope(history: UndoHistory, requests: FeedRequests) = FamilyScope(history, requests, ReconcileMemory()).apply {
         onSync(connected("one"))
         history.record("edit") {}
         requests.selectAccount(account)
@@ -271,5 +296,20 @@ class ShellMovesTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the device joins anew EXPECT the category asked for forgotten`() {
+        // Prepare
+        val requests = FeedRequests()
+        val scope = familyScope(UndoHistory(), requests)
+        requests.openCategory(CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000004")), YearMonth(2026, 12))
+
+        // Do
+        scope.onSync(SyncStatus.NotConnected)
+        val actual = requests.categoryPending.value
+
+        // Check
+        assertNull(actual)
     }
 }

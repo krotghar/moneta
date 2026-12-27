@@ -42,6 +42,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import app.moneta.app.more.MoreRequests
+import app.moneta.app.more.MoreTab
+import app.moneta.app.palette.ShellActions
+import app.moneta.app.palette.ShellOverlayState
+import app.moneta.app.palette.ShellOverlays
+import app.moneta.app.palette.overlayKey
+import app.moneta.app.palette.showRoot
 import app.moneta.core.budget.BudgetHealth
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.designsystem.component.MtFab
@@ -57,6 +64,7 @@ import app.moneta.core.designsystem.component.MtWindowLayout
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.NavBadge
 import app.moneta.core.designsystem.component.NavItem
+import app.moneta.core.designsystem.component.mtLayerOpening
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.model.recurring.RecurringPlanner
@@ -72,6 +80,7 @@ import app.moneta.core.navigation.Route
 import app.moneta.core.navigation.SettingsRoute
 import app.moneta.core.navigation.SyncRoute
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.feature.operations.deletion.OperationDeletion
@@ -88,6 +97,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.datetime.YearMonth
 import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -134,11 +144,30 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val guard = remember { MtLeaveGuard() }
     val navigators = remember(controllers) { controllers.map { GuardedNavigator(NavControllerNavigator(it), guard) } }
     val navigator = navigators[stacks.selected]
+    val feedRequests = koinInject<FeedRequests>()
+    // Remembered: the graphs are built with them. The operations of an envelope, asked for by «Бюджет».
+    val openCategory = remember(guard, stacks, feedRequests) {
+        { categoryId: CategoryId, month: YearMonth ->
+            guard.leave {
+                stacks.showFeed()
+                feedRequests.openCategory(categoryId, month)
+            }
+        }
+    }
     // Every tab gets its graph and restored stack now, not when its NavHost is first composed: after the activity is
     // recreated on another tab, «Операции» would have no stack for its first frame, and so no FAB.
     val viewModelStore = checkNotNull(LocalViewModelStoreOwner.current).viewModelStore
+    // The operations of an account, asked for by «Счета».
+    val openAccount = remember(guard, stacks, feedRequests) {
+        { id: AccountId ->
+            guard.leave {
+                stacks.showFeed()
+                feedRequests.selectAccount(id)
+            }
+        }
+    }
     controllers.forEachIndexed { index, controller ->
-        controller.ensureGraph(viewModelStore, tabs[index].route) { appDestinations(navigators[index]) }
+        controller.ensureGraph(viewModelStore, tabs[index].route) { appDestinations(navigators[index], openAccount, openCategory) }
     }
     // Keyed by the tab: unkeyed, the collected state keeps the previous tab's stack for a frame after a switch (FAB blink).
     val screens = key(stacks.current) { stacks.current.currentBackStack.collectAsState().value }.screens
@@ -150,7 +179,6 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val pending by deletion.pending.collectAsState()
     val shellSnackbar = remember { SnackbarHostState() }
     val undo = koinInject<UndoHistory>()
-    val feedRequests = koinInject<FeedRequests>()
     viewModel<ScreenExitGuard>(factory = viewModelFactory { initializer { ScreenExitGuard(deletion, feedRequests) } })
     val scope = rememberCoroutineScope()
     LaunchedEffect(deletion) { deletion.messages.collect { shellSnackbar.showSnackbar(it) } }
@@ -217,6 +245,31 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
         stacks.showFeed()
         if (onFeed) feedRequests.toggleAccount(id) else feedRequests.selectAccount(id)
     }
+    val overlays = koinInject<ShellOverlayState>()
+    val moreRequests = koinInject<MoreRequests>()
+    val actions = ShellActions(
+        section = ::openSection,
+        newOperation = ::newOperation,
+        // Not the toggle of the side panel: the choice of an account always shows its operations.
+        account = { id ->
+            guard.leave {
+                stacks.showFeed()
+                feedRequests.selectAccount(id)
+            }
+        },
+        open = { section, route ->
+            guard.leave {
+                stacks.showRoot(section)
+                navigators[section].navigateTo(route)
+            }
+        },
+        more = { tab ->
+            guard.leave {
+                stacks.showRoot(settingsTab)
+                moreRequests.open(tab)
+            }
+        },
+    )
     MtWindowLayout {
         val wide = isWideLayout()
         val sidebar = wide && showsSidebar
@@ -291,6 +344,9 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                     }
                     true
                 }
+                MtShortcuts(enabled = wide) { shortcut ->
+                    overlayKey(shortcut, sidebar)?.also { mtLayerOpening(); overlays.show(it) } != null
+                }
                 Row(Modifier.fillMaxSize()) {
                     if (sidebar) {
                         val sync by koinViewModel<SyncButtonViewModel>().state.collectAsState()
@@ -302,7 +358,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                             actionText = "Новая операция",
                             onAction = ::newOperation,
                             groups = sidebarAccounts(account.takeIf { onFeed }, ::openAccount),
-                            sync = rememberSidebarSync(sync, navigator),
+                            sync = rememberSidebarSync(sync) { actions.more(MoreTab.Settings) },
                         )
                     }
                     Scaffold(
@@ -319,7 +375,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                     ) { padding ->
                         Box(Modifier.padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.safeDrawing)) {
                             tabStates.SaveableStateProvider(stacks.selected) {
-                                AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route)
+                                AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route, openAccount, openCategory)
                             }
                             // The FAB stands above the snackbar, as on the canvas (the M3 Scaffold slots put the snackbar above the FAB).
                             Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -341,7 +397,15 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                                     )
                                 }
                             }
-                            if (wide) MtUndoToast(undo, Modifier.align(Alignment.BottomEnd).padding(20.dp))
+                            if (wide) {
+                                val barShown by feedRequests.barShown.collectAsState()
+                                MtUndoToast(
+                                    undo,
+                                    Modifier.align(Alignment.BottomEnd)
+                                        .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = if (barShown && onFeed) 84.dp else 20.dp),
+                                )
+                            }
+                            if (wide) ShellOverlays(overlays, actions)
                         }
                     }
                 }

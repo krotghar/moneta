@@ -6,8 +6,12 @@ import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurringOperationId
 import kotlinx.coroutines.flow.Flow
+
+/** An operation as [OperationRepository.deleteAll] left it, with the [occurrences] of rules it was the posting of. */
+data class DeletedOperation(val operation: Operation, val occurrences: List<OccurrenceKey> = emptyList())
 
 interface OperationRepository {
     /** Ordered by date DESC, createdAt DESC. */
@@ -40,12 +44,30 @@ interface OperationRepository {
      * is. Throws NotFound for an unknown id and for an account, category, payee or tag deleted since.
      */
     suspend fun restore(id: OperationId)
+
+    /**
+     * Soft-deletes the live operations of [ids] that [accept] takes, in a single transaction. Returns them as the
+     * deletion left them: what [restoreAll] tells its own deletion by.
+     */
+    suspend fun deleteAll(ids: Set<OperationId>, accept: (Operation) -> Boolean = { true }): List<DeletedOperation>
+
+    /**
+     * Brings back the operations of [deleted] that are still as [deleteAll] left them, in a single transaction: one
+     * changed, deleted or restored since (by the family too) is left alone, and so is one whose account, category,
+     * payee or tag is gone and one whose occurrence has been posted again since: the money would be counted twice.
+     * Returns the ids brought back.
+     */
+    suspend fun restoreAll(deleted: List<DeletedOperation>): Set<OperationId>
+
     /**
      * Marks live operations as reconciled with a bank statement in a single transaction. Already reconciled and deleted
      * ones are skipped; every changed one gets a new `updatedAt` and a change log entry. [update] clears the mark when the
      * amount, date or account changes.
      */
     suspend fun markReconciled(ids: Set<OperationId>)
+
+    /** Sets or clears the mark of live operations that [accept] allows, in a single transaction; returns the changed ones. */
+    suspend fun setReconciled(ids: Set<OperationId>, reconciled: Boolean, accept: (Operation) -> Boolean = { true }): Set<OperationId>
 
     /**
      * Finds the record by its import key, including soft-deleted ones (check `meta.deletedAt`),

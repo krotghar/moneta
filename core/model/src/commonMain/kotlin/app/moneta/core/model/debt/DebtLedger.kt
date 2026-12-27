@@ -30,6 +30,15 @@ data class DebtPerson(
     val lastDate: LocalDate,
 ) {
     val settled: Boolean get() = balances.all { it.saldoMinor == 0L }
+
+    /**
+     * The next return is the user's own. With debts both ways the oldest one decides: paying a debt back in another
+     * currency opens a new debt the other way.
+     */
+    val userReturns: Boolean
+        get() = balances.filter { it.saldoMinor != 0L }
+            .minWithOrNull(compareBy({ it.since }, { it.saldoMinor < 0 }))
+            .let { it != null && it.saldoMinor < 0 }
 }
 
 data class DebtHistoryRow(

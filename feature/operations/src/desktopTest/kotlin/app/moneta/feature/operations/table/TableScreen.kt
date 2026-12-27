@@ -65,6 +65,8 @@ private object NoNavigator : Navigator {
 }
 
 /** The section of [stand] offscreen, [width] dp wide (density 1), with what the shell gives it: the guard and the keys. */
+private const val CARD = 296
+
 @OptIn(InternalComposeUiApi::class)
 internal class TableScreen(private val stand: TableStand, private val width: Int = 1440, height: Int = 800, start: FeedDetail? = null, touch: Boolean = false) : AutoCloseable {
     val guard = MtLeaveGuard()
@@ -112,7 +114,7 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
         val pending by deletion.pending.collectAsState()
         LaunchedEffect(pending) {
             val id = pending ?: return@LaunchedEffect
-            stand.undo.record("Операция удалена") { deletion.undo(id) }
+            stand.undo.record("Операция удалена") { deletion.takeBack(id) }
             deletion.settle(id)
         }
     }
@@ -226,6 +228,12 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
     /** The same words may be on the card under the menu. */
     fun clickInMenu(text: String) = click(nodes().last { text in it.strings() }.boundsInWindow.center)
 
+    /** The bar is under the table, and the same words stand in the form and the chips above: the lowest is its button. */
+    fun clickInBar(text: String) {
+        val table = bounds("Получатель").left
+        click(nodes().filter { text in it.strings() && it.boundsInWindow.left >= table && it.boundsInWindow.right <= window - CARD }.maxBy { it.boundsInWindow.top }.boundsInWindow.center)
+    }
+
     fun click(text: String) = click(bounds(text).center)
 
     fun click(
@@ -233,8 +241,9 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
         button: PointerButton = PointerButton.Primary,
         meta: Boolean = false,
         ctrl: Boolean = false,
+        shift: Boolean = false,
     ) {
-        clickAtOnce(at, button, meta, ctrl)
+        clickAtOnce(at, button, meta, ctrl, shift)
         frames(8)
     }
 
@@ -244,8 +253,9 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
         button: PointerButton = PointerButton.Primary,
         meta: Boolean = false,
         ctrl: Boolean = false,
+        shift: Boolean = false,
     ) {
-        val modifiers = PointerKeyboardModifiers(isMetaPressed = meta, isCtrlPressed = ctrl)
+        val modifiers = PointerKeyboardModifiers(isMetaPressed = meta, isCtrlPressed = ctrl, isShiftPressed = shift)
         scene.sendPointerEvent(PointerEventType.Move, at, timeMillis = time / 1_000_000)
         listOf(PointerEventType.Press, PointerEventType.Release).forEach { type ->
             scene.sendPointerEvent(

@@ -21,7 +21,7 @@ internal enum class DebtEntryKind {
     RETURN,
     ;
 
-    /** [iOwe]: the person's saldo in the currency of the account is negative, so the return is the user's own. */
+    /** [iOwe]: the return is the user's own («Вернул»). */
     fun direction(iOwe: Boolean): DebtDirection = when (this) {
         GIVE -> DebtDirection.GIVEN
         TAKE -> DebtDirection.RECEIVED
@@ -56,6 +56,8 @@ internal data class DebtDraft(
     val tagIds: Set<TagId> = emptySet(),
     /** `null` — the keypad types at the end of the amount. */
     val caret: AmountCaret? = null,
+    /** The side of a return, settled when it is chosen: another account must not turn the money. */
+    val iReturn: Boolean = false,
 ) {
 
     /** Taking or returning has no envelope: the category goes. */

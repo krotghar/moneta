@@ -113,7 +113,7 @@ class OperationEditsTest {
     }
 
     private fun editsWith(repository: OperationRepository = operations): OperationEdits {
-        val edits = OperationEdits(repository, accounts, categories, payees, goals, recurring, application.koin.get(), undo, scope)
+        val edits = OperationEdits(repository, accounts, categories, payees, goals, recurring, application.koin.get(), tags, undo, scope)
         scope.launch { edits.messages.collect { messages += it } }
         return edits
     }
@@ -227,7 +227,7 @@ class OperationEditsTest {
         editsWith().apply(id, FieldEdit.SetComment("mine"))
         advanceUntilIdle()
         operations.update(id, input(id)!!.copy(comment = "theirs"))
-        val expected = "theirs" to "Не удалось вернуть"
+        val expected = "theirs" to "Не вернуть: операцию с тех пор изменили"
 
         // Do
         undo.undoLast()
@@ -284,7 +284,7 @@ class OperationEditsTest {
         editsWith().apply(id, FieldEdit.SetAmount(200_000))
         advanceUntilIdle()
         operations.markReconciled(setOf(id))
-        val expected = stored(id) to "Не удалось вернуть"
+        val expected = stored(id) to "Не вернуть: операцию с тех пор изменили"
 
         // Do
         undo.undoLast()
@@ -893,6 +893,25 @@ class OperationEditsTest {
         val deleted = awaited()
         undo.undoLast()
         val actual = listOf(deleted, awaited(), goals.goalOf(id), stored(id)?.copy(meta = before!!.meta))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family has changed and deleted the operation again EXPECT the undo to leave it deleted`() = runTest(dispatcher) {
+        // Prepare
+        val id = seed().lunch()
+        editsWith().delete(id)
+        advanceUntilIdle()
+        operations.restore(id)
+        operations.update(id, input(id)!!.copy(comment = "family"))
+        operations.delete(id)
+        val expected = null to "Не вернуть: операцию с тех пор изменили"
+
+        // Do
+        undo.undoLast()
+        val actual = stored(id) to undo.notice.value?.text
 
         // Check
         assertEquals(expected, actual)

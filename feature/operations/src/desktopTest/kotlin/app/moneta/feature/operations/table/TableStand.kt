@@ -22,6 +22,9 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
@@ -73,7 +76,7 @@ internal class TableStand : AutoCloseable {
     var writeGate: CompletableDeferred<Unit>? = null
 
     private val fixed = module {
-        single { OperationEdits(Failing(get()), get(), get(), get(), get(), get(), get(), get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
+        single { OperationEdits(Failing(get()), get(), get(), get(), get(), FailingRules(get()), get(), get(), get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
         single<TodaySource> { TodaySource { day } }
         single { UndoHistory() }
         single {
@@ -88,6 +91,23 @@ internal class TableStand : AutoCloseable {
                 get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
                 getOrNull() ?: AuthorDirectory.None, get(), dispatcher,
             )
+        }
+    }
+
+    /** [RecurringOperationRepository.post] fails once this many have gone through. */
+    var postsBeforeFailure: Int? = null
+
+    private inner class FailingRules(private val real: RecurringOperationRepository) : RecurringOperationRepository by real {
+        override suspend fun post(
+            id: RecurringOperationId,
+            occurrenceDate: LocalDate,
+            operation: OperationInput,
+            ruleUpdate: RecurringOperationInput?,
+        ): OperationId {
+            val left = postsBeforeFailure
+            check(left != 0) { "The disk is full" }
+            postsBeforeFailure = left?.minus(1)
+            return real.post(id, occurrenceDate, operation, ruleUpdate)
         }
     }
 

@@ -11,7 +11,9 @@ import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.debt.DebtBalance
 import app.moneta.core.model.debt.DebtLedger
+import app.moneta.core.model.debt.DebtPerson
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
@@ -55,11 +57,36 @@ internal object DebtEntryMapper {
 
     /** The saldo of [personId] in [currency] over the debts of [data] except the operation [except] (the one being edited). */
     fun saldo(data: DebtEntryData, personId: PayeeId?, currency: CurrencyCode?, today: LocalDate, except: OperationId?): Long {
-        if (personId == null || currency == null) return 0
+        return person(data, personId, today, except)?.saldoIn(currency) ?: 0
+    }
+
+    /** [personId] with the debts of [data] except the operation [except]; `null` — no debts with them. */
+    fun person(data: DebtEntryData, personId: PayeeId?, today: LocalDate, except: OperationId?): DebtPerson? {
+        if (personId == null) return null
         val debts = data.operations.filter { it.id != except }
         val currencies = data.accounts.associate { it.id to it.currency }
-        val person = DebtLedger.people(debts, currencies, data.payees, today).firstOrNull { it.payeeId == personId }
-        return person?.balances?.firstOrNull { it.currency == currency }?.saldoMinor ?: 0
+        return DebtLedger.people(debts, currencies, data.payees, today).firstOrNull { it.payeeId == personId }
+    }
+
+    private fun DebtPerson.saldoIn(currency: CurrencyCode?): Long = balances.firstOrNull { it.currency == currency }?.saldoMinor ?: 0
+
+    /** Whose return it is: by the debt in [currency], or by the person's other debts when there is none in it. */
+    fun iOwe(person: DebtPerson?, currency: CurrencyCode?): Boolean {
+        val saldo = person?.saldoIn(currency) ?: 0
+        return if (saldo != 0L) saldo < 0 else person?.userReturns == true
+    }
+
+    /** The open debts a return of one side is about: the user's own or the person's. */
+    fun DebtPerson.debtsOf(iOwe: Boolean): List<DebtBalance> =
+        balances.filter { if (iOwe) it.saldoMinor < 0 else it.saldoMinor > 0 }
+
+    private fun otherCurrencyNote(person: DebtPerson?, currency: CurrencyCode?, iOwe: Boolean, accounts: List<Account>): String? {
+        val returned = person?.debtsOf(iOwe).orEmpty()
+        if (currency == null || returned.any { it.currency == currency }) return null
+        val debt = returned.firstOrNull() ?: return null
+        val fitting = accounts.filter { !it.archived && it.currency == debt.currency }
+        val account = fitting.firstOrNull { it.inBudget } ?: fitting.firstOrNull()
+        return DebtEntryTexts.otherCurrencyNote(debt.saldoMinor, debt.currency, account?.name)
     }
 
     fun ready(
@@ -75,8 +102,9 @@ internal object DebtEntryMapper {
     ): DebtEntryUiState.Ready {
         val account = data.accounts.firstOrNull { it.id == draft.accountId }
         val currency = account?.currency
-        val saldo = saldo(data, draft.personId, currency, today, editId)
-        val iOwe = saldo < 0
+        val person = person(data, draft.personId, today, editId)
+        val saldo = person?.saldoIn(currency) ?: 0
+        val iOwe = if (draft.kind == DebtEntryKind.RETURN) draft.iReturn else iOwe(person, currency)
         val direction = draft.kind.direction(iOwe)
         val digits = currency?.let { CurrencyMinorUnits.of(it) } ?: 2
         val typed = (draft.amount.evaluate(digits) as? AmountResult.Value)?.minor ?: 0
@@ -85,7 +113,7 @@ internal object DebtEntryMapper {
         val hint = when {
             currency == null || draft.personId == null -> null
             editId != null -> if (typed > 0) DebtEntryTexts.editHint(saldo + if (direction == DebtDirection.GIVEN) typed else -typed, currency) else null
-            else -> DebtEntryTexts.hint(draft.kind, saldo, typed, currency)
+            else -> DebtEntryTexts.hint(draft.kind, saldo, typed, currency, iOwe)
         }
         val budget = account?.inBudget == true
         val (chips, more) = accountChips(draft, data, accountsExpanded)
@@ -99,6 +127,7 @@ internal object DebtEntryMapper {
             newPerson = draft.newPersonName?.takeIf { it.isNotBlank() },
             amount = field,
             hint = hint,
+            otherCurrencyNote = if (draft.kind == DebtEntryKind.RETURN) otherCurrencyNote(person, currency, iOwe, data.accounts) else null,
             accounts = if (post != null) chips.filter { it.selected } else chips,
             showMoreAccounts = more && post == null,
             envelope = if (budget && direction == DebtDirection.GIVEN) envelope(draft, data) else null,

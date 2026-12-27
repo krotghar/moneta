@@ -68,7 +68,9 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -88,12 +90,17 @@ import androidx.compose.ui.window.Popup
 import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.component.UndoShortcut
 import app.moneta.core.designsystem.component.currentShortcuts
+import app.moneta.core.designsystem.component.PageKey
+import app.moneta.core.designsystem.component.ShortcutRegistry
+import app.moneta.core.designsystem.component.isPrintable
+import app.moneta.core.designsystem.component.keyPage
 import app.moneta.core.designsystem.component.shortcutOf
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal object TableMetrics {
@@ -103,6 +110,7 @@ internal object TableMetrics {
     val Header = 30.dp
     val Scrollbar = 10.dp
     val FieldPadding = 7.dp
+    val CheckTouch = 44.dp
     const val HINT_DELAY = 600L
 }
 
@@ -114,6 +122,7 @@ internal class TableData<T : Any, K : Any>(
     val kind: (T) -> MtRowKind,
     val onHit: (MtTableHit<K>) -> Unit,
     val onKey: (KeyEvent) -> Boolean,
+    val onPreviewKey: (KeyEvent) -> Boolean,
     val apple: Boolean,
 ) {
     fun canEdit(row: Int, column: Int): Boolean {
@@ -139,7 +148,8 @@ private class Pointer {
 /**
  * A table of thousands of rows, all [rowHeight] high (44 dp under a finger). Rows are drawn, not composed: only the field
  * of the cell in edit is a component. Arrows, Home, End, Page keys, Space, Ctrl/Cmd+A and Esc (with rows marked or a field open) are
- * the table's own, the rest goes to [onKey] and then further. [onCurrent] follows the cursor, [onHit] the pointer.
+ * the table's own, the rest goes to [onKey] and then further. In a browser the keys do not come through the focus, so what a
+ * parent does with them in `onPreviewKeyEvent` has to be given as [onPreviewKey] too. [onCurrent] follows the cursor, [onHit] the pointer.
  * Sorting is the caller's: a click on a sortable header only asks by [onSort].
  */
 @Composable
@@ -154,6 +164,7 @@ fun <T : Any, K : Any> MtTable(
     onCurrent: (K) -> Unit = {},
     onHit: (MtTableHit<K>) -> Unit = {},
     onKey: (KeyEvent) -> Boolean = { false },
+    onPreviewKey: (KeyEvent) -> Boolean = { false },
     rowHeight: Dp = 36.dp,
     sort: MtSort? = null,
     onSort: (MtSort) -> Unit = {},
@@ -167,13 +178,14 @@ fun <T : Any, K : Any> MtTable(
     val keys = remember(rows) {
         TableRows(rows.size, { currentKey(rows[it]) }, { currentKind(rows[it]) == MtRowKind.Row })
     }
-    val latest = TableData(rows, keys, columns, kind, onHit, onKey, apple)
+    val latest = TableData(rows, keys, columns, kind, onHit, onKey, onPreviewKey, apple)
     val data = rememberUpdatedState(latest)
     val current by rememberUpdatedState(onCurrent)
     val pointer = remember { Pointer() }
     val shortcuts = currentShortcuts()
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { bounds = it.boundsInWindow() }) {
         val total = constraints.maxWidth
         val slots = remember(columns, total, density) {
             with(density) {
@@ -198,7 +210,26 @@ fun <T : Any, K : Any> MtTable(
             view.rowPx = with(density) { height.roundToPx().toFloat() }
             view.gap = with(density) { TableMetrics.Gap.toPx() }
             view.onCurrent = { current(it) }
+            view.onFreeKey = { key ->
+                val event = keyPage?.eventOf(key)
+                event != null && freeKey(state, data.value, shortcuts, key, event)
+            }
+            view.onCommand = { key ->
+                val shortcut = keyPage?.eventOf(key)?.let(::shortcutOf)
+                shortcut?.command == true && shortcuts?.press(shortcut, inField = true) == true
+            }
+            view.focusTaken = { shortcuts?.focusTaken == true }
             state.viewed()
+        }
+        DisposableEffect(state, shortcuts) {
+            val elsewhere: (Offset) -> Unit = { if (!bounds.contains(it)) state.pressedElsewhere() }
+            val taken = state::yieldFocus
+            shortcuts?.presses?.add(elsewhere)
+            shortcuts?.focusListeners?.add(taken)
+            onDispose {
+                shortcuts?.presses?.remove(elsewhere)
+                shortcuts?.focusListeners?.remove(taken)
+            }
         }
         FollowRows(state, latest)
         Column {
@@ -208,7 +239,7 @@ fun <T : Any, K : Any> MtTable(
                 Modifier.fillMaxSize()
                     .clipToBounds()
                     .onGloballyPositioned { state.view.origin = it.positionInWindow() }
-                    .onFocusChanged { state.view.hasFocus = it.hasFocus }
+                    .onFocusChanged { state.focusMoved(it.hasFocus) }
                     .focusRequester(state.focusRequester)
                     .onKeyEvent { event ->
                         if (event.key == Key.Escape && event.type == KeyEventType.KeyUp && state.view.escapeTaken) {
@@ -218,8 +249,7 @@ fun <T : Any, K : Any> MtTable(
                         val taken = tableKey(state, data.value, event)
                         if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) state.view.escapeTaken = taken
                         // What is typed in a focused field bubbles up here: it is not for the caller.
-                        // A digit typed on by heart is a part of an amount: it must not open another section.
-                        taken || (state.editing == null && data.value.onKey(event)) || (state.view.replaying && event.isDigit)
+                        taken || (state.editing == null && data.value.onKey(event))
                     }
                     .focusable()
                     .hover(pointer)
@@ -402,15 +432,14 @@ private fun <T : Any, K : Any> TableHeader(
 ) {
     val colors = MonetaTheme.colors
     val style = MonetaTheme.typography.bodySmall
-    val markable = remember(keys) { derivedStateOf { (0 until rowCount).count { keys.markable(it) } } }
+    val markable = remember(keys, rowCount) { lazy(LazyThreadSafetyMode.NONE) { (0 until rowCount).count { keys.markable(it) } } }
     Layout(
         content = {
             columns.forEach { column ->
                 val check = column.checkColor
                 if (check != null) {
-                    val all by remember(state, markable) {
-                        derivedStateOf { state.marked.isNotEmpty() && state.marked.size == markable.value }
-                    }
+                    val marked = state.marked
+                    val all = marked.isNotEmpty() && marked.size == markable.value
                     Box(
                         Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Отметить все") {
                             if (all) state.clearMarks() else state.select(state.selection.markAll(keys))
@@ -548,6 +577,14 @@ private fun <T : Any, K : Any> Modifier.gestures(
         return Target(row, key, columnAt(state.view.slots, at.x, state.view.gap))
     }
 
+    fun touched(at: Offset): Target<K>? {
+        val target = target(at) ?: return null
+        val check = data.value.columns.indexOfFirst { it.checkColor != null }
+        val slot = state.view.slots.getOrNull(check) ?: return target
+        val near = abs(at.x - slot.x - slot.width / 2) <= TableMetrics.CheckTouch.toPx() / 2
+        return if (near) Target(target.row, target.key, check) else target
+    }
+
     fun hit(gesture: MtTableGesture, target: Target<K>, at: Offset, shift: Boolean, command: Boolean) {
         val column = data.value.columns.getOrNull(target.column) ?: return
         val slot = state.view.slots.getOrNull(target.column) ?: return
@@ -630,7 +667,7 @@ private fun <T : Any, K : Any> Modifier.gestures(
                 } while (next.changes.any { it.pressed })
             } else if (up != null) {
                 state.focus()
-                target(up.position)?.let { click(it, up, shift, command) }
+                touched(up.position)?.let { click(it, up, shift, command) }
             }
         }
     }
@@ -654,7 +691,28 @@ private suspend fun AwaitPointerEventScope.awaitRelease(down: PointerInputChange
     }
 }
 
-private val KeyEvent.isDigit: Boolean get() = utf16CodePoint in '0'.code..'9'.code
+/**
+ * A key of the page while no cell is open, in the order it would go up the focus: the caller before the table, the table,
+ * the caller after it, the shell. A character stops here in any case: it must not get to the input of a field that is just
+ * closing.
+ */
+private fun <T : Any, K : Any> freeKey(
+    state: MtTableState<K>,
+    data: TableData<T, K>,
+    shortcuts: ShortcutRegistry?,
+    key: PageKey,
+    event: KeyEvent,
+): Boolean {
+    if (data.onPreviewKey(event) || !key.down) return true
+    if (tableKey(state, data, event) || state.editing == null && data.onKey(event)) return true
+    if (event.utf16CodePoint in '0'.code..'9'.code && key.isPrintable && state.view.takesDigit()) return true
+    if (event.key == Key.Escape) {
+        shortcuts?.back()
+        return true
+    }
+    val shortcut = shortcutOf(event)
+    return shortcut != null && shortcuts?.press(shortcut, inField = false) == true || key.isPrintable
+}
 
 /** The keys the table takes itself. */
 private fun <T : Any, K : Any> tableKey(state: MtTableState<K>, data: TableData<T, K>, event: KeyEvent): Boolean {
