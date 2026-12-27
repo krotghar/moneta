@@ -49,6 +49,7 @@ import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.ReportState
+import kotlinx.datetime.LocalDate
 
 private const val SHOWN_PAYMENTS = 4
 
@@ -238,43 +239,57 @@ private fun PatternSheet(
     onHide: () -> Unit,
     onMakeRegular: () -> Unit,
 ) {
-    val colors = MonetaTheme.colors
-    val typography = MonetaTheme.typography
-    val refs = data.refs
     MtAdaptiveSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
         Column(
             Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space3), verticalAlignment = Alignment.CenterVertically) {
-                val avatar = refs.avatar(pattern.categoryId)
-                CategoryAvatar(avatar.icon, avatar.color, size = 40.dp, iconSize = 24.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(refs.categoryPathName(pattern.categoryId), style = typography.titleMedium, color = colors.onSurface)
-                    val subtitle = listOfNotNull(
-                        recurrenceDetailText(pattern),
-                        refs.accountName(pattern.accountId),
-                        refs.payeeName(pattern.payeeId),
-                        pattern.comment?.let { "«$it»" },
-                    ).joinToString(" · ")
-                    Text(subtitle, style = typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-                Tile("платёж", formatAmount(pattern.lastAmount, AmountSign.None), Modifier.weight(1f))
-                Tile("в год", pattern.annualCost?.let { "≈ ${it.text()}" } ?: "нет курса", Modifier.weight(1f))
-                pattern.priceChange?.let { Tile("подорожала", signedPercentText(it.ratio), Modifier.weight(1f)) }
-            }
-            Payments(pattern, data, onOpenOperation)
-            Text(recurringHowText(pattern.period, pattern.comment != null, pattern.byPayee), style = typography.bodySmall, color = colors.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                MtButton("Не повторяется", onClick = onHide, variant = ButtonVariant.Text)
-                if (!pattern.isRegular) {
-                    MtButton("Сделать регулярной", onClick = onMakeRegular, icon = "event_repeat")
+            PatternContent(pattern, data, SHOWN_PAYMENTS, onOpenOperation) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    MtButton("Не повторяется", onClick = onHide, variant = ButtonVariant.Text)
+                    if (!pattern.isRegular) {
+                        MtButton("Сделать регулярной", onClick = onMakeRegular, icon = "event_repeat")
+                    }
                 }
             }
         }
     }
+}
+
+/** What is known of a pattern, [actions] last; [payments] — how many of its payments are listed. */
+@Composable
+internal fun PatternContent(
+    pattern: RecurringPattern,
+    data: ReportData<*>,
+    payments: Int,
+    onOpenOperation: (String) -> Unit,
+    actions: @Composable () -> Unit,
+) {
+    val colors = MonetaTheme.colors
+    val typography = MonetaTheme.typography
+    val refs = data.refs
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space3), verticalAlignment = Alignment.CenterVertically) {
+        val avatar = refs.avatar(pattern.categoryId)
+        CategoryAvatar(avatar.icon, avatar.color, size = 40.dp, iconSize = 24.dp)
+        Column(Modifier.weight(1f)) {
+            Text(refs.categoryPathName(pattern.categoryId), style = typography.titleMedium, color = colors.onSurface)
+            val subtitle = listOfNotNull(
+                recurrenceDetailText(pattern),
+                refs.accountName(pattern.accountId),
+                refs.payeeName(pattern.payeeId),
+                pattern.comment?.let { "«$it»" },
+            ).joinToString(" · ")
+            Text(subtitle, style = typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+        Tile("платёж", formatAmount(pattern.lastAmount, AmountSign.None), Modifier.weight(1f))
+        Tile("в год", pattern.annualCost?.let { "≈ ${it.text()}" } ?: "нет курса", Modifier.weight(1f))
+        pattern.priceChange?.let { Tile("подорожала", signedPercentText(it.ratio), Modifier.weight(1f)) }
+    }
+    Payments(pattern, data.today, payments, onOpenOperation)
+    Text(recurringHowText(pattern.period, pattern.comment != null, pattern.byPayee), style = typography.bodySmall, color = colors.onSurfaceVariant)
+    actions()
 }
 
 @Composable
@@ -290,19 +305,19 @@ private fun Tile(label: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun Payments(pattern: RecurringPattern, data: ReportData<RecurringReport>, onOpen: (String) -> Unit) {
+private fun Payments(pattern: RecurringPattern, today: LocalDate, shown: Int, onOpen: (String) -> Unit) {
     val colors = MonetaTheme.colors
     val typography = MonetaTheme.typography
     val newestFirst = pattern.occurrences.sortedByDescending { it.date }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Платежи", style = typography.labelMedium, color = colors.onSurfaceVariant)
-        newestFirst.take(SHOWN_PAYMENTS).forEachIndexed { index, payment ->
+        newestFirst.take(shown).forEachIndexed { index, payment ->
             val older = newestFirst.getOrNull(index + 1)
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(payment.operationId.value.toString()) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(dayText(payment.date, data.today), style = typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
+                Text(dayText(payment.date, today), style = typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
                 if (older != null && older.amount != payment.amount) {
                     Text(
                         "было ${older.amount.exactNumber()} ",
@@ -321,10 +336,10 @@ private fun Payments(pattern: RecurringPattern, data: ReportData<RecurringReport
                 )
             }
         }
-        val more = newestFirst.size - SHOWN_PAYMENTS
+        val more = newestFirst.size - shown
         if (more > 0) {
             Text(
-                "и ещё $more с ${monthSinceText(pattern.firstDate, data.today)}",
+                "и ещё $more с ${monthSinceText(pattern.firstDate, today)}",
                 style = typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )

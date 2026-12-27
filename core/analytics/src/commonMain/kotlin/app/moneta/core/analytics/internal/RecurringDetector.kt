@@ -21,6 +21,7 @@ import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.RecurringPatternKey
 import app.moneta.core.model.recurring.isOneTime
+import app.moneta.core.model.recurring.lastDate
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
@@ -246,9 +247,11 @@ internal object RecurringDetector {
         val accountAmount = accountAmounts[last.operationId]?.amountMinor ?: last.original.amountMinor
         // A one-time rule (a future operation of 7.6) says nothing about repeating.
         val oneTime = input.recurringOperations.filter { it.isOneTime }.mapTo(mutableSetOf()) { it.id }
-        val ruleFromOperations = payments.mapNotNull { it.recurringOperationId }.lastOrNull { it !in oneTime }
+        // A finished one tells nothing about the payments to come.
+        val finished = input.recurringOperations.filter { rule -> rule.rule.lastDate()?.let { it < input.today } == true }.mapTo(mutableSetOf()) { it.id }
+        val ruleFromOperations = payments.mapNotNull { it.recurringOperationId }.lastOrNull { it !in oneTime && it !in finished }
         val ruleId: RecurringOperationId? = ruleFromOperations ?: input.recurringOperations.firstOrNull { rule ->
-            if (rule.isOneTime) return@firstOrNull false
+            if (rule.isOneTime || rule.id in finished) return@firstOrNull false
             val details = rule.details as? OperationDetails.Expense ?: return@firstOrNull false
             val ruleAmount = details.original ?: currencyOfAccount[details.accountId]?.let { Money(details.amountMinor, it) }
             val sameAmount = ruleAmount != null && ruleAmount.currency == currency && isSimilar(typical.amountMinor, ruleAmount.amountMinor)
@@ -292,7 +295,8 @@ internal object RecurringDetector {
                 last.comment,
                 RecurrenceRule(next, null, unit, 1),
             ),
-            isActive = isActive,
+            // The last payment was the last of its rule: it is over, not to be offered as a new one.
+            isActive = isActive && last.recurringOperationId !in finished,
             byPayee = split,
         )
     }

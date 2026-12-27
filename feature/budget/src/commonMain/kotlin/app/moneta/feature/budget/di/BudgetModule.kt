@@ -3,9 +3,11 @@ package app.moneta.feature.budget.di
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.ExpectedRecurringSource
 import app.moneta.core.budget.PlannerExpectedRecurring
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.EnvelopeRelease
 import app.moneta.feature.budget.state.AllocateViewModel
+import app.moneta.feature.budget.state.BudgetTableViewModel
 import app.moneta.feature.budget.state.BudgetViewModel
 import app.moneta.feature.budget.state.EnvelopeViewModel
 import kotlinx.coroutines.Dispatchers
@@ -33,5 +35,6 @@ val budgetModule: Module = module {
     } bind EnvelopeRelease::class
     viewModel { (month: YearMonth) -> BudgetViewModel(get(), get(), get(), get(), get(), get(), get(), month, treeNotice = get()) }
     viewModel { (month: YearMonth) -> AllocateViewModel(get(), get(), month) }
+    viewModel { BudgetTableViewModel(get(), get(), getOrNull() ?: UndoHistory()) }
     viewModel { (categoryId: CategoryId, month: YearMonth) -> EnvelopeViewModel(get(), get(), get(), get(), get(), get(), categoryId, month) }
 }

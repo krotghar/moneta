@@ -290,6 +290,16 @@ class SyncEngine(
     fun hasUnsentChanges(): Boolean =
         local.familyId != null && q.countOutboxPending().executeAsOne() + q.countUnsyncedChanges().executeAsOne() > 0
 
+    /** Whether edits live only here: not sent yet or rejected by the server. Synchronous for the same reason. */
+    fun closingLosesChanges(): Boolean = changesOnlyHere() > 0
+
+    /** How many edits a closed tab would lose. */
+    fun changesOnlyHere(): Long = if (local.familyId == null) {
+        0
+    } else {
+        q.countOutboxPending().executeAsOne() + q.countUnsyncedChanges().executeAsOne() + q.countOutboxRejected().executeAsOne()
+    }
+
     /** Captures local edits into the outbox; cheap, called after local changes. */
     suspend fun capture() = lock.withLock {
         if (!db { local.familyId != null && local.state == null }) return@withLock
@@ -305,16 +315,40 @@ class SyncEngine(
     suspend fun sync(): Boolean = syncOnce().ok
 
     /** [sync] with the number of records received from the family. */
-    suspend fun syncOnce(onPulled: (Int) -> Unit = {}): SyncResult = lock.withLock {
+    suspend fun syncOnce(onPulled: (Int) -> Unit = {}): SyncResult = lock.withLock { cycle(onPulled) }
+
+    /** One small request for news; the whole cycle only when there are some, there is something to send or a problem to clear. */
+    suspend fun poll(): SyncResult = lock.withLock { if (nothingNew()) SyncResult(ok = true, received = 0) else cycle() }
+
+    private suspend fun nothingNew(): Boolean {
+        val url = db { local.serverUrl }
+        val token = tokens.read()
+        val calm = db { local.familyId != null && local.state == null && local.pullScope == PULL_SCOPE && !hasUnsentChanges() }
+        if (url == null || token == null || !calm || problem != null || outdated || updateGate.blocksSync()) return false
+        val page = try {
+            api.pull(url, token, db { local.cursor }, 1)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The cycle meets the same failure and reports it.
+            return false
+        }
+        if (page.records.isNotEmpty()) return false
+        db { local.lastSyncAt = clock.now().toEpochMilliseconds() }
+        publish()
+        return true
+    }
+
+    private suspend fun cycle(onPulled: (Int) -> Unit = {}): SyncResult {
         val url = db { local.serverUrl }
         val token = tokens.read()
         if (url == null || token == null || !db { local.familyId != null && local.state == null } || updateGate.blocksSync()) {
             publish()
-            return@withLock SyncResult(ok = false, received = 0)
+            return SyncResult(ok = false, received = 0)
         }
         running = true
         publish()
-        try {
+        return try {
             // Edits not captured yet get stamps near their time, before this cycle's server time enters the clock.
             db {
                 val s = stamps()

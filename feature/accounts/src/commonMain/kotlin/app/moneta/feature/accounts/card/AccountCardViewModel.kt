@@ -2,6 +2,7 @@ package app.moneta.feature.accounts.card
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
@@ -28,13 +29,25 @@ import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.rates.Conversion
 import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesCalendar
+import app.moneta.feature.accounts.editor.AccountDraft
+import app.moneta.feature.accounts.editor.AccountField
+import app.moneta.feature.accounts.editor.SaveResult
+import app.moneta.feature.accounts.editor.field
+import app.moneta.feature.accounts.editor.onto
 import app.moneta.feature.accounts.logic.AccountErrors
 import app.moneta.feature.accounts.logic.AccountForm
 import app.moneta.feature.accounts.logic.AccountFormResult
+import app.moneta.feature.accounts.logic.AccountState
+import app.moneta.feature.accounts.logic.accountState
+import app.moneta.feature.accounts.logic.state
+import app.moneta.feature.accounts.logic.undoAccountEdit
 import app.moneta.feature.accounts.logic.cardSubtitle
 import app.moneta.feature.accounts.logic.t13Note
 import app.moneta.feature.accounts.logic.toInput
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -115,6 +128,7 @@ class AccountCardViewModel(
     planner: RecurringPlanner,
     private val recurring: RecurringOperationRepository,
     payees: PayeeRepository,
+    private val undo: UndoHistory = UndoHistory(),
 ) : ViewModel() {
     private val operationFilter = OperationFilter(accountId = accountId)
     private val local = MutableStateFlow(CardLocal())
@@ -122,6 +136,17 @@ class AccountCardViewModel(
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
     private val skippedChannel = Channel<OccurrenceKey>(Channel.BUFFERED)
     private var busy = false
+    private val skipping = mutableSetOf<OccurrenceKey>()
+
+    /** True while a save, hiding or showing runs. */
+    val writing: Boolean get() = busy
+
+    /** The edit form as typed; dropped on «Отмена» and after a write. */
+    internal val draft = AccountDraft()
+    private val resultChannel = Channel<SaveResult>(Channel.BUFFERED)
+
+    /** One answer per [save]; a save that waits for the budget dialog is answered by the dialog. */
+    internal val saveResults: Flow<SaveResult> = resultChannel.receiveAsFlow()
 
     private val base: Flow<CardBase> = combine(
         accounts.observeAccount(accountId),
@@ -229,6 +254,25 @@ class AccountCardViewModel(
         }
     }
 
+    /** «Пропустить» in the card of a wide window: the skip can be taken back from the history. */
+    fun skipInCard(key: OccurrenceKey) {
+        if (!skipping.add(key)) return
+        viewModelScope.launch {
+            try {
+                withContext(NonCancellable) {
+                    recurring.skip(key.recurringOperationId, key.date)
+                    undo.record("Пропущено") { recurring.unskip(key.recurringOperationId, key.date) }
+                }
+            } catch (_: DomainException.Conflict) {
+                messageChannel.send("Уже проведена")
+            } catch (_: DomainException) {
+                messageChannel.send("Не удалось пропустить")
+            } finally {
+                skipping -= key
+            }
+        }
+    }
+
     /** «Вернуть» after a skip. */
     fun unskip(key: OccurrenceKey) {
         viewModelScope.launch {
@@ -253,14 +297,22 @@ class AccountCardViewModel(
         save(form, confirmed = true)
     }
 
-    fun dismissBudgetChange() = local.update { it.copy(confirm = null) }
+    fun dismissBudgetChange() {
+        if (local.value.confirm == null) return
+        local.update { it.copy(confirm = null) }
+        answer(SaveResult.Failed())
+    }
 
     /** The collapsed interest line of a deposit / «Свернуть» under its table. */
     fun toggleSchedule() = local.update { it.copy(depositExpanded = !it.depositExpanded) }
 
     fun startEdit() = local.update { it.copy(editing = true) }
 
-    fun cancelEdit() = local.update { it.copy(editing = false) }
+    /** Closes the form and drops the draft: «Отмена», and the screen's answer to a saved form. */
+    fun cancelEdit() {
+        draft.clear()
+        local.update { it.copy(editing = false) }
+    }
 
     /**
      * Saves the edited fields; the archive state is not taken from the form. A changed budget flag of an account with
@@ -268,36 +320,105 @@ class AccountCardViewModel(
      */
     fun save(form: AccountForm) = save(form, confirmed = false)
 
-    private fun save(form: AccountForm, confirmed: Boolean) {
-        if (busy) return
-        when (val result = form.validate()) {
-            is AccountFormResult.Invalid -> messageChannel.trySend(result.errors.first().text)
-            is AccountFormResult.Valid -> exclusively {
-                val account = accounts.observeAccount(accountId).first() ?: return@exclusively
+    /**
+     * «Сохранить» of the card of a wide window: the form says under the switch that past months are recounted, so there is
+     * no dialog, and the edit can be taken back from the history.
+     */
+    fun saveInCard(form: AccountForm) = save(form, confirmed = true, undoable = true)
+
+    private fun save(form: AccountForm, confirmed: Boolean, undoable: Boolean = false) {
+        if (busy) {
+            answer(SaveResult.Failed())
+            return
+        }
+        draft.refused = null
+        draft.refusal(form, wide = undoable)?.let {
+            messageChannel.trySend(it.text)
+            draft.refused = it.field
+            answer(SaveResult.Failed(it.field))
+            return
+        }
+        exclusively {
+            try {
+                val account = accounts.observeAccount(accountId).first()
+                if (account == null) {
+                    answer(SaveResult.Failed())
+                    return@exclusively
+                }
+                // Only what was typed is written: the family may have changed the rest while the form was open.
+                val merged = form.onto(AccountForm.of(account))
+                val result = when (val checked = merged.validate()) {
+                    is AccountFormResult.Invalid -> {
+                        messageChannel.send(checked.errors.first().text)
+                        draft.refused = checked.errors.first().field
+                        answer(SaveResult.Failed(checked.errors.first().field))
+                        return@exclusively
+                    }
+                    is AccountFormResult.Valid -> checked
+                }
                 val flagChanged = result.input.inBudget != account.inBudget
                 if (flagChanged && !confirmed && operations.observeOperations(operationFilter).first().isNotEmpty()) {
                     local.update { it.copy(confirm = form) }
                     return@exclusively
                 }
                 val input = result.input.copy(archived = account.archived)
-                val (bank, paymentSystem) = form.rateSettings()
-                val failure = write {
-                    accounts.update(accountId, input)
-                    accounts.updateRateSettings(accountId, bank, paymentSystem)
-                    val savings = form.savingsOn()
-                    if (savings != account.countInSavings) accounts.updateCountInSavings(accountId, savings)
-                    if (result.goal != account.goal || result.loanPlan != account.loanPlan) {
-                        accounts.updatePlanning(accountId, result.goal, result.loanPlan)
-                    }
+                val (bank, paymentSystem) = merged.rateSettings()
+                var written = false
+                val failure = try {
+                    write {
+                        accounts.update(accountId, input)
+                        accounts.updateRateSettings(accountId, bank, paymentSystem)
+                        val savings = merged.savingsOn()
+                        if (savings != account.countInSavings) accounts.updateCountInSavings(accountId, savings)
+                        if (result.goal != account.goal || result.loanPlan != account.loanPlan) {
+                            accounts.updatePlanning(accountId, result.goal, result.loanPlan)
+                        }
+                    }.also { written = it == null }
+                } finally {
+                    if (!written && undoable) recordPartial(account.state())
                 }
-                if (failure == null) local.update { it.copy(editing = false) }
+                if (failure == null) {
+                    if (undoable) {
+                        val before = account.state()
+                        val after = accountState(input, bank to paymentSystem, merged.savingsOn(), result.goal, result.loanPlan)
+                        record(before, after)
+                    }
+                    draft.clear()
+                    answer(SaveResult.Saved(accountId))
+                } else {
+                    draft.refused = AccountField.CURRENCY.takeIf { failure is DomainException.Conflict }
+                    answer(SaveResult.Failed(draft.refused))
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                // [write] takes the rejections; this is for the rest, so that the save is still answered.
+                messageChannel.send(AccountErrors.SAVE_FAILED)
+                answer(SaveResult.Failed())
             }
         }
+    }
+
+    private fun record(before: AccountState, after: AccountState) {
+        if (before != after) undo.record("Счёт изменён", "Вернули: счёт «${before.name}»") { undoAccountEdit(accounts, accountId, before, after) }
+    }
+
+    /** A save that failed halfway: what did get written needs its step, or Ctrl/Cmd+Z would take back the edit before. */
+    private suspend fun recordPartial(before: AccountState) {
+        val now = accounts.observeAccount(accountId).first()?.state() ?: return
+        record(before, now)
+    }
+
+    private fun answer(result: SaveResult) {
+        resultChannel.trySend(result)
     }
 
     fun archive() = setArchived(true)
 
     fun unarchive() = setArchived(false)
+
+    /** «Скрыть счёт» and «Вернуть счёт» of the card of a wide window, taken back from the history. */
+    fun setArchivedInCard(archived: Boolean) = setArchived(archived, undoable = true)
 
     fun delete() {
         viewModelScope.launch {
@@ -310,10 +431,16 @@ class AccountCardViewModel(
         }
     }
 
-    private fun setArchived(archived: Boolean) {
+    private fun setArchived(archived: Boolean, undoable: Boolean = false) {
         exclusively {
             val account = accounts.observeAccount(accountId).first() ?: return@exclusively
-            write { accounts.update(accountId, account.toInput(archived = archived)) }
+            val failure = write { accounts.update(accountId, account.toInput(archived = archived)) }
+            if (failure == null && undoable && account.archived != archived) {
+                val before = account.state()
+                undo.record(if (archived) "Счёт скрыт" else "Счёт снова в списке", "Счёт «${account.name}» снова ${if (archived) "в списке" else "скрыт"}") {
+                    undoAccountEdit(accounts, accountId, before, before.copy(archived = archived))
+                }
+            }
         }
     }
 
@@ -323,7 +450,8 @@ class AccountCardViewModel(
         busy = true
         viewModelScope.launch {
             try {
-                action()
+                // Leaving the card right after a write must not lose its step.
+                withContext(NonCancellable) { action() }
             } finally {
                 busy = false
             }

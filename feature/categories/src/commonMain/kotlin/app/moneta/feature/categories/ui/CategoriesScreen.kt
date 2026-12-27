@@ -50,6 +50,7 @@ import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.FabMenuItem
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFabMenu
+import app.moneta.core.designsystem.component.MtFieldEscape
 import app.moneta.core.designsystem.component.MtSegmentedButton
 import app.moneta.core.designsystem.component.MtTagChip
 import app.moneta.core.designsystem.icon.MtIcon
@@ -288,9 +289,11 @@ private fun CategorySheet(request: SheetRequest, onDismiss: () -> Unit) {
         )
         val current = state
         if (current is CategoryEditorState.Ready) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                CategoryFormContent(current, viewModel)
-                Box(Modifier.height(24.dp))
+            MtFieldEscape { escape ->
+                Column(escape.verticalScroll(rememberScrollState())) {
+                    CategoryFormContent(current, viewModel)
+                    Box(Modifier.height(24.dp))
+                }
             }
         }
         SnackbarHost(snackbar)
@@ -311,19 +314,21 @@ private fun TagDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (tag == null) "Новая метка" else "Метка") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название") }, singleLine = true)
-                if (tag == null) {
-                    Text(
-                        "Цвет метки подберётся сам.",
-                        style = MonetaTheme.typography.bodySmall,
-                        color = MonetaTheme.colors.onSurfaceVariant,
-                    )
-                }
-                if (tag != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-                        MtButton(if (tag.archived) "Показать" else "Скрыть", { onToggleArchived(tag) }, variant = ButtonVariant.Text)
-                        MtButton("Удалить", { onDelete(tag) }, variant = ButtonVariant.Text, contentColor = MonetaTheme.colors.error)
+            MtFieldEscape { escape ->
+                Column(escape, verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название") }, singleLine = true)
+                    if (tag == null) {
+                        Text(
+                            "Цвет метки подберётся сам.",
+                            style = MonetaTheme.typography.bodySmall,
+                            color = MonetaTheme.colors.onSurfaceVariant,
+                        )
+                    }
+                    if (tag != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+                            MtButton(if (tag.archived) "Показать" else "Скрыть", { onToggleArchived(tag) }, variant = ButtonVariant.Text)
+                            MtButton("Удалить", { onDelete(tag) }, variant = ButtonVariant.Text, contentColor = MonetaTheme.colors.error)
+                        }
                     }
                 }
             }

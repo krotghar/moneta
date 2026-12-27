@@ -43,6 +43,7 @@ import app.moneta.core.designsystem.component.AmountField
 import app.moneta.core.designsystem.component.AmountFieldKind
 import app.moneta.core.designsystem.component.CalcKey
 import app.moneta.core.designsystem.component.CalcKeypad
+import app.moneta.core.designsystem.component.MtLeaveQuestion
 import app.moneta.core.designsystem.component.calcKeypadHardwareKeys
 import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.core.designsystem.component.MtFilterChip
@@ -111,6 +112,8 @@ internal fun CurrencyCalculatorContent(
     }
     // A physical keyboard types into the keypad; Esc leaves the calculator.
     val keysFocus = rememberKeypadFocus()
+    // To the shell the calculator is an open editor: a digit typed outside the keypad must not switch the section.
+    MtLeaveQuestion(dirty = false, onDiscard = {})
     Box(modifier.fillMaxSize().background(colors.surface).calcKeypadHardwareKeys(keysFocus, onKey, onDismiss = onBack)) {
         if (landscape) {
             Row(Modifier.fillMaxSize()) {

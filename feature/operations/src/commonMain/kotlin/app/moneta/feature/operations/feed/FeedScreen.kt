@@ -61,12 +61,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtFilterChip
+import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.component.PlannedOperationRow
 import app.moneta.core.designsystem.component.PlannedSheetContent
@@ -94,22 +96,28 @@ import app.moneta.core.navigation.RecurringFormRoute
 import app.moneta.core.navigation.RecurringRoute
 import app.moneta.core.navigation.SyncRoute
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.composed
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.selected
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.rememberNavigationEventState
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
-import app.moneta.core.designsystem.component.MtListDetail
-import app.moneta.core.designsystem.component.OverrideRailAction
+import app.moneta.core.designsystem.component.LocalLeaveGuard
+import app.moneta.core.designsystem.component.MtCardLayout
+import app.moneta.core.designsystem.component.MtCardState
+import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.component.SheetWideStyle
 import app.moneta.core.designsystem.component.isWideLayout
-import app.moneta.feature.operations.entry.DETAIL_MAX_WIDTH
-import app.moneta.feature.operations.entry.EntryScreen
-import app.moneta.feature.operations.entry.EntryTarget
+import app.moneta.core.designsystem.component.LocalTouchInput
+import app.moneta.core.designsystem.component.LocalWindowLayout
+import app.moneta.feature.operations.table.OperationsTable
+import app.moneta.feature.operations.table.TableCard
+import app.moneta.feature.operations.table.TableMenus
+import app.moneta.feature.operations.table.TableUiState
+import app.moneta.feature.operations.table.card.MonthSummaryCard
+import app.moneta.feature.operations.table.card.SelectionCard
+import app.moneta.feature.operations.table.TableHost
+import app.moneta.feature.operations.table.line.LineStart
+import app.moneta.feature.operations.table.line.rememberLineHost
+import app.moneta.feature.operations.table.logic.SelectionSummary
+import app.moneta.feature.operations.table.rememberTableHost
 import kotlinx.datetime.YearMonth
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
 private const val LOAD_AHEAD_ITEMS = 20
@@ -117,33 +125,34 @@ private const val SEARCH_DELAY_MILLIS = 250L
 private const val FAB_SPACE_KEY = "fab-space"
 private val FAB_SPACE = 88.dp
 
-/** The end of the list on a wide window, which has no «+» over the feed: room for the chip «К сегодня» only. */
-private val WIDE_TAIL = 56.dp
-
 /** Above the «+» of the shell; the snackbar of a deleted operation lies under it. */
 private val SNACKBAR_BOTTOM = 88.dp
 
-/** The feed column of a wide window: the rows carry two amounts and a date subtitle, 360 is tight for them. */
-private val FEED_LIST_WIDTH = 420.dp
+/** On a wide window «Вернуть» of the undo history stands at the right of it. */
+private val WIDE_SNACKBAR_BOTTOM = 20.dp
+
+/** The strip of the bar of the marked rows, under the table. */
+private val BAR_STRIP = 64.dp
+
+/** The entry form and its keypad are made for 360. */
+private val FORM_CARD_WIDTH = 360.dp
 
 /**
- * How the desktop preview opens the feed: scrolled to the very top, with the sheet of a rule open, searching [query], or
- * with [detail] in the right column of a wide window.
+ * How the desktop preview opens the feed: scrolled to the very top, with the sheet of a rule open, searching [query],
+ * with [detail] in the card of a wide window, with the rows of [marks] marked in its table or with the entry line open.
  */
 internal data class FeedStart(
     val atTop: Boolean = false,
     val sheetOfRule: RecurringOperationId? = null,
     val query: String? = null,
     val detail: FeedDetail? = null,
+    val marks: Set<String> = emptySet(),
+    val line: LineStart? = null,
 )
 
 @Composable
 internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
-    val viewModel = koinViewModel<OperationsFeedViewModel>()
-    val state by viewModel.state.collectAsState()
-    val uncategorized by koinViewModel<UncategorizedViewModel>().state.collectAsState()
     val syncViewModel = koinViewModel<SyncButtonViewModel>()
-    val syncState by syncViewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(syncViewModel) {
         syncViewModel.events.collect { event ->
@@ -158,6 +167,115 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
             }
         }
     }
+    val wide = isWideLayout()
+    // The card of a wide window; on a narrow one its item is kept but not shown, and rows open by navigation.
+    val detailText = rememberSaveable { mutableStateOf(start.detail?.encode()) }
+    val card = rememberMtCardState(detailText)
+    val requests = koinInject<FeedRequests>()
+    val newPending by requests.newOperationPending.collectAsState()
+    val host = if (wide) rememberTableHost(card, start.marks) else null
+    val lines = host?.let { rememberLineHost(it) }
+    val touch = LocalTouchInput.current
+    LaunchedEffect(newPending, lines) {
+        if (!newPending || !requests.takeNewOperation()) return@LaunchedEffect
+        when {
+            lines == null -> navigator.navigateTo(OperationEditorRoute())
+            // `show`, not `replace`: the shell could not ask about an editor that another screen kept out of sight.
+            touch -> card.show(FeedDetail.New.encode())
+            else -> lines.ask()
+        }
+    }
+    val categoryPending by requests.categoryPending.collectAsState()
+    LaunchedEffect(categoryPending, host) {
+        if (host == null || categoryPending == null) return@LaunchedEffect
+        val asked = requests.takeCategory() ?: return@LaunchedEffect
+        host.leaveField()
+        // Over the table the card would hide the sums asked for.
+        if (host.cardOverlays) card.close()
+        host.model.showCategory(asked.categoryId, asked.month)
+    }
+    val barShown by requests.barShown.collectAsState()
+    val table = host?.model?.state?.collectAsState()?.value
+    if (host != null && lines != null) {
+        LaunchedEffect(host) {
+            start.query?.let(host.model::type)
+            start.line?.let { launch { lines.preview(it) } }
+            // The side panel changes the account by itself.
+            launch { requests.account.collect { host.leaveField() } }
+            host.edits.messages.collect { launch { snackbar.showSnackbar(it) } }
+        }
+        val asking = LocalLeaveGuard.current?.asking == true
+        LaunchedEffect(host, card.shown) { host.onCardShown(card.shown) }
+        LaunchedEffect(host, card.shown, asking) { host.follow(card.shown) }
+    }
+    MtCardLayout(
+        state = card,
+        minCardWidth = if (FeedDetail.decode(detailText.value).isForm) FORM_CARD_WIDTH else 0.dp,
+        modifier = Modifier.background(MonetaTheme.colors.surface).onPreviewKeyEvent {
+            host?.onAnyKey(it)
+            lines?.onAnyKey(it) == true
+        },
+        main = {
+            Box(Modifier.fillMaxSize()) {
+                if (host != null && lines != null && table != null) {
+                    OperationsTable(host, lines, table, onRecurring = { navigator.navigateTo(RecurringRoute) })
+                    TableMenus(host, table as? TableUiState.Content)
+                    MtShortcuts { lines.onShortcut(it) || host.onShortcut(it) }
+                } else {
+                    PhoneFeed(navigator, start, syncViewModel, snackbar, card, FeedDetail.decode(detailText.value))
+                }
+                // On a phone above the chip «К сегодня» and the «+» of the shell.
+                val bottom = when {
+                    !wide -> SNACKBAR_BOTTOM
+                    barShown -> WIDE_SNACKBAR_BOTTOM + BAR_STRIP
+                    else -> WIDE_SNACKBAR_BOTTOM
+                }
+                FeedSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom))
+            }
+        },
+        card = { text ->
+            if (host != null && lines != null) {
+                val detail = FeedDetail.decode(text)
+                // An open form stays, whatever is marked.
+                val marked = if (detail.isForm) null else severalMarked(host)
+                if (marked != null && table is TableUiState.Content) {
+                    SelectionCard(marked, host, table)
+                } else {
+                    TableCard(detail, host, lines, table as? TableUiState.Content, navigator)
+                }
+            }
+        },
+        empty = {
+            if (host != null && table is TableUiState.Content) {
+                val marked = severalMarked(host)
+                if (marked != null) SelectionCard(marked, host, table) else MonthSummaryCard(table, host)
+            }
+        },
+    )
+}
+
+/** What several marked rows come to, where the card stands beside the table and does not cover it. */
+@Composable
+private fun severalMarked(host: TableHost): SelectionSummary? {
+    val summary by host.model.selection.collectAsState()
+    if (LocalWindowLayout.current.size?.cardOverlays != false) return null
+    return summary?.takeIf { it.count >= 2 }
+}
+
+@Composable
+private fun PhoneFeed(
+    navigator: Navigator,
+    start: FeedStart,
+    syncViewModel: SyncButtonViewModel,
+    snackbar: SnackbarHostState,
+    card: MtCardState<String>,
+    /** Opened when the window was wide: kept until its operation is deleted. */
+    detail: FeedDetail?,
+) {
+    val viewModel = koinViewModel<OperationsFeedViewModel>()
+    val state by viewModel.state.collectAsState()
+    val uncategorized by koinViewModel<UncategorizedViewModel>().state.collectAsState()
+    val syncState by syncViewModel.state.collectAsState()
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -169,76 +287,41 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
             }
         }
     }
-    val wide = isWideLayout()
-    // The right column on a wide window; on a narrow one it is kept but not shown, and rows open by navigation.
-    var detailText by rememberSaveable { mutableStateOf(start.detail?.encode()) }
-    val detail = FeedDetail.decode(detailText)
-    val show = { next: FeedDetail? -> detailText = next?.encode() }
-    OverrideRailAction(enabled = wide) { show(FeedDetail.New) }
-    NavigationBackHandler(
-        state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = wide && detail != null,
-        onBackCompleted = { show(null) },
-    )
-    MtListDetail(
-        selected = detailText,
-        listWidth = FEED_LIST_WIDTH,
-        modifier = Modifier.background(MonetaTheme.colors.surface),
-        list = {
-            Box(Modifier.fillMaxSize()) {
-                FeedScreen(
-                    state = state,
-                    start = start,
-                    wide = wide,
-                    selected = detail.takeIf { wide },
-                    sync = syncState,
-                    onSync = syncViewModel::onTap,
-                    onOpen = { if (wide) show(FeedDetail.Operation(it)) else navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
-                    onMonth = viewModel::setMonth,
-                    onAccount = viewModel::setAccount,
-                    onCategory = viewModel::setCategory,
-                    onTag = viewModel::setTag,
-                    onQuery = viewModel::setQuery,
-                    onResetChips = viewModel::resetChips,
-                    onResetAll = viewModel::resetAll,
-                    onLoadMore = viewModel::loadMore,
-                    onDelete = { id ->
-                        if (detail.afterDelete(id) == null) show(null)
-                        viewModel.delete(id)
-                    },
-                    onRecurringList = { navigator.navigateTo(RecurringRoute) },
-                    uncategorized = uncategorized,
-                    onOpenUncategorized = { navigator.navigateTo(UncategorizedRoute) },
-                    onOpenPlanned = if (wide) ({ show(FeedDetail.Planned(it)) }) else null,
-                    onPost = { navigator.navigateTo(postRoute(it, editPlanned = false)) },
-                    onSkip = viewModel::skip,
-                    onRule = { navigator.navigateTo(ruleRoute(it)) },
-                    onEdit = { navigator.navigateTo(postRoute(it, editPlanned = true)) },
-                )
-                // Above the chip «К сегодня» on either width (on a narrow one also above the «+» of the shell).
-                FeedSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = SNACKBAR_BOTTOM))
-            }
+    FeedScreen(
+        state = state,
+        start = start,
+        sync = syncState,
+        onSync = syncViewModel::onTap,
+        onOpen = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
+        onMonth = viewModel::setMonth,
+        onAccount = viewModel::setAccount,
+        onCategory = viewModel::setCategory,
+        onTag = viewModel::setTag,
+        onQuery = viewModel::setQuery,
+        onResetChips = viewModel::resetChips,
+        onResetAll = viewModel::resetAll,
+        onLoadMore = viewModel::loadMore,
+        onDelete = { id ->
+            if (detail != null && detail.afterDelete(id) == null) card.replace(null)
+            viewModel.delete(id)
         },
-        detail = { text ->
-            FeedDetailPane(
-                detail = FeedDetail.decode(text),
-                state = state,
-                navigator = navigator,
-                onShow = show,
-                onSkip = viewModel::skip,
-            )
-        },
-        placeholder = { FeedPlaceholder(onNew = { show(FeedDetail.New) }) },
+        onRecurringList = { navigator.navigateTo(RecurringRoute) },
+        uncategorized = uncategorized,
+        onOpenUncategorized = { navigator.navigateTo(UncategorizedRoute) },
+        onPost = { navigator.navigateTo(postRoute(it, editPlanned = false)) },
+        onSkip = viewModel::skip,
+        onRule = { navigator.navigateTo(ruleRoute(it)) },
+        onEdit = { navigator.navigateTo(postRoute(it, editPlanned = true)) },
     )
 }
 
-private fun postRoute(key: OccurrenceKey, editPlanned: Boolean) = OperationEditorRoute(
+internal fun postRoute(key: OccurrenceKey, editPlanned: Boolean) = OperationEditorRoute(
     recurringId = key.recurringOperationId.value.toString(),
     occurrenceDate = key.date.toString(),
     editPlanned = editPlanned,
 )
 
-private fun ruleRoute(key: OccurrenceKey) = RecurringFormRoute(recurringId = key.recurringOperationId.value.toString())
+internal fun ruleRoute(key: OccurrenceKey) = RecurringFormRoute(recurringId = key.recurringOperationId.value.toString())
 
 @Composable
 private fun FeedSnackbarHost(snackbar: SnackbarHostState, modifier: Modifier) {
@@ -255,78 +338,10 @@ private fun FeedSnackbarHost(snackbar: SnackbarHostState, modifier: Modifier) {
     }
 }
 
-/** The right column of a wide window: the entry screen of [detail] or the card of an occurrence, without navigation. */
-@Composable
-private fun FeedDetailPane(
-    detail: FeedDetail?,
-    state: FeedUiState,
-    navigator: Navigator,
-    onShow: (FeedDetail?) -> Unit,
-    onSkip: (OccurrenceKey) -> Unit,
-) {
-    val close = { onShow(null) }
-    when (detail) {
-        null -> Unit
-        is FeedDetail.Operation -> EntryScreen(navigator, EntryTarget.Edit(detail.id), onClose = close)
-        FeedDetail.New -> EntryScreen(navigator, EntryTarget.New, onClose = close)
-        is FeedDetail.Post -> EntryScreen(
-            navigator,
-            EntryTarget.Post(detail.key.recurringOperationId, detail.key.date, detail.editPlanned),
-            onClose = close,
-        )
-        is FeedDetail.Planned -> {
-            val content = state as? FeedUiState.Content ?: return
-            val sheet = content.occurrences[detail.key]
-            // Posted or skipped elsewhere: the card goes, as the sheet does on a phone. A filter does not hide it.
-            if (sheet == null) {
-                LaunchedEffect(detail) { onShow(null) }
-                return
-            }
-            // The card of the sheet in the middle of the column, its corners all rounded: it stands apart, not at an edge.
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                PlannedSheetContent(
-                    ui = sheet,
-                    onPost = { onShow(FeedDetail.Post(detail.key, editPlanned = false)) },
-                    onSkip = {
-                        onShow(null)
-                        onSkip(detail.key)
-                    },
-                    onRule = { navigator.navigateTo(ruleRoute(detail.key)) },
-                    onEdit = { onShow(FeedDetail.Post(detail.key, editPlanned = true)) },
-                    modifier = Modifier.padding(Spacing.space6).widthIn(max = DETAIL_MAX_WIDTH).clip(MtShapes.xl),
-                )
-            }
-        }
-    }
-}
-
-/** The right column with nothing open (decision 1a of W3.1): a hint and «Новая операция». */
-@Composable
-private fun FeedPlaceholder(onNew: () -> Unit) {
-    val colors = MonetaTheme.colors
-    Column(
-        Modifier.fillMaxSize().padding(Spacing.space8),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.space3, Alignment.CenterVertically),
-    ) {
-        MtIcon("arrow_back", size = 48.dp, tint = colors.onSurfaceVariant)
-        Text(
-            "Выберите операцию в списке",
-            style = MonetaTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        MtButton("Новая операция", onNew, variant = ButtonVariant.Tonal, icon = "add")
-    }
-}
-
 @Composable
 private fun FeedScreen(
     state: FeedUiState,
     start: FeedStart,
-    wide: Boolean,
-    /** What the right column shows (wide only): its row is marked. */
-    selected: FeedDetail?,
     sync: SyncButtonState?,
     onSync: () -> Unit,
     onOpen: (OperationId) -> Unit,
@@ -342,8 +357,6 @@ private fun FeedScreen(
     onRecurringList: () -> Unit,
     uncategorized: UncategorizedUiState,
     onOpenUncategorized: () -> Unit,
-    /** Opens an occurrence in the right column; `null` — in a sheet (narrow). */
-    onOpenPlanned: ((OccurrenceKey) -> Unit)?,
     onPost: (OccurrenceKey) -> Unit,
     onSkip: (OccurrenceKey) -> Unit,
     onRule: (OccurrenceKey) -> Unit,
@@ -357,9 +370,7 @@ private fun FeedScreen(
         onQuery(query)
     }
     Column(Modifier.fillMaxSize()) {
-        // A wide window has room for the field under the title (decision 3a of W3.1); a query typed there stays shown
-        // in the search bar when the window narrows.
-        if (!wide && (searching || query.isNotEmpty())) {
+        if (searching || query.isNotEmpty()) {
             SearchBar(
                 text = query,
                 onText = { query = it },
@@ -379,23 +390,13 @@ private fun FeedScreen(
                     color = MonetaTheme.colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                if (!wide) {
-                    IconButton(onClick = { searching = true }, modifier = Modifier.semantics { contentDescription = "Поиск операций" }) {
-                        MtIcon("search", tint = MonetaTheme.colors.onSurfaceVariant)
-                    }
+                IconButton(onClick = { searching = true }, modifier = Modifier.semantics { contentDescription = "Поиск операций" }) {
+                    MtIcon("search", tint = MonetaTheme.colors.onSurfaceVariant)
                 }
                 IconButton(onClick = onRecurringList, modifier = Modifier.semantics { contentDescription = "Регулярные операции" }) {
                     MtIcon("event_repeat", tint = MonetaTheme.colors.onSurfaceVariant)
                 }
                 if (sync != null) SyncButton(sync, onSync)
-            }
-            if (wide) {
-                SearchField(
-                    query,
-                    { query = it },
-                    "Получатель, комментарий, сумма",
-                    Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space2),
-                )
             }
         }
         when (state) {
@@ -413,7 +414,7 @@ private fun FeedScreen(
                 val found = state.found
                 if (found != null && !state.isEmpty) FoundBar(found)
                 FeedList(
-                    state, start, wide, selected, uncategorized.ids, onOpen, onLoadMore, onDelete, onOpenPlanned, onPost, onSkip, onRule, onEdit,
+                    state, start, uncategorized.ids, onOpen, onLoadMore, onDelete, onPost, onSkip, onRule, onEdit,
                     onResetAll = {
                         searching = false
                         query = ""
@@ -622,14 +623,11 @@ private fun FoundBar(found: FoundLine) {
 private fun FeedList(
     state: FeedUiState.Content,
     start: FeedStart,
-    wide: Boolean,
-    selected: FeedDetail?,
     /** Operations waiting for a category (8.6): their rows carry the «разнести» badge. */
     todo: Set<OperationId>,
     onOpen: (OperationId) -> Unit,
     onLoadMore: () -> Unit,
     onDelete: (OperationId) -> Unit,
-    onOpenPlanned: ((OccurrenceKey) -> Unit)?,
     onPost: (OccurrenceKey) -> Unit,
     onSkip: (OccurrenceKey) -> Unit,
     onRule: (OccurrenceKey) -> Unit,
@@ -637,7 +635,7 @@ private fun FeedList(
     onResetAll: () -> Unit,
 ) {
     if (state.isEmpty) {
-        EmptyFeed(state.emptyTitle, wide, onReset = if (state.filter.isActive) onResetAll else null)
+        EmptyFeed(state.emptyTitle, onReset = if (state.filter.isActive) onResetAll else null)
         return
     }
     var awaitingOpen by rememberSaveable { mutableStateOf(true) }
@@ -668,9 +666,8 @@ private fun FeedList(
     // anchor, the lowest one cut in half. The space under the last item is sized so that the anchor can stand first, and a
     // list that was stopped at its end goes back to the anchor once the space has grown. Nothing else moves the list.
     val density = LocalDensity.current
-    val minTail = if (wide) WIDE_TAIL else FAB_SPACE
-    var tail by remember(state.filter, minTail) { mutableStateOf(minTail) }
-    LaunchedEffect(listState, anchorIndex, minTail) {
+    var tail by remember(state.filter) { mutableStateOf(FAB_SPACE) }
+    LaunchedEffect(listState, anchorIndex) {
         if (anchorIndex <= 0) return@LaunchedEffect
         var backToAnchor = false
         snapshotFlow { listState.layoutInfo }.collect { info ->
@@ -682,7 +679,7 @@ private fun FeedList(
             val anchor = info.visibleItemsInfo.firstOrNull { it.index == anchorIndex } ?: return@collect
             val end = info.visibleItemsInfo.lastOrNull()?.takeIf { it.key == FAB_SPACE_KEY } ?: return@collect
             val missing = info.viewportEndOffset - info.viewportStartOffset - (end.offset - anchor.offset)
-            val needed = maxOf(minTail, with(density) { missing.toDp() })
+            val needed = maxOf(FAB_SPACE, with(density) { missing.toDp() })
             if (abs((needed - tail).value) < 1f) return@collect
             backToAnchor = needed > tail && !listState.canScrollForward && listState.firstVisibleItemIndex < anchorIndex
             tail = needed
@@ -719,10 +716,9 @@ private fun FeedList(
                             icon = row.icon,
                             badge = row.badge,
                             amount = row.amount,
-                            onClick = { if (onOpenPlanned != null) onOpenPlanned(row.key) else openedKey = item.key },
+                            onClick = { openedKey = item.key },
                             onSkip = null,
                             onPost = null,
-                            modifier = Modifier.selectedRow(wide, selected.isOf(row.key)),
                             amountKind = row.amountKind,
                             badgeLate = row.overdue,
                         )
@@ -739,7 +735,6 @@ private fun FeedList(
                                 onClick = { onOpen(row.operationId) },
                                 onSkip = null,
                                 onPost = null,
-                                modifier = Modifier.selectedRow(wide, selected.isOf(row.operationId)),
                                 amountKind = row.amountKind,
                             )
                         }
@@ -754,7 +749,6 @@ private fun FeedList(
                                 amount = row.amount,
                                 amountKind = row.amountKind,
                                 onClick = { onOpen(row.operationId) },
-                                modifier = Modifier.selectedRow(wide, selected.isOf(row.operationId)),
                                 secondaryAmount = row.secondary,
                                 secondaryPrefix = row.secondaryPrefix,
                                 subtitleIcon = row.subtitleIcon,
@@ -864,7 +858,7 @@ private fun SwipeToDelete(enabled: Boolean, onDelete: () -> Unit, content: @Comp
 }
 
 @Composable
-private fun EmptyFeed(title: String, wide: Boolean, onReset: (() -> Unit)?) {
+private fun EmptyFeed(title: String, onReset: (() -> Unit)?) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = Spacing.space6),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -880,33 +874,12 @@ private fun EmptyFeed(title: String, wide: Boolean, onReset: (() -> Unit)?) {
             MtButton("Сбросить фильтры", onReset, modifier = Modifier.padding(top = Spacing.space3), variant = ButtonVariant.Tonal)
         } else {
             Text(
-                if (wide) "Нажмите «Новая операция», чтобы добавить" else "Нажмите +, чтобы добавить",
+                "Нажмите +, чтобы добавить",
                 modifier = Modifier.padding(top = Spacing.space1),
                 style = MonetaTheme.typography.bodyMedium,
                 color = MonetaTheme.colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
         }
-    }
-}
-
-private fun FeedDetail?.isOf(id: OperationId): Boolean = (this as? FeedDetail.Operation)?.id == id
-
-private fun FeedDetail?.isOf(key: OccurrenceKey): Boolean = when (this) {
-    is FeedDetail.Planned -> this.key == key
-    is FeedDetail.Post -> this.key == key
-    else -> false
-}
-
-/**
- * The row open in the right column of a wide window: marked by the background and named selected to a screen reader.
- * Narrow — nothing: the row is a link there, as before.
- */
-private fun Modifier.selectedRow(wide: Boolean, selected: Boolean): Modifier = if (!wide) {
-    this
-} else {
-    composed {
-        val background = if (selected) MonetaTheme.colors.secondaryContainer else Color.Transparent
-        background(background).semantics { this.selected = selected }
     }
 }

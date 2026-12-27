@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.feed
 
+import app.moneta.core.designsystem.format.groupThousands
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.Category
@@ -26,6 +27,16 @@ internal class FeedSearch private constructor(private val text: String, private 
         if (isEmpty) return true
         return textOf(operation, names).any { it.lowercase().contains(text) } ||
             (wholeUnits != null && amountsOf(operation, names).any { whole(it) == wholeUnits })
+    }
+
+    /** The part of [text] to mark as found, empty when there is none; an amount is marked only by its whole part. */
+    fun highlightIn(text: String): String {
+        if (isEmpty) return ""
+        if (text.contains(this.text, ignoreCase = true)) return this.text
+        val whole = wholeUnits?.let { groupThousands(it.toString()) } ?: return ""
+        val digits = text.dropWhile { !it.isDigit() }
+        val found = digits.startsWith(whole) && digits.drop(whole.length).firstOrNull().let { it == null || it == ',' || it == '\u00A0' }
+        return if (found) whole else ""
     }
 
     /** Names by id, as the feed already holds them. */

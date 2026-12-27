@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.designsystem.undo.UndoRefused
+import app.moneta.core.designsystem.undo.undoOnlyIf
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.goal.AccountGoals
@@ -24,6 +27,9 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.feature.accounts.logic.goalStepMinor
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -68,11 +74,23 @@ internal class GoalsSheetInput {
     val splitTexts = mutableStateMapOf<SavingsGoalId?, String>()
     val takeBackTexts = mutableStateMapOf<SavingsGoalId, String>()
 
+    /** The goal [form] was typed over: fields equal to it follow the goal as the family has it now. */
+    val opened = mutableStateOf(GoalForm())
+
+    /** The date of the goal form as typed, `null` while it was not touched. */
+    val dateText = mutableStateOf<String?>(null)
+
+    /** The field the last save of a card was refused for, and why. */
+    val refused = mutableStateOf<Pair<String, String>?>(null)
+
     /** Opens [next] (`null` closes) with a fresh input: [initialForm] for the goal form. */
     fun open(next: GoalsSheet?, initialForm: GoalForm) {
         if (next == sheet) return
         sheet = next
         form.value = initialForm
+        opened.value = initialForm
+        dateText.value = null
+        refused.value = null
         formError.value = null
         splitTexts.clear()
         takeBackTexts.clear()
@@ -87,9 +105,39 @@ internal class AccountGoalsViewModel(
     operations: OperationRepository,
     private val goals: SavingsGoalRepository,
     private val today: TodaySource,
+    private val undo: UndoHistory = UndoHistory(),
 ) : ViewModel(), GoalsActions {
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val accountFlow = accounts.observeAccount(accountId)
+    private val resultChannel = Channel<Boolean>(Channel.BUFFERED)
+
+    /** True while a [submit] writes. */
+    var writing = false
+        private set
+
+    /** The card closes after a write; a key that lands before it has must not write again. */
+    private var submitted = false
+
+    /** One answer per [submit]: whether it was written. */
+    val results: Flow<Boolean> = resultChannel.receiveAsFlow()
+
+    private val ledgerFlow: Flow<Pair<AccountGoals, LocalDate>?> = combine(
+        accountFlow,
+        today.observeToday().flatMapLatest { day -> accounts.observeBalances(asOf = day).map { day to it } },
+        operations.observeOperations(OperationFilter(accountId = accountId)),
+        goals.observeGoals(),
+        goals.observeMoves(),
+    ) { account, (day, balances), operationList, goalList, moveList ->
+        if (account == null) return@combine null
+        val own = goalList.filter { it.accountId == accountId }
+        val ids = own.map { it.id }.toSet()
+        val balance = balances.firstOrNull { it.accountId == accountId }?.balance ?: account.startBalance
+        val ledger = GoalLedger.of(
+            accountId, balance.amountMinor, own, moveList.filter { it.goalId in ids }, operationList.associateBy { it.id }, day,
+            goalStepMinor(account.currency),
+        )
+        ledger to day
+    }
 
     /** null while loading, for a missing account and for an account in the budget without goals. */
     val state: StateFlow<AccountGoalsUi?> = combine(
@@ -156,6 +204,96 @@ internal class AccountGoalsViewModel(
         write { goals.move(today.observeToday().first(), amounts) }
     }
 
+    /** The write of a wide card. A call while it runs or after it went through writes nothing and is answered `false`. */
+    fun submit(write: GoalWrite) {
+        if (writing || submitted) {
+            resultChannel.trySend(false)
+            return
+        }
+        writing = true
+        viewModelScope.launch {
+            // Leaving the card must not lose the step of a write that went through.
+            withContext(NonCancellable) {
+                val written = try {
+                    val rejection = perform(write)
+                    if (rejection != null) messageChannel.send(rejection)
+                    rejection == null
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Throwable) {
+                    messageChannel.send(SAVE_FAILED)
+                    false
+                }
+                writing = false
+                submitted = written
+                resultChannel.send(written)
+            }
+        }
+    }
+
+    /** Writes and records the step; the text of a rejection, `null` when written. */
+    private suspend fun perform(write: GoalWrite): String? {
+        when (write) {
+            is GoalWrite.Create -> {
+                val id = goals.create(accountId, write.input)
+                undo.record("Цель добавлена: ${write.input.name}") {
+                    undoOnlyIf(goal(id)?.input() == write.input) { CHANGED_SINCE }
+                    goals.delete(id)
+                }
+            }
+            is GoalWrite.Update -> {
+                val before = goal(write.id)?.input() ?: return SAVE_FAILED
+                goals.update(write.id, write.input)
+                if (before != write.input) {
+                    undo.record("Цель изменена: ${write.input.name}") {
+                        undoOnlyIf(goal(write.id)?.input() == write.input) { CHANGED_SINCE }
+                        goals.update(write.id, before)
+                    }
+                }
+            }
+            is GoalWrite.Close -> {
+                val state = ledger()?.first?.goals?.firstOrNull { it.goal.id == write.id } ?: return SAVE_FAILED
+                if (write.closed && state.savedMinor > 0) return GOALS_CHANGED
+                goals.setClosed(write.id, write.closed)
+                undo.record(if (write.closed) "Цель закрыта: ${state.goal.name}" else "Цель открыта: ${state.goal.name}") {
+                    val now = ledger()?.first?.goals?.firstOrNull { it.goal.id == write.id } ?: throw UndoRefused(CHANGED_SINCE)
+                    undoOnlyIf((now.goal.closedAt != null) == write.closed) { CHANGED_SINCE }
+                    undoOnlyIf(write.closed || now.savedMinor <= 0) { "Не вернуть: на цели уже есть деньги" }
+                    goals.setClosed(write.id, !write.closed)
+                }
+            }
+            is GoalWrite.Delete -> {
+                val before = goal(write.id) ?: return SAVE_FAILED
+                goals.delete(write.id)
+                undo.record("Цель удалена: ${before.name}") {
+                    val id = goals.create(accountId, before.input())
+                    if (before.closedAt != null) goals.setClosed(id, true)
+                }
+            }
+            is GoalWrite.Move -> {
+                val (fresh, day) = ledger() ?: return SAVE_FAILED
+                write.check(fresh)?.let { return it }
+                if (!fresh.open.map { it.goal.id }.containsAll(write.amounts.keys)) return GOALS_CHANGED
+                goals.move(day, write.amounts)
+                undo.record(write.text) { takeBack(day, write.amounts) }
+            }
+        }
+        return null
+    }
+
+    /** The opposite move of the same date, when the goals still hold what it takes out of them. */
+    private suspend fun takeBack(date: LocalDate, amounts: Map<SavingsGoalId, Long>) {
+        val states = checkNotNull(ledger()).first.open.associateBy { it.goal.id }
+        undoOnlyIf(amounts.all { (id, amount) -> states[id]?.let { amount <= 0 || it.savedMinor >= amount } == true }) {
+            "Не вернуть: деньги цели с тех пор изменились"
+        }
+        goals.move(date, amounts.mapValues { -it.value })
+    }
+
+    private suspend fun ledger(): Pair<AccountGoals, LocalDate>? = ledgerFlow.first()
+
+    private suspend fun goal(id: SavingsGoalId): SavingsGoal? = goals.observeGoals().first().firstOrNull { it.id == id }
+
     private fun write(action: suspend () -> Unit) {
         viewModelScope.launch {
             try {
@@ -169,5 +307,6 @@ internal class AccountGoalsViewModel(
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
         const val SAVE_FAILED = "Не удалось сохранить цель"
+        const val CHANGED_SINCE = "Не вернуть: цель с тех пор изменили"
     }
 }

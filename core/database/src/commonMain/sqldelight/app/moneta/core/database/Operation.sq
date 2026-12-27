@@ -68,6 +68,10 @@ markReconciled:
 UPDATE operation SET reconciled = 1, updated_at = :updatedAt
 WHERE id = :id AND deleted_at IS NULL AND reconciled = 0;
 
+setReconciled:
+UPDATE operation SET reconciled = :reconciled, updated_at = :updatedAt
+WHERE id = :id AND deleted_at IS NULL AND reconciled <> :reconciled;
+
 softDelete:
 UPDATE operation SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
 
@@ -96,6 +100,13 @@ WHERE deleted_at IS NULL
   AND (:kind IS NULL OR kind = :kind)
   AND (:tagId IS NULL OR EXISTS (SELECT 1 FROM operation_tag t WHERE t.operation_id = operation.id AND t.tag_id = :tagId))
 ORDER BY date DESC, created_at DESC, id DESC;
+
+selectWithTags:
+SELECT operation.*, coalesce((
+    SELECT group_concat(operation_tag.tag_id) FROM operation_tag WHERE operation_tag.operation_id = operation.id
+), '') AS tag_ids
+FROM operation
+WHERE operation.id IN :ids AND operation.deleted_at IS NULL;
 
 selectAllTags:
 SELECT ot.operation_id, ot.tag_id

@@ -3,6 +3,7 @@ package app.moneta.core.database
 import app.moneta.core.database.internal.RecordWriter
 import app.moneta.core.database.repository.SqlTagRepository
 import app.moneta.core.model.common.AuthorId
+import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.ExternalSource
 import app.moneta.core.model.common.RecordMeta
@@ -15,6 +16,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -109,6 +111,62 @@ class TagRepositoryTest {
 
         // Do
         val actual = repository.observeTags().first().map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun everything(): List<Any> =
+        database.syncQueries.allTags().executeAsList() + database.changeLogQueries.selectAll().executeAsList()
+
+    @Test
+    fun `WHEN deleted tag restored EXPECT it observed with same id, meta and import key and the change logged`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(trip, tripRef)
+        val expected = repository.observeTags().first() to listOf("CREATE", "DELETE", "UPDATE")
+        repository.delete(id)
+
+        // Do
+        repository.restore(id)
+        val actual = repository.observeTags().first() to database.changeLogQueries.selectAll().executeAsList().map { it.change_type }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN tag restored twice EXPECT the second time writes nothing`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(trip)
+        repository.delete(id)
+        repository.restore(id)
+        val expected = everything()
+
+        // Do
+        repository.restore(id)
+        val actual = everything()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN unknown tag restored EXPECT NotFound`() = runTest(dispatcher) {
+        // Do / Check
+        assertFailsWith<DomainException.NotFound> { repository.restore(TagId(tagUuid)) }
+    }
+
+    @Test
+    fun `WHEN tag restored after a new one took its name EXPECT NameTaken and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create(trip, tripRef)
+        repository.delete(id)
+        repository.create(TagInput("поездка", archived = true))
+        val expected = "Поездка" to everything()
+
+        // Do
+        val error = assertFailsWith<DomainException.NameTaken> { repository.restore(id) }
+        val actual = error.name to everything()
 
         // Check
         assertEquals(expected, actual)

@@ -7,6 +7,7 @@ kotlin {
         commonMain.dependencies {
             implementation(projects.core.budget)
             implementation(libs.androidx.navigationevent.compose)
+            implementation(libs.bignum)
         }
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)

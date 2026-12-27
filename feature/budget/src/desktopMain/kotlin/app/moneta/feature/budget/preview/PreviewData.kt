@@ -76,6 +76,9 @@ internal enum class PreviewScenario(val argument: String) {
 
     /** The group «Коммуналка»: the parent's own money is 1 500 ֏ below zero (direct spending), the group stays at +2 000 ֏. */
     TreeOwnMinus("tree-own-minus"),
+
+    /** The data of [Plain] with the budget running since August: three past months with figures. */
+    History("history"),
     ;
 
     val isTree: Boolean get() = this == Tree || this == TreeShort || this == TreeNotice || this == TreeOwnMinus
@@ -251,6 +254,27 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
     val payday = LocalDate(2026, 11, 30)
     var archivedWithRemainder: CategoryId? = null
     when (scenario) {
+        PreviewScenario.History -> {
+            settings.setBudgetStartMonth(YearMonth(2026, 8))
+            rates.upsert(ExchangeRateInput(LocalDate(2026, 1, 1), USD, AMD, FixedDecimal.parse("390"), RateSource.CBA))
+            listOf(8 to 1L, 9 to 3L).forEach { (month, shift) ->
+                expense(LocalDate(2026, month, 2), card, amd(200_000), rent)
+                expense(LocalDate(2026, month, 7), card, amd(10_000 + shift * 700), utilities)
+                expense(LocalDate(2026, month, 9), card, amd(80_000 + shift * 6_300), groceries, market)
+                expense(LocalDate(2026, month, 12), cash, amd(14_000 + shift * 2_100), transport, taxi)
+                expense(LocalDate(2026, month, 18), card, amd(21_000 + shift * 4_200), cafe, lavash)
+                budget.setAllocations(
+                    listOf(
+                        AllocationChange(rent, YearMonth(2026, month), Money(amd(200_000), AMD)),
+                        AllocationChange(utilities, YearMonth(2026, month), Money(amd(15_000), AMD)),
+                        AllocationChange(groceries, YearMonth(2026, month), Money(amd(100_000), AMD)),
+                        AllocationChange(transport, YearMonth(2026, month), Money(amd(22_000), AMD)),
+                        AllocationChange(cafe, YearMonth(2026, month), Money(amd(30_000), AMD)),
+                        AllocationChange(vacation, YearMonth(2026, month), Money(amd(40_000), AMD)),
+                    ),
+                )
+            }
+        }
         PreviewScenario.Plain -> {
             // «Химчистка» has nothing in November; «Старый абонемент» was allocated in October, then archived with its remainder (directly, so the remainder stays: the main list shows it).
             category("Химчистка", daily, "local_laundry_service", 3)
@@ -298,7 +322,7 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
         }
     }
 
-    if (scenario != PreviewScenario.Plain && scenario != PreviewScenario.Recurring && scenario != PreviewScenario.Overspent && !scenario.isTree) {
+    if (scenario != PreviewScenario.Plain && scenario != PreviewScenario.History && scenario != PreviewScenario.Recurring && scenario != PreviewScenario.Overspent && !scenario.isTree) {
         // Allocate more to «Отпуск» until the free money of November is −11 190 ֏, as on the canvas.
         val snapshot = koin.get<BudgetService>().observeMonth(PREVIEW_MONTH).first() as BudgetSnapshot.Ready
         val free = (snapshot.month as BudgetMonth.Active).free.total.amountMinor

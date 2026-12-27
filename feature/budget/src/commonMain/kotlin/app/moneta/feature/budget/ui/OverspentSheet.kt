@@ -1,6 +1,8 @@
 package app.moneta.feature.budget.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,7 +31,7 @@ import kotlinx.datetime.plusMonth
 internal const val UNCATEGORIZED_HINT = "разберите, чтобы трата ушла в свой конверт"
 
 /** The minus of [envelope], positive. */
-private fun minusOf(envelope: EnvelopeUi, currency: CurrencyCode): Money =
+internal fun minusOf(envelope: EnvelopeUi, currency: CurrencyCode): Money =
     Money(maxOf(0L, -(envelope.available?.total?.amountMinor ?: 0L)), currency)
 
 /** The parent's own money is named as on the move sheet: «Жильё · свои деньги». */
@@ -53,12 +55,18 @@ internal fun uncategorizedTitle(uncategorized: UncategorizedUi): String =
 
 /** The envelopes below zero; a row opens the envelope's sheet, where it is covered. */
 @Composable
-internal fun OverspentSheet(state: BudgetUiState.Ready, onOpen: (CategoryId) -> Unit, onCoverAll: () -> Unit) {
+internal fun OverspentSheet(
+    state: BudgetUiState.Ready,
+    onOpen: (CategoryId) -> Unit,
+    onCoverAll: () -> Unit,
+    /** `false` in the card of a wide window, which has a header of its own. */
+    showTitle: Boolean = true,
+) {
     val colors = MonetaTheme.colors
     val currency = state.mainCurrency
     val total = state.overspent.map { minusOf(it, currency) }.sum(currency)
-    BreakdownSheet(Modifier.verticalScroll(rememberScrollState())) {
-        Text(
+    val content: @Composable ColumnScope.() -> Unit = {
+        if (showTitle) Text(
             withCurrencyGlyphs("Перерасход · ${formatAmount(total, AmountSign.None)}"),
             style = MonetaTheme.typography.titleMedium,
             color = colors.onSurface,
@@ -90,4 +98,7 @@ internal fun OverspentSheet(state: BudgetUiState.Ready, onOpen: (CategoryId) -> 
             modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.space4, vertical = Spacing.space3),
         )
     }
+    val scroll = Modifier.verticalScroll(rememberScrollState())
+    // The card has its header above: the room a sheet keeps at its top would be a gap there.
+    if (showTitle) BreakdownSheet(scroll, content) else Column(scroll.fillMaxWidth().padding(bottom = Spacing.space4), content = content)
 }

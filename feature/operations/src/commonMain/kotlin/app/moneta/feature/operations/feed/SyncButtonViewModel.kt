@@ -22,18 +22,19 @@ internal sealed interface SyncButtonEvent {
     data object OpenSync : SyncButtonEvent
 }
 
-internal class SyncButtonViewModel(private val control: SyncControl) : ViewModel() {
+/** The sync button of the feed toolbar and, on a wide window, the sync line of the side panel. */
+class SyncButtonViewModel(private val control: SyncControl) : ViewModel() {
 
     /** `null` — not in a family, no button. */
     val state: StateFlow<SyncButtonState?> = control.observeButton()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
     private val eventChannel = Channel<SyncButtonEvent>(Channel.BUFFERED)
-    val events: Flow<SyncButtonEvent> = eventChannel.receiveAsFlow()
+    internal val events: Flow<SyncButtonEvent> = eventChannel.receiveAsFlow()
 
     private var inFlight = false
 
-    fun onTap() {
+    internal fun onTap() {
         val tapped = state.value ?: return
         when (tapped.kind) {
             SyncButtonKind.Running -> return

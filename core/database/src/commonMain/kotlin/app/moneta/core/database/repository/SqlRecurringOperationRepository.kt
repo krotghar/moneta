@@ -154,14 +154,30 @@ internal class SqlRecurringOperationRepository(
         }
     }
 
+    override suspend fun restore(id: RecurringOperationId) {
+        val key = id.value.toString()
+        writer.write {
+            val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+                ?: throw DomainException.NotFound("RecurringOperation", key)
+            if (row.deleted_at == null) return@write
+            database.validateDetails(row.toDomain().details)
+            queries.restore(now, key)
+            logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
+        }
+    }
+
     override suspend fun findByExternalRef(ref: ExternalRef): RecurringOperation? = withContext(dispatcher) {
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.toDomain()
     }
 
     override fun observeHandled(): Flow<Set<OccurrenceKey>> =
-        occurrenceQueries.selectHandled().asFlow().mapToList(dispatcher).map { rows ->
-            rows.mapTo(mutableSetOf()) {
-                OccurrenceKey(RecurringOperationId(it.recurring_operation_id.toUuid()), it.date.toLocalDate())
+        occurrenceQueries.selectWithLiveOperation().asFlow().map { query ->
+            withContext(dispatcher) {
+                val rows = query.executeAsList()
+                val posted = database.postedOperations(rows)
+                rows.filter { it.isSkipped || it.id in posted }.mapTo(mutableSetOf()) {
+                    OccurrenceKey(RecurringOperationId(it.recurring_operation_id.toUuid()), it.date.toLocalDate())
+                }
             }
         }
 
@@ -209,13 +225,9 @@ internal class SqlRecurringOperationRepository(
      */
     private fun checkNotHandled(ruleKey: String, date: LocalDate, skipConflicts: Boolean) {
         val row = occurrenceQueries.selectByKey(ruleKey, date.toDbDate()).executeAsOneOrNull() ?: return
-        if (row.deleted_at != null) return
-        when (row.state) {
-            OccurrenceState.POSTED.name -> {
-                val live = row.operation_id?.let { database.operationQueries.selectById(it).executeAsOneOrNull() }
-                if (live != null) throw DomainException.Conflict("Occurrence is already posted: $ruleKey $date")
-            }
-            OccurrenceState.SKIPPED.name -> if (skipConflicts) throw DomainException.Conflict("Occurrence is skipped: $ruleKey $date")
+        if (row.id in database.postedOperations()) throw DomainException.Conflict("Occurrence is already posted: $ruleKey $date")
+        if (skipConflicts && row.deleted_at == null && row.state == OccurrenceState.SKIPPED.name) {
+            throw DomainException.Conflict("Occurrence is skipped: $ruleKey $date")
         }
     }
 

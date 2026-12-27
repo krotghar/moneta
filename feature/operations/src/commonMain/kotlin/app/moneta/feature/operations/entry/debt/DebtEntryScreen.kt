@@ -35,6 +35,14 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import org.koin.compose.koinInject
+import app.moneta.feature.operations.table.OperationEdits
+import app.moneta.core.designsystem.component.MtOrdinaryKeys
+import app.moneta.core.designsystem.component.isWideLayout
+import app.moneta.core.designsystem.component.MtShortcuts
+import app.moneta.core.designsystem.component.MtShortcut
+import androidx.compose.ui.input.key.Key
+import app.moneta.core.designsystem.component.MtFieldEscape
 import app.moneta.core.designsystem.component.AmountField
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.CategoryPicker
@@ -64,10 +72,13 @@ import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.feature.operations.entry.EntryMessage
 import app.moneta.feature.operations.entry.EntryUiMapper
 import app.moneta.feature.operations.entry.FutureNote
+import app.moneta.feature.operations.entry.LeaveEditor
+import app.moneta.feature.operations.entry.rememberDone
 import app.moneta.feature.operations.entry.RecordedLine
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
 import kotlinx.coroutines.launch
+import app.moneta.feature.operations.table.FormJournal
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
@@ -87,7 +98,10 @@ internal fun DebtEntryHost(navigator: Navigator, payeeId: String?, kind: String?
             kind?.let { name -> DebtEntryKind.entries.firstOrNull { it.name == name } },
         )
     }
-    DebtEntryScreen(navigator, target)
+    // A wide window shows the undo history: the save gets its step, and Ctrl/Cmd+Z pressed right after it waits.
+    val edits = if (isWideLayout()) koinInject<OperationEdits>() else null
+    if (edits != null) MtShortcuts { it == MtShortcut(Key.Z, command = true) && edits.undoAfterWrites() }
+    DebtEntryScreen(navigator, target, journal = edits?.forms)
 }
 
 /**
@@ -95,15 +109,18 @@ internal fun DebtEntryHost(navigator: Navigator, payeeId: String?, kind: String?
  * [onClose] — as in `EntryScreen`: the screen is the right column of the feed.
  */
 @Composable
-internal fun DebtEntryScreen(navigator: Navigator, target: DebtEntryTarget, onClose: (() -> Unit)? = null) {
-    val viewModel = koinViewModel<DebtEntryViewModel> { parametersOf(target) }
+internal fun DebtEntryScreen(navigator: Navigator, target: DebtEntryTarget, onClose: (() -> Unit)? = null, journal: FormJournal? = null) {
+    val viewModel = koinViewModel<DebtEntryViewModel> { parametersOf(target, journal) }
     val close = onClose ?: navigator::navigateBack
     val state by viewModel.state.collectAsState()
+    val edited by viewModel.edited.collectAsState()
+    LeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null }, viewModel.saving)
+    val done = rememberDone(close)
     var page by rememberSaveable { mutableStateOf(DebtPage.Main) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-        launch { viewModel.closed.collect { close() } }
+        launch { viewModel.closed.collect { done() } }
         // The right column outlives other screens: the operation may have changed or gone while it was out of sight.
         if (onClose != null) viewModel.refreshIfChanged()
     }
@@ -276,10 +293,11 @@ private fun ColumnScope.DebtEntryContent(
 @Composable
 private fun NewPersonDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
+    MtOrdinaryKeys()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Новый человек") },
-        text = { TextInputField("person", name, { name = it }, placeholder = "Имя") },
+        text = { MtFieldEscape { escape -> TextInputField("person", name, { name = it }, escape, placeholder = "Имя") } },
         confirmButton = { MtButton("Добавить", { onConfirm(name) }, variant = ButtonVariant.Text, enabled = name.isNotBlank()) },
         dismissButton = { MtButton("Отмена", onDismiss, variant = ButtonVariant.Text) },
     )

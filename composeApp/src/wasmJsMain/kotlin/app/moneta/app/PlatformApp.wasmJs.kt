@@ -20,6 +20,7 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.sync.client.SyncScheduler
 import app.moneta.sync.client.engine.SyncEngine
 import app.moneta.sync.client.web.runWebSyncTriggers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import org.koin.core.module.Module
@@ -31,16 +32,34 @@ internal actual fun NavGraphBuilder.platformDestinations(navigator: Navigator) {
     composable<ImportRoute> { ImportNotInBrowserScreen(onBack = navigator::navigateBack) }
 }
 
-// The sync of a signed-in tab: the same scheduler as on the phone, plus the tab's visibility and «leave the page?».
+// The sync of a signed-in tab: the same scheduler as on the phone, plus the tab's visibility, «leave the page?» and the
+// network coming back.
 @Composable
 internal actual fun PlatformWork() {
     val scheduler = koinInject<SyncScheduler>()
     val engine = koinInject<SyncEngine>()
     LaunchedEffect(scheduler) {
         launch { scheduler.run() }
+        launch { syncWhenOnline(scheduler) }
         runWebSyncTriggers(scheduler, engine)
     }
 }
+
+// Without it the edits made offline wait for the next periodic sync.
+private suspend fun syncWhenOnline(scheduler: SyncScheduler) {
+    val online = Channel<Unit>(Channel.CONFLATED)
+    val listener = addOnlineListener { online.trySend(Unit) }
+    try {
+        for (event in online) scheduler.syncNow()
+    } finally {
+        removeOnlineListener(listener)
+    }
+}
+
+private fun addOnlineListener(onOnline: () -> Unit): JsAny =
+    js("{ const h = () => onOnline(); window.addEventListener('online', h); return h; }")
+
+private fun removeOnlineListener(listener: JsAny): Unit = js("{ window.removeEventListener('online', listener); }")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

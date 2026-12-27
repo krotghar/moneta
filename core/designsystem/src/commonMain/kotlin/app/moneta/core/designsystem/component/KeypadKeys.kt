@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -25,9 +26,18 @@ import androidx.compose.ui.input.key.utf16CodePoint
  * nothing — no focus stop, no key handler.
  */
 @Stable
-class KeypadFocus internal constructor(val enabled: Boolean) {
+class KeypadFocus internal constructor(val enabled: Boolean, internal val fieldEscapeLost: Boolean) {
     internal val requester = FocusRequester()
     internal val gate = ActionKeyGate()
+
+    /** The screen's root itself has the focus, not a field or a button inside it. */
+    internal var onItself = false
+
+    /**
+     * An Esc from inside is left alone where a field's release never comes: waiting for it would swallow the key, and
+     * it has to reach [MtShortcutRoot].
+     */
+    internal fun leaves(key: Key): Boolean = fieldEscapeLost && !onItself && key == Key.Escape
 
     /** Takes the focus back, e.g. after a text field of the screen gives it away. Does nothing when not [enabled]. */
     fun requestFocus() {
@@ -38,7 +48,8 @@ class KeypadFocus internal constructor(val enabled: Boolean) {
 @Composable
 fun rememberKeypadFocus(): KeypadFocus {
     val wide = isWideLayout()
-    val focus = remember(wide) { KeypadFocus(wide) }
+    val lost = LocalFieldEscapeLost.current
+    val focus = remember(wide, lost) { KeypadFocus(wide, lost) }
     LaunchedEffect(focus) { focus.requestFocus() }
     return focus
 }
@@ -57,8 +68,9 @@ fun Modifier.keypadHardwareKeys(
 ): Modifier = if (!focus.enabled) {
     this
 } else {
-    onKeyEvent { handleKeypadKey(it.press, focus.gate, onKey, onDone, onClear, onDismiss) }
+    onKeyEvent { !focus.leaves(it.key) && handleKeypadKey(it.press, focus.gate, onKey, onDone, onClear, onDismiss) }
         .focusRequester(focus.requester)
+        .onFocusChanged { focus.onItself = it.isFocused }
         .focusable()
 }
 
@@ -73,8 +85,9 @@ fun Modifier.calcKeypadHardwareKeys(
 ): Modifier = if (!focus.enabled) {
     this
 } else {
-    onKeyEvent { handleCalcKey(it.press, focus.gate, onKey, onDismiss) }
+    onKeyEvent { !focus.leaves(it.key) && handleCalcKey(it.press, focus.gate, onKey, onDismiss) }
         .focusRequester(focus.requester)
+        .onFocusChanged { focus.onItself = it.isFocused }
         .focusable()
 }
 

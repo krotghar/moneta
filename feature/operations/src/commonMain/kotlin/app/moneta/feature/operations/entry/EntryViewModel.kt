@@ -115,6 +115,7 @@ private const val PREFILL_DEBOUNCE_MILLIS = 400L
 private const val GRID_DEBOUNCE_MILLIS = 400L
 
 private const val ALREADY_POSTED_MESSAGE = "Уже проведена"
+private const val SAVE_FAILED_MESSAGE = "Не удалось сохранить операцию"
 
 private const val GOAL_LINK_FAILED_MESSAGE = "Операция сохранена, но цель не выбрана — цель удалили"
 
@@ -196,7 +197,16 @@ internal class EntryViewModel(
     /** The operation an edit was loaded from: [refreshIfChanged] compares it with the stored one. */
     private var loadedOperation: Operation? = null
     private val refreshedBanks = mutableSetOf<Bank>()
-    private var busy = false
+    private val writing = MutableStateFlow(false)
+
+    /** A save or a deletion is under way, or done: the screen is about to close. */
+    val saving: StateFlow<Boolean> = writing
+
+    private var busy: Boolean
+        get() = writing.value
+        set(value) {
+            writing.value = value
+        }
 
     private val data: StateFlow<EntryData?> = combine(
         combine(
@@ -254,6 +264,14 @@ internal class EntryViewModel(
     private val loadedMeta = MutableStateFlow<RecordMeta?>(null)
 
     private val goalPick = MutableStateFlow<GoalPick?>(null)
+
+    /** The draft as loaded, defaults included: [edited] is the difference from it. */
+    private val loadedDraft = MutableStateFlow<EntryDraft?>(null)
+
+    /** Something typed or chosen would be lost on leaving. */
+    val edited: StateFlow<Boolean> = combine(draft, loadedDraft, goalPick) { current, loaded, goal ->
+        current != null && loaded != null && (current.typed() != loaded.typed() || goal != null)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** The goal the edited operation was linked to when the screen opened. */
     private val linkedGoal = MutableStateFlow<SavingsGoalId?>(null)
@@ -356,6 +374,7 @@ internal class EntryViewModel(
     /** The first ready state already has the grid ordered by the amount of the draft: no pause, no animation. */
     private fun markReady() {
         draft.value?.let { gridAmount.value = it.amount }
+        loadedDraft.value = draft.value
         load.value = Load.Ready
     }
 
@@ -376,6 +395,14 @@ internal class EntryViewModel(
                 draft.value = fromRule
                 markReady()
             }
+            return
+        }
+        if (target is EntryTarget.Drafted) {
+            val typed = target.draft
+            loadedIncomePayee = typed.payeeId.takeIf { typed.kind == EntryKind.Income }
+            draft.value = typed
+            markReady()
+            loadedDraft.value = EntryDraft.empty(today(), typed.accountId, null)
             return
         }
         if (prefilled != null) {
@@ -437,6 +464,25 @@ internal class EntryViewModel(
         }
         return EntryDraft.fromDetails(details, target.date, target.comment, emptySet(), loaded.accounts)
     }
+
+    /** «Не сохранять»: back to what was loaded. */
+    fun discard() {
+        goalPick.value = null
+        rememberAmount.value = false
+        draft.value = loadedDraft.value ?: return
+    }
+
+    /** Without what fills itself in: an amount counted by the rate, the focus, the order of the tiles. */
+    private fun EntryDraft.typed(): EntryDraft = copy(
+        focusedField = AmountSlot.From,
+        categoryOrder = null,
+        pristine = false,
+        conversionSource = null,
+        // Where the cursor stands is not an edit.
+        caret = null,
+        toAccountId = toAccountId.takeIf { kind == EntryKind.Transfer },
+        toAmount = if (currency != null && !accountAmountManual) AmountExpression() else toAmount,
+    )
 
     fun setKind(kind: EntryKind) = change { old, loaded ->
         if (old.kind == kind || post != null) return@change old
@@ -648,7 +694,9 @@ internal class EntryViewModel(
         if (goalId == null && linkedGoal.value == null) return
         try {
             repository.link(id, date, goalId)
-        } catch (_: DomainException) {
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
             messageChannel.send(GOAL_LINK_FAILED_MESSAGE)
         }
     }
@@ -681,7 +729,10 @@ internal class EntryViewModel(
             try {
                 action()
                 closedChannel.send(Unit)
-            } catch (error: DomainException) {
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                // Anything, not only [DomainException]: the editor must not stay busy for good.
                 if (error is DomainException.Conflict && post != null) {
                     // The occurrence was posted meanwhile (another screen, another device): there is nothing to enter here.
                     messageChannel.send(ALREADY_POSTED_MESSAGE)
@@ -689,7 +740,7 @@ internal class EntryViewModel(
                     return@launch
                 }
                 busy = false
-                messageChannel.send(failure(error))
+                messageChannel.send(if (error is DomainException) failure(error) else SAVE_FAILED_MESSAGE)
             }
         }
     }
@@ -698,7 +749,7 @@ internal class EntryViewModel(
         is DomainException.NotFound ->
             if (post != null) "Правило, счёт или категория были удалены — откройте заново" else "Счёт, категория или метка были удалены — выберите заново"
         is DomainException.InvalidInput -> "Проверьте суммы перевода"
-        is DomainException.Conflict -> "Не удалось сохранить операцию"
+        is DomainException.Conflict -> SAVE_FAILED_MESSAGE
     }
 
     private fun change(transform: (EntryDraft, EntryData) -> EntryDraft) {

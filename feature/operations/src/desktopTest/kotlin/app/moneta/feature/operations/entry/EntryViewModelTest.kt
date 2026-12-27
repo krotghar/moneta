@@ -21,6 +21,7 @@ import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.account.PaymentSystem
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.ConversionSource
@@ -36,6 +37,7 @@ import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.rate.Bank
 import app.moneta.core.model.rate.BankRateType
+import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.core.model.repository.CategoryRepository
@@ -70,6 +72,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Clock
+import app.moneta.feature.operations.entry.logic.EntryDraft
+import app.moneta.feature.operations.entry.logic.AmountExpression
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -174,7 +178,7 @@ class EntryViewModelTest {
     private val recurring = application.koin.get<RecurringOperationRepository>()
     private val payees = application.koin.get<PayeeRepository>()
     private val tags = application.koin.get<TagRepository>()
-    private val deletion = RepositoryOperationDeletion(operations, CoroutineScope(SupervisorJob() + dispatcher))
+    private val deletion = RepositoryOperationDeletion(operations, recurring, CoroutineScope(SupervisorJob() + dispatcher))
     private val settings = application.koin.get<SettingsRepository>()
     private val allocations = application.koin.get<BudgetRepository>()
     private val planner = RecurringPlanner(application.koin.get(), { flowOf(today) })
@@ -218,6 +222,43 @@ class EntryViewModelTest {
         advanceUntilIdle()
         val ready = viewModel.state.value as EntryUiState.Ready
         val actual = ready.fromAccounts.single { it.selected }.id to ready.selectedCategoryKey
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the form starts from a line typed elsewhere EXPECT it to ask before dropping it`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val typed = EntryDraft.empty(today, card, null).copy(amount = AmountExpression(listOf("1500")), comment = "Кофе")
+        val viewModel = EntryViewModel(EntryTarget.Drafted(typed), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = true to OperationInput(today, OperationDetails.Expense(card, 150_000, null, null), "Кофе", emptySet())
+
+        // Do
+        advanceUntilIdle()
+        val edited = viewModel.edited.value
+        viewModel.save()
+        advanceUntilIdle()
+        val saved = operations.observeOperations().first().single()
+        val actual = edited to OperationInput(saved.date, saved.details, saved.comment, saved.tagIds)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the form starts from an untyped line EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val viewModel = EntryViewModel(EntryTarget.Drafted(EntryDraft.empty(today, card, null)), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = false
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
 
         // Check
         assertEquals(expected, actual)
@@ -3057,6 +3098,293 @@ class EntryViewModelTest {
         viewModel.save()
         advanceUntilIdle()
         val actual = (operations.observeOperations().first().single().details as OperationDetails.Expense).amountMinor
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN new entry is opened EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        accounts.create(cashInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.focus(AmountSlot.From)
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an amount is typed EXPECT it would be lost`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        accounts.create(cashInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = true
+
+        // Do
+        viewModel.onKey(KeypadKey.Digit(5))
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the typed amount is erased EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        accounts.create(cashInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.onKey(KeypadKey.Digit(5))
+        viewModel.clearAmount()
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN typed entry is discarded EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        accounts.create(cashInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.onKey(KeypadKey.Digit(5))
+        viewModel.setComment("note")
+        viewModel.discard()
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN shortcut opens a transfer EXPECT its defaults are nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        accounts.create(cashInput)
+        val viewModel = EntryViewModel(
+            EntryTarget.NewOfKind(EntryKind.Transfer, card), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.openKeypad()
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the kind is switched to transfer and back EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        accounts.create(cashInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.setKind(EntryKind.Transfer)
+        viewModel.setKind(EntryKind.Expense)
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an operation is opened for edit EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 100_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.openKeypad()
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the comment of an edited operation changes EXPECT it would be lost`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 100_000, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = true
+
+        // Do
+        viewModel.setComment("note")
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only the rate fills the account amount EXPECT the typed amount alone counts`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = EntryViewModel(
+            EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion,
+            RecordingPrefill(), noBankRefresher,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.selectCurrency(USD)
+        viewModel.onKey(KeypadKey.Digit(5))
+        advanceUntilIdle()
+        viewModel.clearAmount()
+        viewModel.selectCurrency(AMD)
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only the cursor is moved inside the amount EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 2_300, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.placeCaret(AmountSlot.From, (viewModel.state.value as EntryUiState.Ready).from.value, 1)
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a digit is typed in the middle of the amount EXPECT it would be lost`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 2_300, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = "253" to true
+
+        // Do
+        viewModel.placeCaret(AmountSlot.From, (viewModel.state.value as EntryUiState.Ready).from.value, 1)
+        viewModel.onKey(KeypadKey.Digit(5))
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as EntryUiState.Ready).from.value to viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new entry starts on the default account EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher, defaultAccount = FixedDefaultAccount(cash))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = false
+
+        // Do
+        viewModel.openKeypad()
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a save is under way EXPECT the screen told`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = true
+
+        // Do
+        viewModel.onKey(KeypadKey.Digit(5))
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = viewModel.saving.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun failingViewModel(): EntryViewModel {
+        val broken = object : OperationRepository by operations {
+            override suspend fun create(input: OperationInput, externalRef: ExternalRef?, originalPayee: String?, recurringOperationId: RecurringOperationId?) = error("broken storage")
+        }
+        return EntryViewModel(EntryTarget.New, broken, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+    }
+
+    @Test
+    fun `WHEN the write fails not with a domain error EXPECT the editor free and a message`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val viewModel = failingViewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.onKey(KeypadKey.Digit(5))
+        val expected = false to "Не удалось сохранить операцию"
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = viewModel.saving.value to viewModel.messages.first()
 
         // Check
         assertEquals(expected, actual)

@@ -14,8 +14,11 @@ interface OperationDeletion {
 
     fun delete(id: OperationId)
 
-    /** «Вернуть». */
+    /** «Вернуть». Why it could not be done goes to [messages]. */
     fun undo(id: OperationId)
+
+    /** [undo] for a step of the history: throws `UndoRefused` with the reason. */
+    suspend fun takeBack(id: OperationId)
 
     /** The snackbar went away without «Вернуть». */
     fun settle(id: OperationId)

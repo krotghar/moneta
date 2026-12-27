@@ -1,8 +1,11 @@
 package app.moneta.feature.operations.deletion
 
-import app.moneta.core.model.common.DomainException
+import app.moneta.core.designsystem.undo.UndoRefused
+import app.moneta.core.designsystem.undo.takeBack
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.repository.DeletedOperation
 import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -13,13 +16,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Deletes at once and brings the operation back with `OperationRepository.restore` on «Вернуть». */
+/** Deletes at once; «Вернуть» brings back only what is still as this deletion has left it. */
 internal class RepositoryOperationDeletion(
     private val operations: OperationRepository,
+    private val recurring: RecurringOperationRepository,
     private val scope: CoroutineScope,
 ) : OperationDeletion {
 
     private val mutex = Mutex()
+    private val deleted = mutableMapOf<OperationId, DeletedOperation>()
     private val pendingState = MutableStateFlow<OperationId?>(null)
     private val messageChannel = Channel<String>(Channel.BUFFERED)
 
@@ -29,11 +34,7 @@ internal class RepositoryOperationDeletion(
     override fun delete(id: OperationId) {
         pendingState.value = id
         scope.launch {
-            try {
-                mutex.withLock { operations.delete(id) }
-            } catch (_: DomainException) {
-                // already deleted elsewhere: `pending` stays, the snackbar is shown as usual and «Вернуть» brings it back
-            }
+            mutex.withLock { operations.deleteAll(setOf(id)).forEach { deleted[id] = it } }
         }
     }
 
@@ -41,11 +42,16 @@ internal class RepositoryOperationDeletion(
         pendingState.compareAndSet(id, null)
         scope.launch {
             try {
-                mutex.withLock { operations.restore(id) }
-            } catch (_: DomainException) {
-                messageChannel.send("Не удалось вернуть операцию")
+                takeBack(id)
+            } catch (refused: UndoRefused) {
+                messageChannel.send(refused.text)
             }
         }
+    }
+
+    override suspend fun takeBack(id: OperationId) = mutex.withLock {
+        val ours = deleted[id] ?: throw UndoRefused("Не вернуть: операцию удалили раньше")
+        operations.takeBack(ours, recurring)
     }
 
     override fun settle(id: OperationId) {

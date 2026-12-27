@@ -5,6 +5,8 @@ import app.moneta.core.database.internal.LocalAuthorProvider
 import app.moneta.core.database.internal.LocalBudgetTreeNotice
 import app.moneta.core.database.internal.LocalDefaultAccountPreference
 import app.moneta.core.database.internal.LocalReminderStore
+import app.moneta.core.database.internal.OperationJournal
+import app.moneta.core.database.internal.OperationJournalDriver
 import app.moneta.core.database.internal.RandomIdGenerator
 import app.moneta.core.database.internal.RecordWriter
 import app.moneta.core.database.repository.SqlAccountRepository
@@ -49,7 +51,8 @@ import kotlin.time.Clock
 
 fun databaseModule(platform: DatabasePlatform): Module = module {
     single<DatabasePlatform> { platform }
-    single<SqlDriver> { platform.createDriver() } onClose { it?.close() }
+    single { OperationJournal() }
+    single<SqlDriver> { OperationJournalDriver(platform.createDriver(), get()) } onClose { it?.close() }
     single { MonetaDatabase(get()) }
     single<Clock> { Clock.System }
     single<TodaySource> { ClockTodaySource(get(), AppCalendar.timeZone) }
@@ -62,7 +65,7 @@ fun databaseModule(platform: DatabasePlatform): Module = module {
     single<CategoryRepository> { SqlCategoryRepository(get(), get(), get(), platform.dispatcher) }
     single<PayeeRepository> { SqlPayeeRepository(get(), get(), get(), platform.dispatcher) }
     single<TagRepository> { SqlTagRepository(get(), get(), get(), platform.dispatcher) }
-    single<OperationRepository> { SqlOperationRepository(get(), get(), get(), platform.dispatcher) }
+    single<OperationRepository> { SqlOperationRepository(get(), get(), get(), platform.dispatcher, journal = get()) }
     single<RecurringOperationRepository> { SqlRecurringOperationRepository(get(), get(), get(), platform.dispatcher) }
     single<BudgetRepository> { SqlBudgetRepository(get(), get(), get(), platform.dispatcher) }
     single<ExchangeRateRepository> { SqlExchangeRateRepository(get(), get(), get(), platform.dispatcher) }

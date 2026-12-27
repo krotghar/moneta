@@ -154,6 +154,12 @@ sealed interface BudgetUiState {
         val overspent: List<EnvelopeUi> = emptyList(),
         /** `null` when there is nothing to sort out. */
         val uncategorized: UncategorizedUi? = null,
+        /**
+         * [groups] with the categories that have figures only in [past] as empty envelopes; empty when there are none.
+         */
+        val pastGroups: List<EnvelopeGroupUi> = emptyList(),
+        /** The three months before [month], the oldest first. */
+        val past: List<PastMonth> = emptyList(),
     ) : BudgetUiState {
         val canEdit: Boolean get() = !isBeforeStart
     }

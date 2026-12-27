@@ -9,6 +9,7 @@ import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.categoryId
 import app.moneta.core.model.operation.payeeId
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
@@ -51,12 +52,11 @@ internal object PayeeStats {
         val recentFrom = today.minus(DatePeriod(days = RECENT_DAYS))
         val categoriesById = categories.associateBy { it.id }
         val wanted = if (kind == OperationKind.INCOME) OperationKind.INCOME else OperationKind.EXPENSE
-        val allowedKinds = if (wanted == OperationKind.INCOME) setOf(CategoryKind.INCOME, CategoryKind.BOTH) else setOf(CategoryKind.EXPENSE, CategoryKind.BOTH)
         val byPayee = operations.groupBy { it.details.payeeId() }
         return payees
             .map { payee ->
                 val own = byPayee[payee.id].orEmpty().sortedWith(newestFirst)
-                val category = categoryOf(own, wanted, allowedKinds, categoriesById)
+                val category = categoryOf(own, wanted, categoriesById)
                 val withCategory = if (categoryId == null) emptyList() else own.filter { categoryIdOf(it.details) == categoryId }
                 val ranked = withCategory.ifEmpty { own }
                 val item = PayeeItem(
@@ -80,6 +80,19 @@ internal object PayeeStats {
             .map { it.item }
     }
 
+    /** The category of the last operation of the payee, [PayeeItem.category]; [except] — the operation being sorted out. */
+    fun usualCategory(
+        payeeId: PayeeId,
+        kind: OperationKind,
+        operations: List<Operation>,
+        categories: List<Category>,
+        except: OperationId? = null,
+    ): Category? = categoryOf(
+        newestFirstOperations = operations.filter { it.id != except && it.details.payeeId() == payeeId }.sortedWith(newestFirst),
+        wanted = if (kind == OperationKind.INCOME) OperationKind.INCOME else OperationKind.EXPENSE,
+        categoriesById = categories.associateBy { it.id },
+    )
+
     private class Ranked(val item: PayeeItem, val recentCount: Int, val allTimeCount: Int)
 
     /** Without a query — «Недавние» (up to [RECENT_LIMIT]); with one — everything that contains it. */
@@ -101,9 +114,9 @@ internal object PayeeStats {
     private fun categoryOf(
         newestFirstOperations: List<Operation>,
         wanted: OperationKind,
-        allowedKinds: Set<CategoryKind>,
         categoriesById: Map<CategoryId, Category>,
     ): Category? {
+        val allowedKinds = if (wanted == OperationKind.INCOME) setOf(CategoryKind.INCOME, CategoryKind.BOTH) else setOf(CategoryKind.EXPENSE, CategoryKind.BOTH)
         fun usable(op: Operation): Category? {
             val category = categoryIdOf(op.details)?.let(categoriesById::get) ?: return null
             return category.takeIf { !it.archived && !it.isSystem && it.kind in allowedKinds }
