@@ -371,23 +371,35 @@ class PageKeysTest {
     }
 
     @Test
-    fun `WHEN the announced layer does not come EXPECT the keys back in their turn after thirty frames or a second`() = withBase { table ->
+    fun `WHEN the announced layer does not come EXPECT the keys back in their turn after half a second`() = withBase { table ->
         // Prepare
-        val expected = listOf(emptyList(), listOf("7", "8"), listOf("7", "8"), listOf("7", "8", "9"))
+        val expected = listOf(emptyList(), listOf("7", "8"))
 
         // Do
         val actual = mutableListOf<List<String>>()
         mtLayerOpening()
         page.press("7", "8")
-        repeat(29) { page.frame() }
+        repeat(49) { page.frame(millis = 10.0) }
         actual += table.toList()
-        page.frame()
+        page.frame(millis = 10.0)
         actual += table.toList()
+
+        // Check
+        assertEquals<List<List<String>>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the frames are slow EXPECT the keys to wait for the layer for fifteen of them`() = withBase { table ->
+        // Prepare
+        val expected = listOf(emptyList(), listOf("7", "8"))
+
+        // Do
+        val actual = mutableListOf<List<String>>()
         mtLayerOpening()
-        page.press("9")
-        repeat(3) { page.frame(millis = 300.0) }
+        page.press("7", "8")
+        repeat(14) { page.frame(millis = 200.0) }
         actual += table.toList()
-        page.frame(millis = 300.0)
+        page.frame(millis = 200.0)
         actual += table.toList()
 
         // Check
@@ -418,7 +430,7 @@ class PageKeysTest {
         mtLayerOpening()
         val taken = page.press(PageKey("r", "KeyR", meta = true))
         val actual = taken to table.toList()
-        repeat(30) { page.frame() }
+        repeat(32) { page.frame() }
 
         // Check
         assertEquals(expected, actual)
