@@ -55,7 +55,7 @@ internal object TableMonths {
         generateSequence(range.endInclusive) { month -> if (month > range.start) month.minusMonth() else null }.toList()
 }
 
-/** «Разнести N» and «Ждут „Провести“ N»: all of them, whatever the chips. */
+/** All to be sorted out and all that wait for «Провести», whatever the chips. */
 internal data class TableCounters(val uncategorized: Int, val awaiting: Int) {
     companion object {
         fun of(uncategorizedIds: Set<OperationId>, expected: List<PlannedOccurrence>, today: LocalDate) =

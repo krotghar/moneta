@@ -188,7 +188,7 @@ internal fun WideEmpty(icon: String, title: String, text: String, modifier: Modi
 
 /** The switch of a few choices: 34 high, as wide as its words, scrolled when there is no room. */
 @Composable
-internal fun WideTabs(options: List<String>, selected: Int?, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+internal fun WideTabs(options: List<String>, selected: Int?, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, tight: Boolean = false) {
     val colors = MonetaTheme.colors
     Row(
         modifier
@@ -211,12 +211,12 @@ internal fun WideTabs(options: List<String>, selected: Int?, onSelect: (Int) -> 
                     .clip(MtShapes.sm)
                     .background(if (on) colors.surface else Color.Transparent)
                     .selectable(on, role = Role.Tab) { onSelect(index) }
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = if (tight) 6.dp else 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
-                    style = MonetaTheme.typography.labelLarge.copy(fontSize = 13.5.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
+                    style = MonetaTheme.typography.labelLarge.copy(fontSize = if (tight) 13.sp else 13.5.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
                     color = colors.onSurface,
                     maxLines = 1,
                     softWrap = false,

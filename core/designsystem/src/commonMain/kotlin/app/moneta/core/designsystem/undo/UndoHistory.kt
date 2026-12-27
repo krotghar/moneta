@@ -23,13 +23,13 @@ inline fun undoOnlyIf(possible: Boolean, reason: () -> String) {
     if (!possible) throw UndoRefused(reason())
 }
 
-internal class UndoStep(val undo: suspend () -> Unit) {
+internal class UndoStep(val undone: String, val undo: suspend () -> Unit) {
     var refused = false
 }
 
 /** A message to show. Every one is a new instance, so a repeated text is a new message with its own time on screen. */
 class UndoNotice internal constructor(val text: String, internal val step: UndoStep?) {
-    /** `false` — the message of a failed undo: there is nothing to offer. */
+    /** `false` — the message of an undo, done or failed: there is nothing to offer. */
     val canUndo: Boolean get() = step != null
 
     /** The undo was refused and can be tried again, by the button only: Ctrl/Cmd+Z goes on to the edits before it. */
@@ -45,9 +45,9 @@ class UndoHistory {
     private val _notice = MutableStateFlow<UndoNotice?>(null)
     val notice: StateFlow<UndoNotice?> = _notice.asStateFlow()
 
-    /** Call after the edit is written. */
-    fun record(text: String, undo: suspend () -> Unit) {
-        val step = UndoStep(undo)
+    /** Call after the edit is written. [undone] is shown once it is taken back: it may be seen from another section. */
+    fun record(text: String, undone: String? = null, undo: suspend () -> Unit) {
+        val step = UndoStep(undone ?: "Отменено · $text", undo)
         steps.addLast(step)
         if (steps.size > STEPS_KEPT) steps.removeFirst()
         _notice.value = UndoNotice(text, step)
@@ -88,6 +88,9 @@ class UndoHistory {
                 if (asked != generation) return@withLock
                 try {
                     step.undo()
+                    // An edit made meanwhile keeps its «Вернуть».
+                    val shown = _notice.value
+                    if (asked == generation && (shown == null || !shown.canUndo || shown.isRetry)) _notice.value = UndoNotice(step.undone, null)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: UndoRefused) {

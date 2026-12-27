@@ -148,6 +148,9 @@ internal fun OverviewReport(host: WideHost) {
 internal fun RatePlate(data: ReportData<*>, warnings: List<AnalyticsWarning>, host: WideHost, modifier: Modifier = Modifier) =
     WideRatePlate(missingRateLines(warnings, data.refs, data.today, CurrencyCode::sign), { host.open(CurrenciesRoute) }, modifier)
 
+/** Narrower than this the four facts go two in a row. */
+private val FactsInRow = 760.dp
+
 @Composable
 private fun Facts(report: OverviewData, period: AnalyticsPeriod, host: WideHost) {
     val share = spentShare(report.pace)
@@ -156,7 +159,7 @@ private fun Facts(report: OverviewData, period: AnalyticsPeriod, host: WideHost)
     val totals = report.totals.totals
     val currency = report.pace.spent.currency
     fun money(minor: Long) = Money(minor, currency).number(AmountSign.Auto)
-    Row(horizontalArrangement = Arrangement.spacedBy(CardGap)) {
+    val facts = listOf<@Composable RowScope.() -> Unit>({
         Fact(
             if (period is AnalyticsPeriod.Month) "Потрачено из конвертов" else "Из конвертов за ${RuMonths.lowerNominative(report.pace.month)}",
             share?.let(::percentText) ?: "—",
@@ -166,16 +169,26 @@ private fun Facts(report: OverviewData, period: AnalyticsPeriod, host: WideHost)
                 else -> "${money(spent)} из ${money(had)}"
             },
         ) { host.openReport(WideReport.PlanFact) }
+    }, {
         Fact(
             "Норма сбережений",
             totals.savingsRate?.let(::savingsRateText) ?: "—",
             if (totals.savingsRate == null) "доходов пока нет" else "${totals.savings.number(AmountSign.Explicit)} после расходов",
         ) { host.openReport(WideReport.IncomeExpense) }
+    }, {
         Fact("Без доходов хватит на", report.reserve.months?.let(::reserveMonthsText) ?: "—", "накопления вне бюджета") {
             host.openReport(WideReport.Reserve)
         }
+    }, {
         Fact("Всего денег", compactAmountLabel(report.capital.total.whole()) + " ${currency.sign()}", "сейчас, со вкладами и кредитами") {
             host.openReport(WideReport.Capital)
+        }
+    })
+    BoxWithConstraints {
+        // Beside an open card four in a row cut their numbers.
+        val rows = facts.chunked(if (maxWidth < FactsInRow) 2 else facts.size)
+        Column(verticalArrangement = Arrangement.spacedBy(CardGap)) {
+            rows.forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(CardGap)) { row.forEach { it() } } }
         }
     }
 }

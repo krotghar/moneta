@@ -24,7 +24,8 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-private const val REFUSED = "Не удалось вернуть"
+private const val REFUSED = "Не вернуть: запись с тех пор изменили"
+private const val HANDLED = "Не вернуть: платёж уже проведён или пропущен"
 
 class FormJournalTest {
     private val stand = TableStand()
@@ -237,7 +238,7 @@ class FormJournalTest {
         val seed = seed()
         val planned = stand.run { journal.recurring.plan(seed.id, seed.before.toInput().copy(date = december(30))) }
         val posted = stand.run { rules.post(planned, december(30), seed.before.toInput()) }
-        val expected = listOf(posted) to REFUSED
+        val expected = listOf(posted) to HANDLED
 
         // Do
         undo()
@@ -257,7 +258,7 @@ class FormJournalTest {
             journal.recurring.update(id, OneTimePlan.input(seed.before.toInput().copy(date = december(30))))
             rules.post(id, december(30), seed.before.toInput())
         }
-        val expected = december(30) to REFUSED
+        val expected = december(30) to HANDLED
 
         // Do
         undo()
@@ -277,7 +278,7 @@ class FormJournalTest {
             journal.goals.link(seed.id, december(10), seed.second)
             goals.delete(seed.first)
         }
-        val expected = "after" to REFUSED
+        val expected = "after" to "Не вернуть: цель операции удалена"
 
         // Do
         undo()

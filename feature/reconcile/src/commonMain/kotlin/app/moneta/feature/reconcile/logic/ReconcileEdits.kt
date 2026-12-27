@@ -191,7 +191,7 @@ internal class ReconcileEdits(
 
     private fun record(text: String, takeBack: suspend () -> Unit) {
         recorded++
-        undo.record(text, takeBack)
+        undo.record(text, undo = takeBack)
     }
 
     /**

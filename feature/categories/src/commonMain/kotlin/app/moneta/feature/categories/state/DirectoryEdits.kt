@@ -2,6 +2,7 @@ package app.moneta.feature.categories.state
 
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.designsystem.undo.UndoRefused
+import app.moneta.core.designsystem.undo.undoOnlyIf
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
@@ -21,6 +22,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 
+private const val CHANGED_SINCE = "Не вернуть: с тех пор изменили"
+
 /**
  * The edits of the wide sections of categories, tags and payees: each is written and then recorded in [UndoHistory].
  * Taking one back restores only what still holds the value written by it. Errors of the edit itself are thrown to the
@@ -38,7 +41,7 @@ class DirectoryEdits(
 
     suspend fun createCategory(input: CategoryInput): CategoryId {
         val id = categories.create(input)
-        undo.record("Категория создана") { categories.delete(id) }
+        undo.record("Категория создана", "Отменено · Создана категория «${input.name}»") { categories.delete(id) }
         return id
     }
 
@@ -46,8 +49,8 @@ class DirectoryEdits(
     suspend fun updateCategory(id: CategoryId, before: CategoryInput, after: CategoryInput) {
         if (before == after) return
         categories.update(id, after)
-        undo.record("Категория изменена") {
-            val now = checkNotNull(category(id)).toInput()
+        undo.record("Категория изменена", "Вернули: категория «${before.name}»") {
+            val now = (category(id) ?: throw UndoRefused(CHANGED_SINCE)).toInput()
             val back = CategoryInput(
                 parentId = reverted(now.parentId, before.parentId, after.parentId),
                 name = reverted(now.name, before.name, after.name),
@@ -56,7 +59,8 @@ class DirectoryEdits(
                 color = reverted(now.color, before.color, after.color),
                 icon = reverted(now.icon, before.icon, after.icon),
             )
-            if (back != now) categories.update(id, back)
+            undoOnlyIf(back != now) { CHANGED_SINCE }
+            categories.update(id, back)
         }
     }
 
@@ -79,13 +83,14 @@ class DirectoryEdits(
     }
 
     suspend fun deleteCategory(id: CategoryId) {
+        val name = category(id)?.name.orEmpty()
         categories.delete(id)
-        undo.record("Категория удалена") { refusingTaken { categories.restore(id) } }
+        undo.record("Категория удалена", "Вернули: категория «$name»") { refusingTaken { categories.restore(id) } }
     }
 
     suspend fun createTag(name: String): TagId {
         val id = tags.create(TagInput(name, archived = false))
-        undo.record("Метка создана") { tags.delete(id) }
+        undo.record("Метка создана", "Отменено · Создана метка «$name»") { tags.delete(id) }
         return id
     }
 
@@ -93,9 +98,10 @@ class DirectoryEdits(
         val stored = tag(id) ?: throw DomainException.NotFound("tag", id.value.toString())
         if (stored.name == name) return
         tags.update(id, TagInput(name, stored.archived))
-        undo.record("Метка изменена") {
-            val now = checkNotNull(tag(id))
-            if (now.name == name) tags.update(id, TagInput(stored.name, now.archived))
+        undo.record("Метка изменена", "Вернули: метка «${stored.name}»") {
+            val now = tag(id)
+            if (now?.name != name) throw UndoRefused(CHANGED_SINCE)
+            tags.update(id, TagInput(stored.name, now.archived))
         }
     }
 
@@ -103,29 +109,33 @@ class DirectoryEdits(
         val stored = tag(id) ?: return
         if (stored.archived == hidden) return
         tags.update(id, TagInput(stored.name, hidden))
-        undo.record(if (hidden) "Метка скрыта" else "Метка изменена") {
-            val now = checkNotNull(tag(id))
-            if (now.archived == hidden) tags.update(id, TagInput(now.name, !hidden))
+        undo.record(if (hidden) "Метка скрыта" else "Метка изменена", "Метка «${stored.name}» снова ${if (hidden) "видна" else "скрыта"}") {
+            val now = tag(id)
+            if (now?.archived != hidden) throw UndoRefused(CHANGED_SINCE)
+            tags.update(id, TagInput(now.name, !hidden))
         }
     }
 
     suspend fun deleteTag(id: TagId) {
+        val name = tag(id)?.name.orEmpty()
         tags.delete(id)
-        undo.record("Метка удалена") { refusingTaken { tags.restore(id) } }
+        undo.record("Метка удалена", "Вернули: метка «$name»") { refusingTaken { tags.restore(id) } }
     }
 
     suspend fun renamePayee(id: PayeeId, name: String) {
         val before = payeeName(id) ?: throw DomainException.NotFound("payee", id.value.toString())
         if (before == name) return
         payees.rename(id, name)
-        undo.record("Получатель переименован") {
-            if (checkNotNull(payeeName(id)) == name) payees.rename(id, before)
+        undo.record("Получатель переименован", "Вернули: $name → $before") {
+            undoOnlyIf(payeeName(id) == name) { CHANGED_SINCE }
+            payees.rename(id, before)
         }
     }
 
     suspend fun deletePayee(id: PayeeId) {
+        val name = payeeName(id).orEmpty()
         payees.delete(id)
-        undo.record("Получатель удалён") { refusingTaken { payees.restore(id) } }
+        undo.record("Получатель удалён", "Вернули: получатель «$name»") { refusingTaken { payees.restore(id) } }
     }
 
     /**

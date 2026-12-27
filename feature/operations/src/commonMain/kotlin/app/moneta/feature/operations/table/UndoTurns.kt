@@ -46,9 +46,9 @@ internal class UndoTurns(private val history: UndoHistory, private val scope: Co
     }
 
     /** Call from a write, after it is done. */
-    fun record(text: String, takeBack: suspend () -> Unit) {
+    fun record(text: String, undone: String? = null, takeBack: suspend () -> Unit) {
         recorded++
-        history.record(text) { database.withLock { takeBack() } }
+        history.record(text, undone) { database.withLock { takeBack() } }
     }
 
     /**

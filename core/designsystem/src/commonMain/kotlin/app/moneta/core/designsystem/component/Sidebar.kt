@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
@@ -271,13 +273,14 @@ private fun Badge(item: NavItem) {
 private fun GroupHeader(group: MtSidebarGroup) {
     val colors = MonetaTheme.colors
     val style = MonetaTheme.typography.bodySmall.copy(fontSize = 12.sp)
-    Row(
+    // The total goes under the title when both do not fit.
+    FlowRow(
         Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             group.title,
-            Modifier.weight(1f).alignByBaseline(),
+            Modifier.alignByBaseline(),
             style = style,
             color = colors.onSurfaceVariant,
             maxLines = 1,
@@ -286,7 +289,8 @@ private fun GroupHeader(group: MtSidebarGroup) {
         // The currency glyph comes from a fallback font, which shifts the line box.
         Text(
             withCurrencyGlyphs(group.total),
-            Modifier.alignByBaseline(),
+            Modifier.weight(1f).alignByBaseline(),
+            textAlign = TextAlign.End,
             style = style.copy(fontFeatureSettings = "tnum"),
             color = colors.onSurfaceVariant,
             maxLines = 1,
