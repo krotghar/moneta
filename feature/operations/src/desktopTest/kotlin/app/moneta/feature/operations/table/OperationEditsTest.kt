@@ -537,6 +537,34 @@ class OperationEditsTest {
     }
 
     @Test
+    fun `WHEN edits are undone EXPECT the operation named with what it holds again`() = runTest(dispatcher) {
+        // Prepare
+        val seed = seed()
+        val id = seed.lunch()
+        val edits = editsWith()
+        edits.apply(id, FieldEdit.SetAmount(200_000))
+        advanceUntilIdle()
+        edits.apply(id, FieldEdit.SetCategory(seed.taxi))
+        advanceUntilIdle()
+        edits.apply(id, FieldEdit.SetComment(null))
+        advanceUntilIdle()
+        edits.delete(id)
+        advanceUntilIdle()
+        val expected = listOf(
+            "Вернули: Shop, 2 000 ֏", "Отменено · Комментарий убран, Shop", "Вернули: Shop, Taxi → Food", "Вернули: Shop, 2 000 ֏ → 1 500 ֏",
+        )
+
+        // Do
+        val actual = List(4) {
+            undo.undoLast()
+            undo.notice.value?.text?.replace("\u2006\u2060", " ")?.replace('\u00A0', ' ')
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN new payee is used by another operation too EXPECT undo leaves it`() = runTest(dispatcher) {
         // Prepare
         val seed = seed()
@@ -545,11 +573,11 @@ class OperationEditsTest {
         advanceUntilIdle()
         val bakery = payees.findByName("Bakery")
         operations.create(OperationInput(day, OperationDetails.Expense(seed.card, 100, null, bakery), null, emptySet()))
-        val expected = Triple(seed.shop, bakery, null)
+        val expected = Triple(seed.shop, bakery, false)
 
         // Do
         undo.undoLast()
-        val actual = Triple((stored(id)?.details as OperationDetails.Expense).payeeId, payees.findByName("Bakery"), undo.notice.value)
+        val actual = Triple((stored(id)?.details as OperationDetails.Expense).payeeId, payees.findByName("Bakery"), undo.notice.value?.canUndo)
 
         // Check
         assertEquals(expected, actual)
@@ -803,7 +831,7 @@ class OperationEditsTest {
         advanceUntilIdle()
         val id = requireNotNull(posted)
         operations.update(id, input(id)!!.copy(comment = "theirs"))
-        val expected = "theirs" to "Не удалось вернуть"
+        val expected = "theirs" to "Не вернуть: запись с тех пор изменили"
 
         // Do
         undo.undoLast()

@@ -400,7 +400,7 @@ class AccountCardViewModel(
     }
 
     private fun record(before: AccountState, after: AccountState) {
-        if (before != after) undo.record("Счёт изменён") { undoAccountEdit(accounts, accountId, before, after) }
+        if (before != after) undo.record("Счёт изменён", "Вернули: счёт «${before.name}»") { undoAccountEdit(accounts, accountId, before, after) }
     }
 
     /** A save that failed halfway: what did get written needs its step, or Ctrl/Cmd+Z would take back the edit before. */
@@ -437,7 +437,7 @@ class AccountCardViewModel(
             val failure = write { accounts.update(accountId, account.toInput(archived = archived)) }
             if (failure == null && undoable && account.archived != archived) {
                 val before = account.state()
-                undo.record(if (archived) "Счёт скрыт" else "Счёт снова в списке") {
+                undo.record(if (archived) "Счёт скрыт" else "Счёт снова в списке", "Счёт «${account.name}» снова ${if (archived) "в списке" else "скрыт"}") {
                     undoAccountEdit(accounts, accountId, before, before.copy(archived = archived))
                 }
             }

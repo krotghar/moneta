@@ -114,6 +114,21 @@ private fun reportOf(operations: List<Operation>, rules: List<RecurringOperation
 class RecurringDetectorTest {
 
     @Test
+    fun `WHEN the rule is finished EXPECT its payments gone and those made after it offered as new`() {
+        // Prepare
+        val ended = matchingRule.copy(rule = matchingRule.rule.copy(endDate = LocalDate(2026, 10, 10)))
+        val ofRule = monthly.map { it.copy(recurringOperationId = ended.id) }
+        val goesOn = ofRule.dropLast(1) + ofRule.last().copy(recurringOperationId = null)
+        val expected = listOf(emptyList(), listOf<RecurringOperationId?>(null))
+
+        // Do
+        val actual = listOf(ofRule, goesOn).map { payments -> reportOf(payments, listOf(ended)).patterns.map { it.ruleId } }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the only matching rule is a one-time one EXPECT pattern without a rule`() {
         // Prepare
         val expected = Pair(false, null)

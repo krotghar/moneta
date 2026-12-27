@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -219,6 +220,9 @@ private fun WideReportBody(report: WideReport, host: WideHost) = when (report) {
     WideReport.AgeOfMoney -> AgeOfMoneyCards(host)
 }
 
+/** Narrower than this, beside an open card or form, the tabs are drawn closer to each other. */
+private val TabsInFull = 800.dp
+
 /** «Аналитика», the period with its arrows where the report has one, the tabs and «Ещё отчёты». */
 @Composable
 private fun WideHeader(
@@ -239,14 +243,17 @@ private fun WideHeader(
     val tabs = WideReport.entries.filter { it.isTab }
     var anchor by remember { mutableStateOf(Rect.Zero) }
     var menu by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().padding(start = WideSide, end = 12.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        WideTabs(tabs.map { it.title }, tabs.indexOf(report).takeIf { it >= 0 }, { onReport(tabs[it]) }, Modifier.weight(1f, fill = false))
-        Box(Modifier.menuAnchor { anchor = it }) {
-            MtFilterChip(if (report.isTab) "Ещё отчёты" else report.title, selected = !report.isTab, onClick = { menu = true }, dropdown = true)
+    BoxWithConstraints {
+        val tight = maxWidth < TabsInFull
+        Row(
+            Modifier.fillMaxWidth().padding(start = WideSide, end = 12.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WideTabs(tabs.map { it.title }, tabs.indexOf(report).takeIf { it >= 0 }, { onReport(tabs[it]) }, Modifier.weight(1f, fill = false), tight)
+            Box(Modifier.menuAnchor { anchor = it }) {
+                MtFilterChip(if (report.isTab) "Ещё отчёты" else report.title, selected = !report.isTab, onClick = { menu = true }, dropdown = true)
+            }
         }
     }
     if (menu) {

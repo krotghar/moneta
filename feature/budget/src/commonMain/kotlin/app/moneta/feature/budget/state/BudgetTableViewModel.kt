@@ -67,7 +67,9 @@ class BudgetTableViewModel(
             }
             mapOf(categoryId to amount)
         }
-        record(edit) { "$name: ${AllocateEditor.plain(edit.changes.single().after)}" }
+        record(edit, undone = { edit.changes.single().let { "Вернули: $name, ${AllocateEditor.plain(it.after)} → ${AllocateEditor.plain(it.before)}" } }) {
+            "$name: ${AllocateEditor.plain(edit.changes.single().after)}"
+        }
     }
 
     fun move(from: CategoryId?, to: CategoryId?, month: YearMonth, amount: Money, text: String) = act {
@@ -128,10 +130,10 @@ class BudgetTableViewModel(
         plan.after
     }
 
-    private fun record(edit: AllocationEdit, whole: Boolean = false, text: () -> String) {
+    private fun record(edit: AllocationEdit, whole: Boolean = false, undone: (() -> String)? = null, text: () -> String) {
         if (edit.isEmpty) return
         recorded++
-        undo.record(text()) {
+        undo.record(text(), undone?.invoke()) {
             try {
                 service.revert(edit, whole)
             } catch (_: DomainException.Conflict) {

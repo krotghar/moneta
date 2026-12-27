@@ -54,7 +54,7 @@ internal fun MonthSummaryCard(content: TableUiState.Content, host: TableHost) {
             color = colors.onSurface,
         )
         Flow(summary, content.base.refs.sums)
-        val uncategorized = content.base.counters.uncategorized
+        val uncategorized = content.toSortOut
         if (uncategorized > 0 && content.filter.view != TableView.Uncategorized) {
             CardBox {
                 CardText("${operationCount(uncategorized)} без категории")

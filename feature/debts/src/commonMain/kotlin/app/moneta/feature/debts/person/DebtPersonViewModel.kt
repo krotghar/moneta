@@ -88,7 +88,7 @@ class DebtPersonViewModel(
             val previous = currentName()
             payees.rename(payeeId, wanted)
             if (undoable && previous != null && previous != wanted) {
-                undo.record("Переименовано: $wanted") {
+                undo.record("Переименовано: $wanted", "Вернули: $wanted → $previous") {
                     undoOnlyIf(currentName() == wanted) { "Не вернуть: имя с тех пор изменили" }
                     undoOnlyIf(payees.findByName(previous).let { it == null || it == payeeId }) { "Не вернуть: имя «$previous» уже занято" }
                     payees.rename(payeeId, previous)
@@ -107,7 +107,7 @@ class DebtPersonViewModel(
             val name = currentName()
             payees.delete(payeeId)
             if (undoable && name != null) {
-                undo.record("Удалён: $name") {
+                undo.record("Удалён: $name", "Вернули: $name") {
                     // Someone has taken the name meanwhile: a second person with it would split the debts.
                     undoOnlyIf(payees.findByName(name) == null) { "Не вернуть: имя «$name» уже занято" }
                     payees.create(name)

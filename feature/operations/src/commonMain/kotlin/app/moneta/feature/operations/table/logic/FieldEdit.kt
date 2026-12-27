@@ -75,7 +75,7 @@ internal fun Operation.with(edit: FieldEdit): OperationInput {
     }
 }
 
-private fun OperationDetails.primaryMinor(): Long = when (this) {
+internal fun OperationDetails.primaryMinor(): Long = when (this) {
     is OperationDetails.Expense -> amountMinor
     is OperationDetails.Income -> amountMinor
     is OperationDetails.Transfer -> fromAmountMinor
