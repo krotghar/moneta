@@ -330,6 +330,37 @@ class MtTableTest {
     }
 
     @Test
+    fun `WHEN the shell opens a search over an open cell EXPECT the text in the search and the amount still there`() {
+        // Prepare
+        val page = pagedTable("r4")
+        onPassed = {
+            if (passed.last().key == Key.K) {
+                mtLayerOpening()
+                names = true
+            }
+        }
+        val quickJump = PageKey("k", "KeyK", ctrl = true)
+        val expected = Triple(listOf("Книги r4", "sum r4 12", "sum r5 7"), 1, false)
+
+        // Do
+        page.press("1", "2")
+        page.press(quickJump)
+        page.write("Кни")
+        page.press(quickJump)
+        frames()
+        page.write("ги")
+        repeat(4) { page.settle() }
+        frames()
+        page.press("Enter", "ArrowDown", "7", "Enter")
+        repeat(4) { page.settle() }
+        frames()
+        val actual = Triple(writes.toList(), passed.count { it.key == Key.K }, names)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN keys go on through several closed cells with no frame EXPECT every one in its turn`() {
         // Prepare
         val page = pagedTable("r4")
