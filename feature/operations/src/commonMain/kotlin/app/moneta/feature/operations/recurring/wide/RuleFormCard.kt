@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -27,6 +28,8 @@ import app.moneta.core.designsystem.component.MtFormState
 import app.moneta.core.designsystem.component.MtMenuEntry
 import app.moneta.core.designsystem.component.MtMenuFormField
 import app.moneta.core.designsystem.component.MtMultiChipsFormField
+import app.moneta.core.designsystem.component.MtShortcut
+import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.MtTextFormField
 import app.moneta.core.designsystem.component.WideButton
 import app.moneta.core.designsystem.component.WideButtonStyle
@@ -94,6 +97,8 @@ private fun RuleForm(
     onClosed: () -> Unit,
 ) {
     val form = rememberMtFormState()
+    // Ctrl/Cmd+Z now means this save, which has no step to undo yet, not the edit before.
+    MtShortcuts { it == MtShortcut(Key.Z, command = true) && form.saving }
     var invalid by remember { mutableStateOf<RuleOutcome.Invalid?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     // Whatever is changed, the complaint about what was there is over.

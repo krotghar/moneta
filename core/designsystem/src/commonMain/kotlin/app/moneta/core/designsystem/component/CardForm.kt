@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigationevent.NavigationEventInfo
@@ -78,8 +80,13 @@ class MtFormState : MtGuardedForm {
     internal var onSave: () -> Unit = {}
     internal var onClose: () -> Unit = {}
 
-    override var dirty = false
-        internal set
+    /** Fields whose last keys the composition has not caught up with. */
+    internal val touched = mutableSetOf<Any>()
+    internal val isTouched: Boolean get() = touched.isNotEmpty()
+
+    /** The change as the screen knows it. */
+    internal var composedDirty = false
+    override val dirty: Boolean get() = composedDirty || isTouched
 
     internal val fields = mutableMapOf<String, FormFieldHandle>()
     internal var lastField: String? = null
@@ -87,12 +94,21 @@ class MtFormState : MtGuardedForm {
     internal val failedField: Any? get() = failure
     internal val failedHandle: FormFieldHandle? get() = failure?.let { fields[it.field] }
 
+    /** `onSave` was called and is not answered yet. */
+    val saving: Boolean get() = guard.saving
+
     override fun save() = onSave()
 
-    override fun close() = onClose()
+    override fun close() {
+        touched.clear()
+        onClose()
+    }
 
     /** Saved. [show] shows the result, unless the user was leaving: then the form closes and the move goes on. */
-    fun saved(show: () -> Unit = {}) = guard.saved(this, show)
+    fun saved(show: () -> Unit = {}) {
+        touched.clear()
+        guard.saved(this, show)
+    }
 
     /** Not saved. Scrolls to [field] (named by [formField]) and puts the cursor there. */
     fun failed(field: String? = null) {
@@ -147,7 +163,7 @@ fun MtCardForm(
     val shell = LocalLeaveGuard.current
     val guard = shell ?: remember { MtLeaveGuard() }
     state.guard = guard
-    state.dirty = dirty
+    state.composedDirty = dirty
     SideEffect {
         state.onSave = onSave
         state.onClose = onClose
@@ -167,6 +183,15 @@ fun MtCardForm(
         }
     }
     NavigationBackHandler(state = rememberNavigationEventState(NavigationEventInfo.None), onBackCompleted = { dismiss() })
+
+    val shortcuts = currentShortcuts()
+    val focus = LocalFocusManager.current
+    val keys = remember(guard, state, focus) { FormKeys(guard, state, focus) }
+    keys.isTouch = LocalTouchInput.current
+    DisposableEffect(keys) { onDispose { keys.leave() } }
+    keys.idle = idle
+    keys.dismiss = dismiss
+    keys.passUndo = { shortcuts?.pass(UndoShortcut) }
 
     val question = remember { FocusRequester() }
     val asked = remember { booleanArrayOf(false) }
@@ -190,47 +215,49 @@ fun MtCardForm(
     }
 
     val colors = MonetaTheme.colors
-    Column(
-        Modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { event ->
-                if (!event.isEnter || !(event.isCtrlPressed || event.isMetaPressed)) return@onPreviewKeyEvent false
-                if (event.type == KeyEventType.KeyDown) guard.save()
-                true
-            }
-            // Only what nothing below took: a button keeps its Enter, a multiline field its new line.
-            .onKeyEvent { event ->
-                if (!event.isEnter || event.isAltPressed || event.isShiftPressed || (idle && !guard.asksAbout(state))) {
-                    return@onKeyEvent false
-                }
-                if (event.type == KeyEventType.KeyDown) guard.save()
-                true
-            },
-    ) {
-        MtCardHeader(title, onClose = { dismiss() })
+    CompositionLocalProvider(LocalFormKeys provides keys) {
         Column(
             Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(13.dp),
-            content = content,
-        )
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
-        if (asking) {
-            Question(question, guard)
-        } else {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (idleActions != null && !dirty) {
-                    idleActions()
-                } else {
-                    WideButton("Сохранить", guard::save, keyHint = "Enter", enabled = !guard.saving)
-                    WideButton("Отмена", guard::discard, style = WideButtonStyle.Text, keyHint = "Esc")
+                .fillMaxSize()
+                .onFocusChanged { keys.focusIn(it.hasFocus) }
+                .onPreviewKeyEvent { event ->
+                    if (!event.isEnter || !(event.isCtrlPressed || event.isMetaPressed)) return@onPreviewKeyEvent false
+                    if (event.type == KeyEventType.KeyDown) guard.save()
+                    true
+                }
+                // Only what nothing below took: a button keeps its Enter, a multiline field its new line.
+                .onKeyEvent { event ->
+                    if (!event.isEnter || event.isAltPressed || event.isShiftPressed || (idle && !state.isTouched && !guard.asksAbout(state))) {
+                        return@onKeyEvent false
+                    }
+                    if (event.type == KeyEventType.KeyDown) guard.save()
+                    true
+                },
+        ) {
+            MtCardHeader(title, onClose = { dismiss() })
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(13.dp),
+            ) { content() }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
+            if (asking) {
+                CompositionLocalProvider(LocalFormKeys provides null) { Question(question, guard) }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (idleActions != null && !dirty) {
+                        idleActions()
+                    } else {
+                        WideButton("Сохранить", guard::save, keyHint = "Enter", enabled = !guard.saving)
+                        WideButton("Отмена", guard::discard, style = WideButtonStyle.Text, keyHint = "Esc")
+                    }
                 }
             }
         }

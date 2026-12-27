@@ -42,6 +42,28 @@ class WideFieldsTest {
     }
 
     @Test
+    fun `WHEN the day becomes known after the field is shown EXPECT the date read by it`() {
+        // Prepare
+        val expected: LocalDate? = LocalDate(2026, 12, 20)
+        var day by mutableStateOf(LocalDate(1970, 1, 1))
+        text = ""
+
+        // Do
+        TestScreen {
+            MtDateFormField("Дата", text, { next, parsed -> text = next; date = parsed }, day, allowed = { it <= day })
+        }.use {
+            day = today
+            it.frames()
+            it.insert("Дата", "20.12")
+            it.frames()
+        }
+        val actual = date
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN Enter is pressed in a text field EXPECT the form saved`() {
         // Prepare
         val expected = listOf("save")
