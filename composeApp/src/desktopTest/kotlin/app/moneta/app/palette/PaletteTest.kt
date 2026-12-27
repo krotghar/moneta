@@ -277,6 +277,25 @@ class PaletteTest {
     }
 
     @Test
+    fun `WHEN an account is chosen over typed text EXPECT the question first`() {
+        // Prepare
+        press(Key.N, 'n')
+        await("the card") { has("Сумма расхода") }
+        press(Key.Five, '5')
+        openQuickJump()
+        search("Налич")
+        val expected = true to false
+
+        // Do
+        press(Key.Enter)
+        frames(60)
+        val actual = has(QUESTION) to has(NO_MATCHES)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN question mark is pressed EXPECT the list of shortcuts`() {
         // Prepare
         val expected = true
