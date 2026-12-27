@@ -397,6 +397,14 @@ internal class EntryViewModel(
             }
             return
         }
+        if (target is EntryTarget.Drafted) {
+            val typed = target.draft
+            loadedIncomePayee = typed.payeeId.takeIf { typed.kind == EntryKind.Income }
+            draft.value = typed
+            markReady()
+            loadedDraft.value = EntryDraft.empty(today(), typed.accountId, null)
+            return
+        }
         if (prefilled != null) {
             val fromRow = prefilledDraft(prefilled, loaded)
             if (fromRow == null) {

@@ -80,6 +80,7 @@ import app.moneta.core.navigation.Route
 import app.moneta.core.navigation.SettingsRoute
 import app.moneta.core.navigation.SyncRoute
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.feature.operations.deletion.OperationDeletion
@@ -96,6 +97,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.datetime.YearMonth
 import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -142,12 +144,21 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val guard = remember { MtLeaveGuard() }
     val navigators = remember(controllers) { controllers.map { GuardedNavigator(NavControllerNavigator(it), guard) } }
     val navigator = navigators[stacks.selected]
+    val feedRequests = koinInject<FeedRequests>()
+    // Remembered: the graphs are built with them. The operations of an envelope, asked for by «Бюджет».
+    val openCategory = remember(guard, stacks, feedRequests) {
+        { categoryId: CategoryId, month: YearMonth ->
+            guard.leave {
+                stacks.showFeed()
+                feedRequests.openCategory(categoryId, month)
+            }
+        }
+    }
     // Every tab gets its graph and restored stack now, not when its NavHost is first composed: after the activity is
     // recreated on another tab, «Операции» would have no stack for its first frame, and so no FAB.
     val viewModelStore = checkNotNull(LocalViewModelStoreOwner.current).viewModelStore
-    val feedRequests = koinInject<FeedRequests>()
     // The operations of an account, asked for by «Счета».
-    val openOperations = remember(guard, stacks, feedRequests) {
+    val openAccount = remember(guard, stacks, feedRequests) {
         { id: AccountId ->
             guard.leave {
                 stacks.showFeed()
@@ -156,7 +167,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
         }
     }
     controllers.forEachIndexed { index, controller ->
-        controller.ensureGraph(viewModelStore, tabs[index].route) { appDestinations(navigators[index], openOperations) }
+        controller.ensureGraph(viewModelStore, tabs[index].route) { appDestinations(navigators[index], openAccount, openCategory) }
     }
     // Keyed by the tab: unkeyed, the collected state keeps the previous tab's stack for a frame after a switch (FAB blink).
     val screens = key(stacks.current) { stacks.current.currentBackStack.collectAsState().value }.screens
@@ -364,7 +375,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                     ) { padding ->
                         Box(Modifier.padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.safeDrawing)) {
                             tabStates.SaveableStateProvider(stacks.selected) {
-                                AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route, openOperations)
+                                AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route, openAccount, openCategory)
                             }
                             // The FAB stands above the snackbar, as on the canvas (the M3 Scaffold slots put the snackbar above the FAB).
                             Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -386,7 +397,14 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                                     )
                                 }
                             }
-                            if (wide) MtUndoToast(undo, Modifier.align(Alignment.BottomEnd).padding(20.dp))
+                            if (wide) {
+                                val barShown by feedRequests.barShown.collectAsState()
+                                MtUndoToast(
+                                    undo,
+                                    Modifier.align(Alignment.BottomEnd)
+                                        .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = if (barShown && onFeed) 84.dp else 20.dp),
+                                )
+                            }
                             if (wide) ShellOverlays(overlays, actions)
                         }
                     }

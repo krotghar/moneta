@@ -23,6 +23,7 @@ import app.moneta.core.model.common.WebSignIn
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.repository.DeletedOperation
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
@@ -742,6 +743,8 @@ class SettingsViewModelTest {
             override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?) = error("unexpected")
             override suspend fun delete(id: OperationId) = error("unexpected")
             override suspend fun restore(id: OperationId) = error("unexpected")
+            override suspend fun deleteAll(ids: Set<OperationId>, accept: (Operation) -> Boolean) = error("unexpected")
+            override suspend fun restoreAll(deleted: List<DeletedOperation>) = error("unexpected")
             override suspend fun markReconciled(ids: Set<OperationId>) = error("unexpected")
             override suspend fun setReconciled(ids: Set<OperationId>, reconciled: Boolean, accept: (Operation) -> Boolean) = error("unexpected")
             override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")

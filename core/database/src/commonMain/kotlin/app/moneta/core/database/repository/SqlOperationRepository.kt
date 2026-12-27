@@ -11,12 +11,16 @@ import app.moneta.core.database.internal.WriteScope
 import app.moneta.core.database.internal.insertOperationRow
 import app.moneta.core.database.internal.toDb
 import app.moneta.core.database.internal.toDbDate
+import app.moneta.core.database.internal.toLocalDate
 import app.moneta.core.database.internal.toUuid
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.IdGenerator
 import app.moneta.core.model.common.shareLatest
 import app.moneta.core.model.operation.NewOperation
+import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.model.recurring.OccurrenceState
+import app.moneta.core.model.repository.DeletedOperation
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.operation.OperationId
@@ -205,6 +209,54 @@ internal class SqlOperationRepository(
             logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
         }
     }
+
+    override suspend fun deleteAll(ids: Set<OperationId>, accept: (Operation) -> Boolean): List<DeletedOperation> {
+        if (ids.isEmpty()) return emptyList()
+        return writer.write {
+            ids.mapNotNull { id ->
+                val key = id.value.toString()
+                if (stored(key)?.takeIf { it.meta.deletedAt == null && accept(it) } == null) return@mapNotNull null
+                queries.softDelete(now, now, key)
+                logChange(EntityType.OPERATION, key, ChangeType.DELETE)
+                val occurrences = database.recurringOccurrenceQueries.selectByOperation(key).executeAsList()
+                    .map { OccurrenceKey(RecurringOperationId(it.recurring_operation_id.toUuid()), it.date.toLocalDate()) }
+                stored(key)?.let { DeletedOperation(it, occurrences) }
+            }
+        }
+    }
+
+    override suspend fun restoreAll(deleted: List<DeletedOperation>): Set<OperationId> {
+        if (deleted.isEmpty()) return emptySet()
+        return writer.write {
+            deleted.mapNotNullTo(mutableSetOf()) { (left, occurrences) ->
+                val key = left.id.value.toString()
+                if (left.meta.deletedAt == null || stored(key) != left) return@mapNotNullTo null
+                if (occurrences.any { postedByAnother(it, key) }) return@mapNotNullTo null
+                try {
+                    database.validateDetails(left.details, left.tagIds)
+                } catch (_: DomainException) {
+                    return@mapNotNullTo null
+                }
+                queries.restore(now, key)
+                logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
+                left.id
+            }
+        }
+    }
+
+    /** The occurrence is now posted with a live operation other than [key]. */
+    private fun postedByAnother(occurrence: OccurrenceKey, key: String): Boolean {
+        val row = database.recurringOccurrenceQueries
+            .selectByKey(occurrence.recurringOperationId.value.toString(), occurrence.date.toDbDate())
+            .executeAsOneOrNull() ?: return false
+        val other = row.operation_id
+        return row.deleted_at == null && row.state == OccurrenceState.POSTED.name && other != null && other != key &&
+            queries.selectById(other).executeAsOneOrNull() != null
+    }
+
+    /** The row with its tags, a soft-deleted one too. */
+    private fun stored(key: String): Operation? = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+        ?.toDomain(queries.selectTagsFor(key).executeAsList().map { TagId(it.toUuid()) }.toSet())
 
     override suspend fun findByExternalRef(ref: ExternalRef): Operation? = withContext(dispatcher) {
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.let { row ->
