@@ -65,6 +65,8 @@ private object NoNavigator : Navigator {
 }
 
 /** The section of [stand] offscreen, [width] dp wide (density 1), with what the shell gives it: the guard and the keys. */
+private const val CARD = 296
+
 @OptIn(InternalComposeUiApi::class)
 internal class TableScreen(private val stand: TableStand, private val width: Int = 1440, height: Int = 800, start: FeedDetail? = null, touch: Boolean = false) : AutoCloseable {
     val guard = MtLeaveGuard()
@@ -225,6 +227,12 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
 
     /** The same words may be on the card under the menu. */
     fun clickInMenu(text: String) = click(nodes().last { text in it.strings() }.boundsInWindow.center)
+
+    /** The bar is under the table, and the same words stand in the form and the chips above: the lowest is its button. */
+    fun clickInBar(text: String) {
+        val table = bounds("Получатель").left
+        click(nodes().filter { text in it.strings() && it.boundsInWindow.left >= table && it.boundsInWindow.right <= window - CARD }.maxBy { it.boundsInWindow.top }.boundsInWindow.center)
+    }
 
     fun click(text: String) = click(bounds(text).center)
 

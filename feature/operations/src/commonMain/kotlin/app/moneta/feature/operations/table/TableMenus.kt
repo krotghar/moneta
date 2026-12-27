@@ -43,7 +43,7 @@ internal fun TableMenus(host: TableHost, content: TableUiState.Content?) {
         is TableMenu.Category -> content.base.row(menu.key) == null
         is TableMenu.Account -> content.base.row(menu.key) == null
         is TableMenu.Tags -> content.base.row(menu.key) == null
-        is TableMenu.Bulk -> host.selected().none { it.key in menu.keys }
+        is TableMenu.Bulk -> !host.stillOffers(menu)
     }
     if (gone) {
         LaunchedEffect(menu) { close() }
@@ -81,6 +81,8 @@ private fun OpenMenu(host: TableHost, content: TableUiState.Content, menu: Table
 }
 
 private fun rowEntries(host: TableHost, row: TableRow, menu: TableMenu.Row): List<MtMenuEntry> {
+    val marked = host.selected()
+    if (marked.size >= 2 && marked.any { it.key == row.key }) return markedRowEntries(host, marked, menu.anchor)
     row.occurrence?.let { occurrence ->
         return listOf(
             MtMenuEntry.Item("Провести", icon = "check") { host.post(occurrence, menu.anchor) },

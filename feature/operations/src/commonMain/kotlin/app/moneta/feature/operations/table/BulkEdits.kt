@@ -97,26 +97,39 @@ internal class BulkEdits(
         }
     }
 
-    fun delete(ids: Set<OperationId>, planned: Int): Job = launch(failed = "Не удалось удалить") {
-        val deleted = operations.deleteAll(ids)
-        val skipped = mapOf(BulkSkip.Gone to ids.size - deleted.size, BulkSkip.Planned to planned)
-        val text = BulkOutcome(ids.size + planned, deleted.size, same = 0, skipped).deletedText()
-        if (deleted.isEmpty()) {
-            tell(text)
-        } else {
-            turns.record(text) { refuseIfNotAll(operations.restoreAll(deleted).size, deleted.size, "изменились") }
+    /** [release] — the operations are not going away after all: nothing is deleted, or the deletion is taken back. */
+    fun delete(ids: Set<OperationId>, planned: Int, release: () -> Unit = {}): Job = launch(failed = "Не удалось удалить") {
+        var removed = false
+        try {
+            val deleted = operations.deleteAll(ids)
+            removed = deleted.isNotEmpty()
+            val skipped = mapOf(BulkSkip.Gone to ids.size - deleted.size, BulkSkip.Planned to planned)
+            val text = BulkOutcome(ids.size + planned, deleted.size, same = 0, skipped).deletedText()
+            if (deleted.isEmpty()) {
+                tell(text)
+            } else {
+                turns.record(text) {
+                    val restored = operations.restoreAll(deleted)
+                    release()
+                    refuseIfNotAll(restored.size, deleted.size, "изменились")
+                }
+            }
+        } finally {
+            if (!removed) release()
         }
     }
 
     /**
      * «Провести все»: the payments of [keys] that are due this month and need no choice; the rest is left and counted.
-     * One write each, so a failure in the middle keeps what is posted, with its undo step.
+     * One write each, so a failure in the middle keeps what is posted, with its undo step. [release] gets the payments
+     * that stay waiting: those not posted, and the posted ones taken back.
      */
-    fun post(keys: List<OccurrenceKey>): Job = launch(notFound = POST_NOT_FOUND) {
+    fun post(keys: List<OccurrenceKey>, release: (List<OccurrenceKey>) -> Unit = {}): Job = launch(notFound = POST_NOT_FOUND) {
         val day = today.observeToday().first()
         val accountList = accounts.observeAccounts(includeArchived = true).first()
         val goalAccounts = goals.observeGoals().first().filter { it.closedAt == null }.mapTo(mutableSetOf()) { it.accountId }
         val posted = mutableMapOf<OperationId, OperationInput>()
+        val done = mutableListOf<OccurrenceKey>()
         val left = mutableMapOf<PostSkip, Int>()
         fun leave(reason: PostSkip) {
             left[reason] = (left[reason] ?: 0) + 1
@@ -140,6 +153,7 @@ internal class BulkEdits(
                 } else {
                     try {
                         posted[recurring.post(key.recurringOperationId, key.date, input)] = input
+                        done += key
                     } catch (_: DomainException.Conflict) {
                         leave(PostSkip.Posted)
                     } catch (_: DomainException.NotFound) {
@@ -148,8 +162,21 @@ internal class BulkEdits(
                 }
             }
         } finally {
+            val unreached = keys.size - posted.size - left.values.sum()
+            if (unreached > 0) left[PostSkip.Failed] = unreached
             val text = postedText(posted.size, keys.size, left)
-            if (posted.isNotEmpty()) turns.record(text) { takeBackPosted(posted) } else if (left.isNotEmpty()) tell(text)
+            if (posted.isNotEmpty()) {
+                turns.record(text) {
+                    try {
+                        takeBackPosted(posted)
+                    } finally {
+                        release(done)
+                    }
+                }
+            } else if (left.isNotEmpty()) {
+                tell(text)
+            }
+            release(keys - done.toSet())
         }
     }
 

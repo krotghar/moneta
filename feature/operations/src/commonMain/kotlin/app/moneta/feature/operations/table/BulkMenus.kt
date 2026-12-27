@@ -18,11 +18,15 @@ import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.RuDatePickerDialog
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.operation.categoryId
+import app.moneta.core.model.operation.payeeId
 import app.moneta.core.model.operation.primaryAccountId
+import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.tag.TagId
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.feed.FeedDetail
@@ -69,34 +73,61 @@ internal fun TableHost.bulkKey(shortcut: MtShortcut): Boolean? {
     }
 }
 
-internal fun TableHost.openBulk(field: BulkField) {
-    val keys = selected().mapTo(mutableSetOf()) { it.key }
-    if (keys.isEmpty()) return
+/** [at] — where the menu opens; without it at its button of the bar. */
+internal fun TableHost.openBulk(field: BulkField, at: Rect? = null) {
+    val rows = selected()
+    if (rows.isEmpty() || formOpen) return
     leaveField()
     // The bar may not be drawn yet: the key comes right after the marking one.
-    val anchor = barAnchors[field] ?: Rect(tableArea.bottomLeft, tableArea.bottomRight)
-    menu = TableMenu.Bulk(field, keys, anchor)
+    val anchor = at ?: barAnchors[field] ?: Rect(tableArea.bottomLeft, tableArea.bottomRight)
+    menu = TableMenu.Bulk(field, rows.mapTo(mutableSetOf()) { it.key }, incomeOnly(rows.mapNotNull { it.operation }), anchor)
 }
+
+/** The menu of a marked row among several: what it does, it does to all of them. */
+internal fun markedRowEntries(host: TableHost, rows: List<TableRow>, anchor: Rect): List<MtMenuEntry> {
+    val operations = rows.count { it.operation != null }
+    val open = !host.formOpen
+    if (operations == 0) return listOf(MtMenuEntry.Item("Провести ${rows.size}", icon = "check", enabled = open) { host.postSelected() })
+    val fits = host.base?.let { BulkEstimate.of(it, rows, BulkField.Category).fitting.isNotEmpty() } == true
+    return listOf(
+        MtMenuEntry.Item("Категория у $operations…", icon = "category", enabled = open && fits) {
+            host.openBulk(BulkField.Category, anchor)
+        },
+        MtMenuEntry.Divider,
+        MtMenuEntry.Item("Удалить $operations", icon = "delete", danger = true, enabled = open) { host.deleteSelected() },
+    )
+}
+
+/** Whether the menu still offers what it was opened to offer: its rows are there, incomes alone or not as before. */
+internal fun TableHost.stillOffers(menu: TableMenu.Bulk): Boolean {
+    val rows = picked(menu.keys)
+    return rows.isNotEmpty() && incomeOnly(rows.mapNotNull { it.operation }) == menu.incomeOnly
+}
+
+/** Of [rows], those not being posted or deleted already. */
+private fun TableHost.idle(rows: List<TableRow>): List<TableRow> = rows.filter { it.key !in busy }
 
 /** Of the rows an action was chosen for, those still marked and shown. */
 private fun TableHost.picked(keys: Set<String>): List<TableRow> = selected().filter { it.key in keys }
 
-private fun TableHost.apply(keys: Set<String>, edit: FieldEdit) {
-    val rows = picked(keys)
+private fun TableHost.apply(menuKeys: Set<String>, edit: FieldEdit, incomes: Boolean = true) {
+    val rows = idle(picked(menuKeys))
     val base = base ?: return
-    if (rows.isEmpty()) return
+    if (rows.isEmpty() || formOpen) return
     val operations = rows.mapNotNull { it.operation }
     leaveField()
     edits.bulk.apply(
-        operations.mapTo(mutableSetOf()) { it.id }, rows.size - operations.size, edit, base.uncategorizedIds, incomeOnly(operations),
+        operations.mapTo(mutableSetOf()) { it.id }, rows.size - operations.size, edit, base.uncategorizedIds,
+        // Incomes take a category only if the menu was that of incomes and they are still alone.
+        incomes && incomeOnly(operations),
     )
 }
 
 private fun incomeOnly(operations: List<Operation>): Boolean = operations.isNotEmpty() && operations.all { it.details is OperationDetails.Income }
 
 internal fun TableHost.deleteSelected() {
-    val rows = selected()
-    if (rows.isEmpty()) return
+    val rows = idle(selected())
+    if (rows.isEmpty() || formOpen) return
     leaveField()
     val keys = rows.mapTo(mutableSetOf()) { it.key }
     val operations = rows.mapNotNull { it.operation }
@@ -105,19 +136,21 @@ internal fun TableHost.deleteSelected() {
 }
 
 private fun TableHost.deletePicked(keys: Set<String>) {
-    val rows = picked(keys)
-    if (rows.isEmpty()) return
+    val rows = idle(picked(keys))
+    if (rows.isEmpty() || formOpen) return
     val ids = rows.mapNotNullTo(mutableSetOf()) { it.operation?.id }
-    delete(ids, planned = rows.size - ids.size)
+    val leaving = rows.filter { it.operation != null }.map { it.key }
+    busy.addAll(leaving)
+    delete(ids, planned = rows.size - ids.size) { busy.removeAll(leaving.toSet()) }
 }
 
 /** «Провести» of the marked payments; a second click while they are being posted does nothing. */
 internal fun TableHost.postSelected() {
+    if (formOpen) return
     val occurrences = selected().mapNotNull { it.occurrence }.filter { busy.add(FeedDetail.Planned(it.key).encode()) }
     if (occurrences.isEmpty()) return
     leaveField()
-    val keys = occurrences.map { FeedDetail.Planned(it.key).encode() }
-    edits.bulk.post(occurrences.map { it.key }).invokeOnCompletion { keys.forEach(busy::remove) }
+    edits.bulk.post(occurrences.map { it.key }) { left -> left.forEach { busy.remove(FeedDetail.Planned(it).encode()) } }
 }
 
 /** How many of the marked payments «Провести» would post now, and why the rest would wait. */
@@ -192,19 +225,37 @@ private fun BulkCategory(
     val month = operations.map { it.date.yearMonth }.distinct().singleOrNull()
     val envelopes = month?.let { remember(host, it) { host.model.envelopes(it) }.collectAsState(emptyMap()).value }.orEmpty()
     val extended = MonetaTheme.extendedColors
-    val selected = host.selected().mapNotNull { it.operation }
+    val guess = remember(base, menu) { bulkGuess(base, host.selected().size, operations) }
     val categories = operations.map { it.details.categoryId() }.distinct()
     val entries = CategoryMenu.entries(
-        mode = if (incomeOnly(selected)) CategoryMode.Income else CategoryMode.Expense,
+        mode = if (menu.incomeOnly) CategoryMode.Income else CategoryMode.Expense,
         categories = base.refs.categories,
         // Nothing is marked as chosen when they differ.
         current = if (categories.size == 1) categories.single() else CategoryId.UNCATEGORIZED,
-        guess = operations.map { base.usualCategory(it) }.distinct().singleOrNull(),
+        guess = guess,
         envelopes = envelopes.mapValues { it.value.available.total },
         colorOf = { extended.category(it) },
-        onPick = { host.apply(menu.keys, FieldEdit.SetCategory(it)) },
+        onPick = { host.apply(menu.keys, FieldEdit.SetCategory(it), menu.incomeOnly) },
     )
     MtAnchoredMenu(menu.anchor, header + entries, close, searchHint = "Категория: начните печатать", width = 340.dp)
+}
+
+/** With more marked rows than this no usual category is looked for: each payee takes a pass over all operations. */
+private const val GUESS_UP_TO = 50
+
+/** The usual category of all of [operations], if it is the same one. */
+private fun bulkGuess(base: TableBase, marked: Int, operations: List<Operation>): Category? {
+    if (marked > GUESS_UP_TO) return null
+    var found: Category? = null
+    val asked = mutableSetOf<Pair<PayeeId, OperationKind>>()
+    for (operation in operations) {
+        val payee = operation.details.payeeId() ?: return null
+        if (!asked.add(payee to operation.details.kind)) continue
+        val usual = base.usualCategory(operation) ?: return null
+        if (found != null && found.id != usual.id) return null
+        found = usual
+    }
+    return found
 }
 
 /** Live accounts in the currencies of the operations that can move. */

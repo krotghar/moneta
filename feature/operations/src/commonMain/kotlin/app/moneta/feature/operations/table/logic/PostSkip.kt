@@ -6,7 +6,10 @@ import kotlinx.datetime.LocalDate
 
 /** Why «Провести» of several leaves a payment waiting. */
 internal enum class PostSkip {
-    PastMonth, NeedsForm, NotDue, Posted, Gone;
+    PastMonth, NeedsForm, NotDue, Posted, Gone,
+
+    /** A failure stopped the posting before it got to them. */
+    Failed;
 
     companion object {
         fun of(occurrence: PlannedOccurrence, way: PostWay, today: LocalDate): PostSkip? = when {
@@ -27,6 +30,7 @@ internal enum class PostSkip {
                     NotDue -> ruPlural(count, "ещё не наступила", "ещё не наступили", "ещё не наступило")
                     Posted -> ruPlural(count, "уже проведена", "уже проведены", "уже проведено")
                     Gone -> ruPlural(count, "уже удалена", "уже удалены", "уже удалено")
+                    Failed -> ruPlural(count, "не записана", "не записаны", "не записано")
                 }
             }
     }

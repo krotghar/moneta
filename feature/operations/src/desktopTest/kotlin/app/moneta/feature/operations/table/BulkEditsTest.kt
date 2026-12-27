@@ -297,6 +297,26 @@ class BulkEditsTest {
     }
 
     @Test
+    fun `WHEN the third of five postings fails EXPECT the two posted with a step and the rest named`() {
+        // Prepare
+        val seed = seed()
+        val rent = OperationDetails.Expense(seed.card, 1_000, seed.food, null)
+        val keys = (1..5).map { payment(december(it), rent) }
+        stand.postsBeforeFailure = 2
+        stand.run { edits.bulk.post(keys).join() }
+        val posted = Triple(handled(), notice(), messages.toList())
+
+        // Do
+        undo()
+
+        // Check
+        val expected = Triple(setOf(keys[0], keys[1]), "Проведено 2 из 5 · 3 не записаны", listOf("Не удалось сохранить")) to
+            (emptySet<OccurrenceKey>() to 0)
+        val actual = posted to (handled() to stand.all().size)
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN only payments of a past month wait EXPECT a message with the way to post them`() {
         // Prepare
         val seed = seed()

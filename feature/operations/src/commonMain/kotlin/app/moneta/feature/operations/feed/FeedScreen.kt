@@ -180,6 +180,8 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
         if (host == null || categoryPending == null) return@LaunchedEffect
         val asked = requests.takeCategory() ?: return@LaunchedEffect
         host.leaveField()
+        // Over the table the card would hide the sums asked for.
+        if (host.cardOverlays) card.close()
         host.model.showCategory(asked.categoryId, asked.month)
     }
     val barShown by requests.barShown.collectAsState()

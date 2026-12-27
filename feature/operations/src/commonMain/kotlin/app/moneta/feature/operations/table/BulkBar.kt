@@ -52,6 +52,8 @@ private const val NO_SUMS = 1
 private const val NO_KEY = 2
 private const val ICONS = 3
 
+private const val CLOSE_FORM = "Сначала закройте форму"
+
 /** The strip under the table with the bar of the marked rows: over the list it would cover the last rows for good. */
 @Composable
 internal fun BulkStrip(host: TableHost, content: TableUiState.Content) {
@@ -80,7 +82,9 @@ private fun BulkBar(host: TableHost, content: TableUiState.Content, rows: List<T
     val fits = remember(content.base, rows) {
         BulkField.entries.associateWith { BulkEstimate.of(content.base, rows, it).fitting.isNotEmpty() }
     }
-    val deletable = rows.any { it.operation != null }
+    val locked = host.formOpen
+    val deletable = !locked && rows.any { it.operation != null }
+    fun enabled(field: BulkField) = !locked && fits.getValue(field)
     val touch = LocalTouchInput.current
 
     SubcomposeLayout { constraints ->
@@ -95,25 +99,25 @@ private fun BulkBar(host: TableHost, content: TableUiState.Content, rows: List<T
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Title(rows.size, summary?.total?.takeIf { level < NO_SUMS })
+                Title(rows.size, if (locked) CLOSE_FORM else summary?.total?.takeIf { level < NO_SUMS })
                 if (planned) {
-                    BarButton("check", "Провести", onClick = host::postSelected)
+                    BarButton("check", "Провести", enabled = !locked, onClick = host::postSelected)
                 } else {
                     BarButton(
-                        "category", "Категория", enabled = fits.getValue(BulkField.Category),
+                        "category", "Категория", enabled = enabled(BulkField.Category),
                         key = "C".takeIf { level < NO_KEY && !touch },
                         modifier = Modifier.menuAnchor { host.barAnchors[BulkField.Category] = it },
                     ) { host.openBulk(BulkField.Category) }
                     BarButton(
-                        "credit_card", "Счёт", enabled = fits.getValue(BulkField.Account),
+                        "credit_card", "Счёт", enabled = enabled(BulkField.Account),
                         modifier = Modifier.menuAnchor { host.barAnchors[BulkField.Account] = it },
                     ) { host.openBulk(BulkField.Account) }
                     BarButton(
-                        "sell", "Метка", words = level < ICONS, enabled = fits.getValue(BulkField.Tags),
+                        "sell", "Метка", words = level < ICONS, enabled = enabled(BulkField.Tags),
                         modifier = Modifier.menuAnchor { host.barAnchors[BulkField.Tags] = it },
                     ) { host.openBulk(BulkField.Tags) }
                     BarButton(
-                        "event", "Дата", words = level < ICONS, enabled = fits.getValue(BulkField.Date),
+                        "event", "Дата", words = level < ICONS, enabled = enabled(BulkField.Date),
                         modifier = Modifier.menuAnchor { host.barAnchors[BulkField.Date] = it },
                     ) { host.openBulk(BulkField.Date) }
                 }

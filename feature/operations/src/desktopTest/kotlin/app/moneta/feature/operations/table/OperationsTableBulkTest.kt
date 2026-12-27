@@ -297,6 +297,166 @@ class OperationsTableBulkTest {
     }
 
     @Test
+    fun `WHEN the form is open over marked rows EXPECT the bar to act on nothing`() {
+        // Prepare
+        val seed = seed()
+        stand.run { stand.operations.markReconciled(setOf(seed.ids[2])) }
+        val screen = show()
+        screen.mark("кофе", "чай")
+        screen.doubleClick(screen.cell("сок", "Сумма"))
+        val expected = listOf(true, true, setOf("кофе", "чай", "сок"), false)
+
+        // Do
+        screen.clickInBar("Удалить")
+        screen.clickInBar("Категория")
+        val actual = listOf(screen.has("Изменить операцию"), screen.hasPart("Сначала закройте форму"), left(), screen.has(MENU))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Delete is pressed twice before the rows are gone EXPECT one deletion that Ctrl+Z takes back`() {
+        // Prepare
+        seed()
+        val screen = show()
+        screen.mark("кофе", "чай")
+        val expected = setOf<String?>("кофе", "чай", "сок") to false
+
+        // Do
+        screen.down(Key.Delete)
+        screen.up(Key.Delete)
+        screen.down(Key.Delete)
+        screen.up(Key.Delete)
+        screen.down(Key.Z, command = true)
+        screen.frames()
+        val actual = left() to screen.hasPart("Ничего не удалено")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deleted rows are brought back and Delete pressed again EXPECT them deleted again`() {
+        // Prepare
+        seed()
+        val screen = show()
+        screen.mark("кофе", "чай")
+        screen.press(Key.Delete)
+        screen.press(Key.Z, command = true)
+        screen.mark("кофе", "чай")
+        val expected = setOf<String?>("сок")
+
+        // Do
+        screen.press(Key.Delete)
+        val actual = left()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the only expense leaves while the menu of a mixed choice is open EXPECT the menu closed`() {
+        // Prepare
+        val seed = seed()
+        val salary = stand.run { stand.add(december(17), OperationDetails.Income(seed.card, 900_000, null, null), "зарплата") }
+        val screen = show()
+        screen.mark("кофе", "зарплата")
+        screen.press(Key.C)
+        val expected = Triple(true, false, null)
+
+        // Do
+        val open = screen.has(MENU)
+        stand.run { stand.operations.delete(seed.ids[0]) }
+        screen.frames()
+        val actual = Triple(open, screen.has(MENU), stand.stored(salary)!!.details.categoryId())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a few rows of one payee are marked EXPECT its usual category offered`() {
+        // Prepare
+        val (card, food, shop) = stand.run { Triple(stand.account("Карта"), stand.category("Еда"), stand.payee("Лавка")) }
+        stand.run {
+            stand.add(december(1), OperationDetails.Expense(card, 100, food, shop), "образец")
+            (1..2).forEach { stand.add(december(10 + it), OperationDetails.Expense(card, 100L * it, null, shop), "лот $it") }
+        }
+        val screen = show()
+        screen.mark("лот 1", "лот 2")
+        val expected = true
+
+        // Do
+        screen.press(Key.C)
+        val actual = screen.has("Как в прошлый раз")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN more than fifty rows are marked EXPECT no usual category offered`() {
+        // Prepare
+        val (card, food, shop) = stand.run { Triple(stand.account("Карта"), stand.category("Еда"), stand.payee("Лавка")) }
+        stand.run {
+            stand.add(LocalDate(2026, 11, 1), OperationDetails.Expense(card, 100, food, shop), "образец")
+            (1..51).forEach { stand.add(december(1 + it % 25), OperationDetails.Expense(card, 100L * it, null, shop), "лот $it") }
+        }
+        val screen = show()
+        screen.click("Получатель, комментарий, сумма")
+        screen.type("лот")
+        screen.press(Key.Enter)
+        screen.press(Key.A, command = true)
+        val expected = true to false
+
+        // Do
+        screen.press(Key.C)
+        val actual = screen.has(MENU) to screen.has("Как в прошлый раз")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a marked row is right clicked EXPECT the menu to act on all of them`() {
+        // Prepare
+        seed()
+        val screen = show()
+        screen.mark("кофе", "чай")
+        screen.longPress(screen.cell("кофе", ACCOUNT))
+        val expected = Triple(true, false, setOf<String?>("сок"))
+
+        // Do
+        val says = screen.has("Категория у 2…")
+        val single = screen.has("Открыть форму")
+        screen.clickInMenu("Удалить 2")
+        val actual = Triple(says, single, left())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an envelope is asked for while the card lies over the table EXPECT the card closed`() {
+        // Prepare
+        val seed = seed()
+        val screen = show(1000)
+        screen.click(screen.cell("кофе", ACCOUNT))
+        screen.frames()
+        val expected = true to false
+
+        // Do
+        val open = screen.has("Закрыть")
+        stand.koin.get<FeedRequests>().openCategory(seed.food, YearMonth(2026, 12))
+        screen.frames()
+        val actual = open to screen.has("Закрыть")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a row is clicked with Shift over the card EXPECT rows marked and no card`() {
         // Prepare
         seed()

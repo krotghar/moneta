@@ -6,8 +6,12 @@ import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurringOperationId
 import kotlinx.coroutines.flow.Flow
+
+/** An operation as [OperationRepository.deleteAll] left it, with the [occurrences] of rules it was the posting of. */
+data class DeletedOperation(val operation: Operation, val occurrences: List<OccurrenceKey> = emptyList())
 
 interface OperationRepository {
     /** Ordered by date DESC, createdAt DESC. */
@@ -45,14 +49,15 @@ interface OperationRepository {
      * Soft-deletes the live operations of [ids] that [accept] takes, in a single transaction. Returns them as the
      * deletion left them: what [restoreAll] tells its own deletion by.
      */
-    suspend fun deleteAll(ids: Set<OperationId>, accept: (Operation) -> Boolean = { true }): List<Operation>
+    suspend fun deleteAll(ids: Set<OperationId>, accept: (Operation) -> Boolean = { true }): List<DeletedOperation>
 
     /**
      * Brings back the operations of [deleted] that are still as [deleteAll] left them, in a single transaction: one
      * changed, deleted or restored since (by the family too) is left alone, and so is one whose account, category,
-     * payee or tag is gone. Returns the ids brought back.
+     * payee or tag is gone and one whose occurrence has been posted again since: the money would be counted twice.
+     * Returns the ids brought back.
      */
-    suspend fun restoreAll(deleted: List<Operation>): Set<OperationId>
+    suspend fun restoreAll(deleted: List<DeletedOperation>): Set<OperationId>
 
     /**
      * Marks live operations as reconciled with a bank statement in a single transaction. Already reconciled and deleted

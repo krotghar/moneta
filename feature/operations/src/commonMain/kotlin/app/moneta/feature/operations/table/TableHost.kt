@@ -61,7 +61,7 @@ internal sealed interface TableMenu {
     class PostDate(val occurrence: PlannedOccurrence, val way: PostWay.AskDate, override val anchor: Rect) : TableMenu
 
     /** A field of the marked rows; [keys] — the ones marked when it was opened. */
-    class Bulk(val field: BulkField, val keys: Set<String>, override val anchor: Rect) : TableMenu
+    class Bulk(val field: BulkField, val keys: Set<String>, val incomeOnly: Boolean, override val anchor: Rect) : TableMenu
 }
 
 /** The actions of the operations table, shared by its cells, menus, keys and card. */
@@ -93,7 +93,10 @@ internal class TableHost(
 
     val searchFocus = FocusRequester()
 
-    /** Occurrences being posted or skipped: a second click does nothing, and the card waits for the outcome. */
+    /**
+     * Occurrences being posted or skipped: a second click does nothing, and the card waits for the outcome. So are the
+     * rows an action on the marked ones is posting or deleting, until they leave the list.
+     */
     val busy = mutableStateSetOf<String>()
 
     /** The operation just posted, whose card has taken the place of the occurrence's one. */
@@ -136,6 +139,16 @@ internal class TableHost(
     private var escapeReleaseDue = false
 
     val base: TableBase? get() = model.base.value
+
+    /** The form writes its operation whole: an action on the marked rows would be silently taken back by its save. */
+    val formOpen: Boolean get() = guard?.formOpen == true
+
+    /** The rows that have left the lists are done with. */
+    fun settle(base: TableBase) {
+        if (busy.isEmpty()) return
+        val listed = (base.operations.rows.asSequence() + base.planned.asSequence()).mapTo(HashSet()) { it.key }
+        busy.retainAll(listed)
+    }
 
     fun row(key: String?): TableRow? = base?.row(key)
 
@@ -401,9 +414,9 @@ internal class TableHost(
     }
 
     /** [planned] — marked rows that wait and cannot be deleted. */
-    fun delete(ids: Set<OperationId>, planned: Int) {
+    fun delete(ids: Set<OperationId>, planned: Int, release: () -> Unit) {
         forget(ids)
-        edits.bulk.delete(ids, planned)
+        edits.bulk.delete(ids, planned, release)
     }
 
     private fun forget(ids: Set<OperationId>) {

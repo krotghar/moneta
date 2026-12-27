@@ -999,7 +999,7 @@ class OperationRepositoryTest {
             mapOf(refused to incomeInput),
             listOf("CREATE", "CREATE", "CREATE", "DELETE", "DELETE"),
         )
-        val actual = Triple(deleted.map { it.id to it.meta.deletedAt }, observedInputs(), operationLog())
+        val actual = Triple(deleted.map { it.operation.id to it.operation.meta.deletedAt }, observedInputs(), operationLog())
         assertEquals(expected, actual)
     }
 

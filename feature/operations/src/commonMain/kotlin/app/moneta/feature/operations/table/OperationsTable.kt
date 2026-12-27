@@ -122,6 +122,7 @@ private fun KeepMarks(host: TableHost, content: TableUiState.Content) {
     // Without rows the table is gone and would keep the marks for those that come back.
     val nothing = content.hasNothing
     LaunchedEffect(nothing) { if (nothing) host.table.clearMarks() }
+    LaunchedEffect(content.base) { host.settle(content.base) }
 }
 
 /** Not for the filter the table is opened with: its place is restored with the screen. */
