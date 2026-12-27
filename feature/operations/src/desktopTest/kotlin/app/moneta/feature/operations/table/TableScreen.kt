@@ -114,7 +114,7 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
         val pending by deletion.pending.collectAsState()
         LaunchedEffect(pending) {
             val id = pending ?: return@LaunchedEffect
-            stand.undo.record("Операция удалена") { deletion.undo(id) }
+            stand.undo.record("Операция удалена") { deletion.takeBack(id) }
             deletion.settle(id)
         }
     }
