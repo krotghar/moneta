@@ -8,6 +8,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import app.moneta.core.designsystem.component.LocalLeaveGuard
+import app.moneta.core.designsystem.component.mtLayerOpening
 import app.moneta.feature.backup.settings.ThemeMode
 import app.moneta.feature.backup.settings.ThemePreference
 import kotlinx.coroutines.launch
@@ -29,7 +30,10 @@ internal fun ShellOverlays(state: ShellOverlayState, actions: ShellActions) {
         when (target) {
             PaletteTarget.NewOperation -> actions.newOperation()
             PaletteTarget.Theme -> scope.launch { theme.set(if (dark) ThemeMode.Light else ThemeMode.Dark) }
-            PaletteTarget.Help -> state.show(ShellOverlay.Help)
+            PaletteTarget.Help -> {
+                mtLayerOpening()
+                state.show(ShellOverlay.Help)
+            }
             is PaletteTarget.Root -> {
                 // The shell has no move to a root: the first call shows the section, the second takes off what is above.
                 // Inside `leave` neither asks again.
