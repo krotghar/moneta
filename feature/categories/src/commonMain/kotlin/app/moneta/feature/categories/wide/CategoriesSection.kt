@@ -30,6 +30,7 @@ import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtCardLayout
 import app.moneta.core.designsystem.component.MtCardState
 import app.moneta.core.designsystem.component.MtMenuEntry
+import app.moneta.core.designsystem.component.MtOrdinaryKeys
 import app.moneta.core.designsystem.component.MtSectionEmpty
 import app.moneta.core.designsystem.component.MtSectionHeaderSlot
 import app.moneta.core.designsystem.component.WideButton
@@ -151,6 +152,7 @@ fun CategoriesSection(header: MtSectionHeaderSlot, start: CategoryEditorRoute? =
     archiving?.let { key ->
         val id = Card.categoryId(key)
         val count = state.recurringCounts[id] ?: 0
+        MtOrdinaryKeys()
         AlertDialog(
             onDismissRequest = { archiving = null },
             title = { Text("Отправить в архив?") },
