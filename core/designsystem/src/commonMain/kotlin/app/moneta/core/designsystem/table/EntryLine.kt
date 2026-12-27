@@ -135,6 +135,8 @@ class MtLineField(
     val options: ((text: String) -> List<MtMenuEntry>)? = null,
     /** Enter and Tab take the text as it is, and an item only once the arrows have chosen it. Otherwise — the best match. */
     val free: Boolean = false,
+    /** [options] has chosen and ordered the items for the typed text itself: the first one is the best match. */
+    val ranked: Boolean = false,
     /** Tab goes past the field while `false`. */
     val enabled: () -> Boolean = { true },
     /** An item that does something instead of filling the field: not taken when the field is merely left. */
@@ -343,11 +345,13 @@ class MtLineState internal constructor(private val table: MtTableState<*>) {
     private fun list(now: OpenCell<String>) {
         val field = fieldOf(now.cell.column)
         val query = if (isEdited(now)) now.value.text else ""
-        entries = field?.options?.let { menuEntries(it(query), query) }.orEmpty()
+        val offered = field?.options?.invoke(query).orEmpty()
+        entries = if (field?.ranked == true) offered else menuEntries(offered, query)
         chosen = false
         cursor = when {
             !isEdited(now) -> items.indexOfFirst { it.selected }
             field?.free == true || query.isBlank() || items.isEmpty() -> -1
+            field?.ranked == true -> 0
             else -> menuBest(items, query)
         }
     }
