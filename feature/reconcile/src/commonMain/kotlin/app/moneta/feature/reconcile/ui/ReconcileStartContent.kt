@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -76,7 +77,7 @@ internal fun ReconcileStartContent(
                             style = MonetaTheme.typography.labelSmall,
                             color = MonetaTheme.colors.onSurfaceVariant,
                         )
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+                        val chips = @Composable {
                             state.accounts.forEach { chip ->
                                 MtFilterChip(
                                     label = chip.name,
@@ -85,6 +86,13 @@ internal fun ReconcileStartContent(
                                     leadingIcon = chip.icon,
                                 )
                             }
+                        }
+                        val gap = Arrangement.spacedBy(Spacing.space2)
+                        // A mouse does not scroll sideways: there every account has to be on screen.
+                        if (isWideLayout()) {
+                            FlowRow(horizontalArrangement = gap, verticalArrangement = gap) { chips() }
+                        } else {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = gap) { chips() }
                         }
                     }
                     when (val file = state.file) {
