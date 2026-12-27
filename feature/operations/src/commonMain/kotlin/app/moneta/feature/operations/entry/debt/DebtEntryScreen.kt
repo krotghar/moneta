@@ -37,6 +37,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import org.koin.compose.koinInject
 import app.moneta.feature.operations.table.OperationEdits
+import app.moneta.core.designsystem.component.MtOrdinaryKeys
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.MtShortcut
@@ -292,6 +293,7 @@ private fun ColumnScope.DebtEntryContent(
 @Composable
 private fun NewPersonDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
+    MtOrdinaryKeys()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Новый человек") },

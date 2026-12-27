@@ -73,6 +73,7 @@ fun WideButton(
             .clip(MtShapes.full)
             .background(container)
             .then(outline)
+            .mtFormButton(onClick)
             .clickable(interactionSource = interaction, indication = ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = padding),
         horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
@@ -97,6 +98,7 @@ fun WideIconButton(icon: String, contentDescription: String, onClick: () -> Unit
         modifier
             .size(side)
             .clip(MtShapes.sm)
+            .mtFormButton(onClick)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

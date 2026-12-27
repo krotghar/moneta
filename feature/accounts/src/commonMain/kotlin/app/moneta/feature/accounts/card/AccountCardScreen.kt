@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
+import app.moneta.core.designsystem.component.MtOrdinaryKeys
 import app.moneta.core.designsystem.component.PlannedSheetContent
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.navigation.RecurringFormRoute
@@ -260,6 +261,7 @@ fun AccountCardScreen(navigator: Navigator, accountId: String, onClose: (() -> U
             }
         }
         (state as? AccountCardUiState.Content)?.confirmBudgetChange?.let {
+            MtOrdinaryKeys()
             AlertDialog(
                 onDismissRequest = viewModel::dismissBudgetChange,
                 title = { Text("Пересчитать бюджет?") },

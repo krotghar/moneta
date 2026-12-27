@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,6 +28,8 @@ import app.moneta.core.designsystem.component.MtCardForm
 import app.moneta.core.designsystem.component.MtCardState
 import app.moneta.core.designsystem.component.MtDateFormField
 import app.moneta.core.designsystem.component.MtFormHeader
+import app.moneta.core.designsystem.component.MtShortcut
+import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.MtTextFormField
 import app.moneta.core.designsystem.component.formField
 import app.moneta.core.designsystem.component.rememberMtFormState
@@ -47,6 +50,8 @@ internal fun RateCard(model: CurrencyCardViewModel, card: MtCardState<CurrencyCo
     val state by model.state.collectAsStateWithLifecycle()
     val colors = MonetaTheme.colors
     val form = rememberMtFormState()
+    // Ctrl/Cmd+Z now means this save, which has no step to undo yet, not the edit before.
+    MtShortcuts { it == MtShortcut(Key.Z, command = true) && form.saving }
     val symbol = currencySymbol(state.currency)
     val current = state.rates.firstOrNull()
     MtCardForm(
