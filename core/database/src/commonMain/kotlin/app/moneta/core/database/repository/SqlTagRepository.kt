@@ -76,14 +76,25 @@ internal class SqlTagRepository(
         }
     }
 
+    override suspend fun restore(id: TagId) {
+        val key = id.value.toString()
+        writer.write {
+            val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+                ?: throw DomainException.NotFound("Tag", key)
+            if (row.deleted_at == null) return@write
+            if (queries.selectAll().executeAsList().any { sameName(it.name, row.name) }) throw DomainException.NameTaken(row.name)
+            queries.restore(now, key)
+            logChange(EntityType.TAG, key, ChangeType.UPDATE)
+        }
+    }
+
     override suspend fun findByExternalRef(ref: ExternalRef): Tag? = withContext(dispatcher) {
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.toDomain()
     }
 
     override suspend fun findByName(name: String): TagId? = withContext(dispatcher) {
-        val wanted = name.trim().lowercase()
         queries.selectAll().executeAsList()
-            .firstOrNull { it.name.trim().lowercase() == wanted }
+            .firstOrNull { sameName(it.name, name) }
             ?.let { TagId(it.id.toUuid()) }
     }
 }

@@ -128,4 +128,53 @@ class RecurringListMapperTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN rules mapped EXPECT schedule account and overdue of each`() {
+        // Prepare
+        val expected = listOf(
+            Triple("каждый месяц, 28-го", "Карта", true),
+            Triple("каждый месяц, 1-го", "Карта", false),
+            Triple("каждый месяц, 16-го", "Карта", false),
+            Triple("каждый месяц, 1-го", "Карта", false),
+        )
+
+        // Do
+        val ui = RecurringListMapper.map(listOf(overdue, dueToday, transferRule, finished), finishedHandled, refs, today)
+        val actual = (ui.active + ui.finished).map { Triple(it.schedule, it.account, it.overdue) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rules mapped EXPECT the six nearest awaited dates with overdue ones first`() {
+        // Prepare
+        val expected = listOf(
+            LocalDate(2026, 11, 28),
+            LocalDate(2026, 12, 1),
+            LocalDate(2026, 12, 2),
+            LocalDate(2026, 12, 10),
+            LocalDate(2026, 12, 16),
+            LocalDate(2026, 12, 28),
+        )
+
+        // Do
+        val actual = RecurringListMapper.map(allRules, finishedHandled, refs, today, withUpcoming = true).upcoming.map { it.date }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN upcoming dates are not asked for EXPECT none computed`() {
+        // Prepare
+        val expected = emptyList<UpcomingUi>()
+
+        // Do
+        val actual = RecurringListMapper.map(allRules, finishedHandled, refs, today).upcoming
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

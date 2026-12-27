@@ -1,0 +1,65 @@
+package app.moneta.app.palette
+
+import app.moneta.core.navigation.EnvelopeDetailsRoute
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+private val account = PaletteAccount("Карта", "1 000 ֏", negative = false, open = {})
+private val envelope = PaletteEnvelope("Продукты", "500 ֏", negative = false, EnvelopeDetailsRoute("id", "2026-12"))
+
+class PaletteItemsTest {
+
+    @Test
+    fun `WHEN there are accounts and envelopes EXPECT four blocks in their order`() {
+        // Prepare
+        val expected = listOf("Действия", "Разделы", "Счета", "Конверты")
+
+        // Do
+        val actual = paletteGroups(0, listOf(account), listOf(envelope)).map { it.title }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the budget is not started EXPECT no block of envelopes`() {
+        // Prepare
+        val expected = listOf("Действия", "Разделы", "Счета")
+
+        // Do
+        val actual = paletteGroups(0, listOf(account), emptyList()).map { it.title }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations wait for a category EXPECT their count beside the sorting out`() {
+        // Prepare
+        val expected = listOf("N", "3", null, null, "?")
+
+        // Do
+        val actual = paletteGroups(3, emptyList(), emptyList()).first().items.map { it.trailing }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN asked for the actions EXPECT the new operation first and the list of shortcuts last`() {
+        // Prepare
+        val expected = listOf(
+            PaletteTarget.NewOperation,
+            PaletteTarget.Root(BUDGET_SECTION),
+            PaletteTarget.Theme,
+            PaletteTarget.Help,
+        )
+
+        // Do
+        val actual = paletteGroups(0, emptyList(), emptyList()).first().items.map { it.target }
+            .filterNot { it is PaletteTarget.Open }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

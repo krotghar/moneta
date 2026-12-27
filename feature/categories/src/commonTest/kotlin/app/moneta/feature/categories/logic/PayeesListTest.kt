@@ -3,6 +3,8 @@ package app.moneta.feature.categories.logic
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
@@ -103,6 +105,36 @@ class PayeesListTest {
         // Do
         val row = PayeesList.build(listOf(unused), emptyList(), listOf(rule), emptyList()).single()
         val actual = Triple(row.subtitle, row.ruleCount, row.deletable)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN expenses of the half year counted EXPECT main currency sum without old, planned and unknown rate ones`() {
+        // Prepare
+        val dollars = AccountId(Uuid.fromLongs(3, 10))
+        val euros = AccountId(Uuid.fromLongs(3, 11))
+        fun spentOn(account: AccountId, amount: Long, date: LocalDate) =
+            operation(OperationDetails.Expense(account, amount, null, shopId)).copy(date = date)
+        val spending = PayeeSpending(
+            today = LocalDate(2026, 12, 26),
+            main = CurrencyCode("AMD"),
+            currencies = mapOf(wallet to CurrencyCode("AMD"), dollars to CurrencyCode("USD"), euros to CurrencyCode("EUR")),
+        ) { amount, _ -> if (amount.currency == CurrencyCode("USD")) Money(amount.amountMinor * 400, CurrencyCode("AMD")) else null }
+        val operations = listOf(
+            spentOn(wallet, 100, LocalDate(2026, 12, 26)),
+            spentOn(dollars, 2, LocalDate(2026, 6, 27)),
+            spentOn(euros, 50, LocalDate(2026, 12, 1)),
+            spentOn(wallet, 1_000, LocalDate(2026, 6, 26)),
+            spentOn(wallet, 2_000, LocalDate(2026, 12, 27)),
+            operation(OperationDetails.Income(wallet, 5_000, null, shopId)).copy(date = LocalDate(2026, 12, 2)),
+        )
+        val expected = Money(900, CurrencyCode("AMD")) to LocalDate(2026, 12, 26)
+
+        // Do
+        val row = PayeesList.build(listOf(shop), operations, emptyList(), emptyList(), spending).single()
+        val actual = row.spent to row.lastDate
 
         // Check
         assertEquals(expected, actual)

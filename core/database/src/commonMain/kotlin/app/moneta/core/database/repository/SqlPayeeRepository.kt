@@ -6,12 +6,17 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.internal.ChangeType
 import app.moneta.core.database.internal.EntityType
 import app.moneta.core.database.internal.RecordWriter
+import app.moneta.core.database.internal.externalRefOf
 import app.moneta.core.database.internal.toUuid
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.IdGenerator
+import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.payee.PayeeMerge
+import app.moneta.core.model.payee.PayeeUnmerge
+import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.repository.PayeeRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -73,34 +78,110 @@ internal class SqlPayeeRepository(
         }
     }
 
-    override suspend fun merge(from: PayeeId, into: PayeeId) {
+    override suspend fun restore(id: PayeeId) {
+        val key = id.value.toString()
+        writer.write {
+            val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+                ?: throw DomainException.NotFound("Payee", key)
+            if (row.deleted_at == null) return@write
+            if (queries.selectAll().executeAsList().any { sameName(it.name, row.name) }) throw DomainException.NameTaken(row.name)
+            queries.restore(now, key)
+            logChange(EntityType.PAYEE, key, ChangeType.UPDATE)
+        }
+    }
+
+    override suspend fun merge(from: PayeeId, into: PayeeId): PayeeMerge {
         if (from == into) throw DomainException.InvalidInput("Payee cannot be merged into itself")
         val fromKey = from.value.toString()
         val intoKey = into.value.toString()
-        writer.write {
-            database.requirePayee(fromKey)
+        return writer.write {
+            val fromRow = queries.selectById(fromKey).executeAsOneOrNull() ?: throw DomainException.NotFound("Payee", fromKey)
             database.requirePayee(intoKey)
+            val namesakes = queries.selectAll().executeAsList().filter { it.id != fromKey && sameName(it.name, fromRow.name) }
+            val operationKeys = queries.selectOperationIds(fromKey).executeAsList()
+            val ruleKeys = queries.selectRecurringIds(fromKey).executeAsList()
             // Deleted rows move too: «Вернуть» restores an operation only with a live payee.
-            queries.selectOperationIds(fromKey).executeAsList().forEach { id ->
+            operationKeys.forEach { id ->
                 queries.reassignOperation(intoKey, now, id)
                 logChange(EntityType.OPERATION, id, ChangeType.UPDATE)
             }
-            queries.selectRecurringIds(fromKey).executeAsList().forEach { id ->
+            ruleKeys.forEach { id ->
                 queries.reassignRecurring(intoKey, now, id)
                 logChange(EntityType.RECURRING_OPERATION, id, ChangeType.UPDATE)
             }
             // The import key follows the payee, or a re-import takes the duplicate for one deleted by hand. The key is
             // unique, so the duplicate gives it up first, and its change is logged first.
-            val fromRef = queries.selectExternal(fromKey).executeAsOne()
             val intoRef = queries.selectExternal(intoKey).executeAsOne()
-            val movesKey = fromRef.external_id != null && intoRef.external_id == null
+            val movesKey = fromRow.external_id != null && intoRef.external_id == null
             if (movesKey) queries.setExternal(null, null, now, fromKey)
             queries.softDelete(now, now, fromKey)
             logChange(EntityType.PAYEE, fromKey, ChangeType.DELETE)
             if (movesKey) {
-                queries.setExternal(fromRef.external_source, fromRef.external_id, now, intoKey)
+                queries.setExternal(fromRow.external_source, fromRow.external_id, now, intoKey)
                 logChange(EntityType.PAYEE, intoKey, ChangeType.UPDATE)
             }
+            PayeeMerge(
+                from = from,
+                into = into,
+                operations = operationKeys.mapTo(mutableSetOf()) { OperationId(it.toUuid()) },
+                rules = ruleKeys.mapTo(mutableSetOf()) { RecurringOperationId(it.toUuid()) },
+                movedKey = if (movesKey) externalRefOf(fromRow.external_source, fromRow.external_id) else null,
+                namesakes = namesakes.mapTo(mutableSetOf()) { PayeeId(it.id.toUuid()) },
+            )
+        }
+    }
+
+    override suspend fun unmerge(merge: PayeeMerge): PayeeUnmerge {
+        val fromKey = merge.from.value.toString()
+        val intoKey = merge.into.value.toString()
+        return writer.write {
+            val from = queries.selectByIdIncludingDeleted(fromKey).executeAsOneOrNull()
+                ?: throw DomainException.NotFound("Payee", fromKey)
+            if (from.deleted_at != null) {
+                val taken = queries.selectAll().executeAsList()
+                    .any { sameName(it.name, from.name) && PayeeId(it.id.toUuid()) !in merge.namesakes }
+                if (taken) throw DomainException.NameTaken(from.name)
+            }
+            // The key is unique: `into` gives it up first.
+            val movedKey = merge.movedKey
+            val into = queries.selectByIdIncludingDeleted(intoKey).executeAsOneOrNull()
+            val returnsKey = movedKey != null && into != null && from.external_id == null &&
+                externalRefOf(into.external_source, into.external_id) == movedKey
+            if (returnsKey) {
+                queries.setExternal(null, null, now, intoKey)
+                logChange(EntityType.PAYEE, intoKey, ChangeType.UPDATE)
+                queries.setExternal(movedKey.source.name, movedKey.id, now, fromKey)
+            }
+            if (from.deleted_at != null) queries.restore(now, fromKey)
+            if (from.deleted_at != null || returnsKey) logChange(EntityType.PAYEE, fromKey, ChangeType.UPDATE)
+
+            var returned = 0
+            var skipped = 0
+            merge.operations.forEach { id ->
+                val key = id.value.toString()
+                when (database.operationQueries.selectByIdIncludingDeleted(key).executeAsOneOrNull()?.payee_id) {
+                    intoKey -> {
+                        queries.reassignOperation(fromKey, now, key)
+                        logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
+                        returned++
+                    }
+                    fromKey -> Unit
+                    else -> skipped++
+                }
+            }
+            merge.rules.forEach { id ->
+                val key = id.value.toString()
+                when (database.recurringOperationQueries.selectByIdIncludingDeleted(key).executeAsOneOrNull()?.payee_id) {
+                    intoKey -> {
+                        queries.reassignRecurring(fromKey, now, key)
+                        logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
+                        returned++
+                    }
+                    fromKey -> Unit
+                    else -> skipped++
+                }
+            }
+            PayeeUnmerge(returned, skipped)
         }
     }
 
@@ -109,9 +190,8 @@ internal class SqlPayeeRepository(
     }
 
     override suspend fun findByName(name: String): PayeeId? = withContext(dispatcher) {
-        val wanted = name.trim().lowercase()
         queries.selectAll().executeAsList()
-            .firstOrNull { it.name.trim().lowercase() == wanted }
+            .firstOrNull { sameName(it.name, name) }
             ?.let { PayeeId(it.id.toUuid()) }
     }
 

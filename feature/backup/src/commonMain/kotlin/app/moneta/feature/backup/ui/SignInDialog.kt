@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.window.DialogProperties
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.MtButton
+import app.moneta.core.designsystem.component.MtFieldEscape
 import app.moneta.core.designsystem.component.TextInputField
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -171,32 +172,34 @@ internal fun SignInDialogContent(
             )
         },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                when (step) {
-                    SignInStep.Done -> Text(texts.doneText)
-                    is SignInStep.Confirm -> {
-                        step.warning?.let { Warning(it) }
-                        Text(step.text)
+            MtFieldEscape { escape ->
+                Column(escape.verticalScroll(rememberScrollState())) {
+                    when (step) {
+                        SignInStep.Done -> Text(texts.doneText)
+                        is SignInStep.Confirm -> {
+                            step.warning?.let { Warning(it) }
+                            Text(step.text)
+                        }
+                        SignInStep.Code -> {
+                            Text(texts.codeText)
+                            TextInputField(
+                                icon = "password",
+                                value = code,
+                                onValueChange = onCodeChange,
+                                placeholder = texts.codePlaceholder,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Characters,
+                                    autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Ascii,
+                                ),
+                                isError = error != null,
+                                modifier = Modifier.padding(top = Spacing.space3),
+                            )
+                        }
                     }
-                    SignInStep.Code -> {
-                        Text(texts.codeText)
-                        TextInputField(
-                            icon = "password",
-                            value = code,
-                            onValueChange = onCodeChange,
-                            placeholder = texts.codePlaceholder,
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Characters,
-                                autoCorrectEnabled = false,
-                                keyboardType = KeyboardType.Ascii,
-                            ),
-                            isError = error != null,
-                            modifier = Modifier.padding(top = Spacing.space3),
-                        )
+                    error?.let {
+                        Text(it, color = MonetaTheme.colors.error, modifier = Modifier.padding(top = Spacing.space2))
                     }
-                }
-                error?.let {
-                    Text(it, color = MonetaTheme.colors.error, modifier = Modifier.padding(top = Spacing.space2))
                 }
             }
         },

@@ -180,6 +180,7 @@ class SettingsViewModelTest {
         override suspend fun create(input: CategoryInput, externalRef: ExternalRef?) = error("unexpected")
         override suspend fun update(id: CategoryId, input: CategoryInput) = error("unexpected")
         override suspend fun delete(id: CategoryId) = error("unexpected")
+        override suspend fun restore(id: CategoryId) = error("unexpected")
         override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")
     }
     private val tagRepository = object : TagRepository {
@@ -188,6 +189,7 @@ class SettingsViewModelTest {
         override suspend fun create(input: TagInput, externalRef: ExternalRef?) = error("unexpected")
         override suspend fun update(id: TagId, input: TagInput) = error("unexpected")
         override suspend fun delete(id: TagId) = error("unexpected")
+        override suspend fun restore(id: TagId) = error("unexpected")
         override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")
         override suspend fun findByName(name: String) = error("unexpected")
     }

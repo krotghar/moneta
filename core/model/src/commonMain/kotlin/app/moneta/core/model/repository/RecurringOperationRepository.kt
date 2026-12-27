@@ -18,6 +18,15 @@ interface RecurringOperationRepository {
     suspend fun delete(id: RecurringOperationId)
 
     /**
+     * Brings a soft-deleted rule back with the same id, creation time, import key and handled occurrences; a live one
+     * stays as it is.
+     *
+     * @throws app.moneta.core.model.common.DomainException.NotFound for an unknown id and for an account, category or
+     * payee deleted since; nothing is written.
+     */
+    suspend fun restore(id: RecurringOperationId)
+
+    /**
      * Turns the live operation [id] into a one-time rule (`OneTimePlan`) built from [input], in one transaction: the
      * rule gets the id of the operation, the operation is deleted. Two devices of a family that convert the same
      * operation thus write the same record. A rule with that id that already exists is updated (and brought back if

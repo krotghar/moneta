@@ -14,6 +14,7 @@ import app.moneta.sync.protocol.api.FamilyResponse
 import app.moneta.sync.protocol.api.MemberDto
 import app.moneta.sync.protocol.api.Role
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.YearMonth
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -95,6 +96,137 @@ class SyncUiMappingTest {
     }
 
     @Test
+    fun `WHEN devices are shown EXPECT each with the day it joined`() {
+        // Prepare
+        val status = connected(Role.OWNER)
+
+        // Do
+        val screen = screenState(status, family) as SyncScreenState.Connected
+
+        // Check
+        val actual = screen.members.flatMap { it.devices }.map { it.id to it.createdAt }
+        val expected = listOf("d1" to 11L, "d3" to 5L, "d2" to 21L)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an owner web tab looks at its own line EXPECT the day it signed in and only leaving`() {
+        // Prepare
+        val screen = screenState(connected(Role.OWNER, deviceId = "d5"), familyWithWebTab, tab = true) as SyncScreenState.Connected
+
+        // Do
+        val actual = ownDeviceLine(screen, tab = true, now, zone)
+
+        // Check
+        val expected = OwnDeviceLine("Этот браузер", "Вход выполнен 1 января 1970 кодом с телефона", invite = false, leave = "Выйти")
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the members are not loaded in a web tab EXPECT the line without the day`() {
+        // Prepare
+        val screen = screenState(connected(Role.MEMBER), null, tab = true) as SyncScreenState.Connected
+
+        // Do
+        val actual = ownDeviceLine(screen, tab = true, now, zone)
+
+        // Check
+        val expected = OwnDeviceLine("Этот браузер", "Вход выполнен кодом с телефона", invite = false, leave = "Выйти")
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN apps look at their own line EXPECT inviting for the owner only`() {
+        // Prepare
+        val screens = listOf(Role.OWNER, Role.MEMBER).map { screenState(connected(it), family, tab = false) as SyncScreenState.Connected }
+
+        // Do
+        val actual = screens.map { ownDeviceLine(it, tab = false, now, zone) }
+
+        // Check
+        val expected = listOf(
+            OwnDeviceLine("Это устройство", "Компьютер", invite = true, leave = "Выйти из семьи"),
+            OwnDeviceLine("Это устройство", "Компьютер", invite = false, leave = "Выйти из семьи"),
+        )
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the assistants recorded operations EXPECT the note to count them`() {
+        // Prepare
+        val month = YearMonth(2026, 12)
+
+        // Do
+        val actual = listOf(0, 1, 3).map { assistantNote(it, month, tab = false) }
+
+        // Check
+        val start = "Claude и Gemini видят и меняют данные семьи. Операции, которые они записали, помечены «ai»"
+        val expected = listOf("$start.", "$start: 1 операция в декабре.", "$start: 3 операции в декабре.")
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the note is shown in a web tab EXPECT it to send to the phone`() {
+        // Prepare
+        val month = YearMonth(2026, 12)
+
+        // Do
+        val actual = assistantNote(0, month, tab = true)
+
+        // Check
+        val expected = "Claude и Gemini видят и меняют данные семьи. Операции, которые они записали, помечены «ai». " +
+            "Подключить помощника или отозвать доступ можно только с телефона: " +
+            "«Ещё» → «Подключить Claude или Gemini» и «Синхронизация»."
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an action failed and the network is back EXPECT the line to tell the real status`() {
+        // Prepare
+        val screen = screenState(connected(Role.OWNER), family, tab = false) as SyncScreenState.Connected
+        val state = SyncUiState(screen = screen, error = NO_CONNECTION)
+
+        // Do
+        val actual = familySyncLine(state.screen as SyncScreenState.Connected, now, zone)
+
+        // Check
+        val expected = SyncLine("Ещё не синхронизировалось", alert = false)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a retry runs after a lost connection EXPECT the line to keep the problem and the count`() {
+        // Prepare
+        val status = connected(Role.OWNER, problem = SyncProblem.Network(null)).copy(pending = 3)
+
+        // Do
+        val actual = listOf(true, false).flatMap { tab ->
+            listOf(false, true).map { running ->
+                familySyncLine(screenState(status.copy(running = running), family, tab) as SyncScreenState.Connected, now, zone)
+            }
+        }
+
+        // Check
+        val inTab = SyncLine("Нет связи. Не отправлено правок: 3. Не закрывайте вкладку", alert = true)
+        val inApp = SyncLine("Нет связи с сервером. В очереди: 3", alert = true)
+        val expected = listOf(inTab, inTab, inApp, inApp)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edits are refused EXPECT the line red with their count`() {
+        // Prepare
+        val status = connected(Role.OWNER, rejected = 2)
+
+        // Do
+        val actual = familySyncLine(screenState(status, family, tab = false) as SyncScreenState.Connected, now, zone)
+
+        // Check
+        val expected = SyncLine("Сервер не принял правок: 2", alert = true)
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a web tab has not synced yet EXPECT the subtitle says it is the web version`() {
         // Prepare
         val device = DeviceUi("d4", "Chrome · macOS", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, isWeb = true)
@@ -130,7 +262,7 @@ class SyncUiMappingTest {
         // Prepare
         val status = connected(Role.OWNER)
         val unknown = DeviceDto("d9", "m2", "Часы", createdAt = 27, kind = "watch")
-        val expected = DeviceUi("d9", "Часы", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true)
+        val expected = DeviceUi("d9", "Часы", isCurrent = false, revoked = false, lastSeenAt = null, canRevoke = true, createdAt = 27)
 
         // Do
         val screen = screenState(status, family.copy(devices = family.devices + unknown)) as SyncScreenState.Connected
