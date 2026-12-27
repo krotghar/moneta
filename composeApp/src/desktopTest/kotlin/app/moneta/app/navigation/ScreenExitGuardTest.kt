@@ -28,6 +28,8 @@ private class PendingDeletion : OperationDeletion {
 
     override fun undo(id: OperationId) = error("unexpected")
 
+    override suspend fun takeBack(id: OperationId) = error("unexpected")
+
     override fun settle(id: OperationId) {
         settled += id
     }

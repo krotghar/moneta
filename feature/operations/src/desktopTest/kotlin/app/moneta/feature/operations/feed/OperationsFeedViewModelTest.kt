@@ -92,7 +92,7 @@ class OperationsFeedViewModelTest {
     private val categories = koin.get<CategoryRepository>()
     private val operations = koin.get<OperationRepository>()
     private val recurringRules = koin.get<RecurringOperationRepository>()
-    private val deletion = RepositoryOperationDeletion(operations, CoroutineScope(SupervisorJob() + dispatcher))
+    private val deletion = RepositoryOperationDeletion(operations, recurringRules, CoroutineScope(SupervisorJob() + dispatcher))
     private val clock = object : Clock {
         override fun now(): Instant = Instant.parse("2026-11-30T08:00:00Z")
     }

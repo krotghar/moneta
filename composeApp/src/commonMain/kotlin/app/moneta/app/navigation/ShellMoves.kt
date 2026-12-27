@@ -48,7 +48,7 @@ internal fun shellKey(shortcut: MtShortcut, panel: Boolean): ShellKey? = when {
 
 /** A deletion of the wide layout: «Вернуть» of the message and Ctrl/Cmd+Z, each deletion a step of its own. */
 internal fun recordDeletion(id: OperationId, deletion: OperationDeletion, history: UndoHistory) {
-    history.record("Операция удалена") { deletion.undo(id) }
+    history.record("Операция удалена") { deletion.takeBack(id) }
     deletion.settle(id)
 }
 
