@@ -11,6 +11,7 @@ import app.moneta.core.model.operation.OperationFilter
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.core.model.repository.DeletedOperation
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.Tag
@@ -86,6 +87,8 @@ class AssistantOperationsTest {
 
         override suspend fun delete(id: OperationId) = error("unused")
         override suspend fun restore(id: OperationId) = error("unused")
+        override suspend fun deleteAll(ids: Set<OperationId>, accept: (Operation) -> Boolean) = error("unused")
+        override suspend fun restoreAll(deleted: List<DeletedOperation>) = error("unused")
         override suspend fun markReconciled(ids: Set<OperationId>) = error("unused")
         override suspend fun setReconciled(ids: Set<OperationId>, reconciled: Boolean, accept: (Operation) -> Boolean) = error("unused")
         override suspend fun findByExternalRef(ref: ExternalRef): Operation? = error("unused")
