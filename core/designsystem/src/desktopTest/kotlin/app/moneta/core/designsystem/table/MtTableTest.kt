@@ -361,6 +361,24 @@ class MtTableTest {
     }
 
     @Test
+    fun `WHEN Esc and an arrow come while a dialog is over the table EXPECT the marks and the current row as they were`() {
+        // Prepare
+        val page = pagedTable("r4")
+        page.press("Escape", " ")
+        dialog = true
+        frames()
+        val expected = setOf("r4") to "r4"
+
+        // Do
+        page.press("ArrowDown", "Escape")
+        frames()
+        val actual = table.marked to table.current
+
+        // Check
+        assertEquals<Pair<Set<String>, String?>>(expected, actual)
+    }
+
+    @Test
     fun `WHEN keys go on through several closed cells with no frame EXPECT every one in its turn`() {
         // Prepare
         val page = pagedTable("r4")
