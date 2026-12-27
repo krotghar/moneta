@@ -47,6 +47,7 @@ fun App(
     onDarkThemeResolved: (Boolean) -> Unit = {},
     quickEntries: QuickEntryInbox? = null,
     screenEntries: ScreenEntryInbox? = null,
+    openWork: OpenWork? = null,
 ) {
     val updates = koinInject<UpdateController>()
     LaunchedEffect(updates) { updates.checkOnStart() }
@@ -74,7 +75,7 @@ fun App(
                 when (updateRequired) {
                     null -> Unit
                     true -> ForceUpdateScreen()
-                    false -> AppShell(quickEntries, screenEntries)
+                    false -> if (openWork?.closed != true) AppShell(quickEntries, screenEntries, openWork)
                 }
             }
         }

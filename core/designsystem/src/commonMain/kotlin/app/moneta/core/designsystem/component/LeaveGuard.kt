@@ -1,8 +1,11 @@
 package app.moneta.core.designsystem.component
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 
@@ -37,6 +40,22 @@ class MtLeaveGuard {
 
     /** An editor is on screen, changed or not. */
     val formOpen: Boolean get() = form != null
+
+    private val inputs = mutableListOf<() -> Boolean>()
+
+    /** The open editor has something typed, or is being saved. */
+    val formTyped: Boolean get() = form?.dirty == true || saving
+
+    /**
+     * A field of a screen ([MtTypedText]) holds a text not written yet. For whoever drops the whole page: a move inside
+     * the app does not ask about it, such a field writes its text as it leaves.
+     */
+    val fieldTyped: Boolean get() = inputs.any { it() }
+
+    internal fun watch(typed: () -> Boolean): () -> Unit {
+        inputs += typed
+        return { inputs -= typed }
+    }
 
     /** A move is held back: by the question, a save or the editor's own write. */
     val moveWaiting: Boolean get() = pending != null
@@ -161,6 +180,14 @@ class MtLeaveGuard {
         asking = false
         saving = false
     }
+}
+
+/** A field outside the editors with a text of its own: see [MtLeaveGuard.fieldTyped]. */
+@Composable
+fun MtTypedText(typed: () -> Boolean) {
+    val guard = LocalLeaveGuard.current ?: return
+    val current by rememberUpdatedState(typed)
+    DisposableEffect(guard) { onDispose(guard.watch { current() }) }
 }
 
 /** `null` — no shell around (the phone layout, previews): moves are not guarded. */
