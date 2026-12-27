@@ -854,9 +854,7 @@ class AppShellTest {
         seedRule()
         show(WIDE)
         click("Счета")
-        // The second one: the first is the account of the side panel, which leads to the feed.
-        await("the accounts") { texts().count { it == "Наличные" } > 1 }
-        click("Наличные", last = true)
+        click("Наличные, ", part = true)
         await("the planned row") { has(RULE, part = true) }
         click(RULE, part = true)
         await("the rule form") { has("Изменения только для будущих повторов.") }
