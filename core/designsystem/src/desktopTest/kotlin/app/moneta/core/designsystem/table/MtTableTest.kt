@@ -41,6 +41,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
@@ -175,7 +176,7 @@ class MtTableTest {
                     Column {
                     if (shown) MtTable(
                         rows, { it.id }, columns, table, { it.name },
-                        modifier = Modifier.height(tableHeight.dp),
+                        modifier = Modifier.height(tableHeight.dp).onPreviewKeyEvent(::before),
                         kind = { if (it.group) MtRowKind.Group else MtRowKind.Row },
                         onCurrent = { currents += it },
                         onHit = { hits += "${it.gesture} ${it.key} ${it.column}" },
@@ -183,6 +184,7 @@ class MtTableTest {
                             if (event.type == KeyEventType.KeyDown) keys += event.key
                             typing && startEdit(event)
                         },
+                        onPreviewKey = ::before,
                     )
                     Box(Modifier.size(40.dp).onFocusChanged { outsideFocused = it.isFocused }.focusRequester(outside).focusable())
                     if (dialog) RuDatePickerDialog(LocalDate(2026, 12, 26), {}, { dialog = false })
@@ -241,6 +243,15 @@ class MtTableTest {
         page.toCompose = { scene!!.sendKeyEvent(page.event(it)) }
     }
 
+    /** As in «Бюджет»: the caller hears every key first, through the focus or from the page. */
+    private val before = mutableListOf<String>()
+    private var held: Key? = null
+
+    private fun before(event: KeyEvent): Boolean {
+        before += "${event.key} ${event.type}"
+        return event.key == held
+    }
+
     /** As in «Бюджет»: Enter opens the current cell, a digit opens it with that digit. */
     private var typing = false
 
@@ -292,6 +303,30 @@ class MtTableTest {
 
         // Check
         assertEquals<Triple<List<String>, MtCell<String>?, String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN keys come from a page Compose hears too EXPECT the caller to hear each of them before the table once`() {
+        // Prepare
+        val page = pagedTable("r4")
+        page.press("Escape")
+        page.isHeard = true
+        held = Key.K
+        frames()
+        val pressed = listOf(
+            PageKey("Delete", "Delete"), PageKey("Delete", "Delete", down = false), PageKey("ArrowUp", "ArrowUp"), PageKey("k", "KeyK"),
+            bracket, PageKey("Escape", "Escape"), PageKey("Enter", "Enter"),
+        )
+        val expected = pressed.map { page.event(it).run { "$key $type" } } to listOf(MtShortcut(Key.Delete), MtShortcut(Key.RightBracket))
+        before.clear()
+
+        // Do
+        pressed.forEach { page.press(it) }
+        frames()
+        val actual = before.toList() to passed.toList()
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test
