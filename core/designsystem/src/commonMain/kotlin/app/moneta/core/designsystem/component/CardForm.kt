@@ -94,6 +94,9 @@ class MtFormState : MtGuardedForm {
     internal val failedField: Any? get() = failure
     internal val failedHandle: FormFieldHandle? get() = failure?.let { fields[it.field] }
 
+    /** `onSave` was called and is not answered yet. */
+    val saving: Boolean get() = guard.saving
+
     override fun save() = onSave()
 
     override fun close() {

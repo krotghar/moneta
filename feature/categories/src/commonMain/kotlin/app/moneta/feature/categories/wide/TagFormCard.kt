@@ -16,9 +16,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.MtCardForm
 import app.moneta.core.designsystem.component.MtCardHeader
+import app.moneta.core.designsystem.component.MtShortcut
+import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.MtTextFormField
 import app.moneta.core.designsystem.component.formField
 import app.moneta.core.designsystem.component.rememberMtFormState
@@ -46,6 +49,8 @@ internal fun TagFormCard(id: TagId?, onSaved: (TagId) -> Unit, onClosed: () -> U
         return
     }
     val form = rememberMtFormState()
+    // Ctrl/Cmd+Z now means this save, which has no step to undo yet, not the edit before.
+    MtShortcuts { it == MtShortcut(Key.Z, command = true) && form.saving }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }

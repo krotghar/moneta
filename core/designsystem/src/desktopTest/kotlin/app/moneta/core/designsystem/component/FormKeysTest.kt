@@ -45,6 +45,7 @@ class FormKeysTest {
     private var hasIdleActions = false
     private var isPicky = false
     private var hasBareButton = false
+    private var clearLabel: String? = null
 
     @BeforeTest
     fun setUp() {
@@ -80,7 +81,7 @@ class FormKeysTest {
                     MtMenuFormField("Банк", bank, listOf("Ардшин", "АКБА").map { name -> MtMenuEntry.Item(name) { bank = name } }, searchHint = "Найти")
                     MtChipsFormField("Тип", listOf("Вклад"), kind, { kind = it }, { it })
                     MtSwitchFormField("В бюджете", inBudget, { inBudget = it })
-                    MtDateFormField(DATE, seen[DATE].orEmpty(), { text, _ -> stored[DATE] = text }, today)
+                    MtDateFormField(DATE, seen[DATE].orEmpty(), { text, _ -> stored[DATE] = text }, today, clearLabel = clearLabel)
                     MtTextFormField(NOTE, seen[NOTE].orEmpty(), { stored[NOTE] = it })
                 }
             }
@@ -90,6 +91,12 @@ class FormKeysTest {
     private fun TestScreen.draw() {
         page.frame()
         frames()
+    }
+
+    /** Time without a frame. */
+    private fun TestScreen.pass(millis: Long) {
+        clock.scheduler.advanceTimeBy(millis)
+        clock.scheduler.runCurrent()
     }
 
     private fun type(text: String) = text.forEach { page.press(it.toString()) }
@@ -178,6 +185,68 @@ class FormKeysTest {
             it.settle()
             listOf(bank, stored.toMap())
         }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN half a second passes between the keys with no frame EXPECT none of them lost`() {
+        // Prepare
+        val expected = mapOf(SUM to "123")
+
+        // Do
+        screen().use {
+            it.draw()
+            type("1")
+            it.draw()
+            it.pass(320)
+            type("2")
+            it.pass(400)
+            type("3")
+            it.settle()
+        }
+
+        // Check
+        assertEquals(expected, stored.toMap())
+    }
+
+    @Test
+    fun `WHEN a character is typed and erased with no frame EXPECT the form closed without a question`() {
+        // Prepare
+        val expected = listOf("close")
+
+        // Do
+        screen().use {
+            it.draw()
+            page.press("1", "Backspace")
+            it.settle()
+            page.press("Escape")
+            it.draw()
+        }
+
+        // Check
+        assertEquals(expected, log)
+    }
+
+    @Test
+    fun `WHEN a date is cleared right after it was typed EXPECT the field empty for the next one`() {
+        // Prepare
+        clearLabel = "Без срока"
+        val expected = mapOf(DATE to "5")
+
+        // Do
+        screen().use {
+            it.draw()
+            page.press("Tab", "Tab", "Tab", "Tab", "Tab")
+            type("24.12")
+            it.draw()
+            page.press("Tab", " ")
+            page.press(PageKey("Tab", shift = true))
+            type("5")
+            it.settle()
+        }
+        val actual = stored.filterValues(String::isNotEmpty)
 
         // Check
         assertEquals(expected, actual)

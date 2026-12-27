@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -39,6 +40,8 @@ import app.moneta.core.designsystem.component.MtCardHeader
 import app.moneta.core.designsystem.component.MtChipsFormField
 import app.moneta.core.designsystem.component.MtMenuEntry
 import app.moneta.core.designsystem.component.MtMenuFormField
+import app.moneta.core.designsystem.component.MtShortcut
+import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.MtTextFormField
 import app.moneta.core.designsystem.component.formField
 import app.moneta.core.designsystem.component.rememberMtFormState
@@ -91,6 +94,8 @@ internal fun CategoryFormCard(
         return
     }
     val form = rememberMtFormState()
+    // Ctrl/Cmd+Z now means this save, which has no step to undo yet, not the edit before.
+    MtShortcuts { it == MtShortcut(Key.Z, command = true) && form.saving }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var invalid by remember { mutableStateOf<CategoryOutcome.Invalid?>(null) }

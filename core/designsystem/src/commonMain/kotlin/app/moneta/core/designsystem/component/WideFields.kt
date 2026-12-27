@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -382,12 +383,15 @@ fun MtDateFormField(
         else -> "Не похоже на дату, например 24.12"
     }
     val shownError = unread?.takeIf { !focused || error != null } ?: error
+    // Past the field a text would look to it like a late answer to what was typed.
+    val put = remember { arrayOf<(String) -> Unit>({}) }
     fun give(next: String) = onValueChange(next, parseShortDate(next, today, allowed))
 
     val written = date?.let { "${it.day} ${MONTHS[it.month.ordinal]} ${it.year}" }
     FormField(label, modifier.onFocusChanged { focused = it.hasFocus }, shownError, hint, below = written) {
-        InputBox(label, text, { give(it) }, placeholder, shownError, KeyboardType.Text, enabled) {
-            if (clearLabel != null && text.isNotEmpty() && enabled) FieldButton("close", clearLabel) { give("") }
+        InputBox(label, text, { give(it) }, placeholder, shownError, KeyboardType.Text, enabled) { change ->
+            put[0] = change
+            if (clearLabel != null && text.isNotEmpty() && enabled) FieldButton("close", clearLabel) { change("") }
             if (enabled) FieldButton("calendar_today", "$label: календарь") {
                 mtLayerOpening()
                 picking = true
@@ -397,7 +401,7 @@ fun MtDateFormField(
     if (picking) {
         RuDatePickerDialog(
             initial = (date ?: today).takeIf { it.year in Years } ?: today,
-            onPick = { give(formatShortDate(it)) },
+            onPick = { put[0](formatShortDate(it)) },
             onDismiss = { picking = false },
         )
     }
@@ -460,7 +464,7 @@ private fun InputBox(
     error: String?,
     keyboardType: KeyboardType,
     enabled: Boolean,
-    buttons: @Composable RowScope.() -> Unit = {},
+    buttons: @Composable RowScope.(change: (String) -> Unit) -> Unit = {},
 ) {
     val colors = MonetaTheme.colors
     var focused by remember { mutableStateOf(false) }
@@ -479,8 +483,12 @@ private fun InputBox(
             onDispose { form.remove(text) }
         }
     }
-    LaunchedEffect(value, text.held.text) {
+    val changes = text.changes
+    LaunchedEffect(value, changes) {
         delay(ANSWER_MILLIS)
+        // The answer comes with a frame, and the frames may be slower than that.
+        repeat(2) { withFrameNanos {} }
+        if (text.changes != changes) return@LaunchedEffect
         text.settle(value)
         form?.settled(text)
     }
@@ -522,7 +530,7 @@ private fun InputBox(
                 }
             },
         )
-        buttons()
+        buttons { next -> if (text.change(TextFieldValue(next, TextRange(next.length)))) onValueChange(next) }
     }
 }
 

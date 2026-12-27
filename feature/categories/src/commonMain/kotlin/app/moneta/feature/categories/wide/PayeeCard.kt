@@ -8,7 +8,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
 import app.moneta.core.designsystem.component.MtCardForm
+import app.moneta.core.designsystem.component.MtShortcut
+import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.MtTextFormField
 import app.moneta.core.designsystem.component.WideButton
 import app.moneta.core.designsystem.component.WideButtonStyle
@@ -38,6 +41,8 @@ internal fun PayeeCard(
 ) {
     val viewModel = koinViewModel<PayeeNameViewModel>(parameters = { parametersOf(row.id) })
     val form = rememberMtFormState()
+    // Ctrl/Cmd+Z now means this save, which has no step to undo yet, not the edit before.
+    MtShortcuts { it == MtShortcut(Key.Z, command = true) && form.saving }
     var error by remember { mutableStateOf<String?>(null) }
     var anchor by remember { mutableStateOf(Rect.Zero) }
     val typed = viewModel.typed

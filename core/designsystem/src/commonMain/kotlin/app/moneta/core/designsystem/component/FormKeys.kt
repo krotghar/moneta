@@ -66,6 +66,7 @@ internal class FormKeys(private val guard: MtLeaveGuard, private val state: MtFo
      * gone the usual way arrives with a frame, after those pressed later.
      */
     fun focused(owner: KeyOwner, isFocused: Boolean) {
+        if (!isFocused) (owner as? FieldKeys)?.flush()
         if (isFocused) own = owner else if (own === owner) own = null else return
         follow(owner)
     }
@@ -135,12 +136,16 @@ internal class FieldText(text: String) {
     /** The field has said something that is not to be taken, and is brought back to [held]. */
     var turn by mutableIntStateOf(0)
 
+    /** Changes of the text by the user. */
+    var changes by mutableIntStateOf(0)
+        private set
+
     /** Told to the caller lately: such a text coming back is a late one, not a new one. */
     private val told = mutableSetOf<String>()
     private val undo = ArrayDeque<TextFieldValue>()
     private var typing = false
 
-    fun shown(given: String): TextFieldValue = if (given == held.text || given in told) held else textWithCursorAfter(given)
+    fun shown(given: String): TextFieldValue = if (given == held.text || capturesPageKeys && given in told) held else textWithCursorAfter(given)
 
     /** [next] is on the screen: from now on it is what the keys change. */
     fun compose(next: TextFieldValue) {
@@ -172,6 +177,7 @@ internal class FieldText(text: String) {
         if (!isTyped || !typing) undo.addLast(before)
         typing = isTyped
         told += before.text
+        changes++
         return true
     }
 
@@ -180,6 +186,7 @@ internal class FieldText(text: String) {
         typing = false
         told += held.text
         held = back
+        changes++
         return true
     }
 }
@@ -192,7 +199,15 @@ internal class FormTextKeys(
     private val text: FieldText,
     private val onText: (String) -> Unit,
 ) {
-    val owner = FieldKeys({ text.held }, ::press, command = { key -> key.isSave.also { if (it) form.save() } })
+    val owner: FieldKeys = FieldKeys({ text.held }, ::press, command = ::command)
+
+    /** What waits for the field to hear of a key before is to be saved too. */
+    private fun command(key: PageKey): Boolean {
+        if (!key.isSave) return false
+        owner.flush()
+        form.save()
+        return true
+    }
 
     fun change(next: TextFieldValue, isTyped: Boolean = false) {
         if (text.change(next, isTyped)) tell()

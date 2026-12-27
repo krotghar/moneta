@@ -23,8 +23,10 @@ import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtCardForm
+import app.moneta.core.designsystem.component.MtOrdinaryKeys
 import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.MtShortcuts
+import app.moneta.core.designsystem.component.mtLayerOpening
 import app.moneta.core.designsystem.component.rememberMtFormState
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.account.AccountId
@@ -115,7 +117,7 @@ internal fun EditAccountCard(accountId: String, onClose: () -> Unit, onSaved: ()
                     variant = ButtonVariant.Text,
                     icon = if (archived) "visibility" else "visibility_off",
                 )
-                MtButton("Удалить счёт", { deleteOpen = true }, variant = ButtonVariant.Text, contentColor = MonetaTheme.colors.error)
+                MtButton("Удалить счёт", { mtLayerOpening(); deleteOpen = true }, variant = ButtonVariant.Text, contentColor = MonetaTheme.colors.error)
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 60.dp))
@@ -137,6 +139,7 @@ internal fun HoldUndo(writing: () -> Boolean) {
 
 @Composable
 internal fun DeleteAccountDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    MtOrdinaryKeys()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Удалить счёт?") },
