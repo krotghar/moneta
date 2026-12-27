@@ -80,7 +80,7 @@ class DebtEntryViewModelTest {
     private val operations = application.koin.get<OperationRepository>()
     private val recurring = application.koin.get<RecurringOperationRepository>()
     private val payees = application.koin.get<PayeeRepository>()
-    private val deletion = RepositoryOperationDeletion(operations, CoroutineScope(SupervisorJob() + dispatcher))
+    private val deletion = RepositoryOperationDeletion(operations, recurring, CoroutineScope(SupervisorJob() + dispatcher))
 
     private val defaultAccount = application.koin.get<DefaultAccountPreference>()
 
