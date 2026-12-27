@@ -14,6 +14,8 @@ data class SyncButtonState(
     val description: String,
     /** The line of the side panel of a wide window: «Сохранено в 22:04». */
     val panelText: String = description,
+    /** The last sync ended with a problem, of the network or the server, not cleared yet: stays set while it is retried. */
+    val offline: Boolean = false,
 )
 
 sealed interface SyncNowResult {

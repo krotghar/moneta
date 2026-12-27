@@ -502,4 +502,70 @@ class RecurringOperationRepositoryTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    private fun everything(): List<Any> =
+        database.syncQueries.allRecurringOperations().executeAsList() + database.changeLogQueries.selectAll().executeAsList()
+
+    @Test
+    fun `WHEN deleted rule restored EXPECT it observed as it was with handled occurrences and the change logged`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(weeklyWithCount, rentRef)
+        repository.skip(id, plannedDate)
+        val before = repository.observeRecurringOperations().first()
+        repository.delete(id)
+        val logged = database.changeLogQueries.selectAll().executeAsList().size
+        val expected = Triple(before, setOf(rentKey(id)), listOf("RECURRING_OPERATION" to "UPDATE"))
+
+        // Do
+        repository.restore(id)
+        val actual = Triple(
+            repository.observeRecurringOperations().first(),
+            repository.observeHandled().first(),
+            database.changeLogQueries.selectAll().executeAsList().drop(logged).map { it.entity_type to it.change_type },
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule restored twice EXPECT the second time writes nothing`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(card)
+        val id = repository.create(rent)
+        repository.delete(id)
+        repository.restore(id)
+        val expected = everything()
+
+        // Do
+        repository.restore(id)
+        val actual = everything()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN unknown rule restored EXPECT NotFound`() = runTest(dispatcher) {
+        // Do / Check
+        assertFailsWith<DomainException.NotFound> { repository.restore(RecurringOperationId(recurringUuid)) }
+    }
+
+    @Test
+    fun `WHEN rule restored after its account deleted EXPECT NotFound and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        val account = accounts.create(card)
+        val id = repository.create(rent)
+        repository.delete(id)
+        accounts.delete(account)
+        val expected = everything()
+
+        // Do
+        assertFailsWith<DomainException.NotFound> { repository.restore(id) }
+        val actual = everything()
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

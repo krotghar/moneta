@@ -43,6 +43,11 @@ internal class CurrencyCalculatorViewModel(
     private val today = RatesCalendar.today(clock)
     private val expression = MutableStateFlow(CalcExpression())
 
+    private val _typed = MutableStateFlow("")
+
+    /** What the amount field of a wide window holds; the keypad of the phone does not use it. */
+    val typed: StateFlow<String> = _typed
+
     /** Picked by touching a row; `null` — the pinned default. */
     private val chosenSource = MutableStateFlow<CurrencyCode?>(null)
 
@@ -97,6 +102,12 @@ internal class CurrencyCalculatorViewModel(
 
     fun onKey(key: CalcKey) {
         expression.value = expression.value.press(key)
+    }
+
+    /** A text that is not an expression is kept in the field and leaves the previous amount. */
+    fun onText(text: String) {
+        _typed.value = text
+        CalcExpression.parse(text)?.let { expression.value = it }
     }
 
     fun selectSource(currency: CurrencyCode) {

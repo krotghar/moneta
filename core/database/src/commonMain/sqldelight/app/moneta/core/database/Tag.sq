@@ -21,11 +21,17 @@ UPDATE tag SET name = :name, archived = :archived, updated_at = :updatedAt WHERE
 softDelete:
 UPDATE tag SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
 
+restore:
+UPDATE tag SET deleted_at = NULL, updated_at = :updatedAt WHERE id = :id;
+
 selectAll:
 SELECT * FROM tag WHERE deleted_at IS NULL;
 
 selectById:
 SELECT * FROM tag WHERE id = :id AND deleted_at IS NULL;
+
+selectByIdIncludingDeleted:
+SELECT * FROM tag WHERE id = :id;
 
 selectByExternal:
 SELECT * FROM tag

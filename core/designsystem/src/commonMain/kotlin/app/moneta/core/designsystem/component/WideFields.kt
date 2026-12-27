@@ -202,8 +202,38 @@ fun <T> MtChipsFormField(
     }
 }
 
+/** Any number of a few, as chips: every chip switches on its own. [enabled] switches single options off. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FormChip(text: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+fun <T> MtMultiChipsFormField(
+    label: String,
+    options: List<T>,
+    selected: Set<T>,
+    onToggle: (T) -> Unit,
+    optionText: (T) -> String,
+    modifier: Modifier = Modifier,
+    error: String? = null,
+    hint: String? = null,
+    enabled: (T) -> Boolean = { true },
+) {
+    FormField(label, modifier, error, hint) {
+        FlowRow(
+            Modifier.semantics {
+                contentDescription = label
+                if (error != null) error(error)
+            },
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            options.forEach { option ->
+                FormChip(optionText(option), option in selected, enabled(option), Role.Checkbox) { onToggle(option) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormChip(text: String, selected: Boolean, enabled: Boolean, role: Role = Role.RadioButton, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -226,7 +256,13 @@ private fun FormChip(text: String, selected: Boolean, enabled: Boolean, onClick:
                 },
                 MtShapes.sm,
             )
-            .selectable(selected, interaction, ripple(), enabled, Role.RadioButton, onClick)
+            .then(
+                if (role == Role.Checkbox) {
+                    Modifier.toggleable(selected, interaction, ripple(), enabled, role) { onClick() }
+                } else {
+                    Modifier.selectable(selected, interaction, ripple(), enabled, role, onClick)
+                },
+            )
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {

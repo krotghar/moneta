@@ -387,8 +387,8 @@ class TabStacksTest {
     @Test
     fun `WHEN a form with its own unsaved text is shown EXPECT no side panel`() {
         // Prepare
-        val routes = listOf(OperationEditorRoute(), DebtEntryRoute(), RecurringFormRoute(), ImportRoute)
-        val expected = List(4) { false }
+        val routes = listOf(OperationEditorRoute(), DebtEntryRoute(), ImportRoute)
+        val expected = List(3) { false }
 
         // Do
         val shown = routes.map { route ->
@@ -402,10 +402,10 @@ class TabStacksTest {
     }
 
     @Test
-    fun `WHEN the calculator, the loan schedule or the reconciliation is shown EXPECT the side panel stays`() {
+    fun `WHEN the calculator, the loan schedule, the reconciliation or the rule form is shown EXPECT the side panel stays`() {
         // Prepare
-        val routes = listOf(CurrencyCalculatorRoute, LoanScheduleRoute("acc"), ReconcileRoute())
-        val expected = List(3) { true }
+        val routes = listOf(CurrencyCalculatorRoute, LoanScheduleRoute("acc"), ReconcileRoute(), RecurringFormRoute())
+        val expected = List(4) { true }
 
         // Do
         val shown = routes.map { route ->

@@ -280,4 +280,92 @@ class UndoHistoryTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN an undo is refused EXPECT its reason and the step kept to try again`() = runTest {
+        // Prepare
+        val history = UndoHistory()
+        var taken = true
+        var undone = 0
+        history.record("Удалено") { if (taken) throw UndoRefused("Не вернуть: «Кафе» уже есть") else undone++ }
+        val expected = Triple("Не вернуть: «Кафе» уже есть", true, 1)
+
+        // Do
+        history.undoLast()
+        val refusal = history.notice.value!!
+        taken = false
+        history.undo(refusal)
+        history.undoLast()
+        val actual = Triple(refusal.text, refusal.isRetry, undone)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the last undo is refused EXPECT the next one takes the edit before it`() = runTest {
+        // Prepare
+        val history = UndoHistory()
+        val tried = mutableListOf<String>()
+        history.record("первая") { tried += "первая" }
+        history.record("вторая") {
+            tried += "вторая"
+            throw UndoRefused("Не вернуть")
+        }
+        val expected = listOf("вторая", "первая", "вторая")
+
+        // Do
+        repeat(3) { history.undoLast() }
+        val actual = tried
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an undo is partial EXPECT its text and no second try`() = runTest {
+        // Prepare
+        val history = UndoHistory()
+        var tries = 0
+        history.record("Объединено") {
+            tries++
+            throw UndoRefused("Возвращено не всё: 2", partial = true)
+        }
+        val expected = Triple("Возвращено не всё: 2", false, 1)
+
+        // Do
+        history.undoLast()
+        val notice = history.notice.value!!
+        history.undoLast()
+        val actual = Triple(notice.text, notice.canUndo, tries)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the history is cleared during a refused undo EXPECT neither the message nor the step`() = runTest {
+        // Prepare
+        val history = UndoHistory()
+        val gate = CompletableDeferred<Unit>()
+        var tries = 0
+        history.record("Удалено") {
+            tries++
+            gate.await()
+            throw UndoRefused("Не вернуть")
+        }
+        val expected = null to 1
+
+        // Do
+        launch { history.undoLast() }
+        runCurrent()
+        history.clear()
+        gate.complete(Unit)
+        runCurrent()
+        history.undoLast()
+        val actual = history.notice.value to tries
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
