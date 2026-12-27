@@ -384,6 +384,45 @@ class AppShellTest {
         assertEquals(expected, actual)
     }
 
+    private fun deleteOnPhone() {
+        seed()
+        show(PHONE)
+        click("кофе", part = true)
+        click("Удалить операцию")
+        await("the message") { has("Операция удалена") && has("Новая операция") }
+    }
+
+    @Test
+    fun `WHEN an operation is deleted in its form on a phone EXPECT it brought back from the feed`() {
+        // Prepare
+        deleteOnPhone()
+
+        // Do
+        click("Вернуть")
+        await("the operation") { has("кофе", part = true) }
+        val actual = has("Операция удалена")
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN a form is opened on a phone right after a deletion EXPECT no message over its buttons and the deletion kept`() {
+        // Prepare
+        deleteOnPhone()
+        val expected = false to emptyList<String?>()
+
+        // Do
+        click("Новая операция")
+        await("the form") { has("Сохранить") }
+        frames(40)
+        val left = onDatabase { koin.get<OperationRepository>().observeOperations().first().map { it.comment } }
+        val actual = has("Вернуть") to left
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     @Test
     fun `WHEN section keys are pressed EXPECT their sections`() {
         // Prepare

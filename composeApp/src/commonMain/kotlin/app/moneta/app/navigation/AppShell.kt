@@ -129,6 +129,8 @@ private val tabs = listOf(
 
 private val fabRoutes = listOf(OperationsRoute::class)
 
+private const val TAKE_BACK = "Вернуть"
+
 /** Screens with a FAB of their own: the shell snackbar stands above it, not over it. */
 private val ownFabRoutes = listOf(DebtsRoute::class, DebtPersonRoute::class)
 
@@ -180,6 +182,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val deletion = koinInject<OperationDeletion>()
     val pending by deletion.pending.collectAsState()
     val shellSnackbar = remember { SnackbarHostState() }
+    val seenDepth = remember { intArrayOf(0) }
     val undo = koinInject<UndoHistory>()
     viewModel<ScreenExitGuard>(factory = viewModelFactory { initializer { ScreenExitGuard(deletion, feedRequests) } })
     val scope = rememberCoroutineScope()
@@ -289,15 +292,21 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                 recordDeletion(id, deletion, undo)
                 return@LaunchedEffect
             }
-            val result = shellSnackbar.showSnackbar("Операция удалена", actionLabel = "Вернуть", duration = SnackbarDuration.Short)
+            val result = shellSnackbar.showSnackbar("Операция удалена", actionLabel = TAKE_BACK, duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) deletion.undo(id) else deletion.settle(id)
+        }
+        // «Вернуть» would lie on «Сохранить» of the form just opened. The form left by the deletion itself is not one.
+        LaunchedEffect(stacks.current, screens.size, wide) {
+            val opened = screens.size > seenDepth[0]
+            seenDepth[0] = screens.size
+            if (opened && !wide && !showsNavigation) shellSnackbar.currentSnackbarData?.takeIf { it.visuals.actionLabel == TAKE_BACK }?.dismiss()
         }
         // The window narrowed while the message of the history was up: it goes on as the snackbar.
         LaunchedEffect(wide) {
             if (wide) return@LaunchedEffect
             val notice = undo.notice.value ?: return@LaunchedEffect
             undo.dismiss(notice)
-            val action = if (notice.canUndo) "Вернуть" else null
+            val action = if (notice.canUndo) TAKE_BACK else null
             val result = shellSnackbar.showSnackbar(notice.text, actionLabel = action, duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) undo.undo(notice)
         }
