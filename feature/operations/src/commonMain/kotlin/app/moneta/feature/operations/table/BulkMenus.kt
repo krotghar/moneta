@@ -14,6 +14,7 @@ import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.MtAnchoredMenu
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtMenuEntry
+import app.moneta.core.designsystem.component.MtOrdinaryKeys
 import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.RuDatePickerDialog
 import app.moneta.core.designsystem.component.mtLayerOpening
@@ -328,6 +329,7 @@ internal fun BulkDialogs(host: TableHost, content: TableUiState.Content) {
     when (ask) {
         is BulkAsk.Delete -> {
             val colors = MonetaTheme.colors
+            MtOrdinaryKeys()
             AlertDialog(
                 onDismissRequest = close,
                 text = { Text(ask.question) },
