@@ -1,5 +1,7 @@
 package app.moneta.feature.accounts.logic
 
+import app.moneta.core.designsystem.undo.UndoRefused
+import app.moneta.core.designsystem.undo.undoOnlyIf
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.account.AccountId
@@ -8,6 +10,7 @@ import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.account.LoanPlan
 import app.moneta.core.model.account.LoanTerms
 import app.moneta.core.model.account.PaymentSystem
+import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.rate.Bank
 import app.moneta.core.model.repository.AccountRepository
@@ -52,6 +55,8 @@ internal fun accountState(
     input.loanTerms, rateSettings.first, rateSettings.second, countInSavings, goal, loanPlan,
 )
 
+private const val CHANGED_SINCE = "Не вернуть: счёт с тех пор изменили"
+
 /**
  * [current] with what the edit from [before] to [after] changed put back; the rest stays as the family has it now.
  * Fails when a field to put back no longer holds what the edit wrote.
@@ -60,7 +65,7 @@ internal fun revert(current: AccountState, before: AccountState, after: AccountS
     var result = current
     fun <T> back(field: AccountState.() -> T, put: AccountState.() -> AccountState) {
         if (before.field() == after.field()) return
-        check(current.field() == after.field()) { "Changed since the edit" }
+        undoOnlyIf(current.field() == after.field()) { CHANGED_SINCE }
         result = result.put()
     }
     back({ name }) { copy(name = before.name) }
@@ -98,9 +103,13 @@ internal suspend fun undoAccountEdit(accounts: AccountRepository, id: AccountId,
  * the repository refuses.
  */
 internal suspend fun undoAccountCreate(accounts: AccountRepository, goals: SavingsGoalRepository, id: AccountId, written: AccountState) {
-    check(accounts.current(id) == written) { "Changed since the account was created" }
-    check(goals.observeGoals().first().none { it.accountId == id }) { "The account has goals" }
-    accounts.delete(id)
+    undoOnlyIf(accounts.current(id) == written) { CHANGED_SINCE }
+    undoOnlyIf(goals.observeGoals().first().none { it.accountId == id }) { "Не вернуть: у счёта есть цели" }
+    try {
+        accounts.delete(id)
+    } catch (_: DomainException.Conflict) {
+        throw UndoRefused("Не вернуть: у счёта есть операции")
+    }
 }
 
 private fun AccountState.input() =

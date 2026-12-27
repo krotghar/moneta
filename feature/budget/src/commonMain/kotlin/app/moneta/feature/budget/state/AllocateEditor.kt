@@ -179,6 +179,6 @@ internal object AllocateEditor {
         val whole = money.amountMinor / scale
         val minor = money.amountMinor % scale
         val grouped = groupThousands(whole.toString())
-        return if (minor == 0L) grouped else grouped + "," + minor.toString().padStart(digits, '0').trimEnd('0')
+        return if (minor == 0L) grouped else grouped + "," + minor.toString().padStart(digits, '0')
     }
 }

@@ -34,6 +34,18 @@ private val heldOverRow = firstRow.copy(available = Money(-410_000, AMD), held =
 class AllocateEditorTest {
 
     @Test
+    fun `WHEN an amount has tens of minor units only EXPECT both minor digits`() {
+        // Prepare
+        val expected = listOf("\u22121${SEP}860${SEP}774,40", "0,05", "15")
+
+        // Do
+        val actual = listOf(-186_077_440L, 5L, 1_500L).map { AllocateEditor.plain(Money(it, AMD)) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN positive amount seeded EXPECT its expression`() {
         // Prepare
         val expected = "5000"
