@@ -1,6 +1,7 @@
 package app.moneta.feature.reconcile.logic
 
 import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.designsystem.undo.takeBack
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.Operation
@@ -9,6 +10,7 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -30,6 +32,7 @@ internal class ReconcileEdits(
     private val operations: OperationRepository,
     private val accounts: AccountRepository,
     private val goals: SavingsGoalRepository,
+    private val recurring: RecurringOperationRepository,
     private val undo: UndoHistory,
     private val scope: CoroutineScope,
 ) {
@@ -71,16 +74,14 @@ internal class ReconcileEdits(
         }
     }
 
-    /** Checked and written in two steps: the deletion is soft, and its step brings the operation back. */
+    /** The step brings the operation back only as this deletion has left it: a payment posted again since stays one. */
     fun delete(shown: Operation): Job = write {
-        val fresh = operations.observeOperation(shown.id).first()
-        when {
-            fresh == null -> messageChannel.send(GONE)
-            !looksSame(fresh, shown) -> messageChannel.send(CHANGED)
-            else -> {
-                operations.delete(shown.id)
-                record(ReconcileTexts.MESSAGE_DELETED) { operations.restore(shown.id) }
-            }
+        var refusal = GONE
+        val deleted = operations.deleteAll(setOf(shown.id)) { fresh -> looksSame(fresh, shown).also { if (!it) refusal = CHANGED } }.singleOrNull()
+        if (deleted == null) {
+            messageChannel.send(refusal)
+        } else {
+            record(ReconcileTexts.MESSAGE_DELETED) { operations.takeBack(deleted, recurring) }
         }
     }
 

@@ -2,6 +2,8 @@ package app.moneta.feature.reconcile.logic
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.designsystem.undo.UndoRefused
+import app.moneta.core.designsystem.undo.takeBack
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.hasBankStatement
@@ -17,6 +19,7 @@ import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.imports.statement.StatementParser
 import app.moneta.imports.statement.model.Statement
@@ -60,6 +63,7 @@ class ReconcileViewModel internal constructor(
     categories: CategoryRepository,
     payees: PayeeRepository,
     todaySource: TodaySource,
+    private val recurring: RecurringOperationRepository,
     private val parseDispatcher: CoroutineDispatcher = Dispatchers.Default,
     internal val kept: KeptSession = KeptSession(initialAccountId),
 ) : ViewModel() {
@@ -274,7 +278,13 @@ class ReconcileViewModel internal constructor(
         when (action) {
             is UndoAction.Unignore -> session.update { it.copy(ignored = it.ignored - action.index) }
             is UndoAction.Unkeep -> session.update { it.copy(kept = it.kept - action.id) }
-            is UndoAction.Restore -> change { operations.restore(action.id) }
+            is UndoAction.Restore -> change {
+                try {
+                    operations.takeBack(action.deleted, recurring)
+                } catch (refused: UndoRefused) {
+                    send(ReconcileMessage(refused.text))
+                }
+            }
         }
     }
 
@@ -296,8 +306,8 @@ class ReconcileViewModel internal constructor(
     fun deleteOperation(id: OperationId) {
         session.update { it.copy(sheet = null) }
         change {
-            operations.delete(id)
-            send(ReconcileMessage(ReconcileTexts.MESSAGE_DELETED, UndoAction.Restore(id)))
+            val deleted = operations.deleteAll(setOf(id)).singleOrNull() ?: throw DomainException.NotFound("operation", "-")
+            send(ReconcileMessage(ReconcileTexts.MESSAGE_DELETED, UndoAction.Restore(deleted)))
         }
     }
 

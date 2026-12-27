@@ -2,6 +2,7 @@ package app.moneta.feature.reconcile.logic
 
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.repository.DeletedOperation
 import app.moneta.imports.statement.model.Statement
 
 /** The file of the session: nothing yet, being read, read, or not usable. */
@@ -38,7 +39,7 @@ internal data class ReconcileSession(
 sealed interface UndoAction {
     data class Unignore(val index: Int) : UndoAction
     data class Unkeep(val id: OperationId) : UndoAction
-    data class Restore(val id: OperationId) : UndoAction
+    data class Restore(val deleted: DeletedOperation) : UndoAction
 }
 
 /** A snackbar of the screen; [undo] gives the «Вернуть» action. */

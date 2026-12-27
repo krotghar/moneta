@@ -1,6 +1,7 @@
 package app.moneta.feature.operations.deletion
 
 import app.moneta.core.designsystem.undo.UndoRefused
+import app.moneta.core.designsystem.undo.takeBack
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.repository.DeletedOperation
 import app.moneta.core.model.repository.OperationRepository
@@ -10,7 +11,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -51,16 +51,7 @@ internal class RepositoryOperationDeletion(
 
     override suspend fun takeBack(id: OperationId) = mutex.withLock {
         val ours = deleted[id] ?: throw UndoRefused("Не вернуть: операцию удалили раньше")
-        if (operations.restoreAll(listOf(ours)).isEmpty()) {
-            val handled = recurring.observeHandled().first()
-            throw UndoRefused(
-                if (ours.occurrences.any { it in handled }) {
-                    "Не вернуть: этот платёж уже провели или пропустили"
-                } else {
-                    "Не вернуть: операцию или её счёт с тех пор изменили или удалили"
-                },
-            )
-        }
+        operations.takeBack(ours, recurring)
     }
 
     override fun settle(id: OperationId) {
