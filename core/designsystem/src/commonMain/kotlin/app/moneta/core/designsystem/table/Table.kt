@@ -435,15 +435,14 @@ private fun <T : Any, K : Any> TableHeader(
 ) {
     val colors = MonetaTheme.colors
     val style = MonetaTheme.typography.bodySmall
-    val markable = remember(keys) { derivedStateOf { (0 until rowCount).count { keys.markable(it) } } }
+    val markable = remember(keys, rowCount) { lazy(LazyThreadSafetyMode.NONE) { (0 until rowCount).count { keys.markable(it) } } }
     Layout(
         content = {
             columns.forEach { column ->
                 val check = column.checkColor
                 if (check != null) {
-                    val all by remember(state, markable) {
-                        derivedStateOf { state.marked.isNotEmpty() && state.marked.size == markable.value }
-                    }
+                    val marked = state.marked
+                    val all = marked.isNotEmpty() && marked.size == markable.value
                     Box(
                         Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Отметить все") {
                             if (all) state.clearMarks() else state.select(state.selection.markAll(keys))

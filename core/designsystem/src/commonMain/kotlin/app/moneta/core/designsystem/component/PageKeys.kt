@@ -134,13 +134,13 @@ internal object KeyOwners : KeyOwner {
 
 /**
  * Call when a key or a click has decided to open a menu, a dialog or another layer, before anything else: from here on the
- * keys are for the layer, and wait for it in their turn. A layer that does not come within half a second or so gives them
- * back to whoever had them. Harmless with a layer open already, or called again.
+ * keys are for the layer, and wait for it in their turn. A layer that does not come within half a second, or longer
+ * where the frames are slow, gives them back to whoever had them. Harmless with a layer open already, or called again.
  */
 fun mtLayerOpening() = KeyOwners.announce()
 
-private const val OPENING_FRAMES = 30
-private const val OPENING_MILLIS = 1000.0
+private const val OPENING_FRAMES = 15
+private const val OPENING_MILLIS = 500.0
 
 private class OpeningLayer(private val page: KeyPage) : KeyOwner {
     private val waiting = mutableListOf<() -> Unit>()
@@ -154,7 +154,7 @@ private class OpeningLayer(private val page: KeyPage) : KeyOwner {
 
     private fun watch(): Unit = page.onFrame {
         if (gone) return@onFrame
-        if (++frames < OPENING_FRAMES && page.now < until) return@onFrame watch()
+        if (++frames < OPENING_FRAMES || page.now < until) return@onFrame watch()
         KeyOwners.remove(this)
         handOver()
     }
@@ -190,7 +190,7 @@ fun MtOrdinaryKeys() {
 private val NAMED_KEYS = setOf(
     "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", "Escape", "Tab", "Delete", "Backspace",
 )
-private val COMMAND_CODES = setOf("KeyZ", "KeyA", "Backspace")
+private val COMMAND_CODES = setOf("KeyZ", "KeyA", "Backspace", "Enter", "NumpadEnter")
 
 /** The rest is the browser's, such as Cmd+R. */
 private fun isForApp(key: PageKey): Boolean = when {
