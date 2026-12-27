@@ -35,7 +35,7 @@ fun RuDatePickerDialog(
     confirmLabel: String = "Готово",
     maxDate: LocalDate? = null,
 ) {
-    OrdinaryKeys()
+    MtOrdinaryKeys()
     RussianLocale {
         val selectable = if (maxDate == null) {
             object : SelectableDates {}

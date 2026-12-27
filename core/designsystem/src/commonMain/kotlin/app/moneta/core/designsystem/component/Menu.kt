@@ -334,7 +334,7 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
         }
     }
     if (touch) {
-        OrdinaryKeys()
+        MtOrdinaryKeys()
     } else {
         DisposableEffect(Unit) {
             val keys = FieldKeys({ query }, ::take)

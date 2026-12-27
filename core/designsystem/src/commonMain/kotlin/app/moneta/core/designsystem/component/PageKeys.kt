@@ -177,9 +177,9 @@ private class OpeningLayer(private val page: KeyPage) : KeyOwner {
     }
 }
 
-/** For a dialog or a sheet, which hears its keys through the focus: what is under it is not to hear them. */
+/** For a dialog or a sheet of its own, not one of this module: it hears its keys through the focus, and what is under it is not to hear them. */
 @Composable
-internal fun OrdinaryKeys() {
+fun MtOrdinaryKeys() {
     DisposableEffect(Unit) {
         val layer = object : KeyOwner {}
         KeyOwners.push(layer)
