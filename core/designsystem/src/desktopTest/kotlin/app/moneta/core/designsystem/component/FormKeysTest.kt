@@ -1,0 +1,293 @@
+package app.moneta.core.designsystem.component
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import kotlin.random.Random
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.coroutines.delay
+import kotlinx.datetime.LocalDate
+
+private const val SUM = "Сумма"
+private const val RATE = "Ставка"
+private const val DATE = "Дата"
+private const val NOTE = "Комментарий"
+
+/** The keys of a browser come faster than the frames: whatever is pressed is for the field the user is in by then. */
+class FormKeysTest {
+
+    private val today = LocalDate(2026, 12, 27)
+    private val page = FakePage()
+    private var before: KeyPage? = null
+    private val log = mutableListOf<String>()
+
+    /** What the screen shows of [stored]: with [lag] it is some milliseconds behind, as a state out of a flow. */
+    private val seen = mutableStateMapOf<String, String>()
+    private val stored = mutableStateMapOf<String, String>()
+    private var lag = 0L
+    private var dirty by mutableStateOf(false)
+    private var kind by mutableStateOf("Карта")
+    private var bank by mutableStateOf("ЦБ")
+    private var inBudget by mutableStateOf(false)
+    private var isOpen by mutableStateOf(true)
+    private var hasIdleActions = false
+    private var isPicky = false
+
+    @BeforeTest
+    fun setUp() {
+        before = keyPage
+        keyPage = page
+    }
+
+    @AfterTest
+    fun tearDown() {
+        keyPage = before
+    }
+
+    private fun screen(): TestScreen = TestScreen {
+        LaunchedEffect(stored.toMap()) {
+            if (lag > 0) delay(lag)
+            seen.putAll(stored)
+            dirty = stored.any { it.value.isNotEmpty() }
+        }
+        if (isOpen) {
+            CompositionLocalProvider(LocalLeaveGuard provides androidx.compose.runtime.remember { MtLeaveGuard() }) {
+                val state = rememberMtFormState()
+                MtCardForm(
+                    "Кредит",
+                    dirty,
+                    onSave = { log += "save ${stored.toSortedMap()}" },
+                    onClose = { log += "close" },
+                    state = state,
+                    idleActions = if (hasIdleActions) ({}) else null,
+                ) {
+                    MtTextFormField(SUM, seen[SUM].orEmpty(), { stored[SUM] = it }, Modifier.formField(state, SUM, first = true))
+                    MtTextFormField(RATE, seen[RATE].orEmpty(), { stored[RATE] = if (isPicky) it.filter(Char::isDigit) else it })
+                    MtMenuFormField("Банк", bank, listOf("Ардшин", "АКБА").map { name -> MtMenuEntry.Item(name) { bank = name } }, searchHint = "Найти")
+                    MtChipsFormField("Тип", listOf("Вклад"), kind, { kind = it }, { it })
+                    MtSwitchFormField("В бюджете", inBudget, { inBudget = it })
+                    MtDateFormField(DATE, seen[DATE].orEmpty(), { text, _ -> stored[DATE] = text }, today)
+                    MtTextFormField(NOTE, seen[NOTE].orEmpty(), { stored[NOTE] = it })
+                }
+            }
+        }
+    }
+
+    private fun TestScreen.draw() {
+        page.frame()
+        frames()
+    }
+
+    private fun type(text: String) = text.forEach { page.press(it.toString()) }
+
+    private fun TestScreen.settle() {
+        repeat(4) { draw() }
+        advance(1000)
+        draw()
+    }
+
+    @Test
+    fun `WHEN fields are filled with Tab and no frame EXPECT every key in its own field`() {
+        // Prepare
+        val expected = mapOf(SUM to "3000000", RATE to "14")
+
+        // Do
+        screen().use {
+            it.draw()
+            type("3000000")
+            page.press("Tab")
+            type("14")
+            it.settle()
+        }
+
+        // Check
+        assertEquals(expected, stored.toMap())
+    }
+
+    @Test
+    fun `WHEN Shift Tab goes back with no frame EXPECT the text added to the field before`() {
+        // Prepare
+        val expected = mapOf(SUM to "15", RATE to "2")
+
+        // Do
+        screen().use {
+            it.draw()
+            type("1")
+            page.press("Tab")
+            type("2")
+            page.press(PageKey("Tab", shift = true))
+            type("5")
+            it.settle()
+        }
+
+        // Check
+        assertEquals(expected, stored.toMap())
+    }
+
+    @Test
+    fun `WHEN a menu is opened searched and left with no frame EXPECT the choice and the next field typed`() {
+        // Prepare
+        val expected = listOf("АКБА", "Вклад", true, mapOf(SUM to "7", DATE to "24.12", NOTE to "ок"))
+
+        // Do
+        val actual = screen().use {
+            it.draw()
+            type("7")
+            page.press("Tab", "Tab", "Enter")
+            type("акб")
+            page.press("Enter", "Tab", " ", "Tab", " ", "Tab")
+            type("24.12")
+            page.press("Tab", "Tab")
+            type("ок")
+            it.settle()
+            listOf(bank, kind, inBudget, stored.filterValues(String::isNotEmpty))
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter follows the last key with no frame EXPECT all of it saved`() {
+        // Prepare
+        hasIdleActions = true
+        lag = 60
+        val expected = listOf("save {$SUM=150000}")
+
+        // Do
+        screen().use {
+            it.draw()
+            type("150000")
+            page.press("Enter")
+            it.settle()
+        }
+
+        // Check
+        assertEquals(expected, log)
+    }
+
+    @Test
+    fun `WHEN Escape follows the first key with no frame EXPECT the question and nothing closed`() {
+        // Prepare
+        val expected = listOf(true, emptyList<String>())
+
+        // Do
+        val actual = screen().use {
+            it.draw()
+            type("1")
+            page.press("Escape")
+            it.draw()
+            listOf(it.has("Есть несохранённые правки"), log.toList())
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the caller refuses a character EXPECT it gone from the field`() {
+        // Prepare
+        isPicky = true
+        val expected = mapOf(RATE to "36")
+
+        // Do
+        screen().use {
+            it.draw()
+            page.press("Tab")
+            type("3a")
+            it.settle()
+            type("6")
+            it.settle()
+        }
+
+        // Check
+        assertEquals(expected, stored.toMap())
+    }
+
+    @Test
+    fun `WHEN Cmd Z follows typing EXPECT the text back and the form open`() {
+        // Prepare
+        val expected = mapOf(SUM to "") to emptyList<String>()
+
+        // Do
+        screen().use {
+            it.draw()
+            type("150")
+            page.press(PageKey("z", "KeyZ", meta = true))
+            it.settle()
+        }
+        val actual = stored.toMap() to log.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the form goes away EXPECT nobody listening to the page`() {
+        // Prepare
+        val expected = listOf(1, 0)
+
+        // Do
+        val actual = screen().use {
+            it.draw()
+            val with = page.listening
+            isOpen = false
+            it.draw()
+            listOf(with, page.listening)
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** The result of a run of keys must not depend on where the frames fall, nor on how late the caller answers. */
+    @Test
+    fun `WHEN frames fall anywhere between the keys EXPECT the same form as with a frame after each`() {
+        repeat(40) { seed ->
+            // Prepare
+            val random = Random(seed)
+            val keys = List(40) {
+                when (random.nextInt(12)) {
+                    0, 1 -> PageKey("Tab")
+                    2 -> PageKey("Tab", shift = true)
+                    3 -> PageKey("Backspace")
+                    4 -> PageKey("ArrowLeft")
+                    5 -> PageKey(" ")
+                    else -> PageKey(random.nextInt(10).toString())
+                }
+            }
+            val expected = run(keys, 0) { true }
+
+            // Do
+            val actual = run(keys, random.nextLong(0, 120)) { random.nextInt(4) == 0 }
+
+            // Check
+            assertEquals(expected, actual, "seed $seed: ${keys.joinToString(" ") { if (it.shift) "S-Tab" else it.key }}")
+        }
+    }
+
+    private fun run(keys: List<PageKey>, late: Long, hasFrame: () -> Boolean): List<Any> {
+        stored.clear()
+        seen.clear()
+        kind = "Карта"
+        bank = "ЦБ"
+        inBudget = false
+        lag = late
+        return screen().use {
+            it.draw()
+            keys.forEach { key ->
+                page.press(key)
+                if (hasFrame()) it.draw()
+            }
+            it.settle()
+            listOf(stored.filterValues(String::isNotEmpty).toSortedMap().toString(), kind, bank, inBudget)
+        }
+    }
+}
