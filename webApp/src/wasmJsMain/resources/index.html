@@ -8,7 +8,7 @@
     <title>moneta.</title>
     <style>
         html, body { margin: 0; height: 100%; overflow: hidden; background: #F6FAF7; color: #171D1B; }
-        #loading {
+        #loading, #screen-lost {
             position: fixed; inset: 0; z-index: 1; display: flex; flex-direction: column;
             align-items: center; justify-content: center; gap: 20px; background: inherit;
             font: 500 20px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -20,9 +20,17 @@
         }
         #loading.failed .spinner { display: none; }
         #loading .error { max-width: 320px; text-align: center; font-size: 15px; font-weight: 400; }
+        #screen-lost { z-index: 2; padding: 24px; box-sizing: border-box; font-size: 17px; font-weight: 400; text-align: center; }
+        #screen-lost .text { max-width: 420px; }
+        #screen-lost button {
+            padding: 10px 20px; border: 0; border-radius: 999px; font: inherit; font-weight: 500;
+            background: #33695A; color: #FFFFFF; cursor: pointer;
+        }
+        #screen-lost button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
         @keyframes spin { to { transform: rotate(360deg); } }
         @media (prefers-color-scheme: dark) {
             html, body { background: #0F1513; color: #DEE4E0; }
+            #screen-lost button { background: #9AD2BF; color: #00382C; }
         }
     </style>
     <script src="loading.js"></script>

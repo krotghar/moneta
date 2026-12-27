@@ -6,6 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import app.moneta.app.App
+import app.moneta.app.OpenWork
 import app.moneta.app.startAppKoin
 import app.moneta.core.database.SqlJsDriver
 import app.moneta.core.database.WebDatabasePlatform
@@ -37,7 +38,10 @@ fun main() {
                     .also { launch { it.run() } }
             }
             keepBrowserOffCtrlK()
-            ComposeViewport(document.body!!) { WebApp(flow) }
+            val mark = takeScreenLostMark()
+            val work = OpenWork(mark.section)
+            recoverLostScreen(work, koin.get(), mark)
+            ComposeViewport(document.body!!) { WebApp(flow, work) }
             keepKeysOnCanvas()
         } catch (e: CancellationException) {
             throw e
@@ -50,10 +54,10 @@ fun main() {
 
 /** [flow] `null` — the demo: the app on synthetic data, without the family. */
 @Composable
-private fun WebApp(flow: WebSignInFlow?) {
+private fun WebApp(flow: WebSignInFlow?, work: OpenWork) {
     if (!rememberFontsLoaded()) return
     val state = flow?.state?.collectAsState()?.value ?: WebTabState.Ready
-    if (state == WebTabState.Ready) App() else WebGate(state, onRetry = { flow?.retry() })
+    if (state == WebTabState.Ready) App(openWork = work) else WebGate(state, onRetry = { flow?.retry() })
     LaunchedEffect(Unit) { hideLoadingScreen() }
     // Compose focuses its canvas on a click only: without this the keys of a just opened page go to <body>. Again on
     // the way from the sign-in screen to the app.

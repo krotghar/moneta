@@ -21,6 +21,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
@@ -42,6 +43,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import app.moneta.app.OpenWork
 import app.moneta.app.more.MoreRequests
 import app.moneta.app.more.MoreTab
 import app.moneta.app.palette.ShellActions
@@ -137,9 +139,9 @@ private val ownFabRoutes = listOf(DebtsRoute::class, DebtPersonRoute::class)
  * lose what was typed.
  */
 @Composable
-internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntryInbox? = null) {
+internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntryInbox? = null, openWork: OpenWork? = null) {
     val controllers = tabs.map { rememberNavController() }
-    val selected = rememberSaveable { mutableIntStateOf(FIRST_TAB) }
+    val selected = rememberSaveable { mutableIntStateOf(openWork?.startSection?.takeIf { it in tabs.indices } ?: FIRST_TAB) }
     val stacks = remember(controllers) { TabStacks(controllers, selected) }
     val guard = remember { MtLeaveGuard() }
     val navigators = remember(controllers) { controllers.map { GuardedNavigator(NavControllerNavigator(it), guard) } }
@@ -273,6 +275,14 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     MtWindowLayout {
         val wide = isWideLayout()
         val sidebar = wide && showsSidebar
+        if (openWork != null) {
+            SideEffect {
+                openWork.section = stacks.selected
+                // A narrow window has no guard: whatever is open over a section may be a form.
+                openWork.isFormTyped = { guard.formTyped || !wide && screens.size > 1 }
+                openWork.isFieldTyped = { guard.fieldTyped }
+            }
+        }
         LaunchedEffect(pending, wide) {
             val id = pending ?: return@LaunchedEffect
             if (wide) {
