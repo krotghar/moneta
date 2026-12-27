@@ -190,7 +190,7 @@ fun MtOrdinaryKeys() {
 private val NAMED_KEYS = setOf(
     "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", "Escape", "Tab", "Delete", "Backspace",
 )
-private val COMMAND_CODES = setOf("KeyZ", "KeyA", "Backspace")
+private val COMMAND_CODES = setOf("KeyZ", "KeyA", "Backspace", "Enter", "NumpadEnter")
 
 /** The rest is the browser's, such as Cmd+R. */
 private fun isForApp(key: PageKey): Boolean = when {
