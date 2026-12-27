@@ -23,6 +23,7 @@ import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.MtCardState
 import app.moneta.core.designsystem.component.MtLeaveGuard
 import app.moneta.core.designsystem.component.MtShortcut
+import app.moneta.core.designsystem.component.mtLayerOpening
 import app.moneta.core.designsystem.table.MtTableGesture
 import app.moneta.core.designsystem.table.MtTableHit
 import app.moneta.core.designsystem.table.MtTableState
@@ -215,7 +216,10 @@ internal class TableHost(
     }
 
     fun openCategory(row: TableRow, anchor: Rect) {
-        if (access(row, EditField.Category) == EditAccess.Allowed) menu = TableMenu.Category(row.key, anchor)
+        if (access(row, EditField.Category) != EditAccess.Allowed) return
+        // What is typed from here on is the search of the menu.
+        mtLayerOpening()
+        menu = TableMenu.Category(row.key, anchor)
     }
 
     /**
@@ -337,13 +341,18 @@ internal class TableHost(
 
     /** One press deletes one operation, however long the key is held. */
     private fun deleteTarget(): Boolean {
-        val held = pressRepeats ?: (deletePressedAt?.let { it.elapsedNow() < REPEAT_GAP } == true)
-        pressRepeats = null
-        deletePressedAt = TimeSource.Monotonic.markNow()
-        if (held) return true
+        if (heldDelete()) return true
         val operation = target()?.operation ?: return false
         delete(operation.id)
         return true
+    }
+
+    /** `true` — the key of this press has already deleted and is still down. */
+    fun heldDelete(): Boolean {
+        val held = pressRepeats ?: (deletePressedAt?.let { it.elapsedNow() < REPEAT_GAP } == true)
+        pressRepeats = null
+        deletePressedAt = TimeSource.Monotonic.markNow()
+        return held
     }
 
     /**
