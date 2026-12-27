@@ -16,6 +16,7 @@ import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtMenuEntry
 import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.RuDatePickerDialog
+import app.moneta.core.designsystem.component.mtLayerOpening
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.category.Category
@@ -81,6 +82,8 @@ internal fun TableHost.openBulk(field: BulkField, at: Rect? = null) {
     leaveField()
     // The bar may not be drawn yet: the key comes right after the marking one.
     val anchor = at ?: barAnchors[field] ?: Rect(tableArea.bottomLeft, tableArea.bottomRight)
+    // Only with the menu sure to open: until then the keys wait for it.
+    mtLayerOpening()
     menu = TableMenu.Bulk(field, rows.mapTo(mutableSetOf()) { it.key }, incomeOnly(rows.mapNotNull { it.operation }), anchor)
 }
 
