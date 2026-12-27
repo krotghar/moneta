@@ -5,6 +5,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.undo.UndoRefused
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.account.LoanTerms
@@ -78,7 +79,7 @@ class AccountUndoTest {
         val expected = accounts.observeAccount(id).first()!!.state()
 
         // Do
-        assertFailsWith<IllegalStateException> { undoAccountEdit(accounts, id, before, after) }
+        assertFailsWith<UndoRefused> { undoAccountEdit(accounts, id, before, after) }
         val actual = accounts.observeAccount(id).first()!!.state()
 
         // Check

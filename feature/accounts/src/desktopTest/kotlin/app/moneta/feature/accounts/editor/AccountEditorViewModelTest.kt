@@ -544,7 +544,7 @@ class AccountEditorViewModelTest {
         advanceUntilIdle()
         val account = accounts.observeAccounts().first().single()
         accounts.update(account.id, account.toInput().copy(name = "Семейная"))
-        val expected = listOf("Семейная") to "Не удалось вернуть"
+        val expected = listOf("Семейная") to "Не вернуть: счёт с тех пор изменили"
 
         // Do
         undo.undoLast()

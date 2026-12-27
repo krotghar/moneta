@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
+import app.moneta.core.designsystem.component.commandKey
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
@@ -26,6 +27,7 @@ import app.moneta.core.designsystem.theme.Spacing
 @Composable
 internal fun KeySheet(onDismiss: () -> Unit) {
     val colors = MonetaTheme.colors
+    val command = commandKey()
     MtAdaptiveSheet(onDismiss) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(start = Spacing.space6, end = Spacing.space6, bottom = Spacing.space6),
@@ -33,11 +35,10 @@ internal fun KeySheet(onDismiss: () -> Unit) {
         ) {
             Text("Сочетания клавиш", style = MonetaTheme.typography.titleLarge, color = colors.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                keyList.chunked((keyList.size + 1) / 2).forEach { column ->
+                keyList(command).let { it.chunked((it.size + 1) / 2) }.forEach { column ->
                     Column(Modifier.weight(1f)) { column.forEach { KeyRow(it) } }
                 }
             }
-            Text("На Mac вместо Ctrl — Cmd.", style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
     }
 }

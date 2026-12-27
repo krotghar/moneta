@@ -3,6 +3,7 @@ package app.moneta.feature.debts.person
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.designsystem.undo.undoOnlyIf
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.debt.DebtLedger
@@ -88,8 +89,8 @@ class DebtPersonViewModel(
             payees.rename(payeeId, wanted)
             if (undoable && previous != null && previous != wanted) {
                 undo.record("Переименовано: $wanted") {
-                    check(currentName() == wanted) { "Renamed since" }
-                    check(payees.findByName(previous).let { it == null || it == payeeId }) { "The name is taken" }
+                    undoOnlyIf(currentName() == wanted) { "Не вернуть: имя с тех пор изменили" }
+                    undoOnlyIf(payees.findByName(previous).let { it == null || it == payeeId }) { "Не вернуть: имя «$previous» уже занято" }
                     payees.rename(payeeId, previous)
                 }
             }
@@ -108,7 +109,7 @@ class DebtPersonViewModel(
             if (undoable && name != null) {
                 undo.record("Удалён: $name") {
                     // Someone has taken the name meanwhile: a second person with it would split the debts.
-                    check(payees.findByName(name) == null) { "The name is taken" }
+                    undoOnlyIf(payees.findByName(name) == null) { "Не вернуть: имя «$name» уже занято" }
                     payees.create(name)
                 }
             }
