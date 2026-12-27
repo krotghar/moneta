@@ -20,6 +20,7 @@ import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationKind
@@ -203,7 +204,12 @@ internal fun BulkMenu(host: TableHost, content: TableUiState.Content, menu: Tabl
     val header = listOfNotNull(estimate.header?.let(MtMenuEntry::Header))
     when (menu.field) {
         BulkField.Category -> BulkCategory(host, content.base, menu, estimate, header, close)
-        BulkField.Account -> MtAnchoredMenu(menu.anchor, header + bulkAccounts(host, content.base, menu, estimate), close, width = 330.dp)
+        BulkField.Account -> {
+            val accounts = bulkAccounts(host, content.base, menu, estimate)
+            // Of several currencies each account takes its own: a number for all of them would promise too much.
+            val common = header.takeIf { currenciesOf(content.base, estimate).size <= 1 }.orEmpty()
+            MtAnchoredMenu(menu.anchor, common + accounts, close, width = 330.dp)
+        }
         BulkField.Tags -> {
             val entries = bulkTags(host, content.base, menu, estimate)
             MtAnchoredMenu(menu.anchor, header + entries, close, searchHint = "Метка".takeIf { entries.size > FilterChoices.SEARCH_FROM })
@@ -258,15 +264,20 @@ private fun bulkGuess(base: TableBase, marked: Int, operations: List<Operation>)
     return found
 }
 
+private fun currenciesOf(base: TableBase, estimate: BulkEstimate): List<CurrencyCode> =
+    estimate.fitting.mapNotNull { base.refs.names.accounts[it.details.primaryAccountId()]?.currency }.distinct()
+
 /** Live accounts in the currencies of the operations that can move. */
 private fun bulkAccounts(host: TableHost, base: TableBase, menu: TableMenu.Bulk, estimate: BulkEstimate): List<MtMenuEntry> {
     val accounts = base.refs.names.accounts
     val own = estimate.fitting.map { it.details.primaryAccountId() }.distinct()
-    val currencies = own.mapNotNull { accounts[it]?.currency }.distinct()
+    val currencies = currenciesOf(base, estimate)
+    val marked = host.selected().count { it.key in menu.keys }
     return base.refs.accounts.filter { !it.archived && it.currency in currencies }.map { account ->
+        val taken = estimate.fitting.count { accounts[it.details.primaryAccountId()]?.currency == account.currency }
         MtMenuEntry.Item(
             account.name,
-            trailing = account.currency.value.takeIf { currencies.size > 1 },
+            trailing = "$taken из $marked".takeIf { currencies.size > 1 },
             selected = own.singleOrNull() == account.id,
         ) { host.apply(menu.keys, FieldEdit.SetAccount(account.id)) }
     }

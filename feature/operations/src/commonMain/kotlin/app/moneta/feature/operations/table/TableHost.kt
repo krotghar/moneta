@@ -131,6 +131,30 @@ internal class TableHost(
     /** The card went away with its record: the keys have nothing to act on until the user chooses a row. */
     private var nothingChosen = false
 
+    /**
+     * The card the user has opened since the list was last changed or the rows marked: only for it may the keys act on a
+     * row the list does not have.
+     */
+    private var reachable: Pair<String, TableFilter>? = null
+
+    /** A card there already, as a restored one, has not been opened here. */
+    private var shownBefore: String? = card.shown
+
+    fun onCardShown(shown: String?) {
+        if (shown == shownBefore) return
+        shownBefore = shown
+        reachable = shown?.let { key -> filter?.let { key to it } }
+    }
+
+    fun forgetReachable() {
+        reachable = null
+    }
+
+    private val filter: TableFilter? get() = (model.state.value as? TableUiState.Content)?.filter
+
+    /** A filter or the search hands the keyboard to the table: its keys act on the rows at once. */
+    var focusAsked by mutableStateOf(false)
+
     private var deletePressedAt: TimeMark? = null
 
     /** What the platform said of the press under way. */
@@ -218,6 +242,7 @@ internal class TableHost(
     private var beforeSearch: Place? = null
 
     fun search(text: String) {
+        focusAsked = false
         val shown = (model.state.value as? TableUiState.Content)?.filter
         if (model.query.isBlank() && text.isNotBlank() && shown?.query?.isBlank() == true) {
             beforeSearch = Place(shown.copy(query = ""), table.list.firstVisibleItemIndex, table.list.firstVisibleItemScrollOffset)
@@ -227,6 +252,8 @@ internal class TableHost(
 
     /** Other rows are shown from their start; the ones left for a search — from where they were left. */
     fun onFilterChanged(filter: TableFilter) {
+        forgetReachable()
+        cancelOpening()
         val left = beforeSearch?.takeIf { it.filter == filter.copy(query = "") && filter.query.isBlank() }
         if (filter.query.isBlank()) beforeSearch = null
         table.list.requestScrollToItem(left?.index ?: 0, left?.offset ?: 0)
@@ -267,16 +294,19 @@ internal class TableHost(
     fun setView(view: TableView) {
         leaveField()
         model.setView(view)
+        focusAsked = true
     }
 
     fun reset() {
         leaveField()
         model.reset()
+        focusAsked = true
     }
 
     fun showUncategorized() {
         leaveField()
         model.showUncategorized()
+        focusAsked = true
     }
 
     fun setCategory(id: CategoryId?) {
@@ -335,7 +365,11 @@ internal class TableHost(
             null -> table.current?.takeIf(::isListed)?.let(::row)
             is FeedDetail.Operation, is FeedDetail.Planned -> {
                 val key = shown.encode()
-                if (table.current == key || !isListed(key)) row(key) else null
+                when {
+                    !isListed(key) -> row(key)?.takeIf { reachable == filter?.let { key to it } }
+                    table.current == key -> row(key)
+                    else -> null
+                }
             }
             is FeedDetail.Edit, FeedDetail.New, is FeedDetail.Post -> null
         }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import app.moneta.core.designsystem.component.LocalTouchInput
 import app.moneta.core.designsystem.component.MtCardHeader
+import app.moneta.core.designsystem.component.undoKeys
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.format.ruPlural
@@ -60,7 +61,7 @@ internal fun SelectionCard(summary: SelectionSummary, host: TableHost, content: 
             }
             if (summary.planned > 0) Posting(host, content)
             CardText(
-                if (LocalTouchInput.current) "Любое действие можно вернуть." else "Любое действие можно вернуть: Ctrl Z.",
+                if (LocalTouchInput.current) "Любое действие можно вернуть." else "Любое действие можно вернуть: ${undoKeys()}.",
                 color = colors.onSurfaceVariant,
                 maxLines = 2,
             )

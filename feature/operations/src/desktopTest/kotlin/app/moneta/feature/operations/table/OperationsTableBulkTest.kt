@@ -4,6 +4,7 @@ import androidx.compose.ui.input.key.Key
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.categoryId
@@ -451,6 +452,149 @@ class OperationsTableBulkTest {
         stand.koin.get<FeedRequests>().openCategory(seed.food, YearMonth(2026, 12))
         screen.frames()
         val actual = open to screen.has("Закрыть")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN marked rows are filtered away and their card comes back EXPECT Delete and C to act on nothing`() {
+        // Prepare
+        val seed = seed()
+        payment(seed.card, 20, "аренда")
+        val screen = show()
+        screen.mark("кофе", "чай")
+        screen.click("Ждут «Провести» 1")
+        val expected = Triple(true, setOf<String?>("кофе", "чай", "сок"), false)
+
+        // Do
+        val shown = screen.has("Закрыть")
+        screen.press(Key.Delete)
+        screen.press(Key.Backspace, command = true)
+        screen.press(Key.C)
+        val actual = Triple(shown, left(), screen.has(MENU))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the row of the card over the table is filtered away EXPECT Delete to delete nothing`() {
+        // Prepare
+        val seed = seed()
+        payment(seed.card, 20, "аренда")
+        val screen = show(1024)
+        screen.click(screen.cell("кофе", ACCOUNT))
+        screen.frames()
+        screen.click("Ждут 1")
+        val expected = true to setOf<String?>("кофе", "чай", "сок")
+
+        // Do
+        val shown = screen.has("Закрыть")
+        screen.press(Key.Delete)
+        val actual = shown to left()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the month is changed or the row is searched away EXPECT Delete to delete nothing`() {
+        // Prepare
+        val seed = seed()
+        stand.run { stand.add(LocalDate(2026, 11, 5), OperationDetails.Expense(seed.card, 100, null, null), "ноябрь") }
+        val screen = show()
+        screen.click(screen.cell("кофе", ACCOUNT))
+        screen.clickInMenu("Предыдущий месяц")
+        screen.press(Key.Delete)
+        screen.clickInMenu("Следующий месяц")
+        screen.click(screen.cell("чай", ACCOUNT))
+        screen.click("Получатель, комментарий, сумма")
+        screen.type("сок")
+        screen.press(Key.Enter)
+        val expected = setOf<String?>("кофе", "чай", "сок", "ноябрь")
+
+        // Do
+        screen.press(Key.Delete)
+        val actual = left()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another operation of the payee is opened from the card EXPECT Delete to take it`() {
+        // Prepare
+        stand.run {
+            val card = stand.account("Карта")
+            val shop = stand.payee("Лавка")
+            stand.add(december(20), OperationDetails.Expense(card, 100_000, null, shop), "декабрь")
+            stand.add(LocalDate(2026, 11, 5), OperationDetails.Expense(card, 777_700, null, shop), "ноябрь")
+        }
+        val screen = show()
+        screen.click(screen.cell("декабрь", ACCOUNT))
+        screen.click(screen.cardLine("5 ноя"))
+        val expected = setOf<String?>("декабрь")
+
+        // Do
+        screen.press(Key.Delete)
+        val actual = left()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a chip is clicked and keys follow without a click on the table EXPECT the shown rows sorted out`() {
+        // Prepare
+        val seed = seed()
+        val screen = show()
+        screen.click("Разнести 3")
+
+        // Do
+        screen.press(Key.A, command = true)
+        screen.press(Key.C)
+        screen.type("Еда")
+        screen.press(Key.Enter)
+        val actual = categories(seed.ids)
+
+        // Check
+        val expected = List<CategoryId?>(3) { seed.food }
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a filter is chosen in the menu of a chip EXPECT the keys to act on the rows`() {
+        // Prepare
+        seed()
+        val screen = show()
+        screen.click("Тип")
+        screen.clickInMenu("Расходы")
+        val expected = 3
+
+        // Do
+        screen.press(Key.A, command = true)
+        val actual = screen.markedRows()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the marked rows are of two currencies EXPECT the count by each account and not in the header`() {
+        // Prepare
+        val seed = seed()
+        stand.run {
+            val dollars = stand.account("Доллары", currency = CurrencyCode("USD"))
+            stand.add(december(1), OperationDetails.Expense(dollars, 100, null, null), "usd")
+        }
+        val screen = show()
+        screen.mark("кофе", "чай", "usd")
+        val expected = Triple(true, true, false)
+
+        // Do
+        screen.clickInBar("Счёт")
+        val actual = Triple(screen.has("2 из 3"), screen.has("1 из 3"), screen.hasPart("Изменится"))
 
         // Check
         assertEquals(expected, actual)

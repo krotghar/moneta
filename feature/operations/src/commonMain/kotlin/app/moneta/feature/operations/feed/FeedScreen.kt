@@ -194,6 +194,7 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
             host.edits.messages.collect { launch { snackbar.showSnackbar(it) } }
         }
         val asking = LocalLeaveGuard.current?.asking == true
+        LaunchedEffect(host, card.shown) { host.onCardShown(card.shown) }
         LaunchedEffect(host, card.shown, asking) { host.follow(card.shown) }
     }
     MtCardLayout(

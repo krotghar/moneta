@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -118,11 +119,25 @@ internal fun OperationsTable(host: TableHost, state: TableUiState, onRecurring: 
 
 @Composable
 private fun KeepMarks(host: TableHost, content: TableUiState.Content) {
-    LaunchedEffect(host) { snapshotFlow { host.table.marked }.collect(host.model::setMarks) }
+    LaunchedEffect(host) {
+        snapshotFlow { host.table.marked }.collect {
+            host.model.setMarks(it)
+            // The card of the selection has covered the one that was open.
+            if (it.isNotEmpty()) host.forgetReachable()
+        }
+    }
     // Without rows the table is gone and would keep the marks for those that come back.
     val nothing = content.hasNothing
     LaunchedEffect(nothing) { if (nothing) host.table.clearMarks() }
     LaunchedEffect(content.base) { host.settle(content.base) }
+    // A frame later: a menu gives the focus back to its chip as it closes, and a table left empty comes with its rows.
+    val hasRows = content.rows.isNotEmpty()
+    LaunchedEffect(host.focusAsked, hasRows) {
+        if (!host.focusAsked || !hasRows) return@LaunchedEffect
+        withFrameNanos {}
+        host.table.focus()
+        host.focusAsked = false
+    }
 }
 
 /** Not for the filter the table is opened with: its place is restored with the screen. */
@@ -414,7 +429,11 @@ private fun MenuChip(
         open = true
     }
     TableChip(label, selected, show, Modifier.menuAnchor { anchor = it }, dropdown = true)
-    if (open) MtAnchoredMenu(anchor, remember { entries() }, { open = false }, searchHint, width)
+    val close = {
+        open = false
+        host.focusAsked = true
+    }
+    if (open) MtAnchoredMenu(anchor, remember { entries() }, close, searchHint, width)
 }
 
 @Composable

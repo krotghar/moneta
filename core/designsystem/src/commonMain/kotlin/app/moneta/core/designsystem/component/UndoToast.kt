@@ -84,8 +84,12 @@ internal fun MtUndoToast(history: UndoHistory, modifier: Modifier, millis: Long)
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Вернуть", style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = colors.inversePrimary)
-                if (!LocalTouchInput.current && !shown.isRetry) KeyHint(if (LocalApplePlatform.current) "Cmd Z" else "Ctrl Z", colors.inversePrimary)
+                if (!LocalTouchInput.current && !shown.isRetry) KeyHint(undoKeys(), colors.inversePrimary)
             }
         }
     }
 }
+
+/** The keys of the undo, as they are named on this platform. */
+@Composable
+fun undoKeys(): String = if (LocalApplePlatform.current) "Cmd Z" else "Ctrl Z"
