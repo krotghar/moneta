@@ -13,6 +13,7 @@ import app.moneta.core.database.internal.toDb
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
+import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.IdGenerator
@@ -109,9 +110,27 @@ internal class SqlCategoryRepository(
         }
     }
 
+    override suspend fun restore(id: CategoryId) {
+        val key = id.value.toString()
+        writer.write {
+            val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+                ?: throw DomainException.NotFound("Category", key)
+            if (row.deleted_at == null) return@write
+            row.parent_id?.let { requireValidParent(it) }
+            val taken = queries.selectAll().executeAsList().any {
+                it.is_system == 0L && it.parent_id == row.parent_id && sameName(it.name, row.name) && commonKind(it.kind, row.kind)
+            }
+            if (taken) throw DomainException.NameTaken(row.name)
+            queries.restore(now, key)
+            logChange(EntityType.CATEGORY, key, ChangeType.UPDATE)
+        }
+    }
+
     override suspend fun findByExternalRef(ref: ExternalRef): Category? = withContext(dispatcher) {
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.toDomain()
     }
+
+    private fun commonKind(a: String, b: String) = a == b || a == CategoryKind.BOTH.name || b == CategoryKind.BOTH.name
 
     private fun WriteScope.requireValidParent(parentKey: String) {
         val parent = database.requireCategory(parentKey)

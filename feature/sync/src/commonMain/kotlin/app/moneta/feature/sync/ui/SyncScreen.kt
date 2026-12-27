@@ -46,6 +46,15 @@ import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
+import app.moneta.feature.sync.CREATE_FAMILY_TEXT
+import app.moneta.feature.sync.CREATE_FAMILY_TITLE
+import app.moneta.feature.sync.JOIN_FAMILY_TEXT
+import app.moneta.feature.sync.JOIN_FAMILY_TITLE
+import app.moneta.feature.sync.NO_MEMBERS
+import app.moneta.feature.sync.OUTDATED_TEXT
+import app.moneta.feature.sync.OUTDATED_TITLE
+import app.moneta.feature.sync.REVOKED_TEXT
+import app.moneta.feature.sync.REVOKED_TITLE
 import app.moneta.feature.sync.CreateFamilyInput
 import app.moneta.feature.sync.DeviceUi
 import app.moneta.feature.sync.JoinInput
@@ -56,8 +65,6 @@ import app.moneta.feature.sync.SyncUiState
 import app.moneta.feature.sync.SyncViewModel
 import app.moneta.feature.sync.deviceSubtitle
 import app.moneta.feature.sync.isWebTab
-import app.moneta.feature.sync.leaveDialogTexts
-import app.moneta.feature.sync.revokeText
 import app.moneta.feature.sync.statusLine
 import kotlinx.coroutines.delay
 import kotlinx.datetime.TimeZone
@@ -119,8 +126,7 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
     val colors = MonetaTheme.colors
     val snackbar = remember { SnackbarHostState() }
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
-    var revokeTarget by remember { mutableStateOf<DeviceUi?>(null) }
-    var confirmLeave by remember { mutableStateOf(false) }
+    val dialogs = remember { SyncDialogsState() }
     val connected = state.screen as? SyncScreenState.Connected
 
     NavigationBackHandler(
@@ -148,19 +154,18 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
                 when (val screen = state.screen) {
                     SyncScreenState.NotConnected -> NotConnectedContent(actions.onOpenForm)
                     is SyncScreenState.Connected ->
-                        ConnectedContent(screen, now, timeZone, onRevoke = { revokeTarget = it })
+                        ConnectedContent(screen, now, timeZone, onRevoke = { dialogs.revokeTarget = it })
                     SyncScreenState.Revoked -> MessageContent(
                         icon = "link_off",
-                        title = "Устройство отключено",
-                        text = "Владелец семьи отключил это устройство, или оно вышло из семьи. Данные остаются здесь: " +
-                            "их можно смотреть и сохранить в резервную копию, но изменения больше не отправляются.",
+                        title = REVOKED_TITLE,
+                        text = REVOKED_TEXT,
                         button = "Понятно",
                         onButton = actions.onAcknowledgeRevoked,
                     )
                     SyncScreenState.Outdated -> MessageContent(
                         icon = "system_update",
-                        title = "Обновите приложение",
-                        text = "Сервер говорит на другой версии протокола. Синхронизация продолжится после обновления.",
+                        title = OUTDATED_TITLE,
+                        text = OUTDATED_TEXT,
                     )
                 }
             }
@@ -172,7 +177,7 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
                 onMain = actions.onSync,
                 items = buildList {
                     if (connected.isOwner && !isWebTab) add(FabMenuItem("Пригласить", "person_add") { actions.onInvite() })
-                    add(FabMenuItem(if (isWebTab) "Выйти" else "Выйти из семьи", "logout", danger = true) { confirmLeave = true })
+                    add(FabMenuItem(if (isWebTab) "Выйти" else "Выйти из семьи", "logout", danger = true) { dialogs.confirmLeave = true })
                 },
                 expanded = menuExpanded,
                 onExpandedChange = { menuExpanded = it },
@@ -188,42 +193,7 @@ internal fun SyncContent(state: SyncUiState, now: Instant, timeZone: TimeZone, a
         )
     }
 
-    when (state.form) {
-        SyncForm.Create -> CreateFamilyDialog(state, actions)
-        SyncForm.Join -> JoinFamilyDialog(state, actions)
-        null -> Unit
-    }
-    state.invite?.let { InviteDialog(it, now, timeZone, actions.onDismissInvite) }
-    revokeTarget?.let { device ->
-        ConfirmDialog(
-            title = "Отозвать «${device.name}»?",
-            text = revokeText(device),
-            confirm = "Отозвать",
-            onConfirm = {
-                revokeTarget = null
-                actions.onRevoke(device.id)
-            },
-            onCancel = { revokeTarget = null },
-        )
-    }
-    if (confirmLeave) {
-        val own = connected?.members?.flatMap { it.devices }?.firstOrNull { it.isCurrent }
-        val texts = leaveDialogTexts(
-            tab = isWebTab,
-            pending = connected?.pending ?: 0,
-            assistants = own?.assistants.orEmpty(),
-        )
-        ConfirmDialog(
-            title = texts.title,
-            text = texts.text,
-            confirm = texts.confirm,
-            onConfirm = {
-                confirmLeave = false
-                actions.onLeave()
-            },
-            onCancel = { confirmLeave = false },
-        )
-    }
+    SyncDialogsHost(dialogs, state, now, timeZone, actions)
 }
 
 @Composable
@@ -259,14 +229,14 @@ private fun NotConnectedContent(onOpenForm: (SyncForm) -> Unit) {
         SectionCaption("Подключение")
         OptionRow(
             icon = "group_add",
-            title = "Создать семью",
-            subtitle = "Данные этого устройства станут общими",
+            title = CREATE_FAMILY_TITLE,
+            subtitle = CREATE_FAMILY_TEXT,
             onClick = { onOpenForm(SyncForm.Create) },
         )
         OptionRow(
             icon = "login",
-            title = "Вступить по коду",
-            subtitle = "Код даст владелец; данные здесь заменятся данными семьи",
+            title = JOIN_FAMILY_TITLE,
+            subtitle = JOIN_FAMILY_TEXT,
             onClick = { onOpenForm(SyncForm.Join) },
         )
     }
@@ -363,7 +333,7 @@ private fun ConnectedContent(
         SectionCaption("Участники")
         if (screen.members.isEmpty()) {
             Text(
-                "Список участников появится после синхронизации",
+                NO_MEMBERS,
                 style = typography.bodyMedium,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space2),

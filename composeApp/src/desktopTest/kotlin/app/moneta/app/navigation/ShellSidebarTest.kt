@@ -10,8 +10,6 @@ import app.moneta.core.model.common.SyncButtonKind
 import app.moneta.core.model.common.SyncButtonState
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
-import app.moneta.core.navigation.Navigator
-import app.moneta.core.navigation.Route
 import app.moneta.feature.accounts.logic.AccountGroup
 import app.moneta.feature.accounts.logic.AccountItem
 import app.moneta.feature.accounts.logic.AccountsSummary
@@ -26,16 +24,6 @@ private val closed = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000003"
 
 private fun item(id: AccountId, name: String, minor: Long, neutral: Boolean = false) =
     AccountItem(id, name, "", "credit_card", Money(minor, AMD), null, offBudgetLabel = false, neutralBalance = neutral)
-
-private class OpenedRoutes : Navigator {
-    val opened = mutableListOf<Route>()
-
-    override fun navigateTo(route: Route) {
-        opened += route
-    }
-
-    override fun navigateBack() = error("unexpected")
-}
 
 class ShellSidebarTest {
     private val summary = AccountsSummary(
@@ -72,25 +60,42 @@ class ShellSidebarTest {
     }
 
     @Test
-    fun `WHEN the section changes EXPECT sync opens in the section open now`() {
+    fun `WHEN the click changes EXPECT the line made before runs the new one`() {
         // Prepare
-        val first = OpenedRoutes()
-        val second = OpenedRoutes()
-        val navigator = mutableStateOf<Navigator>(first)
+        var first = 0
+        var second = 0
+        val onClick = mutableStateOf({ first += 1 })
         val state = SyncButtonState(SyncButtonKind.Done, "cloud_done", null, "tooltip", "description")
         var sync: MtSidebarSync? = null
         val scene = ImageComposeScene(100, 100, Density(1f)) {
-            val current by navigator
+            val current by onClick
             sync = rememberSidebarSync(state, current)
         }
         scene.render(0)
-        navigator.value = second
+        onClick.value = { second += 1 }
         scene.render(16_000_000)
         val expected = 0 to 1
 
         // Do
         sync?.onClick?.invoke()
-        val actual = first.opened.size to second.opened.size
+        val actual = first to second
+        scene.close()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the connection is lost and a retry runs EXPECT a red line without the spinner`() {
+        // Prepare
+        val state = SyncButtonState(SyncButtonKind.Running, "sync", null, "tooltip", "description", offline = true)
+        var sync: MtSidebarSync? = null
+        val scene = ImageComposeScene(100, 100, Density(1f)) { sync = rememberSidebarSync(state) {} }
+        val expected = true to false
+
+        // Do
+        scene.render(0)
+        val actual = sync?.error to sync?.busy
         scene.close()
 
         // Check
