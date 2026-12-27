@@ -380,4 +380,30 @@ class PayeeStatsTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN the operation itself is the latest one EXPECT the category of the one before`() {
+        // Prepare
+        val operations = listOf(pizzaCafeExpense, pizzaTransportToday)
+        val expected = listOf(transport, cafe)
+
+        // Do
+        val actual = listOf(null, pizzaTransportToday.id)
+            .map { PayeeStats.usualCategory(pizzaId, OperationKind.EXPENSE, operations, categories, except = it) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only other payees have categories EXPECT no usual category`() {
+        // Prepare
+        val expected = null
+
+        // Do
+        val actual = PayeeStats.usualCategory(zedId, OperationKind.EXPENSE, listOf(pizzaCafeExpense, bakeryCafeExpense), categories)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

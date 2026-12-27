@@ -1,0 +1,947 @@
+package app.moneta.app.navigation
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.app.appModule
+import app.moneta.app.di.featureModules
+import app.moneta.core.database.DatabasePlatform
+import app.moneta.core.database.MonetaDatabase
+import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountInput
+import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.common.JoinLink
+import app.moneta.core.model.common.JoinLinkInbox
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.rates.di.ratesModule
+import app.moneta.feature.operations.feed.FeedRequests
+import app.moneta.sync.client.InMemorySyncTokenStore
+import app.moneta.sync.client.PlatformSync
+import app.moneta.sync.client.SyncTokenStore
+import app.moneta.sync.client.di.syncModule
+import app.moneta.sync.client.engine.SyncStatus
+import java.util.Properties
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
+import org.koin.compose.KoinIsolatedContext
+import org.koin.core.Koin
+import org.koin.core.KoinApplication
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+
+private const val WIDE = 1440
+private const val COMPACT = 1000
+private const val PHONE = 390
+private const val AWAIT_MILLIS = 20_000L
+private const val QUESTION = "Есть несохранённые правки"
+private const val NO_MATCHES = "Ничего не нашлось"
+private const val RULE = "аренда"
+private const val RULE_TEXT = "5-го"
+private val AMD = CurrencyCode("AMD")
+private val day = LocalDate(2026, 12, 1)
+
+/**
+ * The shell as a whole, offscreen. Main and the database run on virtual time; what still runs on threads of its own
+ * (the budget, the deletion) is awaited by condition.
+ */
+@OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
+class AppShellTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val quickEntries = QuickEntryInbox()
+    private val joinLinks = JoinLinkInbox()
+    private lateinit var application: KoinApplication
+    private val koin: Koin get() = application.koin
+    private var cash: AccountId? = null
+    private var scene: ImageComposeScene? = null
+    private val stores = mutableListOf<ViewModelStore>()
+    private var time = 0L
+
+    @BeforeTest
+    fun setUp() {
+        // Unconfined: the lifecycle asks `Main` for its thread and waits for the answer.
+        Dispatchers.setMain(UnconfinedTestDispatcher(dispatcher.scheduler))
+        val platform = object : DatabasePlatform {
+            override val dispatcher: CoroutineDispatcher = this@AppShellTest.dispatcher
+            override fun createDriver(): SqlDriver = JdbcSqliteDriver(
+                JdbcSqliteDriver.IN_MEMORY,
+                Properties().apply { put("foreign_keys", "true") },
+                MonetaDatabase.Schema,
+            )
+        }
+        val replaced = module {
+            single<SyncTokenStore> { InMemorySyncTokenStore() }
+            single<PlatformSync> { PlatformSync { } }
+            single { joinLinks }
+            single<TodaySource> { TodaySource { flowOf(day) } }
+        }
+        application = koinApplication { modules(listOf(appModule, databaseModule(platform), ratesModule, syncModule) + featureModules + replaced) }
+    }
+
+    @AfterTest
+    fun tearDown() {
+        scene?.close()
+        stores.forEach { it.clear() }
+        application.close()
+        Dispatchers.resetMain()
+    }
+
+    /** Not `runTest`: the tickers of the shell never let it become idle. */
+    private fun seed() {
+        val job = CoroutineScope(dispatcher).async { fill() }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+    }
+
+    private fun addBankAccount() {
+        val accounts = koin.get<AccountRepository>()
+        val job = CoroutineScope(dispatcher).async {
+            accounts.create(AccountInput("Зарплатная", AccountType.BANK_ACCOUNT, AMD, true, false, 0, day, null))
+        }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+    }
+
+    private suspend fun fill() {
+        val accounts = koin.get<AccountRepository>()
+        val card = accounts.create(AccountInput("Карта", AccountType.CARD, AMD, true, false, 100_000_00, day, null))
+        cash = accounts.create(AccountInput("Наличные", AccountType.CASH, AMD, true, false, 5_000_00, day, null))
+        koin.get<OperationRepository>().create(OperationInput(day, OperationDetails.Expense(card, 1_500_00, null, null), "кофе", emptySet()))
+    }
+
+    private fun seedRule() {
+        val job = CoroutineScope(dispatcher).async {
+            koin.get<RecurringOperationRepository>().create(
+                RecurringOperationInput(
+                    OperationDetails.Expense(checkNotNull(cash), 700_00, null, null),
+                    RULE,
+                    RecurrenceRule(LocalDate(2026, 12, 5), null, PeriodUnit.MONTH, 1, monthDay = 5),
+                ),
+            )
+        }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+    }
+
+    private fun frames(count: Int = 20) = repeat(count) {
+        time += 16_000_000L
+        scene?.render(time)
+        dispatcher.scheduler.advanceTimeBy(16)
+        dispatcher.scheduler.runCurrent()
+    }
+
+    private fun await(what: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + AWAIT_MILLIS
+        frames()
+        while (!condition()) {
+            check(System.currentTimeMillis() < deadline) { "No $what on screen: ${texts()}" }
+            Thread.sleep(2)
+            frames(1)
+        }
+    }
+
+    private fun show(width: Int) {
+        val models = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore().also(stores::add)
+        }
+        val life = object : LifecycleOwner {
+            val registry = LifecycleRegistry.createUnsafe(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        life.registry.currentState = Lifecycle.State.RESUMED
+        val navigation = object : NavigationEventDispatcherOwner {
+            override val navigationEventDispatcher = NavigationEventDispatcher()
+        }
+        scene = ImageComposeScene(width, 900, Density(1f), coroutineContext = dispatcher) {
+            CompositionLocalProvider(
+                LocalViewModelStoreOwner provides models,
+                LocalLifecycleOwner provides life,
+                LocalNavigationEventDispatcherOwner provides navigation,
+            ) {
+                KoinIsolatedContext(application) { MonetaTheme(darkTheme = false) { AppShell(quickEntries) } }
+            }
+        }
+        await("feed") { has("кофе", part = true) }
+    }
+
+    private fun nodes(): List<SemanticsNode> {
+        fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
+        return scene?.semanticsOwners.orEmpty().flatMap { walk(it.unmergedRootSemanticsNode) }
+    }
+
+    private fun SemanticsNode.strings(): List<String> =
+        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+            config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+
+    private fun texts(): List<String> = nodes().flatMap { it.strings() }
+
+    private fun has(text: String, part: Boolean = false): Boolean = texts().any { if (part) text in it else it == text }
+
+    /** [last] — the one drawn last: in the content, not in the side panel. */
+    private fun click(text: String, part: Boolean = false, atStart: Boolean = false, last: Boolean = false) {
+        await("«$text»") { has(text, part) }
+        val matching = nodes().filter { node -> node.strings().any { if (part) text in it else it == text } }
+        val bounds = (if (last) matching.last() else matching.first()).boundsInWindow
+        // The start of a row of the table is its check box: past it, on the date, a click chooses the row and opens nothing.
+        val start = if (bounds.width > 500) bounds.left + 60 else bounds.left + 1
+        val at = Offset(if (atStart) start else bounds.center.x, bounds.center.y)
+        scene?.sendPointerEvent(PointerEventType.Move, at)
+        scene?.sendPointerEvent(PointerEventType.Press, at)
+        scene?.sendPointerEvent(PointerEventType.Release, at)
+        frames()
+    }
+
+    private fun press(key: Key, char: Char? = null, command: Boolean = false) {
+        scene?.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, codePoint = char?.code ?: 0, isCtrlPressed = command))
+        frames()
+        scene?.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp, isCtrlPressed = command))
+        frames()
+    }
+
+    /** The section of the panel or of the bottom bar that is selected. */
+    private fun selected(): String? {
+        fun labels(node: SemanticsNode): List<String> = node.strings() + node.children.flatMap(::labels)
+        val sections = listOf("Операции", "Счета", "Бюджет", "Аналитика", "Ещё")
+        return nodes().filter { it.config.getOrNull(SemanticsProperties.Selected) == true }
+            .flatMap(::labels).firstOrNull { it in sections }
+    }
+
+    private fun openForm() {
+        click("кофе", part = true, atStart = true)
+        click("Ещё действия")
+        click("Открыть форму")
+        await("the form") { has("Изменить операцию") }
+    }
+
+    /** The entry form of a new operation, from the entry line. */
+    private fun openNewForm() {
+        press(Key.N, 'n')
+        click("Тип операции: Расход")
+        click("В форме…")
+        await("the card") { has("Сумма расхода") }
+    }
+
+    /** The cursor is in the entry line. */
+    private fun lineOpen(): Boolean = nodes().any { it.typed() == "" && "Кому или от кого" in it.strings() }
+
+    private fun typedNewOperation() {
+        openNewForm()
+        press(Key.Five, '5')
+    }
+
+    @Test
+    fun `WHEN a section is clicked over typed text EXPECT the question and the move after the answer`() {
+        // Prepare
+        seed()
+        val expected = listOf("Операции" to true, "Счета" to false, "Операции" to true, "Счета" to false)
+
+        // Do
+        val actual = listOf(WIDE, COMPACT).flatMap { width ->
+            scene?.close()
+            show(width)
+            click("Операции")
+            typedNewOperation()
+            click("Счета")
+            val asked = selected() to has(QUESTION)
+            click("Не сохранять")
+            listOf(asked, selected() to has(QUESTION))
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** The card «Карта», a bank account beside it and the reconciliation of the card, opened from «Счета». */
+    private fun openReconciliation() {
+        click("Счета")
+        // The row of the table: «Карта» alone is also the account of the side panel, there before the table is.
+        click("Карта, ", part = true)
+        click("Ещё действия", last = true)
+        // The item of the menu, not the button of the section above the table.
+        click("Сверить с выпиской", last = true)
+        await("the reconciliation") { has("Сверка с выпиской") }
+    }
+
+    /** The chips of the accounts tell nothing to semantics: the chosen one is the filled one. */
+    private fun chosen(account: String): Boolean {
+        scene?.sendPointerEvent(PointerEventType.Move, Offset.Zero)
+        frames()
+        val name = nodes().last { account in it.strings() }.boundsInWindow
+        val pixels = checkNotNull(scene).render(time).toComposeImageBitmap().toPixelMap()
+        val inside = pixels[name.right.toInt() + 4, name.center.y.toInt()]
+        val beside = pixels[name.right.toInt() + 4, name.top.toInt() - 14]
+        return inside != beside
+    }
+
+    @Test
+    fun `WHEN a reconciliation switched to another account is asked for again EXPECT the card's own and the panel shown`() {
+        // Prepare
+        seed()
+        addBankAccount()
+        show(WIDE)
+        openReconciliation()
+        click("Зарплатная", last = true)
+        val expected = listOf(true, true)
+
+        // Do
+        click("Счета")
+        click("Счета")
+        openReconciliation()
+
+        // Check
+        val actual = listOf(chosen("Карта"), has("Аналитика"))
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family is left over the reconciliation EXPECT it back at its start`() {
+        // Prepare
+        seed()
+        addBankAccount()
+        show(WIDE)
+        openReconciliation()
+        val family = koin.get<FamilyScope>()
+        family.onSync(SyncStatus.Connected("Family", null, "one", null, 0, false, null, 0))
+        click("Зарплатная", last = true)
+        // The card of the route is asked about: the clicked chip keeps the focus, which paints it too.
+        val expected = false to true
+
+        // Do
+        val before = chosen("Карта")
+        family.onSync(SyncStatus.NotConnected)
+        frames()
+
+        // Check
+        val actual = before to chosen("Карта")
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the window is a phone EXPECT the bottom bar and no shortcuts`() {
+        // Prepare
+        seed()
+        show(PHONE)
+        val expected = "Операции" to false
+
+        // Do
+        press(Key.N, 'n')
+        press(Key.Two, '2')
+        val actual = selected() to has("Сумма расхода")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun deleteOnPhone() {
+        seed()
+        show(PHONE)
+        click("кофе", part = true)
+        click("Удалить операцию")
+        await("the message") { has("Операция удалена") && has("Новая операция") }
+    }
+
+    @Test
+    fun `WHEN an operation is deleted in its form on a phone EXPECT it brought back from the feed`() {
+        // Prepare
+        deleteOnPhone()
+
+        // Do
+        click("Вернуть")
+        await("the operation") { has("кофе", part = true) }
+        val actual = has("Операция удалена")
+
+        // Check
+        assertEquals(false, actual)
+    }
+
+    @Test
+    fun `WHEN a form is opened on a phone right after a deletion EXPECT no message over its buttons and the deletion kept`() {
+        // Prepare
+        deleteOnPhone()
+        val expected = false to emptyList<String?>()
+
+        // Do
+        click("Новая операция")
+        await("the form") { has("Сохранить") }
+        frames(40)
+        val left = onDatabase { koin.get<OperationRepository>().observeOperations().first().map { it.comment } }
+        val actual = has("Вернуть") to left
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN section keys are pressed EXPECT their sections`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        val expected = listOf("Счета", "Бюджет", "Операции")
+
+        // Do
+        val actual = listOf(Key.Two to '2', Key.Three to '3', Key.One to '1').map { (key, char) ->
+            press(key, char)
+            selected()
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN 1 and N are pressed in the entry EXPECT the section kept and the digit in the amount`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        openNewForm()
+        press(Key.Two, '2')
+        press(Key.Three, '3')
+        // The cursor before the first digit.
+        click("23", atStart = true)
+        val expected = "Операции" to true
+
+        // Do
+        press(Key.One, '1')
+        press(Key.N, 'n')
+        val actual = selected() to has("123")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a shortcut arrives over typed text EXPECT the question and the new entry after the answer`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        typedNewOperation()
+        val expected = listOf(true, true)
+
+        // Do
+        quickEntries.offer(QuickEntry(QuickEntryKind.INCOME))
+        frames()
+        val asked = has(QUESTION)
+        click("Не сохранять")
+        await("the income") { has("Сумма дохода") }
+        val actual = listOf(asked, quickEntries.pending.value == null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an invitation link arrives over typed text and the user stays EXPECT the entry kept and the link dropped`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        typedNewOperation()
+        val expected = listOf(true, true, true)
+
+        // Do
+        joinLinks.offer(JoinLink(null, "ABCD2345"))
+        await("the question") { has(QUESTION) }
+        click("Остаться")
+        val actual = listOf(selected() == "Операции", has("Сумма расхода"), joinLinks.pending.value == null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an invitation link arrives over typed text and it is dropped EXPECT the sync screen`() {
+        // Prepare
+        seed()
+        show(COMPACT)
+        typedNewOperation()
+        joinLinks.offer(JoinLink(null, "ABCD2345"))
+        await("the question") { has(QUESTION) }
+        val expected = "Ещё"
+
+        // Do
+        click("Не сохранять")
+        await("the sync section") { selected() == "Ещё" }
+        val actual = selected()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an account of the panel is clicked twice EXPECT the feed filtered and then whole`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        val expected = listOf(true, false)
+
+        // Do
+        click("Наличные")
+        await("the filter") { has(NO_MATCHES) }
+        val filtered = has(NO_MATCHES)
+        click("Наличные")
+        await("the operation") { has("кофе", part = true) }
+        val actual = listOf(filtered, has(NO_MATCHES))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the filtered account is clicked over another screen EXPECT its operations and the filter kept`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        click("Наличные")
+        await("the filter") { has(NO_MATCHES) }
+        click("Регулярные операции")
+        await("the rules") { !has(NO_MATCHES) }
+        val expected = cash to true
+
+        // Do
+        click("Наличные")
+        await("the feed") { has(NO_MATCHES) }
+        val actual = koin.get<FeedRequests>().account.value to has(NO_MATCHES)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new operation is asked over an edited card EXPECT one question`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        openForm()
+        press(Key.Seven, '7')
+        val expected = listOf(true, false, true)
+
+        // Do
+        click("Новая операция")
+        val asked = has(QUESTION)
+        click("Не сохранять")
+        await("the new entry") { has("Удалить операцию").not() && lineOpen() }
+        frames(60)
+        // The cursor is in the line, and nothing has taken it back.
+        val actual = listOf(asked, has(QUESTION), lineOpen())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the edited card is under another screen EXPECT a new operation asks before dropping it`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        openForm()
+        press(Key.Seven, '7')
+        click("Регулярные операции")
+        await("the rules") { !has("Изменить операцию") }
+        val expected = listOf(true, false, true)
+
+        // Do
+        click("Новая операция")
+        await("the question") { has(QUESTION) }
+        val asked = has(QUESTION)
+        click("Не сохранять")
+        await("the new entry") { lineOpen() && !has("Изменить операцию") }
+        frames(60)
+        // The cursor is in the line, and nothing has taken it back.
+        val actual = listOf(asked, has(QUESTION), lineOpen())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an operation is deleted and brought back by the keyboard EXPECT one step for it`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        click("кофе", part = true, atStart = true)
+        press(Key.Delete)
+        await("the message") { has("Операция удалена") && !has("кофе", part = true) }
+        val expected = listOf(true, true)
+
+        // Do
+        val actual = List(2) {
+            press(Key.Z, command = true)
+            await("the operation") { has("кофе", part = true) }
+            has("кофе", part = true) && !has("Не удалось вернуть")
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rows of the table are marked EXPECT the message of the undo above their bar`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        koin.get<UndoHistory>().record("Шаг") {}
+        await("the message") { has("Шаг") }
+        fun bottom(): Float = nodes().first { "Шаг" in it.strings() }.boundsInWindow.bottom
+        val before = bottom()
+        click("кофе", part = true, atStart = true)
+        val expected = 64f
+
+        // Do
+        press(Key.A, command = true)
+        await("the bar") { has("Выбрано 1", part = true) }
+        val actual = before - bottom()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun <T> onDatabase(block: suspend () -> T): T {
+        val job = CoroutineScope(dispatcher).async { block() }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+        return job.getCompleted()
+    }
+
+    /** «Арам» owes 500 ֏ taken from the card. */
+    private fun seedDebt() {
+        onDatabase {
+            val card = koin.get<AccountRepository>().observeAccounts(includeArchived = false).first().first { it.name == "Карта" }.id
+            val person = koin.get<PayeeRepository>().create("Арам")
+            koin.get<OperationRepository>()
+                .create(OperationInput(day, OperationDetails.Debt(card, 500_00, DebtDirection.GIVEN, person), null, emptySet()))
+        }
+    }
+
+    private fun debts(): List<Long> = onDatabase {
+        koin.get<OperationRepository>().observeOperations().first().mapNotNull { (it.details as? OperationDetails.Debt)?.amountMinor }
+    }.sorted()
+
+    private fun typeInto(label: String, text: String) {
+        fun field() = nodes().firstOrNull {
+            it.config.getOrNull(SemanticsProperties.EditableText) != null &&
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+        }
+        await("the field «$label»") { field() != null }
+        field()?.config?.get(SemanticsActions.SetText)?.action?.invoke(AnnotatedString(text))
+        frames()
+    }
+
+    /** The row of «Арам» on «Счета», «Вернули» of his card, and the amount. */
+    private fun typedReturn() {
+        click("Счета")
+        click("Арам, ", part = true)
+        click("Вернули")
+        typeInto("Вам возвращают", "200")
+    }
+
+    private fun money(minor: Long): String = formatAmount(Money(minor, AMD), AmountSign.None)
+
+    @Test
+    fun `WHEN a person of the accounts table returns a debt EXPECT their card with the new saldo`() {
+        // Prepare
+        seed()
+        seedDebt()
+        show(WIDE)
+        typedReturn()
+        val expected = listOf(200_00L, 500_00L) to true
+
+        // Do
+        press(Key.Enter)
+        await("the person card") { has("История") && has(money(300_00)) }
+        val actual = debts() to !has("Что происходит")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl Z follows the save of a debt at once EXPECT that debt taken back and the edit before kept`() {
+        // Prepare
+        seed()
+        seedDebt()
+        show(WIDE)
+        var earlierUndone = false
+        onDatabase { koin.get<UndoHistory>().record("Прежняя правка") { earlierUndone = true } }
+        typedReturn()
+        val expected = listOf(500_00L) to false
+
+        // Do
+        scene?.sendKeyEvent(KeyEvent(Key.Enter, KeyEventType.KeyDown))
+        scene?.sendKeyEvent(KeyEvent(Key.Z, KeyEventType.KeyDown, isCtrlPressed = true))
+        await("the return taken back") { has("Что происходит").not() && debts() == listOf(500_00L) }
+        frames(60)
+        val actual = debts() to earlierUndone
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the window is left over a typed debt EXPECT the question every time`() {
+        // Prepare
+        seed()
+        seedDebt()
+        show(WIDE)
+        typedReturn()
+        val expected = listOf(true, true, true)
+
+        // Do
+        val actual = listOf("Бюджет" to false, "Наличные, " to true, "Новая операция" to false).map { (target, part) ->
+            click(target, part = part)
+            has(QUESTION).also { click("Остаться") }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an account of the table is clicked twice EXPECT its operations`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        click("Счета")
+        val expected = Triple("Операции", cash, true)
+
+        // Do
+        click("Наличные, ", part = true)
+        click("Наличные, ", part = true)
+        await("the filtered feed") { has(NO_MATCHES) }
+        val actual = Triple(selected(), koin.get<FeedRequests>().account.value, has(NO_MATCHES))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a typed debt is saved on the way to another section EXPECT no form on the return to «Счета»`() {
+        // Prepare
+        seed()
+        seedDebt()
+        show(WIDE)
+        typedReturn()
+        click("Бюджет")
+        click("Сохранить")
+        await("the other section") { selected() == "Бюджет" }
+        val expected = Triple(false, true, listOf(200_00L, 500_00L))
+
+        // Do
+        click("Счета")
+        await("the accounts") { has(money(300_00), part = true) }
+        val actual = Triple(has("Что происходит"), has(money(300_00), part = true), debts())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun SemanticsNode.typed(): String? = config.getOrNull(SemanticsProperties.EditableText)?.text
+
+    private fun fields(): List<String> = nodes().mapNotNull { it.typed() }
+
+    private fun field(value: String): SemanticsNode? = nodes().firstOrNull { it.typed() == value }
+
+    /** Replaces what the field holding [value] holds, as typing does: synthetic key events do not reach a text field. */
+    private fun type(value: String, text: String) {
+        await("the field «$value»") { field(value) != null }
+        field(value)?.config?.getOrNull(SemanticsActions.SetText)?.action?.invoke(AnnotatedString(text))
+        frames()
+    }
+
+    /** The form of a rule opened from the planned operation of the feed, with another amount typed into it. */
+    private fun typedRuleForm() {
+        click(RULE, part = true, atStart = true)
+        await("the planned card") { has("Правило") }
+        click(RULE_TEXT, part = true)
+        await("the rule form") { has("Изменения только для будущих повторов.") }
+        type("700", "7700")
+        check(field("7700") != null) { "Nothing typed: ${fields()}" }
+    }
+
+    @Test
+    fun `WHEN the rule form is opened from the feed EXPECT the side panel`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        val expected = true
+
+        // Do
+        typedRuleForm()
+        val actual = has("Новая операция")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the panel is used over a typed rule EXPECT the question each time`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        typedRuleForm()
+        val expected = List(3) { true }
+
+        // Do
+        val actual = listOf("Счета", "Наличные", "Новая операция").map { target ->
+            click(target)
+            has(QUESTION).also { click("Остаться") }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a jump is chosen over a typed rule EXPECT the question first`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        typedRuleForm()
+        val expected = true to "Операции"
+
+        // Do
+        press(Key.K, command = true)
+        click("Распределить деньги")
+        await("the question") { has(QUESTION) }
+        val actual = has(QUESTION) to selected()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the rule form is closed EXPECT the feed it was opened from`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        typedRuleForm()
+        val expected = "Операции" to false
+
+        // Do
+        click("Закрыть")
+        click("Не сохранять")
+        await("the feed") { has("кофе", part = true) }
+        val actual = selected() to has("Изменения только для будущих повторов.")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a typed rule is dropped for another section EXPECT the feed there on return`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        typedRuleForm()
+        click("Счета")
+        click("Не сохранять")
+        await("the accounts") { selected() == "Счета" }
+        val expected = false to false
+
+        // Do
+        click("Операции")
+        await("the feed") { has("кофе", part = true) }
+        val actual = (field("7700") != null) to has("Изменения только для будущих повторов.")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a typed rule is dropped for a jump inside its section EXPECT the screen of the jump`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        typedRuleForm()
+        val expected = true to false
+
+        // Do
+        press(Key.K, command = true)
+        click("Разобрать операции без категории")
+        click("Не сохранять")
+        frames(60)
+        // Only the screen of the jump says it: the feed has «Без категории» too. No budget here, so nothing to sort.
+        val actual = has("Всё разобрано: у каждой траты есть конверт.") to has("Изменения только для будущих повторов.")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the rule form of an account card is closed EXPECT the side panel there and the card again`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(WIDE)
+        click("Счета")
+        click("Наличные, ", part = true)
+        await("the planned row") { has(RULE, part = true) }
+        click(RULE, part = true)
+        await("the rule form") { has("Изменения только для будущих повторов.") }
+        val expected = listOf(true, false, true)
+        val panel = has("Новая операция")
+
+        // Do
+        click("Закрыть")
+        await("the card") { !has("Изменения только для будущих повторов.") }
+        val actual = listOf(panel, has("Изменения только для будущих повторов."), selected() == "Счета")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+}

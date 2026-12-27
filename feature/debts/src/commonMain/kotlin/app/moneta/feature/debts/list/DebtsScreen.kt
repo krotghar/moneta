@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -28,9 +29,10 @@ import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFab
-import app.moneta.core.designsystem.component.MtListDetail
+import app.moneta.core.designsystem.component.MtCardLayout
 import app.moneta.core.designsystem.component.MtListDetailPlaceholder
 import app.moneta.core.designsystem.component.isWideLayout
+import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcon
@@ -43,41 +45,57 @@ import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.navigation.DebtEntryRoute
 import app.moneta.core.navigation.DebtPersonRoute
 import app.moneta.core.navigation.Navigator
+import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.feature.debts.DebtPersonRow
 import app.moneta.feature.debts.HeaderIconButton
 import app.moneta.feature.debts.InfoPlate
 import app.moneta.feature.debts.logic.DebtGroupUi
 import app.moneta.feature.debts.logic.DebtRowUi
-import app.moneta.feature.debts.person.DebtPersonScreen
+import app.moneta.feature.debts.person.DebtPersonCard
 import org.koin.compose.viewmodel.koinViewModel
 
 internal const val NEW_DEBT_DESCRIPTION = "Новая долговая операция"
 internal const val HELP_TEXT = "Сальдо — сумма долговых операций с человеком: дал, взял, вернули. Долг в другой валюте показывается в ней."
 
 @Composable
-fun DebtsScreen(navigator: Navigator) {
+fun DebtsScreen(navigator: Navigator) = DebtsScreen(navigator, initialPerson = null)
+
+/** [initialPerson] seeds the card of a wide window for previews. */
+@Composable
+internal fun DebtsScreen(navigator: Navigator, initialPerson: String?) {
     val viewModel = koinViewModel<DebtsViewModel>()
     val state by viewModel.state.collectAsState()
     val wide = isWideLayout()
     // The person shown at the right of a wide window; on a narrow one a person opens as a screen of its own.
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    MtListDetail(
-        selected = selected,
-        list = {
+    val card = rememberMtCardState(SelectedPersonSaver, initialPerson)
+    MtCardLayout(
+        state = card,
+        main = {
             DebtsPane(
                 state = state,
                 wide = wide,
-                selected = selected,
+                selected = card.shown,
                 onBack = navigator::navigateBack,
-                onOpen = { id -> if (wide) selected = id else navigator.navigateTo(DebtPersonRoute(id)) },
+                onOpen = { id -> if (wide) card.show(id) else navigator.navigateTo(DebtPersonRoute(id)) },
                 onAdd = { navigator.navigateTo(DebtEntryRoute()) },
             )
         },
-        detail = { payeeId -> DebtPersonScreen(navigator, payeeId, onClose = { selected = null }) },
-        placeholder = { MtListDetailPlaceholder("Выберите человека, чтобы увидеть долговые операции с ним", icon = "handshake") },
+        card = { payeeId ->
+            DebtPersonCard(
+                payeeId,
+                onClose = card::close,
+                // A deleted person: the card goes without asking.
+                onGone = { card.replace(null) },
+                onDebt = { kind -> navigator.navigateTo(DebtEntryRoute(payeeId, kind)) },
+                onOpenOperation = { navigator.navigateTo(OperationEditorRoute(it.value.toString())) },
+            )
+        },
+        empty = { MtListDetailPlaceholder("Выберите человека, чтобы увидеть долговые операции с ним", icon = "handshake") },
         modifier = Modifier.background(MonetaTheme.colors.surface),
     )
 }
+
+private val SelectedPersonSaver = Saver<String?, String>(save = { it.orEmpty() }, restore = { it.ifEmpty { null } })
 
 @Composable
 private fun DebtsPane(

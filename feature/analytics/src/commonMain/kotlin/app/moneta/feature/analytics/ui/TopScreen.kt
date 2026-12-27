@@ -103,10 +103,10 @@ internal fun TopScreen(nav: ReportNav) {
  * «Топ-10: 312 400 ֏ — 85 % расходов ноября, регулярные скрыты»; incomes that all fit — «Все доходы за период: 3
  * операции».
  */
-internal fun topSummary(report: TopReport, params: TopParams, period: AnalyticsPeriod): String {
+internal fun topSummary(report: TopReport, params: TopParams, period: AnalyticsPeriod, limit: Int = TOP_LIMIT): String {
     val count = report.rows.size
     val incomes = params.kind == TopKind.INCOMES
-    if (incomes && count < TOP_LIMIT && !params.excludeRecurring) {
+    if (incomes && count < limit && !params.excludeRecurring) {
         return "Все доходы за период: $count ${ruPlural(count, "операция", "операции", "операций")}"
     }
     val of = if (incomes) "доходов" else "расходов"

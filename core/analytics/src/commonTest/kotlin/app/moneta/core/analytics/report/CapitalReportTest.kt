@@ -151,12 +151,33 @@ class CapitalReportTest {
     @Test
     fun `WHEN account has no rate EXPECT it left out with a warning`() {
         // Prepare
-        val expected = Pair(Money(0, AMD), listOf<AnalyticsWarning>(AnalyticsWarning.MissingBalanceRate(usdCard, today, USD)))
+        val expected = Pair(
+            Money(0, AMD),
+            listOf<AnalyticsWarning>(
+                AnalyticsWarning.MissingBalanceRate(usdCard, LocalDate(2026, 10, 31), USD),
+                AnalyticsWarning.MissingBalanceRate(usdCard, today, USD),
+            ),
+        )
 
         // Do
         val input = baseInput.copy(accounts = listOf(dollarCard), rates = RateTable(emptyList(), AMD))
         val report = AnalyticsBook.build(input).capital(november, months = 1)
         val actual = Pair(report.total, report.warnings)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rate is missing only before the window EXPECT warning about that date`() {
+        // Prepare
+        val expected = listOf<AnalyticsWarning>(AnalyticsWarning.MissingBalanceRate(usdCard, LocalDate(2026, 9, 30), USD))
+
+        // Do
+        val input = baseInput.copy(
+            accounts = listOf(dollarCard), rates = RateTable(listOf(usdRateOctober, usdRateNovember1, usdRateNovember10), AMD),
+        )
+        val actual = AnalyticsBook.build(input).capital(november, months = 2).warnings
 
         // Check
         assertEquals(expected, actual)

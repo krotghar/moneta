@@ -31,6 +31,7 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -1175,6 +1177,208 @@ class BudgetServiceTest {
 
         // Do
         val actual = service.observeOverspent().first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN month observed EXPECT the three months before it as observed on their own, before the start too`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val card = accounts.create(cardInput)
+        listOf(9, 10, 11).forEach {
+            operations.create(OperationInput(LocalDate(2026, it, 5), OperationDetails.Expense(card, 100L * it, food, null), null, emptySet()))
+        }
+        budget.setAllocations(listOf(AllocationChange(food, october, Money(5_000, AMD)), AllocationChange(food, november, Money(2_000, AMD))))
+        val expected = listOf(september, october, november)
+            .map { (service.observeMonth(it).first() as BudgetSnapshot.Ready).month }
+
+        // Do
+        val actual = (service.observeMonth(december).first() as BudgetSnapshot.Ready).previous
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelopes edited EXPECT only the changed ones told and written in one transaction`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+        val taxi = categories.create(foodInput.copy(name = "Taxi"))
+        val fun_ = categories.create(foodInput.copy(name = "Fun"))
+        budget.setAllocations(listOf(AllocationChange(food, november, Money(1_000, AMD))))
+        val emissions = mutableListOf<Int>()
+        backgroundScope.launch { budget.observeAllocations(november, november).collect { emissions += it.size } }
+        advanceUntilIdle()
+        val expected = AllocationEdit(
+            listOf(
+                AllocationEdit.Change(cafe, november, Money(0, AMD), Money(300, AMD)),
+                AllocationEdit.Change(taxi, november, Money(0, AMD), Money(400, AMD)),
+            ),
+        ) to listOf(1, 3)
+
+        // Do
+        val edit = service.edit(november) {
+            mapOf(food to Money(1_000, AMD), cafe to Money(300, AMD), taxi to Money(400, AMD), fun_ to Money(0, AMD))
+        }
+        runCurrent()
+        val actual = edit to emissions.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN change of an edit throws EXPECT nothing written`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        categories.create(foodInput)
+        val expected = emptyList<Money>()
+
+        // Do
+        assertFailsWith<DomainException.Conflict> { service.edit(november) { throw DomainException.Conflict("no") } }
+        val actual = budget.observeAllocations(november, november).first().map { it.amount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two additions written at once EXPECT neither lost`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val add: (Map<CategoryId, Money>) -> Map<CategoryId, Money> = {
+            mapOf(food to (it[food] ?: Money(0, AMD)) + Money(100, AMD))
+        }
+        val expected = listOf(Money(200, AMD))
+
+        // Do
+        val first = async { service.edit(november, add) }
+        val second = async { service.edit(november, add) }
+        first.await()
+        second.await()
+        val actual = budget.observeAllocations(november, november).first().map { it.amount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN edit reverted EXPECT its month back as it was and other months untouched`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        budget.setAllocations(listOf(AllocationChange(food, november, Money(1_000, AMD)), AllocationChange(food, december, Money(5_000, AMD))))
+        val edit = service.edit(november) { mapOf(food to Money(5_000, AMD)) }
+        val expected = listOf(november to Money(1_000, AMD), december to Money(5_000, AMD))
+
+        // Do
+        service.revert(edit)
+        val actual = budget.observeAllocations(november, december).first().map { it.month to it.amount }.sortedBy { it.first }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one envelope changed after the edit EXPECT revert to leave it and put back the rest`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+        val edit = service.edit(november) { mapOf(food to Money(300, AMD), cafe to Money(400, AMD)) }
+        service.setAllocated(cafe, november, Money(900, AMD))
+        val expected = mapOf(food to Money(0, AMD), cafe to Money(900, AMD))
+
+        // Do
+        service.revert(edit)
+        val actual = budget.observeAllocations(november, november).first().associate { it.categoryId to it.amount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN every envelope changed after the edit EXPECT revert to fail with a conflict`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val edit = service.edit(november) { mapOf(food to Money(300, AMD)) }
+        service.setAllocated(food, november, Money(900, AMD))
+
+        // Do
+        val action = suspend { service.revert(edit) }
+
+        // Check
+        assertFailsWith<DomainException.Conflict> { action() }
+    }
+
+    @Test
+    fun `WHEN one end of a move changed EXPECT whole revert to write nothing and fail with a conflict`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+        val edit = service.move(food, cafe, november, Money(400, AMD))
+        service.setAllocated(cafe, november, Money(900, AMD))
+        val expected = mapOf(food to Money(-400, AMD), cafe to Money(900, AMD))
+
+        // Do
+        assertFailsWith<DomainException.Conflict> { service.revert(edit, whole = true) }
+        val actual = budget.observeAllocations(november, november).first().associate { it.categoryId to it.amount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money moved EXPECT both ends told before and after`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+        budget.setAllocations(listOf(AllocationChange(food, november, Money(1_000, AMD))))
+        val expected = AllocationEdit(
+            listOf(
+                AllocationEdit.Change(food, november, Money(1_000, AMD), Money(600, AMD)),
+                AllocationEdit.Change(cafe, november, Money(0, AMD), Money(400, AMD)),
+            ),
+        )
+
+        // Do
+        val actual = service.move(food, cafe, november, Money(400, AMD))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN release reverted EXPECT the current and later months back as they were`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        budget.setAllocations(listOf(AllocationChange(food, december, Money(5_000, AMD)), AllocationChange(food, january, Money(700, AMD))))
+        val edit = service.release(food)
+        val expected = listOf(december to Money(5_000, AMD), january to Money(700, AMD))
+
+        // Do
+        service.revert(edit)
+        val actual = budget.observeAllocations(december, january).first().map { it.month to it.amount }.sortedBy { it.first }
 
         // Check
         assertEquals(expected, actual)

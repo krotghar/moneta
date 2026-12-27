@@ -9,6 +9,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import app.moneta.core.designsystem.component.KeypadFocus
+import app.moneta.core.designsystem.component.LocalLeaveGuard
+import app.moneta.core.designsystem.component.MtLeaveQuestion
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.keypadHardwareKeys
 import app.moneta.core.designsystem.component.rememberKeypadFocus
@@ -44,6 +46,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
@@ -94,6 +97,7 @@ import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.navigation.CategoriesRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.feature.operations.entry.debt.DebtEntryScreen
+import app.moneta.feature.operations.table.FormJournal
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.EntryKind
@@ -103,6 +107,7 @@ import app.moneta.feature.operations.picker.CategoryPickMode
 import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
 import app.moneta.feature.operations.picker.PayeePickerPage
 import app.moneta.feature.operations.picker.TagPickerPage
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -139,21 +144,37 @@ internal fun EntryRoute(
 /**
  * The entry screen: a new operation, an edit, or «Провести» of a recurring rule, by [target]. [onClose] — the screen is
  * the right column of the feed on a wide window (W3.1): closing, saving and deleting call it instead of going back.
+ * [journal] — takes a save into the undo history of the wide window. [onSaved] comes before [onClose] once the operation
+ * is written or deleted.
  */
 @Composable
-internal fun EntryScreen(navigator: Navigator, target: EntryTarget, onClose: (() -> Unit)? = null) {
-    val viewModel = koinViewModel<EntryViewModel> { parametersOf(target) }
+internal fun EntryScreen(
+    navigator: Navigator,
+    target: EntryTarget,
+    onClose: (() -> Unit)? = null,
+    journal: FormJournal? = null,
+    onSaved: () -> Unit = {},
+) {
+    val viewModel = koinViewModel<EntryViewModel> { parametersOf(target, journal) }
     val state by viewModel.state.collectAsState()
     val close = onClose ?: navigator::navigateBack
     (state as? EntryUiState.Debt)?.let { debt ->
-        DebtEntryScreen(navigator, debt.target, onClose)
+        DebtEntryScreen(navigator, debt.target, onClose, journal)
         return
     }
+    val edited by viewModel.edited.collectAsState()
+    LeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null }, viewModel.saving)
+    val done = rememberDone(close)
     var page by rememberSaveable { mutableStateOf(EntryPage.Main) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-        launch { viewModel.closed.collect { close() } }
+        launch {
+            viewModel.closed.collect {
+                onSaved()
+                done()
+            }
+        }
         // The right column outlives other screens: the operation may have changed or gone while it was out of sight.
         if (onClose != null) viewModel.refreshIfChanged()
     }
@@ -253,6 +274,37 @@ private fun EntryMain(
         }
         if (state !is EntryUiState.Ready) SnackbarHost(snackbar)
     }
+}
+
+/**
+ * The leave question of an editor on a wide window. [onBack] — the editor is a screen of its own: the system «back»
+ * with something typed goes through it (and so asks) instead of popping the screen silently.
+ */
+@Composable
+internal fun LeaveEditor(edited: Boolean, onDiscard: () -> Unit, onBack: (() -> Unit)?, saving: StateFlow<Boolean>) {
+    MtLeaveQuestion(edited, writing = { saving.value }, onDiscard = onDiscard)
+    val guard = LocalLeaveGuard.current
+    // A failed write: the user stays with the error, the move that waited is dropped.
+    LaunchedEffect(guard, saving) {
+        var was = saving.value
+        saving.collect { now ->
+            if (was && !now) guard?.stay()
+            was = now
+        }
+    }
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = guard != null && edited && onBack != null,
+        onBackCompleted = { onBack?.invoke() },
+    )
+}
+
+/** [close] after a save or a deletion: there is nothing left to ask about. */
+@Composable
+internal fun rememberDone(close: () -> Unit): () -> Unit {
+    val guard by rememberUpdatedState(LocalLeaveGuard.current)
+    val current by rememberUpdatedState(close)
+    return remember { { guard?.written(current) ?: current() } }
 }
 
 /**
@@ -540,7 +592,8 @@ private fun EntryForm(
                     // Esc in the comment leaves the field, as a text field does elsewhere; the next one closes the screen.
                     .onPreviewKeyEvent { event ->
                         if (!keysFocus.enabled || event.key != Key.Escape) return@onPreviewKeyEvent false
-                        if (event.type == KeyEventType.KeyUp) leaveComment()
+                        // On the press: from the input of a web field the release does not arrive.
+                        if (event.type == KeyEventType.KeyDown) leaveComment()
                         true
                     },
                 placeholder = "Комментарий",

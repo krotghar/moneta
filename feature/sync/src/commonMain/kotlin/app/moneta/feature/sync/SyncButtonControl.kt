@@ -21,7 +21,7 @@ internal class SyncButtonControl(
     override fun observeButton(): Flow<SyncButtonState?> =
         // The ticker keeps «5 мин назад» in the hint from freezing.
         combine(engine.status, minuteTicker()) { status, _ ->
-            toolbarButton(status, Clock.System.now(), TimeZone.currentSystemDefault())
+            syncButtonState(status, Clock.System.now(), TimeZone.currentSystemDefault())
         }
 
     override suspend fun syncNow(): SyncNowResult {

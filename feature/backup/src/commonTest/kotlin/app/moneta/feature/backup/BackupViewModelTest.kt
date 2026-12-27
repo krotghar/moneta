@@ -197,7 +197,8 @@ class BackupViewModelTest {
             }
             override fun discard(prepared: PreparedRestore) = error("unexpected")
         }
-        val viewModel = BackupViewModel(operations)
+        var forgotten = 0
+        val viewModel = BackupViewModel(operations, onRestored = { forgotten++ })
         viewModel.selectRestoreSource(restoreSource)
         advanceUntilIdle()
         val expected = BackupUiState.Restored(T1)
@@ -210,6 +211,7 @@ class BackupViewModelTest {
         // Check
         assertEquals(expected, actual)
         assertEquals(listOf(preparedBackup), restored)
+        assertEquals(1, forgotten)
     }
 
     @Test

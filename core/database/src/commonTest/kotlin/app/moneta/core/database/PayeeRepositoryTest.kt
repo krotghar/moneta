@@ -19,6 +19,7 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.payee.PayeeUnmerge
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
@@ -27,6 +28,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.first
@@ -51,8 +53,9 @@ class PayeeRepositoryTest {
     private val driver = newTestDriver()
     private val database = MonetaDatabase(driver)
     private val dispatcher = StandardTestDispatcher()
+    private var now = NOW
     private val clock = object : Clock {
-        override fun now() = NOW
+        override fun now() = now
     }
     private val writer = RecordWriter(database, clock, { authorId }, dispatcher)
     private var counter = 1_000L
@@ -179,11 +182,14 @@ class PayeeRepositoryTest {
     }
 
     @Test
-    fun `WHEN payee merged EXPECT every moved row and the deleted payee in change log`() = runTest(dispatcher) {
+    fun `WHEN payee with deleted rows merged EXPECT every row moved and in change log, the deleted payee too`() = runTest(dispatcher) {
         // Prepare
         val d = duplicates()
+        operations.delete(d.expense)
+        recurring.delete(d.rule)
         val before = database.changeLogQueries.selectAll().executeAsList().size
-        val expected = setOf(
+        val into = d.into.value.toString()
+        val expected = listOf(into, into, into) to setOf(
             Triple("OPERATION", d.expense.value.toString(), "UPDATE"),
             Triple("OPERATION", d.debt.value.toString(), "UPDATE"),
             Triple("RECURRING_OPERATION", d.rule.value.toString(), "UPDATE"),
@@ -192,8 +198,7 @@ class PayeeRepositoryTest {
 
         // Do
         repository.merge(d.from, d.into)
-        val actual = database.changeLogQueries.selectAll().executeAsList().drop(before)
-            .map { Triple(it.entity_type, it.entity_id, it.change_type) }.toSet()
+        val actual = payeeKeysOf(listOf(d.expense, d.debt)) + payeeKeyOf(d.rule) to changesAfter(before).toSet()
 
         // Check
         assertEquals(expected, actual)
@@ -251,5 +256,339 @@ class PayeeRepositoryTest {
 
         // Do / Check
         assertFailsWith<DomainException.InvalidInput> { repository.merge(id, id) }
+    }
+
+    /** Every payee, operation and rule, deleted ones too, and the change log. */
+    private fun everything(): List<Any> = with(database) {
+        syncQueries.allPayees().executeAsList() + syncQueries.allOperations().executeAsList() +
+            syncQueries.allRecurringOperations().executeAsList() + changeLogQueries.selectAll().executeAsList()
+    }
+
+    private fun payeeKeysOf(operationIds: List<OperationId>): List<String?> =
+        operationIds.map { database.syncQueries.operationById(it.value.toString()).executeAsOne().payee_id }
+
+    private fun payeeKeyOf(rule: RecurringOperationId): String? =
+        database.syncQueries.recurringOperationById(rule.value.toString()).executeAsOne().payee_id
+
+    /** Payees, operations and rules, deleted ones too, without the time of their last change. */
+    private fun rows(): List<Any> = with(database.syncQueries) {
+        allPayees().executeAsList().map { it.copy(updated_at = 0) } +
+            allOperations().executeAsList().map { it.copy(updated_at = 0) } +
+            allRecurringOperations().executeAsList().map { it.copy(updated_at = 0) }
+    }
+
+    private fun changesAfter(count: Int) = database.changeLogQueries.selectAll().executeAsList().drop(count)
+        .map { Triple(it.entity_type, it.entity_id, it.change_type) }
+
+    @Test
+    fun `WHEN deleted payee restored EXPECT it observed with same id, meta and import key and the change logged`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create("Магазин", shopRef)
+        val before = repository.observePayees().first()
+        repository.delete(id)
+        val logged = database.changeLogQueries.selectAll().executeAsList().size
+        val expected = before to listOf(Triple("PAYEE", id.value.toString(), "UPDATE"))
+
+        // Do
+        repository.restore(id)
+        val actual = repository.observePayees().first() to changesAfter(logged)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN payee restored twice EXPECT the second time writes nothing`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create("Магазин")
+        repository.delete(id)
+        repository.restore(id)
+        val expected = everything()
+
+        // Do
+        repository.restore(id)
+        val actual = everything()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN unknown payee restored EXPECT NotFound`() = runTest(dispatcher) {
+        // Do / Check
+        assertFailsWith<DomainException.NotFound> { repository.restore(PayeeId(payeeUuid)) }
+    }
+
+    @Test
+    fun `WHEN payee restored after a new one took its name EXPECT NameTaken and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        val id = repository.create("Магазин", shopRef)
+        repository.delete(id)
+        repository.create(" МАГАЗИН ")
+        val expected = "Магазин" to everything()
+
+        // Do
+        val error = assertFailsWith<DomainException.NameTaken> { repository.restore(id) }
+        val actual = error.name to everything()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN merge taken back EXPECT live and deleted operations, rules and import key returned`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates(fromRef = shopRef)
+        operations.delete(d.debt)
+        recurring.delete(d.rule)
+        fun state() = listOf(
+            database.syncQueries.allPayees().executeAsList(),
+            database.syncQueries.allOperations().executeAsList(),
+            database.syncQueries.allRecurringOperations().executeAsList(),
+        )
+        val expected = state() to PayeeUnmerge(returned = 3, skipped = 0)
+
+        // Do
+        val result = repository.unmerge(repository.merge(d.from, d.into))
+        val actual = state() to result
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN merge with deleted rows taken back EXPECT every row returned and in change log, the payee merged into first`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates(fromRef = shopRef)
+        operations.delete(d.expense)
+        recurring.delete(d.rule)
+        val merge = repository.merge(d.from, d.into)
+        val logged = database.changeLogQueries.selectAll().executeAsList().size
+        val from = d.from.value.toString()
+        val log = listOf(
+            Triple("PAYEE", d.into.value.toString(), "UPDATE"),
+            Triple("PAYEE", from, "UPDATE"),
+            Triple("OPERATION", d.expense.value.toString(), "UPDATE"),
+            Triple("OPERATION", d.debt.value.toString(), "UPDATE"),
+            Triple("RECURRING_OPERATION", d.rule.value.toString(), "UPDATE"),
+        )
+        val expected = Triple(listOf(from, from, from), log.take(2), log.toSet())
+
+        // Do
+        repository.unmerge(merge)
+        val changes = changesAfter(logged)
+        val actual = Triple(payeeKeysOf(listOf(d.expense, d.debt)) + payeeKeyOf(d.rule), changes.take(2), changes.toSet())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN merge taken back after an operation got another payee EXPECT it left alone and counted`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        val merge = repository.merge(d.from, d.into)
+        val other = repository.create("Другой")
+        operations.change(setOf(d.expense)) {
+            OperationInput(it.date, (it.details as OperationDetails.Expense).copy(payeeId = other), it.comment, it.tagIds)
+        }
+        val expected = PayeeUnmerge(returned = 2, skipped = 1) to listOf(other, d.from).map { it.value.toString() }
+
+        // Do
+        val result = repository.unmerge(merge)
+        val actual = result to payeeKeysOf(listOf(d.expense, d.debt))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN merge taken back after an amount changed EXPECT the amount kept and the payee returned`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        val merge = repository.merge(d.from, d.into)
+        operations.change(setOf(d.expense)) {
+            OperationInput(it.date, (it.details as OperationDetails.Expense).copy(amountMinor = 7_777), "new", it.tagIds)
+        }
+        val expected = Triple(7_777L, "new", d.from)
+
+        // Do
+        repository.unmerge(merge)
+        val operation = operations.observeOperation(d.expense).first()!!
+        val actual = Triple((operation.details as OperationDetails.Expense).amountMinor, operation.comment, payeeIdOf(operation.details))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN merge taken back EXPECT operations the payee merged into had and got since stay with it`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        val account = accounts.observeAccounts().first().single().id
+        val input = OperationInput(LocalDate(2026, 3, 2), OperationDetails.Expense(account, 300, null, d.into), null, emptySet())
+        val own = operations.create(input)
+        val merge = repository.merge(d.from, d.into)
+        val added = operations.create(input)
+        val expected = listOf(d.into, d.into).map { it.value.toString() }
+
+        // Do
+        repository.unmerge(merge)
+        val actual = payeeKeysOf(listOf(own, added))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN merge taken back after the payee was merged further EXPECT rows and key left there`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates(fromRef = shopRef)
+        val merge = repository.merge(d.from, d.into)
+        val third = repository.create("Третий")
+        repository.merge(d.into, third)
+        val expected = Triple(PayeeUnmerge(returned = 0, skipped = 3), third, setOf(d.from, third))
+
+        // Do
+        val result = repository.unmerge(merge)
+        val actual = Triple(result, repository.findByExternalRef(shopRef)?.id, repository.observePayees().first().map { it.id }.toSet())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN merge taken back after a new payee took the name EXPECT NameTaken and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates(fromRef = shopRef)
+        val merge = repository.merge(d.from, d.into)
+        repository.create("yerevan city")
+        val expected = "Yerevan City" to everything()
+
+        // Do
+        val error = assertFailsWith<DomainException.NameTaken> { repository.unmerge(merge) }
+        val actual = error.name to everything()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN merge taken back after the payee merged into took the name EXPECT NameTaken and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        val merge = repository.merge(d.from, d.into)
+        repository.rename(d.into, "Yerevan City")
+        val expected = everything()
+
+        // Do
+        assertFailsWith<DomainException.NameTaken> { repository.unmerge(merge) }
+        val actual = everything()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN payees of one name merged in a row and taken back in reverse EXPECT all of them live again`() = runTest(dispatcher) {
+        // Prepare
+        ids.clear()
+        val into = repository.create("Кафе")
+        val duplicates = listOf(repository.create("кафе"), repository.create("КАФЕ"))
+        val merges = duplicates.map { repository.merge(it, into) }
+        val expected = (duplicates + into).toSet()
+
+        // Do
+        merges.reversed().forEach { repository.unmerge(it) }
+        val actual = repository.observePayees().first().map { it.id }.toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN merge taken back twice EXPECT the second time writes nothing`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates(fromRef = shopRef)
+        val merge = repository.merge(d.from, d.into)
+        repository.unmerge(merge)
+        val expected = PayeeUnmerge(returned = 0, skipped = 0) to everything()
+
+        // Do
+        val result = repository.unmerge(merge)
+        val actual = result to everything()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN merge taken back after the payee merged into was deleted EXPECT rows and key returned`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates(fromRef = shopRef)
+        operations.delete(d.expense)
+        operations.delete(d.debt)
+        recurring.delete(d.rule)
+        val merge = repository.merge(d.from, d.into)
+        repository.delete(d.into)
+        val from = d.from.value.toString()
+        val expected = listOf(PayeeUnmerge(returned = 3, skipped = 0), listOf(from, from, from), listOf(d.from), d.from, null)
+
+        // Do
+        val result = repository.unmerge(merge)
+        val actual = listOf(
+            result,
+            payeeKeysOf(listOf(d.expense, d.debt)) + payeeKeyOf(d.rule),
+            repository.observePayees().first().map { it.id },
+            repository.findByExternalRef(shopRef)?.id,
+            database.payeeQueries.selectExternal(d.into.value.toString()).executeAsOne().external_id,
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a chain of merges taken back in reverse EXPECT everything as it was`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates(fromRef = shopRef)
+        val third = repository.create("Третий")
+        val account = accounts.observeAccounts().first().single().id
+        listOf(d.into, third).forEach { payee ->
+            operations.create(OperationInput(LocalDate(2026, 3, 2), OperationDetails.Expense(account, 300, null, payee), null, emptySet()))
+        }
+        val expected = rows()
+        val merges = listOf(repository.merge(d.from, d.into), repository.merge(d.into, third))
+
+        // Do
+        merges.reversed().forEach { repository.unmerge(it) }
+        val actual = rows()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN payee restored or merge taken back later EXPECT the time of the change on every written row`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates(fromRef = shopRef)
+        val merge = repository.merge(d.from, d.into)
+        val deleted = repository.create("Удалённый")
+        repository.delete(deleted)
+        val later = NOW + 1.hours
+        val expected = List(6) { later.toEpochMilliseconds() }
+
+        // Do
+        now = later
+        repository.unmerge(merge)
+        repository.restore(deleted)
+        val actual = with(database.syncQueries) {
+            listOf(d.from, d.into, deleted).map { payeeById(it.value.toString()).executeAsOne().updated_at } +
+                listOf(d.expense, d.debt).map { operationById(it.value.toString()).executeAsOne().updated_at } +
+                recurringOperationById(d.rule.value.toString()).executeAsOne().updated_at
+        }
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

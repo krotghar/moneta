@@ -227,4 +227,25 @@ class BudgetMonthSharingTest {
         val actual = (snapshot.month as BudgetMonth.Active).envelopes.first { it.categoryId == food }.activity.total
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN allocation edited while month with its past observed EXPECT one new snapshot`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val collected = mutableListOf<BudgetSnapshot>()
+        backgroundScope.launch { service.observeMonth(november).toList(collected) }
+        advanceUntilIdle()
+        val before = collected.size
+
+        // Do
+        service.edit(november) { mapOf(food to Money(1_000, AMD)) }
+        advanceUntilIdle()
+
+        // Check
+        val expected = 1 to 3
+        val actual = collected.size - before to (collected.last() as BudgetSnapshot.Ready).previous.size
+        assertEquals(expected, actual)
+    }
 }

@@ -21,6 +21,11 @@ import app.moneta.sync.client.web.WebTabLock
 import app.moneta.sync.client.web.WebTabState
 import app.moneta.sync.protocol.api.ApiErrors
 import app.moneta.sync.protocol.api.PullResponse
+import app.moneta.sync.protocol.api.PushRequest
+import app.moneta.sync.protocol.api.PushResponse
+import app.moneta.sync.protocol.api.RejectReason
+import app.moneta.sync.protocol.api.Rejection
+import app.moneta.sync.protocol.api.WebLoginStartResponse
 import app.moneta.sync.protocol.api.WebLoginStatusResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -397,5 +402,110 @@ class WebTabTest {
 
         // Check
         assertEquals(WebTabState.Outdated, flow.state.value)
+    }
+
+    @Test
+    fun `WHEN the tab shows a code EXPECT the expiry the server gave with it`() = runBlocking<Unit> {
+        // Prepare
+        var started: WebLoginStartResponse? = null
+        val tab = newTab { api ->
+            object : SyncApi by api {
+                override suspend fun startWebLogin(server: String, request: app.moneta.sync.protocol.api.WebLoginStartRequest) =
+                    api.startWebLogin(server, request).also { started = it }
+            }
+        }
+
+        // Do
+        val actual = running(tab.flow()).awaitState { it is WebTabState.SignIn && it.code != null }
+
+        // Check
+        val expected = WebTabState.SignIn(code = started?.code, expiresAt = started?.expiresAt)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN polling the code fails EXPECT its expiry kept with either problem`() = runBlocking<Unit> {
+        // Prepare
+        var started: WebLoginStartResponse? = null
+        var failure: Exception = SyncNetworkException(IOException("offline"))
+        val tab = newTab { api ->
+            object : SyncApi by api {
+                override suspend fun startWebLogin(server: String, request: app.moneta.sync.protocol.api.WebLoginStartRequest) =
+                    api.startWebLogin(server, request).also { started = it }
+
+                override suspend fun webLoginStatus(server: String, id: String): WebLoginStatusResponse = throw failure
+            }
+        }
+        val flow = running(tab.flow())
+
+        // Do
+        val offline = flow.awaitState { it is WebTabState.SignIn && it.problem == WebSignInProblem.Offline }
+        failure = SyncApiException(500, "internal")
+        val serverError = flow.awaitState { it is WebTabState.SignIn && it.problem == WebSignInProblem.ServerError }
+
+        // Check
+        val expected = listOf(WebSignInProblem.Offline, WebSignInProblem.ServerError)
+            .map { WebTabState.SignIn(started?.code, it, expiresAt = started?.expiresAt) }
+        assertEquals(expected, listOf(offline, serverError))
+    }
+
+    @Test
+    fun `WHEN the server rejected the only edit EXPECT closing loses it with nothing unsent`() = runBlocking<Unit> {
+        // Prepare
+        phoneFamily()
+        val tab = newTab { api ->
+            object : SyncApi by api {
+                override suspend fun push(server: String, token: String, request: PushRequest): PushResponse =
+                    api.push(server, token, request.copy(records = emptyList())).copy(
+                        rejected = request.records.map { Rejection(it.type, it.id, RejectReason.INVALID_VALUE) },
+                    )
+            }
+        }
+        approveOnPhone(running(tab.flow()))
+        val card = tab.accounts.observeAccounts().first().single().id
+        tab.expense(card, 2_000, "from the tab")
+        tab.engine.sync()
+
+        // Do
+        val actual = tab.engine.hasUnsentChanges() to tab.engine.closingLosesChanges()
+
+        // Check
+        val expected = false to true
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the edit is sent EXPECT closing loses it only before that`() = runBlocking<Unit> {
+        // Prepare
+        phoneFamily()
+        val tab = newTab()
+        approveOnPhone(running(tab.flow()))
+        val card = tab.accounts.observeAccounts().first().single().id
+
+        // Do
+        tab.expense(card, 2_000, "from the tab")
+        val beforeSync = tab.engine.closingLosesChanges()
+        tab.engine.sync()
+        val afterSync = tab.engine.closingLosesChanges()
+
+        // Check
+        val expected = true to false
+        assertEquals(expected, beforeSync to afterSync)
+    }
+
+    @Test
+    fun `WHEN edits are made outside a family EXPECT closing loses nothing`() = runBlocking<Unit> {
+        // Prepare
+        val card = phone.account("Card")
+        phone.expense(card, 1_000, "lunch")
+        val id = phone.operations.observeOperations(OperationFilter()).first().single().id.value.toString()
+        phone.database.syncQueries.insertOutbox("OPERATION", id, "{}", rejected = 1)
+
+        // Do
+        val actual = phone.engine.closingLosesChanges()
+
+        // Check
+        val expected = false
+        assertEquals(expected, actual)
     }
 }

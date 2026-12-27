@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -232,24 +231,15 @@ internal fun moreReports(summary: AnalyticsSummary): List<MoreReport> = buildLis
 }
 
 @Composable
-internal fun MoreReportsList(reports: List<MoreReport>, onOpen: (Route) -> Unit, opened: Route? = null, wide: Boolean = false) {
+internal fun MoreReportsList(reports: List<MoreReport>, onOpen: (Route) -> Unit) {
     val colors = MonetaTheme.colors
     Column(Modifier.fillMaxWidth().clip(MtShapes.lg).background(colors.surfaceContainerLow)) {
         reports.forEachIndexed { index, report ->
             if (index > 0) Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(colors.outlineVariant))
-            val isOpened = wide && report.route == opened
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .then(
-                        if (wide) {
-                            Modifier
-                                .background(if (isOpened) colors.secondaryContainer else Color.Transparent)
-                                .selectable(isOpened, role = Role.Button) { onOpen(report.route) }
-                        } else {
-                            Modifier.clickable(role = Role.Button) { onOpen(report.route) }
-                        },
-                    )
+                    .clickable(role = Role.Button) { onOpen(report.route) }
                     .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,

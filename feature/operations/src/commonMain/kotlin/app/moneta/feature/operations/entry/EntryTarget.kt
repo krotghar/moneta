@@ -4,6 +4,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
 import kotlinx.datetime.LocalDate
 
@@ -17,6 +18,9 @@ internal sealed interface EntryTarget {
      * preselects the account (the «Счёт» widget), [toAccountId] the receiving account of a transfer.
      */
     data class NewOfKind(val kind: EntryKind, val accountId: AccountId? = null, val toAccountId: AccountId? = null) : EntryTarget
+
+    /** A new operation that starts from [draft], typed elsewhere: leaving it asks as if it was typed here. */
+    data class Drafted(val draft: EntryDraft) : EntryTarget
 
     /** Editing, and deleting, an existing operation. */
     data class Edit(val id: OperationId) : EntryTarget

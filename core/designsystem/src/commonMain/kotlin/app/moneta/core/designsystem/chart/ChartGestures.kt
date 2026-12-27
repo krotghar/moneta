@@ -4,6 +4,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 
 /**
@@ -48,6 +50,20 @@ internal fun Modifier.scrubGestures(
             }
         } finally {
             onEnd()
+        }
+    }
+}
+
+/** The mouse over the chart without a button pressed: [onMove] with the content x, [onEnd] when it leaves. A finger does not hover. */
+internal fun Modifier.hoverGestures(key: Any, onMove: (Float) -> Unit, onEnd: () -> Unit): Modifier = pointerInput(key) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull()?.takeIf { it.type == PointerType.Mouse } ?: continue
+            when (event.type) {
+                PointerEventType.Enter, PointerEventType.Move -> if (!change.pressed) onMove(change.position.x)
+                PointerEventType.Exit -> onEnd()
+            }
         }
     }
 }

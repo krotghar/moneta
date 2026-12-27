@@ -55,6 +55,8 @@ kotlin {
             implementation(projects.import.zenmoney)
         }
         getByName("desktopTest").dependencies {
+            // `ImageComposeScene` of the shell tests.
+            implementation(compose.desktop.currentOs)
             implementation(libs.sqldelight.sqlite.driver)
             implementation(libs.kotlinx.coroutines.test)
         }

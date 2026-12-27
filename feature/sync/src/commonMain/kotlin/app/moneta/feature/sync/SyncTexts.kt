@@ -16,6 +16,7 @@ import app.moneta.sync.client.engine.SyncResult
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.protocol.api.ApiErrors
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
@@ -43,6 +44,44 @@ internal fun leaveDialogTexts(tab: Boolean, pending: Long, assistants: List<Stri
             },
         confirm = "Выйти",
     )
+}
+
+internal const val REVOKED_TITLE = "Устройство отключено"
+internal const val REVOKED_TEXT = "Владелец семьи отключил это устройство, или оно вышло из семьи. Данные остаются здесь: " +
+    "их можно смотреть и сохранить в резервную копию, но изменения больше не отправляются."
+internal const val OUTDATED_TITLE = "Обновите приложение"
+internal const val OUTDATED_TEXT = "Сервер говорит на другой версии протокола. Синхронизация продолжится после обновления."
+internal const val CREATE_FAMILY_TITLE = "Создать семью"
+internal const val CREATE_FAMILY_TEXT = "Данные этого устройства станут общими"
+internal const val JOIN_FAMILY_TITLE = "Вступить по коду"
+internal const val JOIN_FAMILY_TEXT = "Код даст владелец; данные здесь заменятся данными семьи"
+internal const val NO_MEMBERS = "Список участников появится после синхронизации"
+
+/** The line of a wide window about the device it is on: a browser tab says when it signed in and may only leave. */
+internal data class OwnDeviceLine(val title: String, val subtitle: String?, val invite: Boolean, val leave: String)
+
+internal fun ownDeviceLine(screen: SyncScreenState.Connected, tab: Boolean, now: Instant, timeZone: TimeZone): OwnDeviceLine {
+    val own = screen.members.flatMap { it.devices }.firstOrNull { it.isCurrent }
+    if (!tab) return OwnDeviceLine("Это устройство", own?.name, invite = screen.isOwner, leave = "Выйти из семьи")
+    val signedIn = own?.let {
+        val date = Instant.fromEpochMilliseconds(it.createdAt).toLocalDateTime(timeZone).date
+        val year = if (date.year == now.toLocalDateTime(timeZone).year) "" else " ${date.year}"
+        "Вход выполнен ${RuDates.dayMonth(date)}$year кодом с телефона"
+    }
+    return OwnDeviceLine("Этот браузер", signedIn ?: "Вход выполнен кодом с телефона", invite = false, leave = "Выйти")
+}
+
+/** What the assistants may do, under the members; [count] is their operations of [month]. */
+internal fun assistantNote(count: Int, month: YearMonth, tab: Boolean): String {
+    val counted = if (count == 0) {
+        ""
+    } else {
+        ": $count ${ruPlural(count, "операция", "операции", "операций")} ${RuDates.inMonth(month, month.year)}"
+    }
+    val note = "Claude и Gemini видят и меняют данные семьи. Операции, которые они записали, помечены «ai»$counted."
+    if (!tab) return note
+    return "$note Подключить помощника или отозвать доступ можно только с телефона: " +
+        "«Ещё» → «Подключить Claude или Gemini» и «Синхронизация»."
 }
 
 internal const val NO_CONNECTION = "Нет связи с сервером. Проверьте адрес и интернет"
@@ -246,6 +285,85 @@ internal fun toolbarButton(status: SyncStatus, now: Instant, timeZone: TimeZone)
                 SyncButtonState(SyncButtonKind.Done, "cloud_done", null, text, "Синхронизировать. $text")
             }
         }
+    }
+}
+
+/** The button of the feed with what the side panel of a wide window adds to it. */
+internal fun syncButtonState(status: SyncStatus, now: Instant, timeZone: TimeZone): SyncButtonState? =
+    toolbarButton(status, now, timeZone)?.let { button ->
+        button.copy(
+            panelText = panelText(status, now, timeZone) ?: button.description,
+            // The panel turns red by this flag; the button of the phone does not read it.
+            offline = status is SyncStatus.Connected && (status.problem != null || status.rejected > 0),
+        )
+    }
+
+/**
+ * What the side panel of a wide window says about the same [status]; `null` outside a family, as the button. Unlike the
+ * button, [syncAlert] comes before the retry.
+ */
+internal fun panelText(status: SyncStatus, now: Instant, timeZone: TimeZone, tab: Boolean = isWebTab): String? = when (status) {
+    SyncStatus.NotConnected -> null
+    SyncStatus.Revoked -> "Устройство отключено от семьи"
+    SyncStatus.Outdated -> "Обновите приложение"
+    is SyncStatus.Connected -> {
+        val last = status.lastSyncAt
+        val alert = syncAlert(status.problem, status.pending, status.rejected, tab)
+        when {
+            alert != null -> alert
+            status.running -> "Синхронизация…"
+            status.pending > 0 -> "В очереди: ${status.pending}"
+            last != null -> "Сохранено ${savedMoment(last, now, timeZone)}"
+            else -> "Ещё не синхронизировалось"
+        }
+    }
+}
+
+/**
+ * What must not be missed: a problem or edits the server refused; `null` — neither. It stays while a retry is running.
+ * A closed [tab] loses both the unsent and the refused edits, so it asks to stay open.
+ */
+internal fun syncAlert(problem: SyncProblem?, pending: Long, rejected: Long, tab: Boolean): String? {
+    if (problem == null && rejected <= 0) return null
+    val queued = pending > 0
+    val network = problem is SyncProblem.Network
+    return buildList {
+        if (problem != null) {
+            add(
+                when {
+                    !network -> problemText(problem)
+                    tab && queued -> "Нет связи"
+                    else -> "Нет связи с сервером"
+                },
+            )
+        }
+        when {
+            !queued -> Unit
+            tab && problem != null -> add("Не отправлено правок: $pending")
+            network || problem == null -> add("В очереди: $pending")
+        }
+        if (rejected > 0) add("Сервер не принял правок: $rejected")
+        if (tab && (queued || rejected > 0)) add("Не закрывайте вкладку")
+    }.joinToString(". ")
+}
+
+/** The «Синхронизация» line of a wide window; [alert] — it is shown red. */
+internal data class SyncLine(val text: String, val alert: Boolean)
+
+/** Says the same as the panel when something is wrong; the error of an action is shown apart and never replaces it. */
+internal fun familySyncLine(screen: SyncScreenState.Connected, now: Instant, timeZone: TimeZone): SyncLine =
+    screen.alert?.let { SyncLine(it, alert = true) }
+        ?: SyncLine(statusLine(screen.running, screen.lastSyncAt, screen.pending, now, timeZone), alert = false)
+
+/** «в 22:04» today, with the day before it otherwise: a line that stays on screen must not say «5 мин назад». */
+private fun savedMoment(epochMillis: Long, now: Instant, timeZone: TimeZone): String {
+    val local = Instant.fromEpochMilliseconds(epochMillis).toLocalDateTime(timeZone)
+    val today = now.toLocalDateTime(timeZone).date
+    val time = "${local.hour.toString().padStart(2, '0')}:${local.minute.toString().padStart(2, '0')}"
+    return when (today.toEpochDays() - local.date.toEpochDays()) {
+        0L -> "в $time"
+        1L -> "вчера в $time"
+        else -> "${RuDates.dayMonth(local.date)}${if (local.year == today.year) "" else " ${local.year}"} в $time"
     }
 }
 

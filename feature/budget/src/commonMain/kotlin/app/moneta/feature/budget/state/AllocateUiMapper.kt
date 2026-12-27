@@ -27,9 +27,18 @@ internal object AllocateUiMapper {
         val budget = BudgetUiMapper.budget(current, categories, emptyList()) as? BudgetUiState.Ready
             ?: return AllocateUiState.Unavailable
         val currency = month.mainCurrency
-        val spent = lastMonthSpending(previous, currency)
-        val allocatedBefore = lastMonthAllocations(previous)
+        return allocate(budget, lastMonthSpending(previous, currency), lastMonthAllocations(previous), drafts, pinned, typed)
+    }
 
+    fun allocate(
+        budget: BudgetUiState.Ready,
+        lastSpent: Map<CategoryId, Money>,
+        lastAllocated: Map<CategoryId, Money>,
+        drafts: Map<CategoryId, Money>,
+        pinned: Set<CategoryId>,
+        typed: Map<CategoryId, Set<Money>>,
+    ): AllocateUiState.Ready {
+        val currency = budget.mainCurrency
         var shift = Money.zero(currency)
         val kept = pinned + drafts.keys
         val items = budget.groups.flatMap { group ->
@@ -54,8 +63,8 @@ internal object AllocateUiMapper {
                     visual = envelope.visual,
                     allocated = draft ?: service,
                     available = envelope.available?.total ?: Money.zero(currency),
-                    lastMonthSpent = spent[envelope.categoryId],
-                    lastMonthAllocated = allocatedBefore[envelope.categoryId],
+                    lastMonthSpent = lastSpent[envelope.categoryId],
+                    lastMonthAllocated = lastAllocated[envelope.categoryId],
                     held = (envelope.available?.total ?: Money.zero(currency)) + ((draft ?: service) - service),
                     pending = draft != null,
                     archived = envelope.archived,
@@ -92,10 +101,10 @@ internal object AllocateUiMapper {
             }
         }
         return AllocateUiState.Ready(
-            month = month.month,
-            previousMonth = month.month.minusMonth(),
+            month = budget.month,
+            previousMonth = budget.month.minusMonth(),
             mainCurrency = currency,
-            free = month.free.total - shift,
+            free = (budget.free?.total ?: Money.zero(currency)) - shift,
             items = items,
         )
     }
@@ -113,12 +122,33 @@ internal object AllocateUiMapper {
             is BudgetMonth.Active -> month.envelopes.map { it.categoryId to it.activity }
             is BudgetMonth.BeforeStart -> month.envelopes.map { it.categoryId to it.activity }
         }
-        return buildMap {
-            for ((categoryId, activity) in activities) {
-                val spent = -activity.lines.map { it.amount }.filter { it.amountMinor < 0 }.sum(currency)
-                val whole = Money(roundToWholeUnits(spent.amountMinor, currency), currency)
-                if (!whole.isZero) put(categoryId, whole)
-            }
+        return wholeSpending(
+            activities.associate { (categoryId, activity) ->
+                categoryId to -activity.lines.map { it.amount }.filter { it.amountMinor < 0 }.sum(currency)
+            },
+            currency,
+        )
+    }
+
+    /** [spent] in whole units, without the envelopes where that is nothing. */
+    fun wholeSpending(spent: Map<CategoryId, Money>, currency: CurrencyCode): Map<CategoryId, Money> = buildMap {
+        for ((categoryId, amount) in spent) {
+            val whole = Money(roundToWholeUnits(amount.amountMinor, currency), currency)
+            if (!whole.isZero) put(categoryId, whole)
         }
     }
+}
+
+/** Rows of «Распределить» for the month of [budget] as the budget holds it, the month before taken from its past. */
+internal fun rowsOf(budget: BudgetUiState.Ready): List<AllocateRow> {
+    val previous = budget.past.lastOrNull()?.envelopes.orEmpty()
+    return AllocateUiMapper.allocate(
+        budget = budget,
+        lastSpent = AllocateUiMapper.wholeSpending(previous.mapValues { it.value.spentGross }, budget.mainCurrency),
+        // As in [AllocateUiMapper.lastMonthAllocations]: nothing is repeated from a month before the start.
+        lastAllocated = previous.filterValues { it.available != null && it.allocated.amountMinor > 0 }.mapValues { it.value.allocated },
+        drafts = emptyMap(),
+        pinned = emptySet(),
+        typed = emptyMap(),
+    ).rows
 }

@@ -21,6 +21,9 @@ internal fun MonetaDatabase.requireTag(id: String) {
     tagQueries.selectById(id).executeAsOneOrNull() ?: throw DomainException.NotFound("Tag", id)
 }
 
+/** Names are the same regardless of case and spaces around. */
+internal fun sameName(a: String, b: String): Boolean = a.trim().lowercase() == b.trim().lowercase()
+
 /** Checks that everything an operation (or a recurring operation) refers to exists and is alive. */
 internal fun MonetaDatabase.validateDetails(details: OperationDetails, tagIds: Set<TagId> = emptySet()) {
     val columns = details.toColumns()

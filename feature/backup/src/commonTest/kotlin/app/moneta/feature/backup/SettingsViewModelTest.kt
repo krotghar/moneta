@@ -23,6 +23,7 @@ import app.moneta.core.model.common.WebSignIn
 import app.moneta.core.model.common.RecordMeta
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.repository.DeletedOperation
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.ExchangeRateRepository
@@ -180,6 +181,7 @@ class SettingsViewModelTest {
         override suspend fun create(input: CategoryInput, externalRef: ExternalRef?) = error("unexpected")
         override suspend fun update(id: CategoryId, input: CategoryInput) = error("unexpected")
         override suspend fun delete(id: CategoryId) = error("unexpected")
+        override suspend fun restore(id: CategoryId) = error("unexpected")
         override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")
     }
     private val tagRepository = object : TagRepository {
@@ -188,6 +190,7 @@ class SettingsViewModelTest {
         override suspend fun create(input: TagInput, externalRef: ExternalRef?) = error("unexpected")
         override suspend fun update(id: TagId, input: TagInput) = error("unexpected")
         override suspend fun delete(id: TagId) = error("unexpected")
+        override suspend fun restore(id: TagId) = error("unexpected")
         override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")
         override suspend fun findByName(name: String) = error("unexpected")
     }
@@ -736,9 +739,14 @@ class SettingsViewModelTest {
             ) = error("unexpected")
             override suspend fun createAll(items: List<NewOperation>) = error("unexpected")
             override suspend fun update(id: OperationId, input: OperationInput) = error("unexpected")
+            override suspend fun updateAll(items: Map<OperationId, OperationInput>) = error("unexpected")
+            override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?) = error("unexpected")
             override suspend fun delete(id: OperationId) = error("unexpected")
             override suspend fun restore(id: OperationId) = error("unexpected")
+            override suspend fun deleteAll(ids: Set<OperationId>, accept: (Operation) -> Boolean) = error("unexpected")
+            override suspend fun restoreAll(deleted: List<DeletedOperation>) = error("unexpected")
             override suspend fun markReconciled(ids: Set<OperationId>) = error("unexpected")
+            override suspend fun setReconciled(ids: Set<OperationId>, reconciled: Boolean, accept: (Operation) -> Boolean) = error("unexpected")
             override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")
         }
         val viewModel = SettingsViewModel(

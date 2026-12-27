@@ -1,5 +1,7 @@
 package app.moneta.app.navigation
 
+import app.moneta.core.navigation.LoanScheduleRoute
+import app.moneta.core.navigation.DebtEntryRoute
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.lifecycle.ViewModelStore
 import androidx.navigation.NavGraphBuilder
@@ -44,6 +46,8 @@ class TabStacksTest {
         composable<ImportRoute> {}
         composable<ReconcileRoute> {}
         composable<CurrencyCalculatorRoute> {}
+        composable<DebtEntryRoute> {}
+        composable<LoanScheduleRoute> {}
         composable<CategoriesRoute> {}
         composable<RecurringRoute> {}
         composable<RecurringFormRoute> {}
@@ -362,6 +366,55 @@ class TabStacksTest {
 
         // Check
         val actual = accountsTab.routes
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the feed is asked from another tab EXPECT it is shown with nothing above it`() {
+        // Prepare
+        operationsTab.navigate(RecurringRoute)
+        stacks.onTabTap(accountsIndex)
+        val expected = FIRST_TAB to 1
+
+        // Do
+        stacks.showFeed()
+        val actual = stacks.selected to operationsTab.routes.size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a form with its own unsaved text is shown EXPECT no side panel`() {
+        // Prepare
+        val routes = listOf(OperationEditorRoute(), DebtEntryRoute(), ImportRoute)
+        val expected = List(3) { false }
+
+        // Do
+        val shown = routes.map { route ->
+            operationsTab.navigate(route)
+            operationsTab.currentBackStack.value.showsSidebar().also { operationsTab.popBackStack() }
+        }
+        val actual = shown
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the calculator, the loan schedule, the reconciliation or the rule form is shown EXPECT the side panel stays`() {
+        // Prepare
+        val routes = listOf(CurrencyCalculatorRoute, LoanScheduleRoute("acc"), ReconcileRoute(), RecurringFormRoute())
+        val expected = List(4) { true }
+
+        // Do
+        val shown = routes.map { route ->
+            operationsTab.navigate(route)
+            operationsTab.currentBackStack.value.showsSidebar().also { operationsTab.popBackStack() }
+        }
+        val actual = shown
+
+        // Check
         assertEquals(expected, actual)
     }
 }

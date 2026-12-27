@@ -1,32 +1,12 @@
 package app.moneta.core.designsystem.component
 
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.background
-import app.moneta.core.designsystem.theme.Elevation
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.State
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.draw.shadow
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -161,47 +141,12 @@ fun MtNavigationBar(
     }
 }
 
-/**
- * Side navigation of a wide window ([isWideLayout]): the same [items] and badges as [MtNavigationBar], one under
- * another, 80 wide. [header] stands above the items — the place of the screen-wide FAB.
- */
-@Composable
-fun MtNavigationRail(
-    items: List<NavItem>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    header: (@Composable ColumnScope.() -> Unit)? = null,
-    windowInsets: WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
-) {
-    Column(
-        modifier
-            .fillMaxHeight()
-            .background(MonetaTheme.colors.surfaceContainer)
-            .windowInsetsPadding(windowInsets)
-            .width(80.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(top = Spacing.space6, bottom = Spacing.space4),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (header != null) {
-            header()
-            Spacer(Modifier.height(Spacing.space8))
-        }
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.space3)) {
-            items.forEachIndexed { index, item ->
-                NavItemColumn(item, index == selectedIndex, onClick = { onSelect(index) }, Modifier.width(80.dp), indicatorWidth = 56.dp)
-            }
-        }
-    }
-}
-
 @Composable
 private fun RowScope.NavBarItem(item: NavItem, selected: Boolean, onClick: () -> Unit) {
     NavItemColumn(item, selected, onClick, Modifier.weight(1f), indicatorWidth = 64.dp)
 }
 
-/** Icon in its selection indicator with the badge, label under it: one item of the bar or the rail. */
+/** Icon in its selection indicator with the badge, label under it: one item of the bar. */
 @Composable
 private fun NavItemColumn(item: NavItem, selected: Boolean, onClick: () -> Unit, modifier: Modifier, indicatorWidth: Dp) {
     val colors = MonetaTheme.colors
@@ -274,60 +219,5 @@ private fun NavItemColumn(item: NavItem, selected: Boolean, onClick: () -> Unit,
             maxLines = 1,
             modifier = if (item.badgeDescription != null) Modifier.clearAndSetSemantics {} else Modifier,
         )
-    }
-}
-
-/**
- * FAB of the [MtNavigationRail] header: an icon and a short label under it («Новая операция» in two lines), 72 wide —
- * an extended FAB does not fit the rail.
- */
-@Composable
-fun MtRailFab(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: String = "add") {
-    val colors = MonetaTheme.colors
-    Column(
-        modifier
-            .width(72.dp)
-            .shadow(Elevation.level3, MtShapes.lg)
-            .clip(MtShapes.lg)
-            .background(colors.primary)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = Spacing.space3, horizontal = Spacing.space1),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.space1),
-    ) {
-        MtIcon(icon, tint = colors.onPrimary)
-        Text(text, style = MonetaTheme.typography.labelSmall, color = colors.onPrimary, textAlign = TextAlign.Center)
-    }
-}
-
-/**
- * The action of the rail header button. The shell gives it a default; a screen shown on a wide window may take it over
- * with [OverrideRailAction] while it is composed (the feed opens a new operation in its detail column).
- */
-@Stable
-class RailAction internal constructor() {
-    private val overrides = mutableStateListOf<State<() -> Unit>>()
-
-    /** The latest override, or `null` — then the default runs. */
-    val override: (() -> Unit)? get() = overrides.lastOrNull()?.value
-
-    internal fun add(action: State<() -> Unit>) = overrides.add(action)
-
-    internal fun remove(action: State<() -> Unit>) = overrides.remove(action)
-}
-
-val LocalRailAction = staticCompositionLocalOf<RailAction?> { null }
-
-@Composable
-fun rememberRailAction(): RailAction = remember { RailAction() }
-
-/** While composed and [enabled], the rail header button calls [onClick] instead of its default. */
-@Composable
-fun OverrideRailAction(enabled: Boolean = true, onClick: () -> Unit) {
-    val rail = LocalRailAction.current ?: return
-    val current = rememberUpdatedState(onClick)
-    DisposableEffect(rail, enabled) {
-        if (enabled) rail.add(current)
-        onDispose { rail.remove(current) }
     }
 }

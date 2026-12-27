@@ -11,14 +11,18 @@ import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.navigation.OperationEditorRoute
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +66,7 @@ class ReconcileViewModelTest {
     private val application = koinApplication { modules(databaseModule(platform)) }
     private val accounts = application.koin.get<AccountRepository>()
     private val operations = application.koin.get<OperationRepository>()
+    private val recurring = application.koin.get<RecurringOperationRepository>()
 
     @BeforeTest
     fun setUp() {
@@ -81,6 +86,7 @@ class ReconcileViewModelTest {
         application.koin.get<CategoryRepository>(),
         application.koin.get<PayeeRepository>(),
         { flowOf(today) },
+        recurring,
         dispatcher,
     )
 
@@ -150,6 +156,65 @@ class ReconcileViewModelTest {
     }
 
     @Test
+    fun `WHEN an account sorting first appears EXPECT the statement stays with its account`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val viewModel = viewModel(null)
+        // The chips are on screen before a file can be picked.
+        advanceUntilIdle()
+        viewModel.pickedFile("statement.xls", SYNTHETIC_STATEMENT_FILE.encodeToByteArray())
+        advanceUntilIdle()
+        val expected = card to ReconcilePage.Result
+
+        // Do
+        accounts.create(cardInput.copy(name = "Альфа"))
+        advanceUntilIdle()
+        viewModel.compare()
+        advanceUntilIdle()
+
+        // Check
+        val actual = viewModel.ui.value.let { it.selectedAccountId to it.page }
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account of the result is archived EXPECT the start instead of another account`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        accounts.create(secondCardInput)
+        val viewModel = compared(viewModel(card))
+        val expected = ReconcilePage.Start to null
+
+        // Do
+        accounts.update(card, cardInput.copy(archived = true))
+        advanceUntilIdle()
+
+        // Check
+        val actual = viewModel.ui.value.let { it.page to it.result }
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN compared after its account is gone EXPECT the other one without the old decisions`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        accounts.create(secondCardInput)
+        val viewModel = compared(viewModel(card))
+        viewModel.ignoreRow(2)
+        accounts.update(card, cardInput.copy(archived = true))
+        advanceUntilIdle()
+        val expected = listOf(0, 1, 2, 3)
+
+        // Do
+        viewModel.compare()
+        advanceUntilIdle()
+
+        // Check
+        val actual = viewModel.ui.value.result?.missingApp?.rows?.map { it.index }?.sorted()
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a row is ignored EXPECT the difference stays`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
@@ -192,11 +257,36 @@ class ReconcileViewModelTest {
         // Do
         viewModel.deleteOperation(id)
         advanceUntilIdle()
-        viewModel.undo(UndoAction.Restore(id))
+        viewModel.undo(viewModel.messages.first().undo!!)
         advanceUntilIdle()
 
         // Check
         val actual = operations.observeOperation(id).first()?.id
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family posted the deleted payment again EXPECT the undo refused with the reason and one payment`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val payment = expense(card, 77_700, LocalDate(2026, 11, 20))
+        val rule = recurring.create(
+            RecurringOperationInput(payment.details, null, RecurrenceRule(payment.date, payment.date, PeriodUnit.MONTH, 1), null),
+        )
+        val ours = recurring.post(rule, payment.date, payment)
+        val viewModel = compared(viewModel(card))
+        viewModel.deleteOperation(ours)
+        advanceUntilIdle()
+        val undo = viewModel.messages.first().undo!!
+        val theirs = recurring.post(rule, payment.date, payment)
+        val expected = "Не вернуть: этот платёж уже провели или пропустили" to listOf(theirs)
+
+        // Do
+        viewModel.undo(undo)
+        advanceUntilIdle()
+
+        // Check
+        val actual = viewModel.messages.first().text to operations.observeOperations().first().map { it.id }
         assertEquals(expected, actual)
     }
 

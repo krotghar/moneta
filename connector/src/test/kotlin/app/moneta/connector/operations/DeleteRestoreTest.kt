@@ -13,11 +13,16 @@ import app.moneta.core.model.repository.RecurringOperationRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
+
+private fun postedAgain(id: String, date: LocalDate) =
+    "Операция не возвращена. Этот платёж уже провели заново: операция $id, $date, 100.00 AMD. Возврат создал бы дубль"
 
 private fun waitsAgain(rule: String) = "Она проведена из запланированной операции $rule: та снова ждёт «Провести» на 2030-03-18. " +
     "Если платёж не нужен совсем, удали и её: delete_operation с этим id"
@@ -45,6 +50,8 @@ class DeleteRestoreTest {
             val details = OperationDetails.Expense(family.card, 10_000, null, null)
             koin.get<RecurringOperationRepository>().post(rule, occurrence, OperationInput(date, details, null, emptySet()))
         }.value.toString()
+
+    private suspend fun restoreOnce(id: String) = family.call("restore_operation", "id" to id, "request_id" to "restore-once")
 
     private suspend fun live(): List<String> = family.operations().map { it.id.value.toString() }
 
@@ -177,10 +184,10 @@ class DeleteRestoreTest {
         val first = post(rule, TOMORROW)
         family.delete(first)
         val second = post(rule, TOMORROW)
-        val expected = "Этот платёж уже проведён другой операцией ($second): возврат создал бы дубль" to listOf(second)
+        val expected = listOf(postedAgain(second, TODAY)) to listOf(second)
 
         // Do
-        val actual = family.restore(first).text to live()
+        val actual = family.restore(first).notes() to live()
 
         // Check
         assertEquals(expected, actual)
@@ -193,33 +200,159 @@ class DeleteRestoreTest {
     }
 
     @Test
-    fun `WHEN a repeating payment was posted again EXPECT the first operation not restored`() = runBlocking {
+    fun `WHEN one of two live postings of a repeating payment is deleted EXPECT no note that the payment waits`() = runBlocking {
         // Prepare
         val rule = dailyRule()
-        val first = post(rule, YESTERDAY, date = YESTERDAY)
+        val first = post(rule, YESTERDAY)
         family.delete(first)
         val second = post(rule, YESTERDAY)
-        val expected = "Этот платёж уже проведён другой операцией ($second): возврат создал бы дубль"
+        family.onPhone { it.get<OperationRepository>().restore(OperationId(Uuid.parse(first))) }
+        val expected = Triple(emptyList<String>(), false, listOf(first))
 
         // Do
-        val actual = family.restore(first).text
+        val notes = family.delete(second).notes().filterNot { it.startsWith("Без категории") }
+        val actual = Triple(notes, YESTERDAY in awaited(), live())
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN the deleted operation cannot be matched to its payment EXPECT it restored with a warning`() = runBlocking {
+    fun `WHEN a repeating payment was posted again EXPECT the first operation not restored`() = runBlocking {
         // Prepare
         val rule = dailyRule()
-        val first = post(rule, YESTERDAY)
+        val first = post(rule, YESTERDAY, date = YESTERDAY)
         family.delete(first)
-        post(rule, YESTERDAY)
-        val expected = false to true
+        val second = post(rule, YESTERDAY)
+        val expected = listOf(postedAgain(second, TODAY))
+
+        // Do
+        val actual = family.restore(first).notes()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the payment of an operation dated later was posted again EXPECT it not restored`() = runBlocking {
+        // Prepare
+        val rule = dailyRule()
+        val first = post(rule, YESTERDAY, date = TODAY)
+        family.delete(first)
+        val second = post(rule, YESTERDAY, date = YESTERDAY)
+        // Срок в день самой операции есть, но он ждёт: сравнивать надо не с ним.
+        family.clock.millis += 60_000
+        family.delete(post(rule, TODAY))
+        val expected = Triple("deleted", listOf(postedAgain(second, YESTERDAY)), listOf(second))
 
         // Do
         val reply = family.restore(first)
-        val actual = reply.isError to ("Проверь, не проведён ли этот платёж ещё раз" in reply.notes())
+        val actual = Triple(reply.text("status"), reply.notes(), live())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only the next payment is posted on the date of the operation EXPECT it restored`() = runBlocking {
+        // Prepare
+        val rule = dailyRule()
+        val first = post(rule, YESTERDAY, date = TODAY)
+        family.delete(first)
+        val next = post(rule, TODAY, date = TODAY)
+        val expected = "done" to setOf(first, next)
+
+        // Do
+        val actual = family.restore(first).text("status") to live().toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another operation of the payment was alive before the deletion EXPECT refusal with that operation`() = runBlocking {
+        // Prepare
+        val rule = dailyRule()
+        val first = post(rule, YESTERDAY, date = YESTERDAY)
+        family.delete(first)
+        val second = post(rule, YESTERDAY, date = TODAY)
+        family.onPhone { it.get<OperationRepository>().restore(OperationId(Uuid.parse(first))) }
+        family.delete(second)
+        val expected = listOf(postedAgain(first, YESTERDAY)) to listOf(first)
+
+        // Do
+        val actual = family.restore(second).notes() to live()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a refused restore is repeated after the other operation is deleted EXPECT the same answer and nothing restored`() = runBlocking {
+        // Prepare
+        val rule = dailyRule()
+        val first = post(rule, YESTERDAY, date = TODAY)
+        family.delete(first)
+        val second = post(rule, YESTERDAY)
+        val refused = restoreOnce(first)
+        family.onPhone { it.get<OperationRepository>().delete(OperationId(Uuid.parse(second))) }
+        val expected = JsonObject(refused.json + ("repeated" to JsonPrimitive(true))) to emptyList<String>()
+
+        // Do
+        val actual = restoreOnce(first).json to live()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a done restore is repeated after the operation is deleted and posted again EXPECT the same answer and one operation`() =
+        runBlocking {
+            // Prepare
+            val rule = dailyRule()
+            val first = post(rule, YESTERDAY, date = TODAY)
+            family.delete(first)
+            val done = restoreOnce(first)
+            family.delete(first)
+            val second = post(rule, YESTERDAY)
+            val expected = JsonObject(done.json + ("repeated" to JsonPrimitive(true))) to listOf(second)
+
+            // Do
+            val actual = restoreOnce(first).json to live()
+
+            // Check
+            assertEquals(expected, actual)
+        }
+
+    @Test
+    fun `WHEN the payment was skipped after the deletion EXPECT the operation restored`() = runBlocking {
+        // Prepare
+        val rule = dailyRule()
+        val posted = post(rule, YESTERDAY, date = YESTERDAY)
+        family.delete(posted)
+        family.onPhone { it.get<RecurringOperationRepository>().skip(rule, YESTERDAY) }
+        val expected = "done" to listOf(posted)
+
+        // Do
+        val actual = family.restore(posted).text("status") to live()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a planned operation was moved and posted on the new date EXPECT the first one not restored`() = runBlocking {
+        // Prepare
+        val rule = family.expense("date" to "2030-03-18")
+        val first = post(RecurringOperationId(Uuid.parse(rule)), TOMORROW)
+        family.delete(first)
+        family.update(rule, "date" to "2030-03-20")
+        val second = post(RecurringOperationId(Uuid.parse(rule)), LocalDate(2030, 3, 20))
+        val expected = listOf(second)
+
+        // Do
+        family.restore(first)
+        val actual = live()
 
         // Check
         assertEquals(expected, actual)
@@ -306,33 +439,55 @@ class DeleteRestoreTest {
     }
 
     @Test
-    fun `WHEN the first of two deleted postings is restored EXPECT a note that the payment still waits`() = runBlocking {
+    fun `WHEN the first of two deleted postings is restored EXPECT the payment not waiting`() = runBlocking {
         // Prepare
         val rule = family.expense("date" to "2030-03-18")
         val ruleId = RecurringOperationId(Uuid.parse(rule))
         val first = post(ruleId, TOMORROW)
         family.delete(first)
         family.delete(post(ruleId, TOMORROW))
-        val expected = stillWaits(rule, "2030-03-18") to listOf(TOMORROW)
+        val expected = emptyList<String>() to emptyList<LocalDate>()
 
         // Do
-        val actual = family.restore(first).notes().first() to awaited()
+        val actual = family.restore(first).notes().filterNot { it.startsWith("Без категории") } to awaited()
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN the first of two deleted postings of a repeating payment is restored EXPECT the same note`() = runBlocking {
+    fun `WHEN the first of two deleted postings of a repeating payment is restored EXPECT it not waiting`() = runBlocking {
         // Prepare
         val rule = dailyRule()
         val first = post(rule, YESTERDAY, date = YESTERDAY)
         family.delete(first)
         family.delete(post(rule, YESTERDAY))
-        val expected = "Этот же платёж ещё ждёт «Провести» на 2030-03-16: если он уже не нужен, пропусти его в приложении"
+        val expected = emptyList<String>() to false
 
         // Do
-        val actual = family.restore(first).notes().first()
+        val actual = family.restore(first).notes().filterNot { it.startsWith("Без категории") } to (YESTERDAY in awaited())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the first of two deleted postings is restored EXPECT the planned operation posted with it`() = runBlocking {
+        // Prepare
+        val rule = family.expense("date" to "2030-03-18")
+        val ruleId = RecurringOperationId(Uuid.parse(rule))
+        val first = post(ruleId, TOMORROW)
+        family.delete(first)
+        val second = post(ruleId, TOMORROW)
+        family.delete(second)
+        family.restore(first)
+        val expected = listOf(
+            "Уже проведена: удаляй операцию $first",
+            postedAgain(first, TODAY),
+        )
+
+        // Do
+        val actual = listOf(family.delete(rule).text, family.restore(second).notes().single())
 
         // Check
         assertEquals(expected, actual)

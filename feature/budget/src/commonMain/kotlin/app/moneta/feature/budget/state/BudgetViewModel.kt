@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -46,6 +47,9 @@ class BudgetViewModel(
 ) : ViewModel() {
     private val month = MutableStateFlow(initialMonth)
     private val errorChannel = Channel<DomainException>(Channel.BUFFERED)
+
+    /** The month asked for; [state] shows it a moment later. */
+    val selectedMonth: StateFlow<YearMonth> = month.asStateFlow()
 
     val state: StateFlow<BudgetUiState> = month.flatMapLatest { selected ->
         combine(

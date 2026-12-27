@@ -2,6 +2,7 @@ package app.moneta.feature.reconcile.logic
 
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.repository.DeletedOperation
 import app.moneta.imports.statement.model.Statement
 
 /** The file of the session: nothing yet, being read, read, or not usable. */
@@ -30,17 +31,19 @@ internal data class ReconcileSession(
     val ignored: Set<Int> = emptySet(),
     val kept: Set<OperationId> = emptySet(),
     val showAllMatched: Boolean = false,
+    /** The wide table shows the matched rows too. */
+    val showMatched: Boolean = false,
 )
 
 /** What a message of the screen can undo. */
 sealed interface UndoAction {
     data class Unignore(val index: Int) : UndoAction
     data class Unkeep(val id: OperationId) : UndoAction
-    data class Restore(val id: OperationId) : UndoAction
+    data class Restore(val deleted: DeletedOperation) : UndoAction
 }
 
 /** A snackbar of the screen; [undo] gives the «Вернуть» action. */
 data class ReconcileMessage(val text: String, val undo: UndoAction? = null)
 
-/** The parameter of the model in Koin: the account of the route, if it parsed. */
-data class ReconcileArgs(val accountId: AccountId?)
+/** The parameter of the model in Koin: the account of the route, if it parsed, and whether the screen is wide. */
+data class ReconcileArgs(val accountId: AccountId?, val wide: Boolean)

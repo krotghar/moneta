@@ -26,6 +26,7 @@ import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.LinkField
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFilterChip
+import app.moneta.core.designsystem.component.MtFormState
 import app.moneta.core.designsystem.component.RuDatePickerDialog
 import app.moneta.core.designsystem.component.TextInputField
 import app.moneta.core.designsystem.format.RuDates
@@ -56,15 +57,28 @@ private fun SectionTitle(text: String) {
 
 /** The fields of a deposit: rate, end, how often interest is paid and where it goes. */
 @Composable
-internal fun DepositSection(form: AccountForm, onChange: (AccountForm) -> Unit) {
+internal fun DepositSection(form: AccountForm, shell: MtFormState?, onChange: (AccountForm) -> Unit) {
     var endPicker by remember { mutableStateOf(false) }
     var payoffSheet by remember { mutableStateOf(false) }
     SectionTitle("Вклад")
     Labeled("Ставка, годовых") {
-        TextInputField("percent", form.rate, { onChange(form.copy(rate = it)) }, placeholder = "9", keyboardOptions = decimal)
+        TextInputField(
+            "percent",
+            form.rate,
+            { onChange(form.copy(rate = it)) },
+            modifier = Modifier.field(shell, AccountField.RATE),
+            placeholder = "9",
+            keyboardOptions = decimal,
+        )
     }
     Labeled("До") {
-        LinkField("event", form.depositEnd?.let(::fullDate).orEmpty(), { endPicker = true }, placeholder = "Без срока")
+        LinkField(
+            "event",
+            form.depositEnd?.let(::fullDate).orEmpty(),
+            { endPicker = true },
+            modifier = Modifier.field(shell, AccountField.DEPOSIT_END),
+            placeholder = "Без срока",
+        )
         if (form.depositEnd != null) {
             MtButton("Убрать срок", { onChange(form.copy(depositEnd = null)) }, variant = ButtonVariant.Text)
         }
@@ -126,7 +140,7 @@ private fun PayoffSheet(form: AccountForm, onChange: (AccountForm) -> Unit, onDi
 
 /** The fields of a loan: amount, rate, issue month and term, payment day and kind, an optional hand-set payment. */
 @Composable
-internal fun LoanSection(form: AccountForm, today: LocalDate, onChange: (AccountForm) -> Unit) {
+internal fun LoanSection(form: AccountForm, today: LocalDate, shell: MtFormState?, onChange: (AccountForm) -> Unit) {
     var issuedPicker by remember { mutableStateOf(false) }
     var daySheet by remember { mutableStateOf(false) }
     SectionTitle("Кредит")
@@ -135,13 +149,21 @@ internal fun LoanSection(form: AccountForm, today: LocalDate, onChange: (Account
             "payments",
             form.loanAmount,
             { onChange(form.copy(loanAmount = it)) },
+            modifier = Modifier.field(shell, AccountField.LOAN_AMOUNT),
             placeholder = "0",
             visualTransformation = GroupedAmountTransformation,
             keyboardOptions = decimal,
         )
     }
     Labeled("Ставка, годовых") {
-        TextInputField("percent", form.rate, { onChange(form.copy(rate = it)) }, placeholder = "14", keyboardOptions = decimal)
+        TextInputField(
+            "percent",
+            form.rate,
+            { onChange(form.copy(rate = it)) },
+            modifier = Modifier.field(shell, AccountField.RATE),
+            placeholder = "14",
+            keyboardOptions = decimal,
+        )
     }
     Labeled("Выдан · срок") {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.Top) {
@@ -150,7 +172,7 @@ internal fun LoanSection(form: AccountForm, today: LocalDate, onChange: (Account
                 "schedule",
                 form.termMonths,
                 { onChange(form.copy(termMonths = it.filter(Char::isDigit).take(3))) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).field(shell, AccountField.TERM),
                 placeholder = "мес.",
                 keyboardOptions = integer,
             )
@@ -177,6 +199,7 @@ internal fun LoanSection(form: AccountForm, today: LocalDate, onChange: (Account
             "edit",
             form.manualPayment,
             { onChange(form.copy(manualPayment = it)) },
+            modifier = Modifier.field(shell, AccountField.PAYMENT),
             placeholder = "По графику",
             visualTransformation = GroupedAmountTransformation,
             keyboardOptions = decimal,
