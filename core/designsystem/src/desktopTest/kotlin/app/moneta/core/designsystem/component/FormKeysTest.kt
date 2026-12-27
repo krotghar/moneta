@@ -1,12 +1,17 @@
 package app.moneta.core.designsystem.component
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -39,6 +44,7 @@ class FormKeysTest {
     private var isOpen by mutableStateOf(true)
     private var hasIdleActions = false
     private var isPicky = false
+    private var hasBareButton = false
 
     @BeforeTest
     fun setUp() {
@@ -58,7 +64,7 @@ class FormKeysTest {
             dirty = stored.any { it.value.isNotEmpty() }
         }
         if (isOpen) {
-            CompositionLocalProvider(LocalLeaveGuard provides androidx.compose.runtime.remember { MtLeaveGuard() }) {
+            CompositionLocalProvider(LocalLeaveGuard provides remember { MtLeaveGuard() }) {
                 val state = rememberMtFormState()
                 MtCardForm(
                     "Кредит",
@@ -70,6 +76,7 @@ class FormKeysTest {
                 ) {
                     MtTextFormField(SUM, seen[SUM].orEmpty(), { stored[SUM] = it }, Modifier.formField(state, SUM, first = true))
                     MtTextFormField(RATE, seen[RATE].orEmpty(), { stored[RATE] = if (isPicky) it.filter(Char::isDigit) else it })
+                    if (hasBareButton) Box(Modifier.size(20.dp).clickable {})
                     MtMenuFormField("Банк", bank, listOf("Ардшин", "АКБА").map { name -> MtMenuEntry.Item(name) { bank = name } }, searchHint = "Найти")
                     MtChipsFormField("Тип", listOf("Вклад"), kind, { kind = it }, { it })
                     MtSwitchFormField("В бюджете", inBudget, { inBudget = it })
@@ -148,6 +155,31 @@ class FormKeysTest {
             type("ок")
             it.settle()
             listOf(bank, kind, inBudget, stored.filterValues(String::isNotEmpty))
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Tab passes a button that knows nothing of the form EXPECT the keys still in the hands of the form`() {
+        // Prepare
+        hasBareButton = true
+        val expected = listOf(true, true, "АКБА", "45")
+
+        // Do
+        val actual = screen().use {
+            it.draw()
+            page.press("Tab", "Tab")
+            it.draw()
+            val taken = listOf(page.press(PageKey("Tab")), page.press(PageKey("Enter")))
+            type("акб")
+            page.press("Enter")
+            page.press(PageKey("Tab", shift = true))
+            page.press(PageKey("Tab", shift = true))
+            type("45")
+            it.settle()
+            taken + bank + stored[RATE]
         }
 
         // Check
@@ -253,10 +285,13 @@ class FormKeysTest {
         repeat(40) { seed ->
             // Prepare
             val random = Random(seed)
+            hasBareButton = seed % 2 == 0
+            // Inside the fields: beyond them Space presses «×» or «Сохранить».
+            var place = 0
             val keys = List(40) {
                 when (random.nextInt(12)) {
-                    0, 1 -> PageKey("Tab")
-                    2 -> PageKey("Tab", shift = true)
+                    0, 1 -> if (place < 7) PageKey("Tab").also { place++ } else PageKey("8")
+                    2 -> if (place > 0) PageKey("Tab", shift = true).also { place-- } else PageKey("9")
                     3 -> PageKey("Backspace")
                     4 -> PageKey("ArrowLeft")
                     5 -> PageKey(" ")

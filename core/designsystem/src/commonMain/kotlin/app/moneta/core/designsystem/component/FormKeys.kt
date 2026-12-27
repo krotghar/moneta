@@ -18,7 +18,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 
 /** What a key means to the open [MtCardForm], whichever of its fields has the focus. */
-internal class FormKeys(private val guard: MtLeaveGuard, private val state: MtFormState) {
+internal class FormKeys(private val guard: MtLeaveGuard, private val state: MtFormState, private val focus: FocusManager) {
     var idle = false
     var dismiss: () -> Unit = {}
     var passUndo: () -> Unit = {}
@@ -34,6 +34,43 @@ internal class FormKeys(private val guard: MtLeaveGuard, private val state: MtFo
 
     /** `true` — what is being written is meant, not the text of a field. */
     fun undo(): Boolean = guard.saving.also { if (it) passUndo() }
+
+    /** The field or the button with the focus, if it takes its keys itself. */
+    private var own: KeyOwner? = null
+    private var hasFocus = false
+    private val rest = FormButtonKeys(this, focus, act = null)
+
+    /**
+     * The focus has come to [owner] or has left it. While it is in the form at all, some part of the form has the keys: one
+     * gone the usual way arrives with a frame, after those pressed later.
+     */
+    fun focused(owner: KeyOwner, isFocused: Boolean) {
+        if (isFocused) own = owner else if (own === owner) own = null else return
+        follow(owner)
+    }
+
+    fun focusIn(isIn: Boolean) {
+        hasFocus = isIn
+        follow(rest)
+    }
+
+    private fun follow(changed: KeyOwner) {
+        val next = own ?: rest.takeIf { hasFocus }
+        if (next == null || !capturesPageKeys || isTouch) {
+            KeyOwners.release(changed)
+            KeyOwners.release(rest)
+        } else {
+            KeyOwners.setBase(next)
+        }
+    }
+
+    /** The keyboard on the screen types through the input of the field. */
+    var isTouch = false
+
+    fun leave() {
+        own?.let(KeyOwners::release)
+        KeyOwners.release(rest)
+    }
 
     fun touched(field: Any) {
         state.touched += field
@@ -153,44 +190,52 @@ internal class FormTextKeys(
     }
 }
 
-/** The keys of a chip, a switch or a button of [form]: a text field left a moment ago has nobody after it otherwise. */
-private class FormButtonKeys(private val form: FormKeys, private val focus: FocusManager, private val act: () -> Unit) : KeyOwner {
+/** The keys of a chip, a switch or a button of [form]. [act] `null` — Space and Enter find their way themselves. */
+private class FormButtonKeys(private val form: FormKeys, private val focus: FocusManager, private val act: (() -> Unit)?) : KeyOwner {
+    private var passed: String? = null
+
     override fun onKey(key: PageKey): Boolean {
         // The release of a key taken here: to the button it would be a press of its own.
-        if (!key.down) return true
+        if (!key.down) return key.key != passed
+        passed = null
         if (key.composing || key.alt) return false
         when {
             key.isSave -> form.save()
             key.ctrl || key.meta -> return key.code == "KeyZ" && !key.shift && form.undo()
             key.key == "Escape" -> form.dismiss()
-            form.asking -> if (key.key == "Enter") form.save()
             key.key == "Tab" -> focus.move(back = key.shift)
-            key.key == "Enter" || key.key == " " -> if (!key.repeat) act()
+            act == null -> {
+                passed = key.key
+                return false
+            }
+            form.asking -> if (key.key == "Enter") form.save()
+            key.key == "Enter" || key.key == " " -> if (!key.repeat) act.invoke()
             else -> return false
         }
         return true
     }
 }
 
-/** Before the `clickable` of a chip, a switch or a button of a form: [onAct] is what its Space and Enter do. */
+/**
+ * For a button of one's own in [MtCardForm], before its `clickable`: [onAct] is what Space and Enter do. A key pressed right
+ * after such a button is then never ahead of it. Does nothing outside a form.
+ */
 @Composable
-internal fun Modifier.formButton(onAct: () -> Unit): Modifier {
+fun Modifier.mtFormButton(onAct: () -> Unit): Modifier {
     val form = LocalFormKeys.current
     val focus = LocalFocusManager.current
     val act by rememberUpdatedState(onAct)
     if (form == null) return this
     val owner = remember(form, focus) { FormButtonKeys(form, focus) { act() } }
-    return ownsKeys(owner)
+    return ownsKeys(form, owner)
 }
 
-/** While what follows has the focus, the keys of the page are for [owner]. Not under a finger. */
+/** While what follows has the focus, the keys of the page are for [owner]. */
 @Composable
-internal fun Modifier.ownsKeys(owner: KeyOwner, onFocus: (Boolean) -> Unit = {}): Modifier {
-    val captures = capturesPageKeys && !LocalTouchInput.current
-    val current by rememberUpdatedState(captures)
-    DisposableEffect(owner) { onDispose { KeyOwners.release(owner) } }
+internal fun Modifier.ownsKeys(form: FormKeys, owner: KeyOwner, onFocus: (Boolean) -> Unit = {}): Modifier {
+    DisposableEffect(form, owner) { onDispose { form.focused(owner, false) } }
     return onFocusChanged {
         onFocus(it.isFocused)
-        if (it.isFocused && current) KeyOwners.setBase(owner) else KeyOwners.release(owner)
+        form.focused(owner, it.isFocused)
     }
 }

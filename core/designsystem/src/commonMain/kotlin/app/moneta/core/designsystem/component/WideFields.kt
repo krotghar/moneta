@@ -159,7 +159,7 @@ fun MtMenuFormField(
                 .fieldBox(focused, error != null)
                 .onGloballyPositioned { anchor = it.boundsInWindow() }
                 .onFocusChanged { focused = it.isFocused }
-                .formButton(show)
+                .mtFormButton(show)
                 .clickable(enabled = enabled, role = Role.DropdownList, onClick = show)
                 .semantics {
                     contentDescription = label
@@ -270,7 +270,7 @@ private fun FormChip(text: String, selected: Boolean, enabled: Boolean, role: Ro
                 },
                 MtShapes.sm,
             )
-            .formButton(onClick)
+            .mtFormButton(onClick)
             .then(
                 if (role == Role.Checkbox) {
                     Modifier.toggleable(selected, interaction, ripple(), enabled, role) { onClick() }
@@ -303,7 +303,7 @@ fun MtSwitchFormField(
             .fillMaxWidth()
             .clip(MtShapes.sm)
             .border(2.dp, if (focused) colors.primary else Color.Transparent, MtShapes.sm)
-            .formButton { onCheckedChange(!checked) }
+            .mtFormButton { onCheckedChange(!checked) }
             .toggleable(checked, interaction, ripple(), enabled, Role.Switch, onCheckedChange)
             .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -387,7 +387,7 @@ fun MtDateFormField(
 
     val written = date?.let { "${it.day} ${MONTHS[it.month.ordinal]} ${it.year}" }
     FormField(label, modifier.onFocusChanged { focused = it.hasFocus }, shownError, hint, below = written) {
-        InputBox(label, text, ::give, placeholder, shownError, KeyboardType.Text, enabled) {
+        InputBox(label, text, { give(it) }, placeholder, shownError, KeyboardType.Text, enabled) {
             if (clearLabel != null && text.isNotEmpty() && enabled) FieldButton("close", clearLabel) { give("") }
             if (enabled) FieldButton("calendar_today", "$label: календарь") {
                 mtLayerOpening()
@@ -497,7 +497,7 @@ private fun InputBox(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .then(if (keys != null) Modifier.ownsKeys(keys.owner) { focused = it } else Modifier.onFocusChanged { focused = it.isFocused })
+                .then(if (form != null && keys != null) Modifier.ownsKeys(form, keys.owner) { focused = it } else Modifier.onFocusChanged { focused = it.isFocused })
                 .semantics {
                     contentDescription = label
                     if (error != null) error(error)
@@ -523,7 +523,7 @@ private fun InputBox(
 @Composable
 private fun FieldButton(icon: String, description: String, onClick: () -> Unit) {
     Box(
-        Modifier.width(24.dp).fillMaxHeight().formButton(onClick).clickable(role = Role.Button, onClick = onClick),
+        Modifier.width(24.dp).fillMaxHeight().mtFormButton(onClick).clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         MtIcon(icon, contentDescription = description, size = 16.dp, tint = MonetaTheme.colors.onSurfaceVariant)

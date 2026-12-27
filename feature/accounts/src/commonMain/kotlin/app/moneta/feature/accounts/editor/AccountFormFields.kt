@@ -43,6 +43,8 @@ import app.moneta.core.designsystem.component.MtSwitchFormField
 import app.moneta.core.designsystem.component.MtTextFormField
 import app.moneta.core.designsystem.component.RuDatePickerDialog
 import app.moneta.core.designsystem.component.denseHeight
+import app.moneta.core.designsystem.component.mtFormButton
+import app.moneta.core.designsystem.component.mtLayerOpening
 import app.moneta.core.designsystem.component.formField
 import app.moneta.core.designsystem.component.formatShortDate
 import app.moneta.core.designsystem.format.AmountSign
@@ -412,6 +414,10 @@ private fun IssuedField(issued: YearMonth, onPick: (YearMonth) -> Unit) {
     val colors = MonetaTheme.colors
     val shape = RoundedCornerShape(6.dp)
     val text = RuDates.monthName(issued, 0)
+    val pick = {
+        mtLayerOpening()
+        picking = true
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Выдан", style = MonetaTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         Box(
@@ -422,7 +428,8 @@ private fun IssuedField(issued: YearMonth, onPick: (YearMonth) -> Unit) {
                 .background(colors.surfaceContainerLowest)
                 .border(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.outlineVariant, shape)
                 .onFocusChanged { focused = it.isFocused }
-                .clickable(role = Role.Button) { picking = true }
+                .mtFormButton(pick)
+                .clickable(role = Role.Button, onClick = pick)
                 .semantics { contentDescription = "Выдан" }
                 .padding(horizontal = 8.dp),
             contentAlignment = Alignment.CenterStart,
