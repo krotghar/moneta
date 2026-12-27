@@ -129,6 +129,8 @@ internal sealed interface TableUiState {
         val rows: List<TableRow>,
         val totals: TableTotals,
         val search: FeedSearch,
+        /** What «Разнести» shows under the other chips. */
+        val toSortOut: Int = base.counters.uncategorized,
     ) : TableUiState {
         /** Rows whose date is written in full strength: the first ones of their day in a table sorted by date. */
         val firstOfDay: Set<String> = if (sort.key == TableSortKey.Date) firstOfDay(rows) else emptySet()
@@ -395,7 +397,9 @@ internal class OperationsTableViewModel(
         val filter = choice.filter(accountId, refs.today)
         val matcher = TableMatcher(filter, refs.categories, refs.names, base.uncategorizedIds, refs.today)
         val rows = choice.sort.sorted(base.planned.filter(matcher::accepts) + base.operations.rows.filter(matcher::accepts))
-        return TableUiState.Content(base, filter, choice.sort, rows, TableTotals.of(rows, refs), matcher.search)
+        val sortOut = TableMatcher(filter.copy(view = TableView.Uncategorized), refs.categories, refs.names, base.uncategorizedIds, refs.today)
+        val toSortOut = base.operations.rows.count(sortOut::accepts)
+        return TableUiState.Content(base, filter, choice.sort, rows, TableTotals.of(rows, refs), matcher.search, toSortOut)
     }
 
     /** Again whenever the latest rate of a currency involved changes, with a table loaded for that moment. */

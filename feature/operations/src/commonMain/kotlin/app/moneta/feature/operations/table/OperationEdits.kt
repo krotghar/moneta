@@ -9,11 +9,14 @@ import app.moneta.core.designsystem.undo.UndoRefused
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.Category
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.operation.categoryId
+import app.moneta.core.model.operation.payeeId
 import app.moneta.core.model.operation.primaryAccountId
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
@@ -39,6 +42,7 @@ import app.moneta.feature.operations.table.logic.current
 import app.moneta.feature.operations.table.logic.noCategoryTitle
 import app.moneta.feature.operations.table.logic.normalized
 import app.moneta.feature.operations.table.logic.postInput
+import app.moneta.feature.operations.table.logic.primaryMinor
 import app.moneta.feature.operations.table.logic.with
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -68,7 +72,7 @@ internal class OperationEdits(
     private val turns = UndoTurns(undo, scope)
 
     /** The same for the entry form in the card, which writes a whole operation. */
-    val forms: FormJournal = FormJournal(operations, recurring, goals, turns, ::delete)
+    val forms: FormJournal = FormJournal(operations, recurring, goals, turns, ::undoneText, ::delete)
 
     /** A message taken by a table that is just leaving waits for the next one. */
     private val messageChannel: Channel<String> = Channel(Channel.BUFFERED) { tell(it) }
@@ -93,7 +97,7 @@ internal class OperationEdits(
         val asked = edit.normalized()
         val references = references(id, asked)
         val previous = write(id, asked, references) ?: return@launchEdit
-        turns.record(textOf(asked, previous, references)) { takeBack(id, asked, previous) }
+        turns.record(textOf(asked, previous, references), undoneText(asked, previous, references)) { takeBack(id, asked, previous) }
     }
 
     /** Blank — no payee; a name nobody has yet makes a new one, which goes away with the undo. */
@@ -111,7 +115,7 @@ internal class OperationEdits(
             if (created != null && previous == null) deleteUnused(created)
         }
         val before = previous ?: return@launchEdit
-        turns.record(if (created != null) "Новый получатель: $typed" else textOf(edit, before, references)) {
+        turns.record(if (created != null) "Новый получатель: $typed" else textOf(edit, before, references), undoneText(edit, before, references)) {
             takeBack(id, edit, before)
             created?.let { deleteUnused(it) }
         }
@@ -122,9 +126,10 @@ internal class OperationEdits(
 
     /** Its step brings the operation back with everything it was linked to: a goal, an occurrence of a rule. */
     fun delete(id: OperationId) = launchEdit(GONE, failed = "Не удалось удалить") {
+        val undone = operations.stored(id)?.let { undoneText(it) }
         val deleted = operations.deleteAll(setOf(id))
         if (deleted.isEmpty()) throw DomainException.NotFound("Operation", id.value.toString())
-        turns.record("Операция удалена") {
+        turns.record("Операция удалена", undone) {
             // The family's own deletion or edit of it stands.
             if (operations.restoreAll(deleted).isEmpty()) throw UndoRefused("Не вернуть: операцию с тех пор изменили")
         }
@@ -193,13 +198,16 @@ internal class OperationEdits(
     ) {
         fun noneTitle(operation: Operation): String = noCategoryTitle(operation.details, accounts)
 
+        fun categoryName(id: CategoryId?, operation: Operation): String =
+            categories.firstOrNull { it.id == id }?.name ?: noneTitle(operation)
+
         fun access(operation: Operation, edit: FieldEdit): EditAccess = EditRules.access(operation, edit.field, accounts, today, linkedToGoal)
     }
 
     private suspend fun references(id: OperationId, edit: FieldEdit) = References(
         accounts = accounts.observeAccounts(includeArchived = true).first().associateBy { it.id },
-        categories = if (edit is FieldEdit.SetCategory) categories.observeCategories(includeArchived = true).first() else emptyList(),
-        payees = if (edit is FieldEdit.SetPayee) payees.observePayees().first() else emptyList(),
+        categories = categories.observeCategories(includeArchived = true).first(),
+        payees = payees.observePayees().first(),
         today = today.observeToday().first(),
         linkedToGoal = edit.field == EditField.Account && goals.goalOf(id) != null,
     )
@@ -262,6 +270,39 @@ internal class OperationEdits(
         is FieldEdit.SetDate -> "Дата: ${RuDates.dayMonthShort(edit.date, references.today)}"
         is FieldEdit.SetAccount -> "Счёт: ${references.accounts[edit.id]?.name.orEmpty()}"
         is FieldEdit.SetTag -> if (edit.on) "Метка добавлена" else "Метка снята"
+    }
+
+    /** «Вернули: SAS, 4 100 ֏ → 3 100 ֏»: which operation, since it may be out of sight, and what it holds again. */
+    private fun undoneText(edit: FieldEdit, previous: Operation, references: References): String {
+        val title = previous.details.payeeId()?.let { id -> references.payees.firstOrNull { it.id == id }?.name }
+            ?: references.categoryName(previous.details.categoryId(), previous)
+        fun value(of: FieldEdit): String? = when (of) {
+            is FieldEdit.SetCategory -> references.categoryName(of.id, previous)
+            is FieldEdit.SetPayee -> of.id?.let { id -> references.payees.firstOrNull { it.id == id }?.name } ?: "без получателя"
+            is FieldEdit.SetAmount -> references.accounts[previous.details.primaryAccountId()]
+                ?.let { formatAmount(Money(of.minor, it.currency), AmountSign.None) }
+            is FieldEdit.SetDate -> RuDates.dayMonthShort(of.date, references.today)
+            is FieldEdit.SetAccount -> references.accounts[of.id]?.name
+            is FieldEdit.SetComment, is FieldEdit.SetTag -> null
+        }
+        val now = value(edit)
+        val back = value(previous.current(edit))
+        return if (now == null || back == null) "Отменено · ${textOf(edit, previous, references)}, $title" else "Вернули: $title, $now → $back"
+    }
+
+    /** «Вернули: SAS, 3 100 ֏» of a whole operation; `null` when its names cannot be read. */
+    private suspend fun undoneText(operation: Operation): String? = try {
+        val references = references(operation.id, FieldEdit.SetComment(null))
+        val title = operation.details.payeeId()?.let { id -> references.payees.firstOrNull { it.id == id }?.name }
+            ?: references.categoryName(operation.details.categoryId(), operation)
+        val amount = operation.details.primaryMinor()
+        val currency = references.accounts[operation.details.primaryAccountId()]?.currency
+        val text = if (currency == null) null else formatAmount(Money(amount, currency), AmountSign.None)
+        "Вернули: " + listOfNotNull(title, text).joinToString(", ")
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Throwable) {
+        null
     }
 
     private companion object {

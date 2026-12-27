@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.designsystem.component.formatShortDate
 import app.moneta.core.designsystem.component.parseShortDate
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.designsystem.undo.UndoRefused
 import app.moneta.core.model.common.TodaySource
@@ -212,7 +213,7 @@ internal class CurrencyCardViewModel(
     // The undo outlives the card, so it needs no view model scope. It leaves alone a rate that is not the one written
     // here: the family has changed it since.
     private fun recordSet(date: LocalDate, previous: ExchangeRate?, written: FixedDecimal) {
-        undo.record(UNDO_TEXT) {
+        undo.record(UNDO_TEXT, "Вернули: курс ${currency.value} на ${RuDates.dayMonth(date)}") {
             val now = stored(date)
             if (now?.source != RateSource.MANUAL || now.rate != written) throw UndoRefused(CHANGED_SINCE)
             if (previous?.source == RateSource.MANUAL) {
@@ -227,7 +228,7 @@ internal class CurrencyCardViewModel(
     }
 
     private fun recordClear(date: LocalDate, removed: FixedDecimal) {
-        undo.record(UNDO_TEXT) {
+        undo.record(UNDO_TEXT, "Вернули: курс ${currency.value} на ${RuDates.dayMonth(date)}") {
             val now = stored(date)
             if (now?.source == RateSource.MANUAL) {
                 if (now.rate != removed) throw UndoRefused(CHANGED_SINCE)
