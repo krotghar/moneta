@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -468,13 +467,18 @@ private fun InputBox(
     val text = remember { FieldText(value) }
     val touch = LocalTouchInput.current
     val form = LocalFormKeys.current
-    val focus = LocalFocusManager.current
     val tell by rememberUpdatedState(onValueChange)
-    val keys = remember(form, focus) { form?.let { FormTextKeys(it, text, focus) { next -> tell(next) } } }
+    val keys = remember(form) { form?.let { FormTextKeys(it, text) { next -> tell(next) } } }
     text.turn
     val shown = text.shown(value)
+    text.drawn = shown.text
     SideEffect { text.compose(shown) }
-    if (form != null) DisposableEffect(form) { onDispose { form.settled(text) } }
+    if (form != null) {
+        DisposableEffect(form) {
+            form.add(text)
+            onDispose { form.remove(text) }
+        }
+    }
     LaunchedEffect(value, text.held.text) {
         delay(ANSWER_MILLIS)
         text.settle(value)
@@ -497,6 +501,7 @@ private fun InputBox(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .then(text.measured)
                 .then(if (form != null && keys != null) Modifier.ownsKeys(form, keys.owner) { focused = it } else Modifier.onFocusChanged { focused = it.isFocused })
                 .semantics {
                     contentDescription = label
@@ -506,6 +511,7 @@ private fun InputBox(
             singleLine = true,
             textStyle = style.copy(color = if (enabled) colors.onSurface else colors.onSurfaceVariant),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            onTextLayout = { text.laidOut = it.layoutInput.text.text },
             cursorBrush = SolidColor(colors.primary),
             decorationBox = { field ->
                 Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {

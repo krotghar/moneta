@@ -13,7 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.layout.Remeasurement
+import androidx.compose.ui.layout.RemeasurementModifier
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 
@@ -38,7 +39,27 @@ internal class FormKeys(private val guard: MtLeaveGuard, private val state: MtFo
     /** The field or the button with the focus, if it takes its keys itself. */
     private var own: KeyOwner? = null
     private var hasFocus = false
-    private val rest = FormButtonKeys(this, focus, act = null)
+    private val texts = mutableSetOf<FieldText>()
+
+    fun add(text: FieldText) {
+        texts += text
+    }
+
+    fun remove(text: FieldText) {
+        texts -= text
+        settled(text)
+    }
+
+    /**
+     * Keys kept for a menu are given back between a composition and its layout, and a text field with a new text not laid
+     * out yet fails when it gets the focus.
+     */
+    fun move(back: Boolean) {
+        texts.forEach(FieldText::layOut)
+        focus.moveFocus(if (back) FocusDirection.Previous else FocusDirection.Next)
+    }
+
+    private val rest = FormButtonKeys(this, act = null)
 
     /**
      * The focus has come to [owner] or has left it. While it is in the form at all, some part of the form has the keys: one
@@ -84,10 +105,6 @@ internal class FormKeys(private val guard: MtLeaveGuard, private val state: MtFo
 /** `null` — not in a form: the keys of a field come to it the usual way. */
 internal val LocalFormKeys = staticCompositionLocalOf<FormKeys?> { null }
 
-private fun FocusManager.move(back: Boolean) {
-    moveFocus(if (back) FocusDirection.Previous else FocusDirection.Next)
-}
-
 private val PageKey.isSave: Boolean get() = key == "Enter" && (ctrl || meta) && !alt
 
 /**
@@ -100,6 +117,20 @@ internal class FieldText(text: String) {
 
     /** What the field was last composed with. */
     var composed = held
+
+    /** The text of the last composition and of the last layout. */
+    var drawn = text
+    var laidOut = text
+    private var remeasurement: Remeasurement? = null
+    val measured = object : RemeasurementModifier {
+        override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
+            this@FieldText.remeasurement = remeasurement
+        }
+    }
+
+    fun layOut() {
+        if (laidOut != drawn) remeasurement?.forceRemeasure()
+    }
 
     /** The field has said something that is not to be taken, and is brought back to [held]. */
     var turn by mutableIntStateOf(0)
@@ -159,7 +190,6 @@ private fun textWithCursorAfter(text: String) = TextFieldValue(text, TextRange(t
 internal class FormTextKeys(
     private val form: FormKeys,
     private val text: FieldText,
-    private val focus: FocusManager,
     private val onText: (String) -> Unit,
 ) {
     val owner = FieldKeys({ text.held }, ::press, command = { key -> key.isSave.also { if (it) form.save() } })
@@ -182,7 +212,7 @@ internal class FormTextKeys(
             is EarlyKey.Edit -> change(text.held.edited(key))
             EarlyKey.Up -> change(text.held.edited(EarlyKey.Edit(EditAction.Home)))
             EarlyKey.Down -> change(text.held.edited(EarlyKey.Edit(EditAction.End)))
-            is EarlyKey.Tab -> focus.move(back = key.shift)
+            is EarlyKey.Tab -> form.move(back = key.shift)
             is EarlyKey.Enter -> form.enter(key.shift)
             EarlyKey.Escape -> form.dismiss()
             EarlyKey.Undo -> if (!form.undo() && text.undone()) tell()
@@ -191,7 +221,7 @@ internal class FormTextKeys(
 }
 
 /** The keys of a chip, a switch or a button of [form]. [act] `null` — Space and Enter find their way themselves. */
-private class FormButtonKeys(private val form: FormKeys, private val focus: FocusManager, private val act: (() -> Unit)?) : KeyOwner {
+private class FormButtonKeys(private val form: FormKeys, private val act: (() -> Unit)?) : KeyOwner {
     private var passed: String? = null
 
     override fun onKey(key: PageKey): Boolean {
@@ -203,7 +233,7 @@ private class FormButtonKeys(private val form: FormKeys, private val focus: Focu
             key.isSave -> form.save()
             key.ctrl || key.meta -> return key.code == "KeyZ" && !key.shift && form.undo()
             key.key == "Escape" -> form.dismiss()
-            key.key == "Tab" -> focus.move(back = key.shift)
+            key.key == "Tab" -> form.move(back = key.shift)
             act == null -> {
                 passed = key.key
                 return false
@@ -223,10 +253,9 @@ private class FormButtonKeys(private val form: FormKeys, private val focus: Focu
 @Composable
 fun Modifier.mtFormButton(onAct: () -> Unit): Modifier {
     val form = LocalFormKeys.current
-    val focus = LocalFocusManager.current
     val act by rememberUpdatedState(onAct)
     if (form == null) return this
-    val owner = remember(form, focus) { FormButtonKeys(form, focus) { act() } }
+    val owner = remember(form) { FormButtonKeys(form) { act() } }
     return ownsKeys(form, owner)
 }
 

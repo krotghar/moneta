@@ -162,6 +162,28 @@ class FormKeysTest {
     }
 
     @Test
+    fun `WHEN the keys kept for a menu go back to a field typed just before EXPECT its text added to`() {
+        // Prepare
+        val expected = listOf("АКБА", mapOf(SUM to "70015"))
+
+        // Do
+        val actual = screen().use {
+            it.draw()
+            type("7001")
+            page.press("Tab", "Tab", "Enter")
+            type("акб")
+            page.press("Enter")
+            repeat(2) { page.press(PageKey("Tab", shift = true)) }
+            type("5")
+            it.settle()
+            listOf(bank, stored.toMap())
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN Tab passes a button that knows nothing of the form EXPECT the keys still in the hands of the form`() {
         // Prepare
         hasBareButton = true
