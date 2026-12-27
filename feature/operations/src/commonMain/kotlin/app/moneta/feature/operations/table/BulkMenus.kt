@@ -137,7 +137,9 @@ internal fun TableHost.deleteSelected() {
     val keys = rows.mapTo(mutableSetOf()) { it.key }
     val operations = rows.mapNotNull { it.operation }
     val question = deleteQuestion(operations.size, operations.count { it.reconciled })
-    if (question == null) deletePicked(keys) else bulkAsk = BulkAsk.Delete(keys, question)
+    if (question == null) return deletePicked(keys)
+    mtLayerOpening()
+    bulkAsk = BulkAsk.Delete(keys, question)
 }
 
 private fun TableHost.deletePicked(keys: Set<String>) {
@@ -311,7 +313,10 @@ private fun bulkDates(host: TableHost, base: TableBase, menu: TableMenu.Bulk): L
     return days.map { (title, ago) ->
         val date = today.minus(DatePeriod(days = ago))
         MtMenuEntry.Item(title, trailing = RuDates.dayMonthShort(date, today)) { host.apply(menu.keys, FieldEdit.SetDate(date)) }
-    } + MtMenuEntry.Item("Выбрать…", icon = "calendar_month") { host.bulkAsk = BulkAsk.Date(menu.keys) }
+    } + MtMenuEntry.Item("Выбрать…", icon = "calendar_month") {
+        mtLayerOpening()
+        host.bulkAsk = BulkAsk.Date(menu.keys)
+    }
 }
 
 @Composable
