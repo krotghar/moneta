@@ -265,9 +265,19 @@ class AppShellTest {
         await("the form") { has("Изменить операцию") }
     }
 
-    private fun typedNewOperation() {
+    /** The entry form of a new operation, from the entry line. */
+    private fun openNewForm() {
         press(Key.N, 'n')
+        click("Тип операции: Расход")
+        click("В форме…")
         await("the card") { has("Сумма расхода") }
+    }
+
+    /** The cursor is in the entry line. */
+    private fun lineOpen(): Boolean = nodes().any { it.typed() == "" && "Кому или от кого" in it.strings() }
+
+    private fun typedNewOperation() {
+        openNewForm()
         press(Key.Five, '5')
     }
 
@@ -396,8 +406,7 @@ class AppShellTest {
         // Prepare
         seed()
         show(WIDE)
-        press(Key.N, 'n')
-        await("the card") { has("Сумма расхода") }
+        openNewForm()
         press(Key.Two, '2')
         press(Key.Three, '3')
         // The cursor before the first digit.
@@ -522,8 +531,10 @@ class AppShellTest {
         click("Новая операция")
         val asked = has(QUESTION)
         click("Не сохранять")
-        await("the new entry") { has("Удалить операцию").not() && has("Сумма расхода") }
-        val actual = listOf(asked, has(QUESTION), has("Сумма расхода"))
+        await("the new entry") { has("Удалить операцию").not() && lineOpen() }
+        frames(60)
+        // The cursor is in the line, and nothing has taken it back.
+        val actual = listOf(asked, has(QUESTION), lineOpen())
 
         // Check
         assertEquals(expected, actual)
@@ -545,8 +556,10 @@ class AppShellTest {
         await("the question") { has(QUESTION) }
         val asked = has(QUESTION)
         click("Не сохранять")
-        await("the new entry") { has("Сумма расхода") && !has("Изменить операцию") }
-        val actual = listOf(asked, has(QUESTION), has("Сумма расхода"))
+        await("the new entry") { lineOpen() && !has("Изменить операцию") }
+        frames(60)
+        // The cursor is in the line, and nothing has taken it back.
+        val actual = listOf(asked, has(QUESTION), lineOpen())
 
         // Check
         assertEquals(expected, actual)

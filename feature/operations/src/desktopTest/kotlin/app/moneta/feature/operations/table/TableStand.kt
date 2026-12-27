@@ -15,6 +15,7 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.AuthorDirectory
+import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.Operation
@@ -69,7 +70,7 @@ internal class TableStand : AutoCloseable {
             MonetaDatabase.Schema,
         )
     }
-    /** Every [OperationRepository.change] fails, as when the database cannot be written. */
+    /** Every [OperationRepository.change] and [OperationRepository.create] of the table fails, as when the database cannot be written. */
     var failWrites = false
 
     /** Every [OperationRepository.change] waits for it. */
@@ -89,7 +90,7 @@ internal class TableStand : AutoCloseable {
         viewModel {
             OperationsTableViewModel(
                 get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
-                getOrNull() ?: AuthorDirectory.None, get(), dispatcher,
+                getOrNull() ?: AuthorDirectory.None, get(), dispatcher, get(),
             )
         }
     }
@@ -112,6 +113,16 @@ internal class TableStand : AutoCloseable {
     }
 
     private inner class Failing(private val real: OperationRepository) : OperationRepository by real {
+        override suspend fun create(
+            input: OperationInput,
+            externalRef: ExternalRef?,
+            originalPayee: String?,
+            recurringOperationId: RecurringOperationId?,
+        ): OperationId {
+            check(!failWrites) { "The disk is full" }
+            return real.create(input, externalRef, originalPayee, recurringOperationId)
+        }
+
         override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
             writeGate?.await()
             check(!failWrites) { "The disk is full" }

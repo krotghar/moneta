@@ -629,17 +629,17 @@ class OperationsTableEditTest {
     }
 
     @Test
-    fun `WHEN a new operation follows a click at once EXPECT its form kept`() {
+    fun `WHEN a new operation follows a click at once EXPECT the line kept open and no card over it`() {
         // Prepare
         seed()
         show(1000)
         screen.clickAtOnce(screen.cell("first", "Счёт"))
-        val expected = true to null
+        val expected = "" to null
 
         // Do
         stand.koin.get<FeedRequests>().newOperation()
         screen.frames(60)
-        val actual = screen.has("Новая операция") to screen.cardComment()
+        val actual = screen.field("Кому или от кого") to screen.cardComment()
 
         // Check
         assertEquals(expected, actual)

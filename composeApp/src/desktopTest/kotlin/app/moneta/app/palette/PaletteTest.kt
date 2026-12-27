@@ -261,6 +261,8 @@ class PaletteTest {
     fun `WHEN a section is chosen over typed text EXPECT the question first`() {
         // Prepare
         press(Key.N, 'n')
+        click("Тип операции: Расход")
+        click("В форме…")
         await("the card") { has("Сумма расхода") }
         press(Key.Five, '5')
         openQuickJump()
@@ -280,6 +282,8 @@ class PaletteTest {
     fun `WHEN an account is chosen over typed text EXPECT the question first`() {
         // Prepare
         press(Key.N, 'n')
+        click("Тип операции: Расход")
+        click("В форме…")
         await("the card") { has("Сумма расхода") }
         press(Key.Five, '5')
         openQuickJump()

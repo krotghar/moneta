@@ -32,13 +32,19 @@ internal object LineOptions {
         EntryDefaults.orderedAccounts(refs.accounts, operations, emptySet()).filter { it.id != except }
 
     fun payees(line: LineDraft, typed: String, refs: TableRefs, operations: List<Operation>): List<PayeeChoice> {
-        val known = refs.names.payees.values.toList()
+        return payees(typed, rankedPayees(line.kind, refs, operations))
+    }
+
+    /** The names of all the payees, the frequent ones first: the same for every character typed. */
+    fun rankedPayees(kind: EntryKind, refs: TableRefs, operations: List<Operation>): List<String> {
+        val wanted = if (kind == EntryKind.Income) OperationKind.INCOME else OperationKind.EXPENSE
+        return PayeeStats.build(refs.names.payees.values.toList(), operations, refs.categories, wanted, refs.today).map { it.name }
+    }
+
+    fun payees(typed: String, ranked: List<String>): List<PayeeChoice> {
         val name = typed.trim()
-        val kind = if (line.kind == EntryKind.Income) OperationKind.INCOME else OperationKind.EXPENSE
-        val found = PayeeStats.build(known, operations, refs.categories, kind, refs.today)
-            .filter { it.name.contains(name, ignoreCase = true) }
-            .map { PayeeChoice(it.name, new = false) }
-        val exists = known.any { it.name.trim().equals(name, ignoreCase = true) }
+        val found = ranked.filter { it.contains(name, ignoreCase = true) }.map { PayeeChoice(it, new = false) }
+        val exists = ranked.any { it.trim().equals(name, ignoreCase = true) }
         return if (name.isEmpty() || exists) found else listOf(PayeeChoice(name, new = true)) + found
     }
 
@@ -68,11 +74,17 @@ internal object LineOptions {
 
     fun withCategory(line: LineDraft, id: CategoryId?): LineDraft = line.copy(categoryId = id, categoryChosen = true)
 
-    /** A category chosen for another kind does not go on: an expense one would turn an income into a refund. */
+    /**
+     * A category chosen for another kind does not go on: an expense one would turn an income into a refund. A transfer
+     * has no payee: the name typed goes to the start of its comment.
+     */
     fun withKind(line: LineDraft, kind: EntryKind, refs: TableRefs, operations: List<Operation>): LineDraft {
         if (kind == line.kind) return line
         val next = line.copy(kind = kind, categoryId = null, categoryChosen = false)
-        if (kind == EntryKind.Transfer) return next.withTarget(refs, operations)
+        if (kind == EntryKind.Transfer) {
+            val comment = listOf(line.payee.trim(), line.comment.trim()).filter { it.isNotEmpty() }.joinToString(" · ")
+            return next.copy(payee = "", comment = comment).withTarget(refs, operations)
+        }
         return next.copy(categoryId = usualCategory(next, refs, operations)?.id)
     }
 

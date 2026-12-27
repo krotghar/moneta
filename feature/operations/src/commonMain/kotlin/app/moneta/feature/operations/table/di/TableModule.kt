@@ -15,7 +15,7 @@ internal val tableModule: Module = module {
     viewModel {
         OperationsTableViewModel(
             get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
-            getOrNull() ?: AuthorDirectory.None, get(), Dispatchers.Default,
+            getOrNull() ?: AuthorDirectory.None, get(), Dispatchers.Default, get(),
         )
     }
 }

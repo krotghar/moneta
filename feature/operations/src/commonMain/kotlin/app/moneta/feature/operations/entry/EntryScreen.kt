@@ -144,10 +144,17 @@ internal fun EntryRoute(
 /**
  * The entry screen: a new operation, an edit, or «Провести» of a recurring rule, by [target]. [onClose] — the screen is
  * the right column of the feed on a wide window (W3.1): closing, saving and deleting call it instead of going back.
- * [journal] — takes a save into the undo history of the wide window.
+ * [journal] — takes a save into the undo history of the wide window. [onSaved] comes before [onClose] once the operation
+ * is written or deleted.
  */
 @Composable
-internal fun EntryScreen(navigator: Navigator, target: EntryTarget, onClose: (() -> Unit)? = null, journal: FormJournal? = null) {
+internal fun EntryScreen(
+    navigator: Navigator,
+    target: EntryTarget,
+    onClose: (() -> Unit)? = null,
+    journal: FormJournal? = null,
+    onSaved: () -> Unit = {},
+) {
     val viewModel = koinViewModel<EntryViewModel> { parametersOf(target, journal) }
     val state by viewModel.state.collectAsState()
     val close = onClose ?: navigator::navigateBack
@@ -162,7 +169,12 @@ internal fun EntryScreen(navigator: Navigator, target: EntryTarget, onClose: (()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-        launch { viewModel.closed.collect { done() } }
+        launch {
+            viewModel.closed.collect {
+                onSaved()
+                done()
+            }
+        }
         // The right column outlives other screens: the operation may have changed or gone while it was out of sight.
         if (onClose != null) viewModel.refreshIfChanged()
     }

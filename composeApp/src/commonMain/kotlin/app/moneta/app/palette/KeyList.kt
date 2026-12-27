@@ -4,7 +4,7 @@ internal data class KeyLine(val keys: String, val action: String)
 
 /** Only what works today; a key that appears or goes changes this list. */
 internal val keyList = listOf(
-    KeyLine("N", "новая операция"),
+    KeyLine("N", "новая операция строкой"),
     KeyLine("1 … 5", "разделы"),
     KeyLine("Ctrl K", "перейти или сделать"),
     KeyLine("Ctrl Z", "отменить"),
@@ -19,6 +19,8 @@ internal val keyList = listOf(
     KeyLine("Пробел", "отметить строку"),
     KeyLine("Shift ↑ ↓", "отметить подряд"),
     KeyLine("Ctrl A", "отметить все показанные"),
+    KeyLine("Tab и Shift Tab", "соседнее поле строки"),
+    KeyLine("Enter в строке", "сохранить и начать следующую"),
     KeyLine("Ctrl Enter", "сохранить форму"),
-    KeyLine("Esc", "снять отметки или закрыть"),
+    KeyLine("Esc", "снять отметки, закрыть строку или карточку"),
 )

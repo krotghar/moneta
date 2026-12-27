@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.WindowLayout
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.feature.operations.table.line.LineDate
 import app.moneta.feature.operations.table.logic.TableRowMapper
 import app.moneta.feature.operations.table.logic.expense
 import app.moneta.feature.operations.table.logic.refsWith
@@ -43,7 +44,12 @@ class TableDateWidthTest {
             rows.map { it.dateText(widths.weekday) }
                 .distinct()
                 .filter { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width > widths.date.value }
-                .map { "$width: $it" }
+                .map { "$width: $it" } +
+                // The closed date field of the entry line is as wide inside as the column.
+                days.map { LineDate.text(it, refs.today) }
+                    .distinct()
+                    .filter { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width > widths.date.value }
+                    .map { "$width, line: $it" }
         }
         scene.close()
 

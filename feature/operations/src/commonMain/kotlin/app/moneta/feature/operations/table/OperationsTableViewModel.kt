@@ -14,6 +14,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.AuthorDirectory
+import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationId
@@ -38,6 +39,8 @@ import app.moneta.core.rates.RatesCalendar
 import app.moneta.feature.operations.feed.FeedRates
 import app.moneta.feature.operations.feed.FeedRequests
 import app.moneta.feature.operations.feed.FeedSearch
+import app.moneta.feature.operations.table.line.LineDraft
+import app.moneta.feature.operations.table.line.LineOptions
 import app.moneta.feature.operations.table.logic.MonthSummary
 import app.moneta.feature.operations.table.logic.PostWay
 import app.moneta.feature.operations.table.logic.SelectionSummary
@@ -107,6 +110,8 @@ internal class TableBase(
 
     fun row(id: OperationId): TableRow? = operations.rows.firstOrNull { it.operation?.id == id }
 
+    val allOperations: List<Operation> by lazy(LazyThreadSafetyMode.NONE) { operations.rows.mapNotNull { it.operation } }
+
     fun postWay(occurrence: PlannedOccurrence): PostWay = PostWay.of(occurrence, refs.accounts, refs.today, goalAccounts)
 
     /** The spending of the day; `null` without any. */
@@ -162,6 +167,7 @@ internal class OperationsTableViewModel(
     authors: AuthorDirectory,
     private val requests: FeedRequests,
     private val computeDispatcher: CoroutineDispatcher,
+    defaultAccount: DefaultAccountPreference = DefaultAccountPreference.None,
 ) : ViewModel() {
     /** [month] counts once [monthChosen]; until then the table follows the current month. */
     private data class Choice(
@@ -269,6 +275,28 @@ internal class OperationsTableViewModel(
 
     fun setMarks(keys: Set<String>) {
         markedKeys.value = keys
+    }
+
+    /** The entry line, kept while it is closed and while the table is off the screen: what is typed is not lost. */
+    var line: LineDraft? by mutableStateOf(null)
+
+    var lineShown: Boolean by mutableStateOf(false)
+        private set
+
+    private val preferredAccount = defaultAccount.observe().catch { emit(null) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** With what was typed before, or a new one; `false` — the table is still loading. */
+    fun showLine(): Boolean {
+        val base = base.value ?: return false
+        if (line == null || !lineShown && line?.hasText != true) {
+            line = LineOptions.start(base.refs, base.allOperations, requests.account.value, preferredAccount.value)
+        }
+        lineShown = true
+        return true
+    }
+
+    fun hideLine() {
+        lineShown = false
     }
 
     /** What the marked rows come to; counted apart, so the marking does not wait for it. */

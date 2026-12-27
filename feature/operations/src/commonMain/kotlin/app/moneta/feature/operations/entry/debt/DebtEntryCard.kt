@@ -82,9 +82,20 @@ private const val NO_DATE = "Введите дату, например 24.12"
 /** What a number or an expression may end with halfway through the typing. */
 private const val UNFINISHED = ",.+-−–"
 
+/** What was typed elsewhere before the debt. [person] — a name nobody has yet, [accountId] — chosen by the user. */
+class DebtPrefill(
+    val amount: String,
+    val date: LocalDate,
+    val accountId: String?,
+    val person: String = "",
+    val comment: String = "",
+    /** The debt is in the database. [DebtEntryCard]'s `onSaved` does not come if the user was leaving when it was saved. */
+    val onWritten: () -> Unit = {},
+)
+
 /** A new debt operation in the card of «Счета»: [DebtEntryViewModel] writes it, this is only its form. */
 @Composable
-fun DebtEntryCard(payeeId: String?, kind: String?, onClose: () -> Unit, onSaved: (payeeId: String?) -> Unit) {
+fun DebtEntryCard(payeeId: String?, kind: String?, onClose: () -> Unit, onSaved: (payeeId: String?) -> Unit, prefill: DebtPrefill? = null) {
     val target = remember(payeeId, kind) {
         DebtEntryTarget.New(
             payeeId?.let { PayeeId(Uuid.parse(it)) },
@@ -107,7 +118,7 @@ fun DebtEntryCard(payeeId: String?, kind: String?, onClose: () -> Unit, onSaved:
         MtCardHeader("Долг", onClose)
         return
     }
-    DebtForm(viewModel, input, edits, ready, currency, currencies, day, onClose, onSaved)
+    DebtForm(viewModel, input, edits, ready, currency, currencies, day, onClose, onSaved, prefill)
 }
 
 @Composable
@@ -121,6 +132,7 @@ private fun DebtForm(
     today: LocalDate,
     onClose: () -> Unit,
     onSaved: (payeeId: String?) -> Unit,
+    prefill: DebtPrefill?,
 ) {
     val payees = koinInject<PayeeRepository>()
     val categoryRepository = koinInject<CategoryRepository>()
@@ -129,13 +141,17 @@ private fun DebtForm(
     val edited by viewModel.edited.collectAsState()
     val latestSaved by rememberUpdatedState(onSaved)
     val latest by rememberUpdatedState(state)
+    val written by rememberUpdatedState(prefill?.onWritten ?: {})
 
     val amount = currency?.let { input.parse(it) }
     val badAmount = currency != null && amount == null
     val dateText = input.dateText ?: formatShortDate(state.date)
     val newPerson = input.newName != null || state.people.isEmpty()
 
-    LaunchedEffect(viewModel) { viewModel.expandAccounts() }
+    LaunchedEffect(viewModel) {
+        viewModel.expandAccounts()
+        prefill?.let { input.fill(viewModel, it, currencies, currency) }
+    }
     // The account may change under a typed amount: the draft is filled from the text again.
     LaunchedEffect(currency) { currency?.let { input.apply(viewModel, it) } }
     LaunchedEffect(viewModel) {
@@ -149,6 +165,7 @@ private fun DebtForm(
         }
         launch {
             viewModel.closed.collect {
+                written()
                 // The debt is written: a failure to tell whose it is must not keep the form.
                 val id = latest.people.firstOrNull { it.selected }?.id ?: try {
                     (input.newName?.trim() ?: latest.newPerson)?.let { payees.findByName(it) }
@@ -381,6 +398,21 @@ internal class DebtCardInput : ViewModel() {
     fun errorOf(field: String?): String? = failure?.takeIf { it.first == field }?.second
 
     fun parse(currency: CurrencyCode): AmountExpression? = AmountExpression.parse(amount, CurrencyMinorUnits.of(currency), currency)
+
+    private var filled = false
+
+    /** Once, over the account the view model has picked itself; [shown] — the currency of that one. */
+    fun fill(viewModel: DebtEntryViewModel, prefill: DebtPrefill, currencies: Map<AccountId, CurrencyCode>, shown: CurrencyCode?) {
+        if (filled) return
+        filled = true
+        val account = prefill.accountId?.let { AccountId(Uuid.parse(it)) }?.takeIf { it in currencies }
+        account?.let(viewModel::selectAccount)
+        viewModel.setDate(prefill.date)
+        if (prefill.comment.isNotBlank()) viewModel.setComment(prefill.comment)
+        if (prefill.person.isNotBlank()) newName = prefill.person
+        amount = prefill.amount
+        (account?.let(currencies::get) ?: shown)?.let { apply(viewModel, it) }
+    }
 
     /** Types [amount] into the draft anew. A text that cannot be read leaves no amount there. */
     fun apply(viewModel: DebtEntryViewModel, currency: CurrencyCode) {

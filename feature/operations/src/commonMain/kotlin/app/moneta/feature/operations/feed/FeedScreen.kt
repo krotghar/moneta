@@ -103,6 +103,7 @@ import app.moneta.core.designsystem.component.MtCardState
 import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.component.SheetWideStyle
 import app.moneta.core.designsystem.component.isWideLayout
+import app.moneta.core.designsystem.component.LocalTouchInput
 import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.feature.operations.table.OperationsTable
 import app.moneta.feature.operations.table.TableCard
@@ -111,6 +112,8 @@ import app.moneta.feature.operations.table.TableUiState
 import app.moneta.feature.operations.table.card.MonthSummaryCard
 import app.moneta.feature.operations.table.card.SelectionCard
 import app.moneta.feature.operations.table.TableHost
+import app.moneta.feature.operations.table.line.LineStart
+import app.moneta.feature.operations.table.line.rememberLineHost
 import app.moneta.feature.operations.table.logic.SelectionSummary
 import app.moneta.feature.operations.table.rememberTableHost
 import kotlinx.datetime.YearMonth
@@ -136,7 +139,7 @@ private val FORM_CARD_WIDTH = 360.dp
 
 /**
  * How the desktop preview opens the feed: scrolled to the very top, with the sheet of a rule open, searching [query],
- * with [detail] in the card of a wide window or with the rows of [marks] marked in its table.
+ * with [detail] in the card of a wide window, with the rows of [marks] marked in its table or with the entry line open.
  */
 internal data class FeedStart(
     val atTop: Boolean = false,
@@ -144,6 +147,7 @@ internal data class FeedStart(
     val query: String? = null,
     val detail: FeedDetail? = null,
     val marks: Set<String> = emptySet(),
+    val line: LineStart? = null,
 )
 
 @Composable
@@ -169,12 +173,18 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
     val card = rememberMtCardState(detailText)
     val requests = koinInject<FeedRequests>()
     val newPending by requests.newOperationPending.collectAsState()
-    LaunchedEffect(newPending, wide) {
-        if (!newPending || !requests.takeNewOperation()) return@LaunchedEffect
-        // `show`, not `replace`: the shell could not ask about an editor that another screen kept out of sight.
-        if (wide) card.show(FeedDetail.New.encode()) else navigator.navigateTo(OperationEditorRoute())
-    }
     val host = if (wide) rememberTableHost(card, start.marks) else null
+    val lines = host?.let { rememberLineHost(it) }
+    val touch = LocalTouchInput.current
+    LaunchedEffect(newPending, lines) {
+        if (!newPending || !requests.takeNewOperation()) return@LaunchedEffect
+        when {
+            lines == null -> navigator.navigateTo(OperationEditorRoute())
+            // `show`, not `replace`: the shell could not ask about an editor that another screen kept out of sight.
+            touch -> card.show(FeedDetail.New.encode())
+            else -> lines.ask()
+        }
+    }
     val categoryPending by requests.categoryPending.collectAsState()
     LaunchedEffect(categoryPending, host) {
         if (host == null || categoryPending == null) return@LaunchedEffect
@@ -186,9 +196,10 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
     }
     val barShown by requests.barShown.collectAsState()
     val table = host?.model?.state?.collectAsState()?.value
-    if (host != null) {
+    if (host != null && lines != null) {
         LaunchedEffect(host) {
             start.query?.let(host.model::type)
+            start.line?.let { launch { lines.preview(it) } }
             // The side panel changes the account by itself.
             launch { requests.account.collect { host.leaveField() } }
             host.edits.messages.collect { launch { snackbar.showSnackbar(it) } }
@@ -206,10 +217,10 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
         },
         main = {
             Box(Modifier.fillMaxSize()) {
-                if (host != null && table != null) {
-                    OperationsTable(host, table, onRecurring = { navigator.navigateTo(RecurringRoute) })
+                if (host != null && lines != null && table != null) {
+                    OperationsTable(host, lines, table, onRecurring = { navigator.navigateTo(RecurringRoute) })
                     TableMenus(host, table as? TableUiState.Content)
-                    MtShortcuts { host.onShortcut(it) }
+                    MtShortcuts { lines.onShortcut(it) || host.onShortcut(it) }
                 } else {
                     PhoneFeed(navigator, start, syncViewModel, snackbar, card, FeedDetail.decode(detailText.value))
                 }
@@ -223,14 +234,14 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
             }
         },
         card = { text ->
-            if (host != null) {
+            if (host != null && lines != null) {
                 val detail = FeedDetail.decode(text)
                 // An open form stays, whatever is marked.
                 val marked = if (detail.isForm) null else severalMarked(host)
                 if (marked != null && table is TableUiState.Content) {
                     SelectionCard(marked, host, table)
                 } else {
-                    TableCard(detail, host, table as? TableUiState.Content, navigator)
+                    TableCard(detail, host, lines, table as? TableUiState.Content, navigator)
                 }
             }
         },

@@ -124,7 +124,7 @@ internal class TableHost(
         })
     }
 
-    private fun cancelOpening() {
+    fun cancelOpening() {
         opening?.job?.cancel()
         opening = null
     }
@@ -375,7 +375,7 @@ internal class TableHost(
                     else -> null
                 }
             }
-            is FeedDetail.Edit, FeedDetail.New, is FeedDetail.Post -> null
+            is FeedDetail.Edit, FeedDetail.New, FeedDetail.Drafted, FeedDetail.Debt, is FeedDetail.Post -> null
         }
     }
 

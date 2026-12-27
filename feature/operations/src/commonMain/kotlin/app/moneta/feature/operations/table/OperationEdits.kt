@@ -27,6 +27,7 @@ import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.core.model.repository.TagRepository
 import app.moneta.feature.operations.entry.logic.postDate
+import app.moneta.feature.operations.table.line.LineJournal
 import app.moneta.feature.operations.table.logic.EditAccess
 import app.moneta.feature.operations.table.logic.EditField
 import app.moneta.feature.operations.table.logic.EditRules
@@ -72,11 +73,13 @@ internal class OperationEdits(
     /** A message taken by a table that is just leaving waits for the next one. */
     private val messageChannel: Channel<String> = Channel(Channel.BUFFERED) { tell(it) }
 
-    private fun tell(message: String) {
+    fun tell(message: String) {
         messageChannel.trySend(message)
     }
 
     val bulk: BulkEdits = BulkEdits(operations, accounts, categories, tags, goals, recurring, today, turns, ::tell)
+
+    val lines: LineJournal = LineJournal(operations, recurring, payees, turns, ::tell)
 
     /** Why an edit was not written. */
     val messages: Flow<String> = messageChannel.receiveAsFlow()
