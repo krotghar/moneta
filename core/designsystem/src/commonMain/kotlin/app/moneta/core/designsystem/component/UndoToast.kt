@@ -92,4 +92,7 @@ internal fun MtUndoToast(history: UndoHistory, modifier: Modifier, millis: Long)
 
 /** The keys of the undo, as they are named on this platform. */
 @Composable
-fun undoKeys(): String = if (LocalApplePlatform.current) "Cmd Z" else "Ctrl Z"
+fun undoKeys(): String = commandKey() + " Z"
+
+@Composable
+fun commandKey(): String = if (LocalApplePlatform.current) "Cmd" else "Ctrl"
