@@ -193,6 +193,24 @@ class DeleteRestoreTest {
     }
 
     @Test
+    fun `WHEN one of two live postings of a repeating payment is deleted EXPECT no note that the payment waits`() = runBlocking {
+        // Prepare
+        val rule = dailyRule()
+        val first = post(rule, YESTERDAY)
+        family.delete(first)
+        val second = post(rule, YESTERDAY)
+        family.onPhone { it.get<OperationRepository>().restore(OperationId(Uuid.parse(first))) }
+        val expected = Triple(emptyList<String>(), false, listOf(first))
+
+        // Do
+        val notes = family.delete(second).notes().filterNot { it.startsWith("Без категории") }
+        val actual = Triple(notes, YESTERDAY in awaited(), live())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a repeating payment was posted again EXPECT the first operation not restored`() = runBlocking {
         // Prepare
         val rule = dailyRule()

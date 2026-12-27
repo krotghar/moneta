@@ -408,8 +408,10 @@ private val deleteOperation = writeTool(
         is Stored.Live -> {
             // Место в бюджете есть только у живой операции, остаток нужен уже без неё.
             val place = placeOf(checkNotNull(shownOf(stored)))
-            operations.delete(stored.operation.id)
-            stateResponse(id, place, stored.operation.recurringOperationId?.let { waitsAgain(it) }, goalChanged = true)
+            val occurrences = operations.deleteAll(setOf(stored.operation.id)).single().occurrences
+            val handled = recurring.observeHandled().first()
+            val waits = stored.operation.recurringOperationId.takeIf { occurrences.none(handled::contains) }
+            stateResponse(id, place, waits?.let { waitsAgain(it) }, goalChanged = true)
         }
         is Stored.Planned -> {
             recurring.skip(stored.rule.id, stored.date)
