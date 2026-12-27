@@ -23,6 +23,7 @@ import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.MtCardState
 import app.moneta.core.designsystem.component.MtLeaveGuard
 import app.moneta.core.designsystem.component.MtShortcut
+import app.moneta.core.designsystem.component.mtLayerOpening
 import app.moneta.core.designsystem.table.MtTableGesture
 import app.moneta.core.designsystem.table.MtTableHit
 import app.moneta.core.designsystem.table.MtTableState
@@ -275,7 +276,10 @@ internal class TableHost(
     }
 
     fun openCategory(row: TableRow, anchor: Rect) {
-        if (access(row, EditField.Category) == EditAccess.Allowed) menu = TableMenu.Category(row.key, anchor)
+        if (access(row, EditField.Category) != EditAccess.Allowed) return
+        // What is typed from here on is the search of the menu.
+        mtLayerOpening()
+        menu = TableMenu.Category(row.key, anchor)
     }
 
     /**

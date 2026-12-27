@@ -76,6 +76,8 @@ internal data class TableSelection<K : Any>(
     }
 
     fun markAll(rows: TableRows<K>): TableSelection<K> {
+        // Nothing to mark yet: the marks may be waiting for their rows.
+        if (rows.size == 0) return this
         val all = rows.markableKeys().toSet()
         return copy(base = all, marked = all)
     }

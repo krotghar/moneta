@@ -176,6 +176,10 @@ private fun Rows(host: TableHost, content: TableUiState.Content) {
         onCurrent = { host.onCurrent(it) },
         onHit = { host.onHit(it) },
         onKey = { host.onTableKey(it) },
+        onPreviewKey = {
+            host.onAnyKey(it)
+            false
+        },
         sort = content.sort.asHeader(),
         onSort = { host.model.setSort(TableSort(if (it.column == TableColumn.AMOUNT) TableSortKey.Amount else TableSortKey.Date, it.descending)) },
     )

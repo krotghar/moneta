@@ -14,8 +14,10 @@ import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.MtAnchoredMenu
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtMenuEntry
+import app.moneta.core.designsystem.component.MtOrdinaryKeys
 import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.RuDatePickerDialog
+import app.moneta.core.designsystem.component.mtLayerOpening
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.category.Category
@@ -81,6 +83,8 @@ internal fun TableHost.openBulk(field: BulkField, at: Rect? = null) {
     leaveField()
     // The bar may not be drawn yet: the key comes right after the marking one.
     val anchor = at ?: barAnchors[field] ?: Rect(tableArea.bottomLeft, tableArea.bottomRight)
+    // Only with the menu sure to open: until then the keys wait for it.
+    mtLayerOpening()
     menu = TableMenu.Bulk(field, rows.mapTo(mutableSetOf()) { it.key }, incomeOnly(rows.mapNotNull { it.operation }), anchor)
 }
 
@@ -133,7 +137,9 @@ internal fun TableHost.deleteSelected() {
     val keys = rows.mapTo(mutableSetOf()) { it.key }
     val operations = rows.mapNotNull { it.operation }
     val question = deleteQuestion(operations.size, operations.count { it.reconciled })
-    if (question == null) deletePicked(keys) else bulkAsk = BulkAsk.Delete(keys, question)
+    if (question == null) return deletePicked(keys)
+    mtLayerOpening()
+    bulkAsk = BulkAsk.Delete(keys, question)
 }
 
 private fun TableHost.deletePicked(keys: Set<String>) {
@@ -307,7 +313,10 @@ private fun bulkDates(host: TableHost, base: TableBase, menu: TableMenu.Bulk): L
     return days.map { (title, ago) ->
         val date = today.minus(DatePeriod(days = ago))
         MtMenuEntry.Item(title, trailing = RuDates.dayMonthShort(date, today)) { host.apply(menu.keys, FieldEdit.SetDate(date)) }
-    } + MtMenuEntry.Item("Выбрать…", icon = "calendar_month") { host.bulkAsk = BulkAsk.Date(menu.keys) }
+    } + MtMenuEntry.Item("Выбрать…", icon = "calendar_month") {
+        mtLayerOpening()
+        host.bulkAsk = BulkAsk.Date(menu.keys)
+    }
 }
 
 @Composable
@@ -325,6 +334,7 @@ internal fun BulkDialogs(host: TableHost, content: TableUiState.Content) {
     when (ask) {
         is BulkAsk.Delete -> {
             val colors = MonetaTheme.colors
+            MtOrdinaryKeys()
             AlertDialog(
                 onDismissRequest = close,
                 text = { Text(ask.question) },

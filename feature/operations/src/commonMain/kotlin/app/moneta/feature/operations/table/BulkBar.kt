@@ -16,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -57,12 +56,8 @@ private const val CLOSE_FORM = "Сначала закройте форму"
 /** The strip under the table with the bar of the marked rows: over the list it would cover the last rows for good. */
 @Composable
 internal fun BulkStrip(host: TableHost, content: TableUiState.Content) {
-    val rows by remember(host, content) {
-        derivedStateOf {
-            val marked = host.table.marked
-            if (marked.isEmpty()) emptyList() else content.rows.filter { it.key in marked }
-        }
-    }
+    val marked = host.table.marked
+    val rows = remember(marked, content) { if (marked.isEmpty()) emptyList() else content.rows.filter { it.key in marked } }
     if (rows.isEmpty()) return
     val requests = koinInject<FeedRequests>()
     DisposableEffect(requests) {

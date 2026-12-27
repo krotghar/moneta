@@ -66,6 +66,9 @@ internal class CellFocus {
     /** A cell has opened and the field has not got the focus yet: what is typed is for the cell already. */
     var awaited = false
 
+    /** The focus went away and the text was not accepted: the cell stays open, and the keys are not for it if somebody else has the focus. */
+    var left = false
+
     /** What the field holds: the text it was last composed with, or its own change since. */
     var given = TextFieldValue()
         private set
@@ -102,7 +105,7 @@ internal fun <K : Any> MtTableState<K>.typed(event: KeyEvent): Boolean {
     return true
 }
 
-private val cursorKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd)
+private val cursorKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd, Key.DirectionUp, Key.DirectionDown)
 
 /** The keys the field does not hear of: they are the cell's. The rest it turns into a text itself. */
 private fun <K : Any> MtTableState<K>.takes(event: KeyEvent): Boolean {

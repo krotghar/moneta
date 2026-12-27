@@ -64,6 +64,7 @@ import app.moneta.core.designsystem.component.MtWindowLayout
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.NavBadge
 import app.moneta.core.designsystem.component.NavItem
+import app.moneta.core.designsystem.component.mtLayerOpening
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.model.recurring.RecurringPlanner
@@ -344,7 +345,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                     true
                 }
                 MtShortcuts(enabled = wide) { shortcut ->
-                    overlayKey(shortcut, sidebar)?.also(overlays::show) != null
+                    overlayKey(shortcut, sidebar)?.also { mtLayerOpening(); overlays.show(it) } != null
                 }
                 Row(Modifier.fillMaxSize()) {
                     if (sidebar) {
