@@ -52,7 +52,7 @@ class DebtEntryTextsTest {
         val expected = "Станет: вам должны 70${SEP}000$DRAM"
 
         // Do
-        val actual = DebtEntryTexts.hint(DebtEntryKind.GIVE, 5_000_000, 2_000_000, AMD)
+        val actual = DebtEntryTexts.hint(DebtEntryKind.GIVE, 5_000_000, 2_000_000, AMD, iOwe = false)
 
         // Check
         assertEquals(expected, actual)
@@ -64,7 +64,7 @@ class DebtEntryTextsTest {
         val expected = "Взаимозачёт: станет вам должны 30${SEP}000$DRAM"
 
         // Do
-        val actual = DebtEntryTexts.hint(DebtEntryKind.TAKE, 5_000_000, 2_000_000, AMD)
+        val actual = DebtEntryTexts.hint(DebtEntryKind.TAKE, 5_000_000, 2_000_000, AMD, iOwe = false)
 
         // Check
         assertEquals(expected, actual)
@@ -76,7 +76,7 @@ class DebtEntryTextsTest {
         val expected = "Останется 30${SEP}000$DRAM"
 
         // Do
-        val actual = DebtEntryTexts.hint(DebtEntryKind.RETURN, 5_000_000, 2_000_000, AMD)
+        val actual = DebtEntryTexts.hint(DebtEntryKind.RETURN, 5_000_000, 2_000_000, AMD, iOwe = false)
 
         // Check
         assertEquals(expected, actual)
@@ -88,7 +88,7 @@ class DebtEntryTextsTest {
         val expected = "Останется 10${SEP}000$DRAM"
 
         // Do
-        val actual = DebtEntryTexts.hint(DebtEntryKind.RETURN, -3_000_000, 2_000_000, AMD)
+        val actual = DebtEntryTexts.hint(DebtEntryKind.RETURN, -3_000_000, 2_000_000, AMD, iOwe = true)
 
         // Check
         assertEquals(expected, actual)
@@ -100,7 +100,7 @@ class DebtEntryTextsTest {
         val expected = "Рассчитаетесь"
 
         // Do
-        val actual = DebtEntryTexts.hint(DebtEntryKind.RETURN, 5_000_000, 5_000_000, AMD)
+        val actual = DebtEntryTexts.hint(DebtEntryKind.RETURN, 5_000_000, 5_000_000, AMD, iOwe = false)
 
         // Check
         assertEquals(expected, actual)
@@ -112,7 +112,7 @@ class DebtEntryTextsTest {
         val expected = "Станет: вы должны 20${SEP}000$DRAM"
 
         // Do
-        val actual = DebtEntryTexts.hint(DebtEntryKind.TAKE, 0, 2_000_000, AMD)
+        val actual = DebtEntryTexts.hint(DebtEntryKind.TAKE, 0, 2_000_000, AMD, iOwe = false)
 
         // Check
         assertEquals(expected, actual)
@@ -124,7 +124,7 @@ class DebtEntryTextsTest {
         val expected = "Взаимозачёт: станет вам должны 20${SEP}000$DRAM"
 
         // Do
-        val actual = DebtEntryTexts.hint(DebtEntryKind.GIVE, -1_000_000, 3_000_000, AMD)
+        val actual = DebtEntryTexts.hint(DebtEntryKind.GIVE, -1_000_000, 3_000_000, AMD, iOwe = true)
 
         // Check
         assertEquals(expected, actual)
@@ -136,7 +136,7 @@ class DebtEntryTextsTest {
         val expected: String? = null
 
         // Do
-        val actual = DebtEntryTexts.hint(DebtEntryKind.GIVE, 5_000_000, 0, AMD)
+        val actual = DebtEntryTexts.hint(DebtEntryKind.GIVE, 5_000_000, 0, AMD, iOwe = false)
 
         // Check
         assertEquals(expected, actual)
@@ -161,6 +161,30 @@ class DebtEntryTextsTest {
 
         // Do
         val actual = DebtEntryTexts.editHint(0, AMD)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the user returns in a currency without a debt EXPECT hint that the person will owe`() {
+        // Prepare
+        val expected = "Станет: вам должны 20${SEP}000$DRAM"
+
+        // Do
+        val actual = DebtEntryTexts.hint(DebtEntryKind.RETURN, 0, 2_000_000, AMD, iOwe = true)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN return goes against the debt of the account EXPECT hint with the grown debt`() {
+        // Prepare
+        val expected = "Станет: вы должны 50${SEP}000$DRAM"
+
+        // Do
+        val actual = DebtEntryTexts.hint(DebtEntryKind.RETURN, -3_000_000, 2_000_000, AMD, iOwe = false)
 
         // Check
         assertEquals(expected, actual)

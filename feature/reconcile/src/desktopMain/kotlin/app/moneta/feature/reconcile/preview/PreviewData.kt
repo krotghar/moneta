@@ -8,6 +8,7 @@ import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.ConversionSource
+import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.repository.AccountRepository
@@ -15,6 +16,7 @@ import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.money.Money
+import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 import org.koin.core.Koin
 
@@ -133,4 +135,27 @@ internal suspend fun seedPreviewData(koin: Koin): PreviewIds {
     expense(LocalDate(2026, 11, 30), 18_400, groceries, city)
     expense(LocalDate(2026, 11, 12), 2_000, groceries)
     return PreviewIds(card)
+}
+
+/**
+ * The data of the wide scenes: what [seedPreviewData] makes, and a transfer to a card of another currency similar to a
+ * row, a debt and a payee with a long name among the operations without one.
+ */
+internal suspend fun seedWidePreviewData(koin: Koin): PreviewIds {
+    val ids = seedPreviewData(koin)
+    val accounts = koin.get<AccountRepository>()
+    val payees = koin.get<PayeeRepository>()
+    val operations = koin.get<OperationRepository>()
+    val dollars = accounts.observeAccounts(includeArchived = false).first().first { it.currency == USD }.id
+    val friend = payees.create("Арам")
+    val longName = payees.create("Мастерская по ремонту велосипедов и самокатов на Северном проспекте")
+
+    suspend fun add(date: LocalDate, details: OperationDetails) {
+        operations.create(OperationInput(date, details, null, emptySet()))
+    }
+
+    add(LocalDate(2026, 11, 28), OperationDetails.Transfer(ids.card, amd(4_800), dollars, 12_00, null))
+    add(LocalDate(2026, 11, 18), OperationDetails.Debt(ids.card, amd(1_250_000), DebtDirection.GIVEN, friend))
+    add(LocalDate(2026, 11, 17), OperationDetails.Expense(ids.card, amd(14_500), null, longName))
+    return ids
 }

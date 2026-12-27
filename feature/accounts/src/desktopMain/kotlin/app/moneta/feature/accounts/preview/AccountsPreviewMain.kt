@@ -34,8 +34,8 @@ import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.component.LocalLeaveGuard
 import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.MtLeaveGuard
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.money.CurrencyCode
-import app.moneta.feature.accounts.card.AccountCardViewModel
 import app.moneta.feature.accounts.editor.AccountEditorViewModel
 import org.koin.core.module.dsl.viewModel
 import app.moneta.core.designsystem.component.WindowLayout
@@ -52,6 +52,7 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.accounts.card.AccountCardScreen
+import app.moneta.feature.accounts.card.AccountCardViewModel
 import app.moneta.feature.accounts.card.CardPlan
 import app.moneta.feature.accounts.card.CardPlanMapper
 import app.moneta.feature.accounts.card.DepositBlock
@@ -98,6 +99,13 @@ internal class PreviewScreen(
 
 private val PreviewScreen.areaWidth: Int
     get() = if (wide) width - (WindowLayout(width.dp, height.dp).size?.sidebarWidth?.value?.toInt() ?: 0) else width
+
+private suspend fun PreviewScreen.seed(koin: Koin): PreviewIds {
+    val ids = seedPreviewData(koin, PREVIEW_TODAY)
+    if (wide) seedWidePreviewData(koin, ids, PREVIEW_TODAY)
+    prepare(koin, ids)
+    return ids
+}
 
 @Composable
 private fun PreviewScreen.Show(koin: Koin, ids: PreviewIds, guard: MtLeaveGuard? = null) {
@@ -175,7 +183,7 @@ private fun allPreviews(): List<PreviewScreen> = listOf(
         AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.loan.value.toString()))
     },
     PreviewScreen("wide-new", WIDE_WIDTH, WIDE_HEIGHT, wide = true) { _, _ ->
-        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.New)
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.New())
     },
     PreviewScreen("wide-schedule", WIDE_WIDTH, WIDE_HEIGHT, wide = true) { koin, ids ->
         WithAccount(koin, ids.loan) { LoanScheduleContent(LoanScheduleMapper.map(it, PREVIEW_TODAY)) {} }
@@ -186,8 +194,15 @@ private fun allPreviews(): List<PreviewScreen> = listOf(
 ) + listOf(1024, 1280, 1440, 1920).flatMap { width -> shellPreviews(width, if (width == 1920) 1080 else 800) } +
     // Tall enough to show the end of the wide form.
     PreviewScreen("shell-1280-edit-whole", 1280, 1500, wide = true, prepare = ::typeDeposit) { _, ids ->
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Edit(ids.deposit.value.toString()))
+    } +
+    PreviewScreen("shell-1280-deposit-whole", 1280, 1300, wide = true) { _, ids ->
         AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.deposit.value.toString()))
-    }
+    } +
+    PreviewScreen("shell-1280-loan-whole", 1280, 1100, wide = true, prepare = { koin, ids -> seedLoanRule(koin, ids) }) { _, ids ->
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.loan.value.toString()))
+    } +
+    formPreviews()
 
 /** The card layout at one width of the window: the list alone, a card, and both forms asking about the typed text. */
 private fun shellPreviews(width: Int, height: Int): List<PreviewScreen> = listOf(
@@ -196,10 +211,19 @@ private fun shellPreviews(width: Int, height: Int): List<PreviewScreen> = listOf
         AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.deposit.value.toString()))
     },
     PreviewScreen("shell-$width-new-question", width, height, wide = true, leaves = true, prepare = { koin, _ -> typeNewAccount(koin) }) { _, _ ->
-        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.New)
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.New())
     },
     PreviewScreen("shell-$width-edit-question", width, height, wide = true, leaves = true, prepare = ::typeDeposit) { _, ids ->
-        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.deposit.value.toString()))
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Edit(ids.deposit.value.toString()))
+    },
+    PreviewScreen("shell-$width-loan", width, height, wide = true) { _, ids ->
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.loan.value.toString()))
+    },
+    PreviewScreen("shell-$width-card", width, height, wide = true) { _, ids ->
+        AccountsScreen(PreviewNavigator, initialDetail = AccountsDetail.Card(ids.card.value.toString()))
+    },
+    PreviewScreen("shell-$width-schedule", width, height, wide = true) { koin, ids ->
+        WithAccount(koin, ids.loan) { LoanScheduleContent(LoanScheduleMapper.map(it, PREVIEW_TODAY)) {} }
     },
 )
 
@@ -209,21 +233,20 @@ private fun typeNewAccount(koin: Koin) {
     koin.loadModules(
         listOf(
             module {
-                viewModel { AccountEditorViewModel(get(), get(), get()).also { it.draft.edit(blank.copy(name = "Копилка на отпуск"), blank) } }
+                viewModel { AccountEditorViewModel(get(), get(), get(), get()).also { it.draft.edit(blank.copy(name = "Копилка на отпуск"), blank) } }
             },
         ),
     )
 }
 
-/** The deposit card opens in editing with a changed name. */
+/** The edit form of the deposit opens with a changed name. */
 private suspend fun typeDeposit(koin: Koin, ids: PreviewIds) {
     val opened = AccountForm.of(checkNotNull(koin.get<AccountRepository>().observeAccount(ids.deposit).first()))
     koin.loadModules(
         listOf(
             module {
                 viewModel { (accountId: AccountId) ->
-                    AccountCardViewModel(accountId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()).also {
-                        it.startEdit()
+                    AccountCardViewModel(accountId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()).also {
                         it.draft.edit(opened.copy(name = "Вклад на ремонт"), opened)
                     }
                 }
@@ -246,7 +269,7 @@ fun main(args: Array<String>) {
     }
     val screen = allPreviews().firstOrNull { it.name == args.firstOrNull() } ?: allPreviews().first()
     val app = previewKoin(PREVIEW_TODAY)
-    val ids = runBlocking { seedPreviewData(app.koin, PREVIEW_TODAY).also { screen.prepare(app.koin, it) } }
+    val ids = runBlocking { screen.seed(app.koin) }
     application {
         val state = rememberWindowState(size = DpSize((screen.width + 10).dp, (screen.height + 16).coerceAtMost(900).dp))
         Window(onCloseRequest = ::exitApplication, title = "moneta. — счета (синтетика)", state = state) {
@@ -295,6 +318,7 @@ private fun previewKoin(today: LocalDate): KoinApplication {
     val fixed = module {
         single<TodaySource> { TodaySource { flowOf(today) } }
         single<Clock> { steppingClock }
+        single { UndoHistory() }
         single {
             BudgetService(
                 settings = get(), accounts = get(), categories = get(), operations = get(), budget = get(), rates = get(),
@@ -314,7 +338,7 @@ private fun snapshot(dir: File, themes: Set<String>, only: Set<String>) {
         screens.forEach { screen ->
             // A fresh database per screen: a screen may change data.
             val app = previewKoin(PREVIEW_TODAY)
-            val ids = runBlocking { seedPreviewData(app.koin, PREVIEW_TODAY).also { screen.prepare(app.koin, it) } }
+            val ids = runBlocking { screen.seed(app.koin) }
             val guard = MtLeaveGuard()
             ImageComposeScene(width = (screen.areaWidth * scale).toInt(), height = (screen.height * scale).toInt(), density = Density(scale)) {
                 PreviewFrame(app, dark) { screen.Show(app.koin, ids, guard) }

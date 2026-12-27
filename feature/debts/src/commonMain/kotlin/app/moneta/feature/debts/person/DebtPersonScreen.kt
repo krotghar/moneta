@@ -42,6 +42,7 @@ import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtCardCloseButton
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.MtFabMenu
+import app.moneta.core.designsystem.component.MtFieldEscape
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.component.TextInputField
 import app.moneta.core.designsystem.icon.MtIcon
@@ -216,12 +217,12 @@ private fun SaldoCard(person: DebtPersonUi) {
 }
 
 @Composable
-private fun RenameDialog(current: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun RenameDialog(current: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(current) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Переименовать") },
-        text = { TextInputField("person", name, { name = it }, placeholder = "Имя") },
+        text = { MtFieldEscape { escape -> TextInputField("person", name, { name = it }, escape, placeholder = "Имя") } },
         confirmButton = { MtButton("Сохранить", { onConfirm(name) }, variant = ButtonVariant.Text, enabled = name.isNotBlank()) },
         dismissButton = { MtButton("Отмена", onDismiss, variant = ButtonVariant.Text) },
     )

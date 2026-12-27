@@ -11,6 +11,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.recurring.RecurringPlanner
@@ -198,6 +199,68 @@ class AccountsViewModelTest {
         exchangeRates.upsert(ExchangeRateInput(today, USD, AMD, FixedDecimal.parse("400"), RateSource.CBA))
         advanceUntilIdle()
         val actual = (viewModel.state.value as AccountsUiState.Content).summary.total.amountMinor
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a hidden budget account is in a currency of its own EXPECT it converted for the equation`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        exchangeRates.upsert(ExchangeRateInput(today, USD, AMD, FixedDecimal.parse("400"), RateSource.CBA))
+        accounts.create(cardUsdInput.copy(archived = true))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = Money(4_000_000, AMD) to emptySet<CurrencyCode>()
+
+        // Do
+        advanceUntilIdle()
+        val summary = (viewModel.state.value as AccountsUiState.Content).summary
+        val actual = summary.hidden.single().converted to summary.missingRates
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no rate for a hidden budget account EXPECT its currency named`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        accounts.create(cardUsdInput.copy(archived = true))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = setOf(USD)
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as AccountsUiState.Content).summary.missingRates
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an empty hidden account has no rate EXPECT none asked for and the equation adding up`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = viewModel(budgetService())
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(YearMonth(today.year, today.month))
+        accounts.create(cardUsdInput.copy(startBalanceMinor = 0, archived = true))
+        accounts.create(cashInput.copy(archived = true))
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = listOf(emptySet<CurrencyCode>(), Money(100_000, AMD), Money(100_000, AMD), null)
+
+        // Do
+        advanceUntilIdle()
+        val summary = (viewModel.state.value as AccountsUiState.Content).summary
+        val equation = equationUi(summary)
+        val actual = listOf(
+            summary.missingRates,
+            equation.total,
+            equation.terms.map { if (it.sign == "−") -it.value else it.value }.reduce(Money::plus),
+            summary.hidden.single { it.balance.currency == USD }.converted,
+        )
 
         // Check
         assertEquals(expected, actual)

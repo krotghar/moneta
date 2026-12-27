@@ -6,5 +6,5 @@ import org.koin.dsl.module
 
 val appModule = module {
     single { UndoHistory() }
-    single { FamilyScope(get(), get()) }
+    single { FamilyScope(get(), get(), get()) }
 }
