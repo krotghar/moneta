@@ -42,6 +42,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import app.moneta.app.more.MoreRequests
+import app.moneta.app.more.MoreTab
+import app.moneta.app.palette.ShellActions
+import app.moneta.app.palette.ShellOverlayState
+import app.moneta.app.palette.ShellOverlays
+import app.moneta.app.palette.overlayKey
+import app.moneta.app.palette.showRoot
 import app.moneta.core.budget.BudgetHealth
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.designsystem.component.MtFab
@@ -217,6 +224,31 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
         stacks.showFeed()
         if (onFeed) feedRequests.toggleAccount(id) else feedRequests.selectAccount(id)
     }
+    val overlays = koinInject<ShellOverlayState>()
+    val moreRequests = koinInject<MoreRequests>()
+    val actions = ShellActions(
+        section = ::openSection,
+        newOperation = ::newOperation,
+        // Not the toggle of the side panel: the choice of an account always shows its operations.
+        account = { id ->
+            guard.leave {
+                stacks.showFeed()
+                feedRequests.selectAccount(id)
+            }
+        },
+        open = { section, route ->
+            guard.leave {
+                stacks.showRoot(section)
+                navigators[section].navigateTo(route)
+            }
+        },
+        more = { tab ->
+            guard.leave {
+                stacks.showRoot(settingsTab)
+                moreRequests.open(tab)
+            }
+        },
+    )
     MtWindowLayout {
         val wide = isWideLayout()
         val sidebar = wide && showsSidebar
@@ -291,6 +323,9 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                     }
                     true
                 }
+                MtShortcuts(enabled = wide) { shortcut ->
+                    overlayKey(shortcut, sidebar)?.also(overlays::show) != null
+                }
                 Row(Modifier.fillMaxSize()) {
                     if (sidebar) {
                         val sync by koinViewModel<SyncButtonViewModel>().state.collectAsState()
@@ -302,7 +337,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                             actionText = "Новая операция",
                             onAction = ::newOperation,
                             groups = sidebarAccounts(account.takeIf { onFeed }, ::openAccount),
-                            sync = rememberSidebarSync(sync, navigator),
+                            sync = rememberSidebarSync(sync) { actions.more(MoreTab.Settings) },
                         )
                     }
                     Scaffold(
@@ -342,6 +377,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                                 }
                             }
                             if (wide) MtUndoToast(undo, Modifier.align(Alignment.BottomEnd).padding(20.dp))
+                            if (wide) ShellOverlays(overlays, actions)
                         }
                     }
                 }

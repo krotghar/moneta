@@ -16,8 +16,6 @@ import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.common.SyncButtonKind
 import app.moneta.core.model.common.SyncButtonState
-import app.moneta.core.navigation.Navigator
-import app.moneta.core.navigation.SyncRoute
 import app.moneta.feature.accounts.list.AccountsUiState
 import app.moneta.feature.accounts.list.AccountsViewModel
 import app.moneta.feature.accounts.logic.AccountGroup
@@ -64,19 +62,20 @@ internal fun sidebarGroups(summary: AccountsSummary, selected: AccountId?, onAcc
     return listOfNotNull(group("В бюджете", summary.inBudget), group("Вне бюджета", summary.offBudget))
 }
 
-/** The sync line; a click opens the sync screen in the section open now. `null` — not in a family. */
+/** The sync line. `null` — not in a family. */
 @Composable
-internal fun rememberSidebarSync(state: SyncButtonState?, navigator: Navigator): MtSidebarSync? {
-    // Kept across recompositions: the navigator of the section chosen later, not of the one it was made in.
-    val current by rememberUpdatedState(navigator)
+internal fun rememberSidebarSync(state: SyncButtonState?, onClick: () -> Unit): MtSidebarSync? {
+    // Kept across recompositions: the click of the composition on screen, not of the one the line was made in.
+    val current by rememberUpdatedState(onClick)
     return remember(state) {
         state?.let {
             MtSidebarSync(
                 icon = it.icon,
                 text = it.panelText,
-                busy = it.kind == SyncButtonKind.Running,
-                error = it.kind == SyncButtonKind.Error || it.kind == SyncButtonKind.Attention,
-                onClick = { current.navigateTo(SyncRoute) },
+                // A lost connection stays red while another attempt runs.
+                busy = it.kind == SyncButtonKind.Running && !it.offline,
+                error = it.kind == SyncButtonKind.Error || it.kind == SyncButtonKind.Attention || it.offline,
+                onClick = { current() },
             )
         }
     }

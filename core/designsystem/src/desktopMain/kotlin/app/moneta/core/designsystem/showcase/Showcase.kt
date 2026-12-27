@@ -1,5 +1,14 @@
 package app.moneta.core.designsystem.showcase
 
+import app.moneta.core.designsystem.component.MtSwitchFormField
+import app.moneta.core.designsystem.component.MtDateFormField
+import app.moneta.core.designsystem.component.MtFormPair
+import app.moneta.core.designsystem.component.MtFormHeader
+import app.moneta.core.designsystem.component.MtChipsFormField
+import app.moneta.core.designsystem.component.MtMenuFormField
+import app.moneta.core.designsystem.component.MtTextFormField
+import kotlinx.datetime.LocalDate
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import app.moneta.core.designsystem.component.BudgetAlertRow
@@ -94,6 +103,7 @@ internal val showcaseSections: List<Pair<String, @Composable ColumnScope.() -> U
     "SegmentedButton" to { SegmentedSection() },
     "NavigationBar" to { NavigationSection() },
     "Chip" to { ChipSection() },
+    "WideFields" to { WideFieldsSection() },
     "OperationRow" to { OperationSection() },
     "AccountRow" to { AccountSection() },
     "AmountField" to { AmountFieldSection() },
@@ -481,5 +491,24 @@ private fun BreakdownSection() {
             MtButton("Покрыть из Свободных · 6 300", {}, icon = "input")
             MtButton("Изменить сумму", {}, variant = ButtonVariant.Outlined, icon = "edit")
         }
+    }
+}
+
+@Composable
+private fun WideFieldsSection() {
+    val today = LocalDate(2026, 12, 26)
+    // The inside of a 296 card.
+    Column(Modifier.width(264.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        MtTextFormField("Название", "Карта Ани", {}, trailing = "֏ AMD")
+        MtTextFormField("Сумма", "", {}, placeholder = "0 ֏", error = "Введите сумму", hint = "Остаток на сегодня")
+        MtMenuFormField("Банк для курса", "По курсу ЦБ Армении", emptyList())
+        MtChipsFormField("Тип", listOf("Карта", "Вклад", "Кредит", "Наличные"), "Вклад", {}, { it })
+        MtFormHeader("Вклад")
+        MtFormPair {
+            MtDateFormField("Открыт", "24.12.2026", { _, _ -> }, today, Modifier.weight(1f))
+            MtDateFormField("Срок", "31.02", { _, _ -> }, today, Modifier.weight(1f), clearLabel = "Без срока")
+        }
+        MtSwitchFormField("Учитывать в бюджете", true, {}, hint = "Деньги счёта распределяются по конвертам")
+        MtSwitchFormField("Накопительный", false, {})
     }
 }

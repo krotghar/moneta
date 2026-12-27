@@ -20,11 +20,17 @@ UPDATE payee SET name = :name, updated_at = :updatedAt WHERE id = :id;
 softDelete:
 UPDATE payee SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
 
+restore:
+UPDATE payee SET deleted_at = NULL, updated_at = :updatedAt WHERE id = :id;
+
 selectAll:
 SELECT * FROM payee WHERE deleted_at IS NULL;
 
 selectById:
 SELECT * FROM payee WHERE id = :id AND deleted_at IS NULL;
+
+selectByIdIncludingDeleted:
+SELECT * FROM payee WHERE id = :id;
 
 selectByExternal:
 SELECT * FROM payee

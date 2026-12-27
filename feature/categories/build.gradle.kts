@@ -5,6 +5,7 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
+            implementation(projects.core.rates)
             implementation(libs.androidx.navigationevent.compose)
         }
         commonTest.dependencies {
@@ -13,6 +14,7 @@ kotlin {
         getByName("desktopTest").dependencies {
             implementation(projects.core.database)
             implementation(libs.sqldelight.sqlite.driver)
+            implementation(compose.desktop.currentOs)
         }
     }
 }
