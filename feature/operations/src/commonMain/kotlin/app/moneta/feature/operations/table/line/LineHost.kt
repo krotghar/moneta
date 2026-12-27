@@ -172,7 +172,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
     fun onAnyKey(event: KeyEvent): Boolean {
         val down = event.type == KeyEventType.KeyDown
         if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
-            val repeats = event.isRepeat ?: (enterDown?.let { it.elapsedNow() < REPEAT_GAP } == true)
+            val repeats = event.isRepeat ?: (isOpening || enterDown?.let { it.elapsedNow() < REPEAT_GAP } == true)
             enterDown = if (down) TimeSource.Monotonic.markNow() else null
             enterHeld = enterHeld && down && repeats
             if (enterHeld) return true

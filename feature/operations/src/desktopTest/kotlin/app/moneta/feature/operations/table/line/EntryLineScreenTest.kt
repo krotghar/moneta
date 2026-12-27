@@ -564,6 +564,35 @@ class EntryLineScreenTest {
         assertEquals(expected, actual)
     }
 
+    /** As in a browser, where the Enter itself goes to the line and only its repeats are heard over the section. */
+    @Test
+    fun `WHEN the section has not heard the first Enter of a held one EXPECT the debt not saved until it is pressed anew`() {
+        // Prepare
+        seed()
+        show()
+        typed()
+        screen.click("$KIND: Расход")
+        screen.frames()
+        val expected = 1 to 2
+
+        // Do
+        screen.clickAtOnce(screen.bounds("Долг…").center)
+        repeat(3) { screen.down(Key.Enter) }
+        repeat(6) {
+            screen.frames(10)
+            screen.down(Key.Enter)
+        }
+        screen.up(Key.Enter)
+        screen.frames(60)
+        val held = stand.all().size
+        screen.press(Key.Enter)
+        screen.frames(60)
+        val actual = held to stand.all().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     @Test
     fun `WHEN the day changes under the line EXPECT its own date moved on the screen and in the operation, and after it`() {
         // Prepare
