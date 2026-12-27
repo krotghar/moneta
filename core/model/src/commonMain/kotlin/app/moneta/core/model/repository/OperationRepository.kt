@@ -10,8 +10,15 @@ import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurringOperationId
 import kotlinx.coroutines.flow.Flow
 
-/** An operation as [OperationRepository.deleteAll] left it, with the [occurrences] of rules it was the posting of. */
-data class DeletedOperation(val operation: Operation, val occurrences: List<OccurrenceKey> = emptyList())
+/**
+ * An operation as [OperationRepository.deleteAll] left it, with the [occurrences] of rules it was a posting of and all the
+ * live postings of those occurrences right before the deletion, [postedWith].
+ */
+data class DeletedOperation(
+    val operation: Operation,
+    val occurrences: List<OccurrenceKey> = emptyList(),
+    val postedWith: Set<OperationId> = emptySet(),
+)
 
 interface OperationRepository {
     /** Ordered by date DESC, createdAt DESC. */
@@ -54,7 +61,8 @@ interface OperationRepository {
     /**
      * Brings back the operations of [deleted] that are still as [deleteAll] left them, in a single transaction: one
      * changed, deleted or restored since (by the family too) is left alone, and so is one whose account, category,
-     * payee or tag is gone and one whose occurrence has been posted again since: the money would be counted twice.
+     * payee or tag is gone and one whose occurrence has a live posting that was not there before the deletion: the money
+     * would be counted twice.
      * Returns the ids brought back.
      */
     suspend fun restoreAll(deleted: List<DeletedOperation>): Set<OperationId>
