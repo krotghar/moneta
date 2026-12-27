@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import app.moneta.core.designsystem.component.MtTypedText
 import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.component.UndoShortcut
 import app.moneta.core.designsystem.component.currentShortcuts
@@ -234,6 +235,7 @@ fun <T : Any, K : Any> MtTable(
             }
         }
         FollowRows(state, latest)
+        MtTypedText { state.input.open?.touched == true }
         Column(Modifier.onPreviewKeyEvent { line?.state?.hearsEarly(it) == true }) {
             TableHeader(rows.size, keys, columns, slots, state, sort, onSort)
             if (line != null) EntryLineRow(line, columns.map { it.key }, slots, painter)

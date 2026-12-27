@@ -136,7 +136,7 @@ internal fun budgetColumns(
         val spent = MtTableColumn<BudgetRow>(
             "spent",
             "Потрачено",
-            width(88, 92, 100),
+            width(98, 98, 104),
             end = true,
             hint = { row ->
                 if (row.refunds.isZero) {

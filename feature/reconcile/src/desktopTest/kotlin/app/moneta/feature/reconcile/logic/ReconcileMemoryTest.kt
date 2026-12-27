@@ -19,6 +19,7 @@ import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -77,6 +78,7 @@ class ReconcileMemoryTest {
         application.koin.get<CategoryRepository>(),
         application.koin.get<PayeeRepository>(),
         { flowOf(LocalDate(2026, 12, 1)) },
+        application.koin.get<RecurringOperationRepository>(),
         dispatcher,
         memory.sessionOf(card, wide),
     )

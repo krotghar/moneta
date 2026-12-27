@@ -24,6 +24,7 @@ import app.moneta.core.designsystem.component.LocalTouchInput
 import app.moneta.core.designsystem.component.MtLeaveGuard
 import app.moneta.core.designsystem.component.MtMenuEntry
 import app.moneta.core.designsystem.component.MtShortcut
+import app.moneta.core.designsystem.component.MtTypedText
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.designsystem.table.MtCellEdit
@@ -485,6 +486,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
             state.bind(line)
             bound = true
         }
+        MtTypedText { draft?.hasText == true || state.edited }
         if (!shown) return null
         val month = draft?.date?.yearMonth
         val left by remember(month) { month?.let(model::envelopes) ?: emptyFlow() }.collectAsState(emptyMap())

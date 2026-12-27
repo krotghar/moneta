@@ -14,14 +14,18 @@ import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.account.goal.SavingsGoalId
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.operation.ConversionSource
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.imports.statement.StatementParser
 import app.moneta.imports.statement.model.StatementParseResult
@@ -69,6 +73,7 @@ class ReconcileEditsTest {
     private val accounts = application.koin.get<AccountRepository>()
     private val operations = application.koin.get<OperationRepository>()
     private val goals = application.koin.get<SavingsGoalRepository>()
+    private val recurring = application.koin.get<RecurringOperationRepository>()
     private val history = UndoHistory()
     private val messages = mutableListOf<String>()
     /** Not the background scope: a message sent last would be left unread. */
@@ -81,7 +86,7 @@ class ReconcileEditsTest {
     }
 
     private fun edits(goalRepository: SavingsGoalRepository = goals): ReconcileEdits {
-        val edits = ReconcileEdits(operations, accounts, goalRepository, history, CoroutineScope(dispatcher))
+        val edits = ReconcileEdits(operations, accounts, goalRepository, recurring, history, CoroutineScope(dispatcher))
         listener.launch { edits.messages.collect { messages += it } }
         return edits
     }
@@ -430,6 +435,44 @@ class ReconcileEditsTest {
 
         // Check
         val actual = listOf(deleted, operations.observeOperation(shown.id).first()?.id)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family posted the deleted payment again EXPECT the undo refused with the reason and one payment`() = runTest(dispatcher) {
+        // Prepare
+        val rent = OperationDetails.Expense(card(), 100_000, null, null)
+        val payment = OperationInput(day, rent, null, emptySet())
+        val rule = recurring.create(RecurringOperationInput(rent, null, RecurrenceRule(day, day, PeriodUnit.MONTH, 1), null))
+        val shown = read(recurring.post(rule, day, payment))
+        edits().delete(shown)
+        advanceUntilIdle()
+        val theirs = recurring.post(rule, day, payment)
+        val expected = "Не вернуть: этот платёж уже провели или пропустили" to listOf(theirs)
+
+        // Do
+        history.undoLast()
+        advanceUntilIdle()
+
+        // Check
+        val actual = history.notice.value?.text to operations.observeOperations().first().map { it.id }
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the operation is gone before the deletion EXPECT a message and no step`() = runTest(dispatcher) {
+        // Prepare
+        val shown = expense(card())
+        operations.delete(shown.id)
+        val edits = edits()
+        val expected = listOf(GONE) to null
+
+        // Do
+        edits.delete(shown)
+        advanceUntilIdle()
+
+        // Check
+        val actual = messages.toList() to history.notice.value?.text
         assertEquals(expected, actual)
     }
 

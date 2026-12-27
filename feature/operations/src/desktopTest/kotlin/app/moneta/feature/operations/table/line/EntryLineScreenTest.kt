@@ -594,6 +594,35 @@ class EntryLineScreenTest {
     }
 
     @Test
+    fun `WHEN the line holds what is not written EXPECT the shell to know, with the line hidden too, until it is saved`() {
+        // Prepare
+        seed()
+        show()
+        val expected = listOf(false, true, true, true, false)
+        val actual = mutableListOf<Boolean>()
+
+        // Do
+        screen.press(Key.N)
+        actual += screen.guard.fieldTyped
+        screen.type("Чай")
+        actual += screen.guard.fieldTyped
+        screen.press(Key.Enter)
+        actual += screen.guard.fieldTyped
+        screen.press(Key.Escape)
+        screen.frames()
+        actual += screen.guard.fieldTyped
+        screen.press(Key.N)
+        screen.press(Key.Enter)
+        screen.type("1500")
+        screen.press(Key.Enter)
+        screen.frames()
+        actual += screen.guard.fieldTyped
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the day changes under the line EXPECT its own date moved on the screen and in the operation, and after it`() {
         // Prepare
         seed()

@@ -33,6 +33,7 @@ import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
@@ -99,11 +100,13 @@ private fun previewSession(wide: Boolean = false): PreviewSession {
         koin.get<CategoryRepository>(),
         koin.get<PayeeRepository>(),
         { flowOf(PREVIEW_TODAY) },
+        koin.get<RecurringOperationRepository>(),
     )
     val edits = ReconcileEdits(
         koin.get<OperationRepository>(),
         koin.get<AccountRepository>(),
         koin.get<SavingsGoalRepository>(),
+        koin.get<RecurringOperationRepository>(),
         UndoHistory(),
         CoroutineScope(Dispatchers.Unconfined),
     )
