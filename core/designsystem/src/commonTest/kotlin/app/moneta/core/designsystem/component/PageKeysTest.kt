@@ -407,6 +407,31 @@ class PageKeysTest {
     }
 
     @Test
+    fun `WHEN a form is saved by keys while its menu is opening EXPECT the choice and the text before the save`() {
+        // Prepare
+        val events = mutableListOf<String>()
+        val field = FieldKeys({ shown }, { events += "field" }, command = { events.add("save") })
+        lateinit var menu: FieldKeys
+        menu = FieldKeys({ shown }, {
+            events += "menu"
+            KeyOwners.remove(menu)
+        })
+        val expected = true to listOf("menu", "field", "save")
+
+        // Do
+        KeyOwners.setBase(field)
+        mtLayerOpening()
+        page.press("Enter", "5")
+        val taken = page.press(PageKey("Enter", "Enter", meta = true))
+        KeyOwners.push(menu)
+        KeyOwners.release(field)
+        val actual = taken to events.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a layer is announced over an open one EXPECT the keys to go on to it`() = withBase { table ->
         // Prepare
         capture()
