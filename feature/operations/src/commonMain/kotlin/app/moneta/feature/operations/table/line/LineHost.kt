@@ -65,7 +65,6 @@ import kotlin.time.TimeSource
 private const val DEBT = "Долг…"
 private const val IN_FORM = "В форме…"
 private const val BY_AMOUNT = "По сумме"
-private const val PAYEES_SHOWN = 50
 
 /** Longer than the pause before a held key starts to repeat. */
 private val REPEAT_GAP = 1.seconds
@@ -330,7 +329,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
         val base = model.base.value ?: return emptyList()
         val known = payees?.takeIf { it.base === base && it.kind == line.kind }
             ?: Payees(base, line.kind, LineOptions.rankedPayees(line.kind, base.refs, base.allOperations)).also { payees = it }
-        return LineOptions.payees(typed, known.names).take(PAYEES_SHOWN).map { choice ->
+        return LineOptions.payees(typed, known.names).map { choice ->
             MtMenuEntry.Item(if (choice.new) "Новый получатель „${choice.name}“" else choice.name, icon = "add".takeIf { choice.new }) {
                 setPayee(choice.name)
             }
@@ -386,7 +385,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
         initial: (LineDraft) -> String,
         commit: (String) -> Boolean,
         options: ((String) -> List<MtMenuEntry>)? = null,
-        free: Boolean = false,
+        ranked: Boolean = false,
         end: Boolean = false,
         enabled: () -> Boolean = { true },
         isAction: (MtMenuEntry.Item) -> Boolean = { false },
@@ -402,7 +401,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
             )
         },
         options = options,
-        free = free,
+        ranked = ranked,
         enabled = enabled,
         isAction = isAction,
         draw = { draft?.let { draw(it) } },
@@ -417,13 +416,16 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
         field(LineField.DATE, { "Дата" }, ::dateText, ::commitDate) { text(dateText(it)) },
         field(
             LineField.PAYEE, { "Кому или от кого" }, { it.payee }, ::setPayee,
-            options = ::payees, free = true, enabled = { !isTransfer },
+            options = ::payees, ranked = true, enabled = { !isTransfer },
         ) { line ->
             when {
                 // Without the column the comment of a transfer is seen here.
                 line.kind == EntryKind.Transfer -> if (!withComment) text(line.comment, muted)
                 line.payee.isEmpty() -> text("Кому или от кого", muted)
-                else -> text(line.payee)
+                else -> {
+                    if (model.base.value?.let { existing(line, it) } == null) icon("add")
+                    text(line.payee)
+                }
             }
         },
         field(

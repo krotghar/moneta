@@ -409,10 +409,16 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                             }
                             if (wide) {
                                 val barShown by feedRequests.barShown.collectAsState()
+                                // Above the buttons of a form and of its question.
+                                val bottom = when {
+                                    guard.asking -> 124.dp
+                                    barShown && onFeed -> 84.dp
+                                    guard.formOpen -> 74.dp
+                                    else -> 20.dp
+                                }
                                 MtUndoToast(
                                     undo,
-                                    Modifier.align(Alignment.BottomEnd)
-                                        .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = if (barShown && onFeed) 84.dp else 20.dp),
+                                    Modifier.align(Alignment.BottomEnd).padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = bottom),
                                 )
                             }
                             if (wide) ShellOverlays(overlays, actions)

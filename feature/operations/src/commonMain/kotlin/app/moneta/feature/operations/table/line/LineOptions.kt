@@ -21,6 +21,8 @@ internal data class PayeeChoice(val name: String, val new: Boolean)
 
 /** No side effects: a field of the line may be opened any number of times. */
 internal object LineOptions {
+    private const val PAYEES_SHOWN = 50
+
 
     fun start(refs: TableRefs, operations: List<Operation>, filtered: AccountId?, preferred: AccountId?): LineDraft {
         val account = refs.accounts.firstOrNull { it.id == filtered && !it.archived }
@@ -43,10 +45,32 @@ internal object LineOptions {
 
     fun payees(typed: String, ranked: List<String>): List<PayeeChoice> {
         val name = typed.trim()
-        val found = ranked.filter { it.contains(name, ignoreCase = true) }.map { PayeeChoice(it, new = false) }
-        val exists = ranked.any { it.trim().equals(name, ignoreCase = true) }
-        return if (name.isEmpty() || exists) found else listOf(PayeeChoice(name, new = true)) + found
+        if (name.isEmpty()) return ranked.take(PAYEES_SHOWN).map { PayeeChoice(it, new = false) }
+        val (alike, others) = ranked.mapNotNull { known -> likeness(known, name)?.let { known to it } }.sortedBy { it.second }.partition { it.second < Likeness.Inside }
+        val new = PayeeChoice(name, new = true).takeIf { alike.none { it.second <= Likeness.SameLetters } }
+        val room = PAYEES_SHOWN - alike.size
+        val best = alike.take(PAYEES_SHOWN).map { PayeeChoice(it.first, new = false) }
+        val rest = others.take(maxOf(room, 0)).map { PayeeChoice(it.first, new = false) }
+        return if (best.isEmpty()) listOfNotNull(new) + rest else best + rest + listOfNotNull(new)
     }
+
+    private enum class Likeness { Same, SameLetters, Start, WordStart, Inside }
+
+    private fun likeness(known: String, typed: String): Likeness? {
+        val name = known.trim()
+        if (name.equals(typed, ignoreCase = true)) return Likeness.Same
+        val text = name.lettered()
+        val asked = typed.lettered()
+        return when {
+            text == asked -> Likeness.SameLetters
+            text.startsWith(asked) -> Likeness.Start
+            text.indices.any { it > 0 && !text[it - 1].isLetterOrDigit() && text.startsWith(asked, it) } -> Likeness.WordStart
+            asked in text -> Likeness.Inside
+            else -> null
+        }
+    }
+
+    private fun String.lettered(): String = lowercase().replace('ё', 'е')
 
     fun usualCategory(line: LineDraft, refs: TableRefs, operations: List<Operation>): Category? {
         if (line.kind == EntryKind.Transfer) return null

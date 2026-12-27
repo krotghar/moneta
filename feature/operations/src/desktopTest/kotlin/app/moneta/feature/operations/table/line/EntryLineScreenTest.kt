@@ -622,6 +622,39 @@ class EntryLineScreenTest {
         assertEquals(expected, actual)
     }
 
+    /** What the field of the payee says before anything is written, and the payees after the operation is. */
+    private fun payeeOf(typed: String, keys: List<Key>): Pair<Boolean, List<String>> {
+        show()
+        screen.press(Key.N)
+        screen.type(typed)
+        keys.forEach { screen.press(it) }
+        val shown = screen.has("$PAYEE: Кофейня")
+        screen.click(screen.fieldBox(AMOUNT))
+        screen.frames()
+        screen.type("5")
+        screen.press(Key.Enter)
+        screen.frames()
+        return (shown to names()).also { screen.close() }
+    }
+
+    @Test
+    fun `WHEN the name typed starts a known one EXPECT the known one in the field and no new payee unless it is chosen`() {
+        // Prepare
+        seed()
+        val expected = listOf(
+            true to listOf("Кофейня"),
+            true to listOf("Кофейня"),
+            false to listOf("Коф", "Кофейня"),
+        )
+
+        // Do
+        val actual = listOf(payeeOf("коф", listOf(Key.Enter)), payeeOf("КОФЕЙНЯ", listOf(Key.Tab)), payeeOf("Коф", listOf(Key.DirectionDown, Key.Enter)))
+        show()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     @Test
     fun `WHEN the day changes under the line EXPECT its own date moved on the screen and in the operation, and after it`() {
         // Prepare

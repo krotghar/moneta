@@ -41,15 +41,50 @@ class LineOptionsTest {
     }
 
     @Test
-    fun `WHEN the name typed is a new one EXPECT it offered first as new`() {
+    fun `WHEN the name typed is a new one EXPECT it offered after those that start so`() {
         // Prepare
         val expected = listOf(
-            listOf(PayeeChoice("Пиц", true), PayeeChoice("Пиццерия", false)),
+            listOf(PayeeChoice("Пиццерия", false), PayeeChoice("Пиц", true)),
             listOf(PayeeChoice("Пиццерия", false)),
         )
 
         // Do
         val actual = listOf("Пиц", "ПИЦЦЕРИЯ").map { LineOptions.payees(empty, it, refs, history) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN names are alike EXPECT the same first, then by the start of the name and of a word, and a new one first only without them`() {
+        // Prepare
+        val known = listOf("Кафе Озёрное", "Озёрный край", "Заозёрье", "озерный", "Jazzve")
+        fun old(vararg names: String) = names.map { PayeeChoice(it, new = false) }
+        val expected = listOf(
+            old("Озёрный край", "озерный", "Кафе Озёрное", "Заозёрье") + PayeeChoice("озер", true),
+            old("озерный", "Озёрный край"),
+            old("озерный", "Озёрный край"),
+            old("Jazzve") + PayeeChoice("jaz", true),
+            listOf(PayeeChoice("zve", true)) + old("Jazzve"),
+            listOf(PayeeChoice("Чай", true)),
+        )
+
+        // Do
+        val actual = listOf("озер", "ОЗЁРНЫЙ", "озерный ", "jaz", "zve", "Чай").map { LineOptions.payees(it, known) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN more names are alike than the list holds EXPECT the new one still in it`() {
+        // Prepare
+        val known = List(80) { "Кафе $it" }
+        val expected = 51 to PayeeChoice("каф", true)
+
+        // Do
+        val shown = LineOptions.payees("каф", known)
+        val actual = shown.size to shown.last()
 
         // Check
         assertEquals(expected, actual)
