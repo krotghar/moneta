@@ -172,6 +172,30 @@ class OperationsTableViewModelTest {
     }
 
     @Test
+    fun `WHEN an account is chosen EXPECT only its operations counted to sort out`() {
+        // Prepare
+        val card = stand.run {
+            stand.startBudget()
+            val card = stand.account("Карта")
+            val cash = stand.account("Наличные")
+            stand.add(december(3), OperationDetails.Expense(card, 100, null, null), "card")
+            stand.add(december(4), OperationDetails.Expense(cash, 100, null, null), "cash")
+            card
+        }
+        val model = open()
+        val expected = listOf(2, 1) to 2
+
+        // Do
+        val all = model.content.toSortOut
+        model.setAccount(card)
+        settle()
+        val actual = listOf(all, model.content.toSortOut) to model.content.base.counters.uncategorized
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN uncategorized view is on and the last one is sorted out EXPECT the empty state`() {
         // Prepare
         val (id, food) = stand.run {

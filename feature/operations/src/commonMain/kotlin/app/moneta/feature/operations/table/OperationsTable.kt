@@ -390,11 +390,11 @@ private fun TableFilters(host: TableHost, content: TableUiState.Content) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TableChip(
-            "Разнести ${counters.uncategorized}",
+            "Разнести ${content.toSortOut}",
             filter.view == TableView.Uncategorized,
             { host.setView(TableView.Uncategorized) },
             icon = "help",
-            tint = MonetaTheme.extendedColors.budgetWarn.takeIf { counters.uncategorized > 0 },
+            tint = MonetaTheme.extendedColors.budgetWarn.takeIf { content.toSortOut > 0 },
         )
         TableChip(
             "${if (tight) "Ждут" else "Ждут «Провести»"} ${counters.awaiting}",

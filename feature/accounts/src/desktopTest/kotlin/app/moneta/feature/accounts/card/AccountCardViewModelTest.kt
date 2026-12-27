@@ -1189,7 +1189,7 @@ class AccountCardViewModelTest {
         val form = AccountForm.of(accounts.observeAccount(id).first()!!)
         viewModel.saveInCard(form.copy(name = "Новое имя"))
         advanceUntilIdle()
-        val expected = "Карта USD" to null
+        val expected = "Карта USD" to "Вернули: счёт «Карта USD»"
 
         // Do
         undo.undoLast()

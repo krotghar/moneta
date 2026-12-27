@@ -14,6 +14,44 @@ import kotlin.test.assertFailsWith
 class UndoHistoryTest {
 
     @Test
+    fun `WHEN edits are undone one after another EXPECT each time said what came back`() = runTest {
+        // Prepare
+        val history = UndoHistory()
+        history.record("Удалено: Кафе") {}
+        history.record("Кафе: 45 000", undone = "Вернули: Кафе, 45 000 → 40 000") {}
+        val expected = listOf("Вернули: Кафе, 45 000 → 40 000" to false, "Отменено · Удалено: Кафе" to false)
+
+        // Do
+        val actual = List(2) {
+            history.undoLast()
+            history.notice.value?.let { it.text to it.canUndo }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an edit is made while another is undone EXPECT its own message kept`() = runTest {
+        // Prepare
+        val history = UndoHistory()
+        val gate = CompletableDeferred<Unit>()
+        history.record("первая") { gate.await() }
+        val expected = "вторая" to true
+
+        // Do
+        launch { history.undoLast() }
+        runCurrent()
+        history.record("вторая") {}
+        gate.complete(Unit)
+        runCurrent()
+        val actual = history.notice.value?.let { it.text to it.canUndo }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN undone twice EXPECT the last edit first`() = runTest {
         // Prepare
         val history = UndoHistory()

@@ -12,7 +12,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -31,6 +33,15 @@ class SyncScheduler(
 ) {
     /** One cycle right now (the toolbar button): the same engine and lock as the timer, no second path. */
     suspend fun syncNow(): SyncResult = engine.syncOnce()
+
+    /** While someone looks at the app: the family's edits every [pollMillis] instead of every [periodMillis]. */
+    suspend fun pollWhile(visible: StateFlow<Boolean>, pollMillis: Long = 60_000L): Nothing {
+        while (true) {
+            visible.first { it }
+            delay(pollMillis)
+            if (visible.value) engine.poll()
+        }
+    }
 
     /** Suspends while the app is open. */
     @OptIn(FlowPreview::class)

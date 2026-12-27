@@ -25,7 +25,7 @@ internal class WideEdits(private val session: AnalyticsSession, private val undo
         scope.launch {
             withContext(NonCancellable) {
                 write()
-                undo?.record(text, takeBack)
+                undo?.record(text, undo = takeBack)
             }
         }
     }

@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.table
 
+import app.moneta.core.designsystem.undo.undoOnlyIf
 import app.moneta.core.model.account.goal.SavingsGoalId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.ExternalRef
@@ -30,6 +31,7 @@ internal class FormJournal(
     private val realRecurring: RecurringOperationRepository,
     private val realGoals: SavingsGoalRepository,
     private val turns: UndoTurns,
+    private val undoneText: suspend (Operation) -> String?,
     private val onDelete: (OperationId) -> Unit,
 ) {
     /** The goal of an operation before a save and after it: the form links the goal once the operation is written. */
@@ -63,7 +65,7 @@ internal class FormJournal(
             val id = realRecurring.create(input, externalRef)
             val written = rule(id) ?: return@write id
             turns.record("Платёж запланирован") {
-                check(rule(id) == written) { CHANGED }
+                undoOnlyIf(rule(id) == written) { CHANGED }
                 checkWaiting(id)
                 realRecurring.delete(id)
             }
@@ -76,7 +78,7 @@ internal class FormJournal(
             val written = rule(id)
             if (before == null || written == null || written == before) return@write
             turns.record("Платёж изменён") {
-                check(rule(id) == written) { CHANGED }
+                undoOnlyIf(rule(id) == written) { CHANGED }
                 checkWaiting(id)
                 realRecurring.update(id, before)
             }
@@ -86,7 +88,7 @@ internal class FormJournal(
             val planned = realRecurring.plan(id, input)
             val written = rule(planned) ?: return@write planned
             turns.record("Операция перенесена") {
-                check(rule(planned) == written) { CHANGED }
+                undoOnlyIf(rule(planned) == written) { CHANGED }
                 checkWaiting(planned)
                 // The operation first: if the second write fails, there is one record too many, not one too few.
                 realOperations.restore(id)
@@ -121,7 +123,7 @@ internal class FormJournal(
             when {
                 saved != null -> saved.after = goalId
                 before != goalId -> turns.record("Цель операции изменена") {
-                    check(realGoals.goalOf(operationId) == goalId) { CHANGED }
+                    undoOnlyIf(realGoals.goalOf(operationId) == goalId) { CHANGED }
                     realGoals.link(operationId, date, before)
                 }
             }
@@ -144,7 +146,7 @@ internal class FormJournal(
 
     /** Posted or skipped: taking the payment back would bring its money a second time. */
     private suspend fun checkWaiting(id: RecurringOperationId) =
-        check(realRecurring.observeHandled().first().none { it.recurringOperationId == id }) { "The payment is handled already" }
+        undoOnlyIf(realRecurring.observeHandled().first().none { it.recurringOperationId == id }) { "Не вернуть: платёж уже проведён или пропущен" }
 
     private suspend fun rule(id: RecurringOperationId): RecurringOperationInput? =
         read { realRecurring.observeRecurringOperation(id).first()?.toInput() }
@@ -173,15 +175,15 @@ internal class FormJournal(
         if (written.sameAs(before)) return
         val goals = GoalChange(id, goal)
         goalChange = goals
-        turns.record("Операция изменена") {
-            check(realGoals.goalOf(id) == goals.after) { CHANGED }
+        turns.record("Операция изменена", undoneText(before)) {
+            undoOnlyIf(realGoals.goalOf(id) == goals.after) { CHANGED }
             // Before the operation: a goal that is gone would leave it half taken back.
-            check(goal == null || realGoals.observeGoals().first().any { it.id == goal }) { "The goal is gone" }
+            undoOnlyIf(goal == null || realGoals.observeGoals().first().any { it.id == goal }) { "Не вернуть: цель операции удалена" }
             val undone = realOperations.change(setOf(id)) { fresh ->
-                check(fresh.sameAs(written)) { CHANGED }
+                undoOnlyIf(fresh.sameAs(written)) { CHANGED }
                 before.toInput()
             }
-            check(undone.isNotEmpty()) { "The operation is gone" }
+            undoOnlyIf(undone.isNotEmpty()) { "Не вернуть: операции больше нет" }
             if (before.reconciled) realOperations.markReconciled(setOf(id))
             // With the same goal too: the move carries the date of the operation.
             if (goals.after != null || goal != null) realGoals.link(id, before.date, goal)
@@ -189,7 +191,7 @@ internal class FormJournal(
     }
 }
 
-private const val CHANGED = "Changed since it was written"
+private const val CHANGED = "Не вернуть: запись с тех пор изменили"
 
 internal fun Operation.toInput(): OperationInput = OperationInput(date, details, comment, tagIds)
 
@@ -203,6 +205,6 @@ internal suspend fun OperationRepository.stored(id: OperationId): Operation? = o
  * milliseconds, and the deletion is a soft one.
  */
 internal suspend fun OperationRepository.deleteUnchanged(id: OperationId, written: OperationInput) {
-    check(stored(id)?.let { it.toInput() == written && !it.reconciled } == true) { CHANGED }
+    undoOnlyIf(stored(id)?.let { it.toInput() == written && !it.reconciled } == true) { CHANGED }
     delete(id)
 }

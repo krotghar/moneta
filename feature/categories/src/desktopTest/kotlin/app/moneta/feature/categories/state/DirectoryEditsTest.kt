@@ -324,4 +324,20 @@ class DirectoryEditsTest {
         // Check
         assertEquals(food.copy(parentId = car), actual)
     }
+
+    @Test
+    fun `WHEN family renamed the payee after a rename EXPECT undo refused and their name kept`() = runTest(dispatcher) {
+        // Prepare
+        val id = payees.create("Shop")
+        edits.renamePayee(id, "Market")
+        payees.rename(id, "Bazaar")
+        val expected = "Не вернуть: с тех пор изменили" to true
+
+        // Do
+        history.undoLast()
+        val actual = history.notice.value?.text to (payees.findByName("Bazaar") == id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
