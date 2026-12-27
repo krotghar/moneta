@@ -137,6 +137,8 @@ internal class FormJournal(
 
         override fun undo(id: OperationId) = Unit
 
+        override suspend fun takeBack(id: OperationId) = Unit
+
         override fun settle(id: OperationId) = Unit
     }
 

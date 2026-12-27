@@ -178,7 +178,7 @@ class EntryViewModelTest {
     private val recurring = application.koin.get<RecurringOperationRepository>()
     private val payees = application.koin.get<PayeeRepository>()
     private val tags = application.koin.get<TagRepository>()
-    private val deletion = RepositoryOperationDeletion(operations, CoroutineScope(SupervisorJob() + dispatcher))
+    private val deletion = RepositoryOperationDeletion(operations, recurring, CoroutineScope(SupervisorJob() + dispatcher))
     private val settings = application.koin.get<SettingsRepository>()
     private val allocations = application.koin.get<BudgetRepository>()
     private val planner = RecurringPlanner(application.koin.get(), { flowOf(today) })
