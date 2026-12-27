@@ -30,7 +30,7 @@ jobs:
 
       - name: Тесты, lint и сборки
         run: >
-          ./gradlew --continue
+          ./gradlew --continue --max-workers=2
           allTests
           :connector:test
           :server:test
