@@ -381,6 +381,22 @@ class WideReconcileScreenTest {
     }
 
     @Test
+    fun `WHEN there are more accounts than fit in a row EXPECT all of them on screen in full`() {
+        // Prepare
+        val names = List(9) { "Карта семьи номер ${it + 1}" }
+        val ids = run {
+            names.map { accounts.create(AccountInput(it, AccountType.CARD, CurrencyCode("AMD"), true, false, 0, day, null)) }
+        }
+
+        // Do
+        show(ids.last(), picked = false)
+        val actual = nodes().flatMap { node -> node.strings().filter { it in names && node.boundsInWindow.width == node.size.width.toFloat() } }
+
+        // Check
+        assertEquals(names, actual.distinct().sorted())
+    }
+
+    @Test
     fun `WHEN a statement is picked on a new screen EXPECT it remembered for its account`() {
         // Prepare
         val card = card()
