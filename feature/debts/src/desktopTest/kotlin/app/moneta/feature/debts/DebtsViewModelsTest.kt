@@ -5,12 +5,14 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
@@ -115,7 +117,7 @@ class DebtsViewModelsTest {
         val account = accounts.create(cardInput)
         val person = payees.create("Арам")
         operations.create(OperationInput(today, OperationDetails.Debt(account, 80_000, DebtDirection.GIVEN, person), null, emptySet()))
-        val viewModel = DebtPersonViewModel(person, operations, payees, accounts) { flowOf(today) }
+        val viewModel = DebtPersonViewModel(person, operations, payees, accounts, { flowOf(today) })
         backgroundScope.launch { viewModel.state.collect {} }
         val messages = mutableListOf<String>()
         backgroundScope.launch { viewModel.messages.collect { messages += it } }
@@ -134,7 +136,7 @@ class DebtsViewModelsTest {
     fun `WHEN person without operations is deleted EXPECT the screen closed`() = runTest(dispatcher) {
         // Prepare
         val person = payees.create("Арам")
-        val viewModel = DebtPersonViewModel(person, operations, payees, accounts) { flowOf(today) }
+        val viewModel = DebtPersonViewModel(person, operations, payees, accounts, { flowOf(today) })
         backgroundScope.launch { viewModel.state.collect {} }
         val closed = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.closed.collect { closed += it } }
@@ -153,7 +155,7 @@ class DebtsViewModelsTest {
     fun `WHEN person is renamed EXPECT the card shows the new name`() = runTest(dispatcher) {
         // Prepare
         val person = payees.create("Арам")
-        val viewModel = DebtPersonViewModel(person, operations, payees, accounts) { flowOf(today) }
+        val viewModel = DebtPersonViewModel(person, operations, payees, accounts, { flowOf(today) })
         backgroundScope.launch { viewModel.state.collect {} }
         val expected = "Арам Г."
 
@@ -161,6 +163,118 @@ class DebtsViewModelsTest {
         viewModel.rename("  Арам Г. ")
         advanceUntilIdle()
         val actual = (viewModel.state.value as DebtPersonUiState.Content).person.name
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun cardViewModel(person: PayeeId, undo: UndoHistory) = DebtPersonViewModel(person, operations, payees, accounts, { flowOf(today) }, undo)
+
+    private suspend fun names() = payees.observePayees().first().map { it.name }
+
+    @Test
+    fun `WHEN a rename in the card is undone EXPECT the old name`() = runTest(dispatcher) {
+        // Prepare
+        val person = payees.create("Арам")
+        val undo = UndoHistory()
+        cardViewModel(person, undo).rename("Арам Г.", undoable = true)
+        advanceUntilIdle()
+        val expected = listOf("Арам")
+
+        // Do
+        undo.undoLast()
+        val actual = names()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the person is renamed again before the undo EXPECT the later name kept`() = runTest(dispatcher) {
+        // Prepare
+        val person = payees.create("Арам")
+        val undo = UndoHistory()
+        cardViewModel(person, undo).rename("Арам Г.", undoable = true)
+        advanceUntilIdle()
+        payees.rename(person, "Арам из офиса")
+        val expected = listOf("Арам из офиса")
+
+        // Do
+        undo.undoLast()
+        val actual = names()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a dollar debt was returned in drams once EXPECT the button of the card still the return of the user`() = runTest(dispatcher) {
+        // Prepare
+        val drams = accounts.create(cardInput)
+        val dollars = accounts.create(cardInput.copy(name = "Доллары", currency = CurrencyCode("USD")))
+        val person = payees.create("Арам")
+        // The older debt: it says whose the return is.
+        operations.create(OperationInput(LocalDate(2026, 11, 1), OperationDetails.Debt(dollars, 10_000, DebtDirection.RECEIVED, person), null, emptySet()))
+        operations.create(OperationInput(today, OperationDetails.Debt(drams, 4_000_000, DebtDirection.GIVEN, person), null, emptySet()))
+        val viewModel = cardViewModel(person, UndoHistory())
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = "Вернул"
+
+        // Do
+        advanceUntilIdle()
+        val actual = (viewModel.state.value as DebtPersonUiState.Content).person.returnLabel
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the old name is taken before the undo EXPECT no second person with it`() = runTest(dispatcher) {
+        // Prepare
+        val person = payees.create("Арам")
+        val undo = UndoHistory()
+        cardViewModel(person, undo).rename("Арам Г.", undoable = true)
+        advanceUntilIdle()
+        payees.create("Арам")
+        val expected = listOf("Арам", "Арам Г.")
+
+        // Do
+        undo.undoLast()
+        val actual = names().sorted()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a deletion in the card is undone EXPECT the person with the same name`() = runTest(dispatcher) {
+        // Prepare
+        val person = payees.create("Арам")
+        val undo = UndoHistory()
+        cardViewModel(person, undo).delete(undoable = true)
+        advanceUntilIdle()
+        val expected = emptyList<String>() to listOf("Арам")
+
+        // Do
+        val deleted = names()
+        undo.undoLast()
+        val actual = deleted to names()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a phone renames a person EXPECT no undo step`() = runTest(dispatcher) {
+        // Prepare
+        val person = payees.create("Арам")
+        val undo = UndoHistory()
+        cardViewModel(person, undo).rename("Арам Г.")
+        advanceUntilIdle()
+        val expected = null
+
+        // Do
+        val actual = undo.notice.value
 
         // Check
         assertEquals(expected, actual)

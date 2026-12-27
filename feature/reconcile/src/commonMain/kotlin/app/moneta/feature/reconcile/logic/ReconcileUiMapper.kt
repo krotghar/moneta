@@ -187,16 +187,20 @@ internal object ReconcileUiMapper {
             },
             ReconcileTexts.NOTE_END_OF_PERIOD.takeIf { missing.endOfPeriod },
         )
+        return SheetUi.MissingStatement(ctx.operation(operation, subtitle), notes, moveTargets(operation, account, lookups))
+    }
+
+    /** Where the side of [account] may go: live accounts of its currency, not the other side of a transfer. */
+    fun moveTargets(operation: Operation, account: Account, lookups: ReconcileLookups): List<AccountChipUi> {
         val otherSide = (operation.details as? OperationDetails.Transfer)?.let {
             if (it.fromAccountId == account.id) it.toAccountId else it.fromAccountId
         }
-        val targets = lookups.accounts
+        return lookups.accounts
             .filter { !it.archived && it.id != account.id && it.id != otherSide && it.currency == account.currency }
             .map { AccountChipUi(it.id, it.name, it.type.iconName()) }
-        return SheetUi.MissingStatement(ctx.operation(operation, subtitle), notes, targets)
     }
 
-    private fun summary(statement: Statement, currency: CurrencyCode, appBalance: Money?, ctx: Context): SummaryUi {
+    fun summary(statement: Statement, currency: CurrencyCode, appBalance: Money?, ctx: Context): SummaryUi {
         val app = appBalance ?: Money(0, currency)
         val difference = statement.closing.amountMinor - app.amountMinor
         val date = ctx.date(statement.period.endInclusive)
@@ -249,14 +253,14 @@ internal object ReconcileUiMapper {
         return listOfNotNull(ctx.date(item.operation.date), ctx.place(item.operation), note).joinToString(" · ")
     }
 
-    private fun fxLine(row: StatementRow): String? {
+    fun fxLine(row: StatementRow): String? {
         val original = row.original ?: return null
         val rate = row.rate ?: return null
         return ReconcileTexts.fxLine(formatAmount(original, AmountSign.None), formatRate(rate))
     }
 
     /** Naming of one account's operations. */
-    private class Context(val account: Account, val lookups: ReconcileLookups) {
+    class Context(val account: Account, val lookups: ReconcileLookups) {
         fun date(date: LocalDate): String = RuDates.dayMonthShort(date, lookups.today)
 
         fun place(operation: Operation): String? {

@@ -87,6 +87,7 @@ class AssistantOperationsTest {
         override suspend fun delete(id: OperationId) = error("unused")
         override suspend fun restore(id: OperationId) = error("unused")
         override suspend fun markReconciled(ids: Set<OperationId>) = error("unused")
+        override suspend fun setReconciled(ids: Set<OperationId>, reconciled: Boolean, accept: (Operation) -> Boolean) = error("unused")
         override suspend fun findByExternalRef(ref: ExternalRef): Operation? = error("unused")
     }
 

@@ -8,6 +8,8 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
 import app.moneta.feature.accounts.AMD
 import app.moneta.feature.accounts.USD
+import app.moneta.feature.accounts.list.equationUi
+import app.moneta.feature.accounts.list.EquationUi
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,7 +46,7 @@ private val month = BudgetMonth.Active(
     mainCurrency = AMD,
     startMonth = december,
     free = freeWithJanuary,
-    envelopes = listOf(envelope(1, 800_000), envelope(2, -20_000)),
+    envelopes = listOf(envelope(5, 800_000), envelope(6, -20_000)),
     warnings = emptyList(),
 )
 
@@ -120,5 +122,66 @@ class BudgetEquationTest {
 
         // Check
         assertNull(actual)
+    }
+
+    private fun summaryOf(uncategorized: Long, accounts: Long): AccountsSummary {
+        val withUncategorized = month.copy(envelopes = month.envelopes + envelope(3, uncategorized).copy(categoryId = CategoryId.UNCATEGORIZED))
+        return AccountsSummary(
+            total = Money(accounts, AMD),
+            inBudget = AccountGroup(Money(accounts, AMD), emptyList()),
+            offBudget = AccountGroup(Money(0, AMD), emptyList()),
+            hidden = emptyList(),
+            missingRates = emptySet(),
+            ratesCaption = null,
+            budget = BudgetEquationBuilder.compute(withUncategorized, Money(accounts, AMD)),
+        )
+    }
+
+    /** The right side of the bar added up as it reads. */
+    private fun added(ui: EquationUi): Long =
+        ui.terms.sumOf { if (it.sign == "−") -it.value.amountMinor else it.value.amountMinor }
+
+    @Test
+    fun `WHEN money is spent without a category EXPECT it out of envelopes and subtracted, the sides equal`() {
+        // Prepare: 7 800 in envelopes without it, 2 000 free of the 1 535,58 and the January money inside envelopes
+        val summary = summaryOf(uncategorized = -30_000, accounts = 903_558)
+        val expected = listOf<Any>(listOf("=" to 800_000L, "+" to 133_558L, "−" to 30_000L), 903_558L, 903_558L)
+
+        // Do
+        val ui = equationUi(summary)
+        val actual = listOf<Any>(ui.terms.map { it.sign to it.value.amountMinor }, added(ui), ui.total.amountMinor)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN returns leave money without a category EXPECT it added, the sides equal`() {
+        // Prepare
+        val summary = summaryOf(uncategorized = 30_000, accounts = 963_558)
+        val expected = listOf<Any>(listOf("=" to 800_000L, "+" to 133_558L, "+" to 30_000L), 963_558L, 963_558L)
+
+        // Do
+        val ui = equationUi(summary)
+        val actual = listOf<Any>(ui.terms.map { it.sign to it.value.amountMinor }, added(ui), ui.total.amountMinor)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the budget holds more than the listed accounts EXPECT the whole sum marked`() {
+        // Prepare: a hidden budget account keeps 500 of the money
+        val summary = summaryOf(uncategorized = 0, accounts = 933_558).let {
+            it.copy(inBudget = AccountGroup(Money(883_558, AMD), emptyList()))
+        }
+        val expected = Money(933_558, AMD) to true
+
+        // Do
+        val ui = equationUi(summary)
+        val actual = ui.total to ui.withHidden
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

@@ -3,20 +3,16 @@ package app.moneta.feature.reconcile.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,10 +49,7 @@ internal class SheetActions(
     val onDelete: (OperationId) -> Unit,
 )
 
-/**
- * «Перенести на другой счёт» is choosing the account. Held by the screen: the content moves between the sheet and the
- * right column when the window crosses the width threshold.
- */
+/** «Перенести на другой счёт» is choosing the account; held by the screen. */
 internal typealias MovingState = MutableState<Boolean>
 
 /** «Сверка: действия со строкой»: the actions on one row of the statement or one operation of the app. */
@@ -73,19 +66,6 @@ internal fun ReconcileRowSheet(sheet: SheetUi, actions: SheetActions, moving: Mo
     }
 }
 
-/** The same actions in the right column of the wide result. */
-@Composable
-internal fun ReconcileRowPanel(sheet: SheetUi, actions: SheetActions, moving: MovingState) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = Spacing.space4, bottom = Spacing.space6)) {
-        Column(Modifier.widthIn(max = PANEL_CONTENT_WIDTH)) {
-            ReconcileRowContent(sheet, actions, moving)
-        }
-    }
-}
-
-// As wide as the sheet on a large phone: the buttons and the values to the right do not stretch across the window.
-private val PANEL_CONTENT_WIDTH = 560.dp
-
 @Composable
 private fun ReconcileRowContent(sheet: SheetUi, actions: SheetActions, moving: MovingState) {
     when (sheet) {
@@ -94,10 +74,10 @@ private fun ReconcileRowContent(sheet: SheetUi, actions: SheetActions, moving: M
     }
 }
 
-/** Which item of the result lists [this] is about: the key of its row in the list. */
-internal fun SheetUi.selectionKey(): String = when (this) {
-    is SheetUi.MissingApp -> statementRowKey(index)
-    is SheetUi.MissingStatement -> operationRowKey(operation.id)
+/** Another row or operation in the sheet. */
+internal fun SheetUi.key(): String = when (this) {
+    is SheetUi.MissingApp -> "row-$index"
+    is SheetUi.MissingStatement -> "operation-${operation.id.value}"
 }
 
 @Composable
