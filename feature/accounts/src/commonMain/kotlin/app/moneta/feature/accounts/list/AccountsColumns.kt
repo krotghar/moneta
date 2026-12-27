@@ -135,7 +135,7 @@ internal fun accountsColumns(
         )
         if (inMain) {
             add(
-                MtTableColumn<AccountsTableRow>(Column.MAIN, inMainTitle(main), min = 112.dp, end = true) { row ->
+                MtTableColumn<AccountsTableRow>(Column.MAIN, inMainTitle(main), min = 136.dp, end = true) { row ->
                     val converted = when (row) {
                         is AccountsTableRow.Group -> return@MtTableColumn total(row, Column.MAIN)
                         is AccountsTableRow.Account -> row.item.converted

@@ -129,8 +129,8 @@ internal class TestScreen(width: Int = 1000, height: Int = 600, content: @Compos
     }
 
     /** The press alone, without a frame after it. */
-    fun keyDownAtOnce(key: Key) {
-        scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown))
+    fun keyDownAtOnce(key: Key, command: Boolean = false) {
+        scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, isCtrlPressed = command))
     }
 
     /** A key as the window gets it: the press and the release. */

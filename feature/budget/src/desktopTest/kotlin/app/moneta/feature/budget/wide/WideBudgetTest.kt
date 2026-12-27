@@ -961,7 +961,7 @@ class WideBudgetTest {
         clickText("Куда…")
         clickText("Rent")
         await { service.setAllocated(rent, december, Money(900, AMD)) }
-        val expected = mapOf(food to 0L, rent to 900L) to "Не удалось вернуть"
+        val expected = mapOf(food to 0L, rent to 900L) to "Не вернуть: конверт с тех пор изменили"
 
         // Do
         await { undo.undoLast() }

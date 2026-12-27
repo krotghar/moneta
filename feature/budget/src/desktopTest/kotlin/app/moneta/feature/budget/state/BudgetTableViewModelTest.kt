@@ -309,7 +309,7 @@ class BudgetTableViewModelTest {
         viewModel.move(food, cafe, november, Money(400, AMD), "Food → Cafe · 4")
         advanceUntilIdle()
         service.setAllocated(cafe, november, Money(900, AMD))
-        val expected = mapOf(food to 600L, cafe to 900L) to "Не удалось вернуть"
+        val expected = mapOf(food to 600L, cafe to 900L) to "Не вернуть: конверт с тех пор изменили"
 
         // Do
         undo.undoLast()

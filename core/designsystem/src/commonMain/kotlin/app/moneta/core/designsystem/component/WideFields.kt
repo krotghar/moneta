@@ -29,10 +29,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,8 +68,12 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
+
+/** By then a caller that keeps its state in a flow has answered, or does not want the text. */
+private const val ANSWER_MILLIS = 500L
 
 private val FieldShape = RoundedCornerShape(6.dp)
 private val Years = 1900..2100
@@ -139,6 +148,10 @@ fun MtMenuFormField(
     var open by remember { mutableStateOf(false) }
     var anchor by remember { mutableStateOf(Rect.Zero) }
     var focused by remember { mutableStateOf(false) }
+    val show = {
+        mtLayerOpening()
+        open = true
+    }
     val colors = MonetaTheme.colors
     FormField(label, modifier, error, hint) {
         Row(
@@ -146,7 +159,8 @@ fun MtMenuFormField(
                 .fieldBox(focused, error != null)
                 .onGloballyPositioned { anchor = it.boundsInWindow() }
                 .onFocusChanged { focused = it.isFocused }
-                .clickable(enabled = enabled, role = Role.DropdownList) { open = true }
+                .mtFormButton(show)
+                .clickable(enabled = enabled, role = Role.DropdownList, onClick = show)
                 .semantics {
                     contentDescription = label
                     if (error != null) error(error)
@@ -256,6 +270,7 @@ private fun FormChip(text: String, selected: Boolean, enabled: Boolean, role: Ro
                 },
                 MtShapes.sm,
             )
+            .mtFormButton(onClick)
             .then(
                 if (role == Role.Checkbox) {
                     Modifier.toggleable(selected, interaction, ripple(), enabled, role) { onClick() }
@@ -288,6 +303,7 @@ fun MtSwitchFormField(
             .fillMaxWidth()
             .clip(MtShapes.sm)
             .border(2.dp, if (focused) colors.primary else Color.Transparent, MtShapes.sm)
+            .mtFormButton { onCheckedChange(!checked) }
             .toggleable(checked, interaction, ripple(), enabled, Role.Switch, onCheckedChange)
             .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -367,19 +383,25 @@ fun MtDateFormField(
         else -> "Не похоже на дату, например 24.12"
     }
     val shownError = unread?.takeIf { !focused || error != null } ?: error
+    // Past the field a text would look to it like a late answer to what was typed.
+    val put = remember { arrayOf<(String) -> Unit>({}) }
     fun give(next: String) = onValueChange(next, parseShortDate(next, today, allowed))
 
     val written = date?.let { "${it.day} ${MONTHS[it.month.ordinal]} ${it.year}" }
     FormField(label, modifier.onFocusChanged { focused = it.hasFocus }, shownError, hint, below = written) {
-        InputBox(label, text, ::give, placeholder, shownError, KeyboardType.Text, enabled) {
-            if (clearLabel != null && text.isNotEmpty() && enabled) FieldButton("close", clearLabel) { give("") }
-            if (enabled) FieldButton("calendar_today", "$label: календарь") { picking = true }
+        InputBox(label, text, { give(it) }, placeholder, shownError, KeyboardType.Text, enabled) { change ->
+            put[0] = change
+            if (clearLabel != null && text.isNotEmpty() && enabled) FieldButton("close", clearLabel) { change("") }
+            if (enabled) FieldButton("calendar_today", "$label: календарь") {
+                mtLayerOpening()
+                picking = true
+            }
         }
     }
     if (picking) {
         RuDatePickerDialog(
             initial = (date ?: today).takeIf { it.year in Years } ?: today,
-            onPick = { give(formatShortDate(it)) },
+            onPick = { put[0](formatShortDate(it)) },
             onDismiss = { picking = false },
         )
     }
@@ -442,25 +464,53 @@ private fun InputBox(
     error: String?,
     keyboardType: KeyboardType,
     enabled: Boolean,
-    buttons: @Composable RowScope.() -> Unit = {},
+    buttons: @Composable RowScope.(change: (String) -> Unit) -> Unit = {},
 ) {
     val colors = MonetaTheme.colors
     var focused by remember { mutableStateOf(false) }
-    // The cursor of a field opened with a text in it stands after the text.
-    var held by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-    val shown = if (held.text == value) held else TextFieldValue(value, TextRange(value.length))
+    val text = remember { FieldText(value) }
+    val touch = LocalTouchInput.current
+    val form = LocalFormKeys.current
+    val tell by rememberUpdatedState(onValueChange)
+    val keys = remember(form) { form?.let { FormTextKeys(it, text) { next -> tell(next) } } }
+    text.turn
+    val shown = text.shown(value)
+    text.drawn = shown.text
+    SideEffect { text.compose(shown) }
+    if (form != null) {
+        DisposableEffect(form) {
+            form.add(text)
+            onDispose { form.remove(text) }
+        }
+    }
+    val changes = text.changes
+    LaunchedEffect(value, changes) {
+        delay(ANSWER_MILLIS)
+        // The answer comes with a frame, and the frames may be slower than that.
+        repeat(2) { withFrameNanos {} }
+        if (text.changes != changes) return@LaunchedEffect
+        text.settle(value)
+        form?.settled(text)
+    }
     val style = MonetaTheme.typography.bodyMedium
     Row(Modifier.fieldBox(focused, error != null), verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(
             value = shown,
-            onValueChange = {
-                held = it
-                if (it.text != value) onValueChange(it.text)
+            onValueChange = { next ->
+                val owner = keys?.owner?.takeIf { capturesPageKeys && !touch }
+                when {
+                    // In a browser the input of a field left with a key goes on for a frame, and repeats the keys taken.
+                    owner != null && next.text != text.composed.text && (!focused || !owner.isWaiting) -> text.turn++
+                    owner != null -> keys.change(changeOf(text.held, text.composed, next))
+                    keys != null -> keys.change(next)
+                    text.change(next) -> onValueChange(next.text)
+                }
             },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .onFocusChanged { focused = it.isFocused }
+                .then(text.measured)
+                .then(if (form != null && keys != null) Modifier.ownsKeys(form, keys.owner) { focused = it } else Modifier.onFocusChanged { focused = it.isFocused })
                 .semantics {
                     contentDescription = label
                     if (error != null) error(error)
@@ -469,24 +519,25 @@ private fun InputBox(
             singleLine = true,
             textStyle = style.copy(color = if (enabled) colors.onSurface else colors.onSurfaceVariant),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            onTextLayout = { text.laidOut = it.layoutInput.text.text },
             cursorBrush = SolidColor(colors.primary),
             decorationBox = { field ->
                 Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) {
+                    if (shown.text.isEmpty()) {
                         Text(withCurrencyGlyphs(placeholder), style = style, color = colors.onSurfaceVariant, maxLines = 1)
                     }
                     field()
                 }
             },
         )
-        buttons()
+        buttons { next -> if (text.change(TextFieldValue(next, TextRange(next.length)))) onValueChange(next) }
     }
 }
 
 @Composable
 private fun FieldButton(icon: String, description: String, onClick: () -> Unit) {
     Box(
-        Modifier.width(24.dp).fillMaxHeight().clickable(role = Role.Button, onClick = onClick),
+        Modifier.width(24.dp).fillMaxHeight().mtFormButton(onClick).clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         MtIcon(icon, contentDescription = description, size = 16.dp, tint = MonetaTheme.colors.onSurfaceVariant)

@@ -18,6 +18,11 @@ private const val FAILED_TEXT = "Не удалось вернуть"
  */
 class UndoRefused(val text: String, val partial: Boolean = false) : Exception(text)
 
+/** For the start of an undo: refuses with [reason] unless it is [possible]. */
+inline fun undoOnlyIf(possible: Boolean, reason: () -> String) {
+    if (!possible) throw UndoRefused(reason())
+}
+
 internal class UndoStep(val undo: suspend () -> Unit) {
     var refused = false
 }
