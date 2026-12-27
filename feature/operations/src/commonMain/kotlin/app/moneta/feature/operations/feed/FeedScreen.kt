@@ -213,7 +213,7 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
         minCardWidth = if (FeedDetail.decode(detailText.value).isForm) FORM_CARD_WIDTH else 0.dp,
         modifier = Modifier.background(MonetaTheme.colors.surface).onPreviewKeyEvent {
             host?.onAnyKey(it)
-            false
+            lines?.onAnyKey(it) == true
         },
         main = {
             Box(Modifier.fillMaxSize()) {

@@ -45,6 +45,7 @@ import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.CurrencyMinorUnits
@@ -89,6 +90,8 @@ class DebtPrefill(
     val accountId: String?,
     val person: String = "",
     val comment: String = "",
+    /** The envelope chosen by the user, of those a given debt may be taken from. */
+    val categoryId: String? = null,
     /** The debt is in the database. [DebtEntryCard]'s `onSaved` does not come if the user was leaving when it was saved. */
     val onWritten: () -> Unit = {},
 )
@@ -114,7 +117,8 @@ fun DebtEntryCard(payeeId: String?, kind: String?, onClose: () -> Unit, onSaved:
     val currencies = accounts.associate { it.id to it.currency }
     val currency = ready?.accounts?.firstOrNull { it.selected }?.let { currencies[it.id] }
     val day = today
-    if (ready == null || day == null) {
+    // Without the accounts the one of [prefill] would be silently lost for the default one.
+    if (ready == null || day == null || prefill != null && accounts.isEmpty()) {
         MtCardHeader("Долг", onClose)
         return
     }
@@ -403,11 +407,12 @@ internal class DebtCardInput : ViewModel() {
 
     /** Once, over the account the view model has picked itself; [shown] — the currency of that one. */
     fun fill(viewModel: DebtEntryViewModel, prefill: DebtPrefill, currencies: Map<AccountId, CurrencyCode>, shown: CurrencyCode?) {
-        if (filled) return
+        if (filled || currencies.isEmpty()) return
         filled = true
         val account = prefill.accountId?.let { AccountId(Uuid.parse(it)) }?.takeIf { it in currencies }
         account?.let(viewModel::selectAccount)
         viewModel.setDate(prefill.date)
+        prefill.categoryId?.let { viewModel.selectCategory(CategoryId(Uuid.parse(it))) }
         if (prefill.comment.isNotBlank()) viewModel.setComment(prefill.comment)
         if (prefill.person.isNotBlank()) newName = prefill.person
         amount = prefill.amount

@@ -1,6 +1,7 @@
 package app.moneta.feature.operations.table.line
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -12,6 +13,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.KeyboardType
@@ -39,6 +42,7 @@ import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.feature.operations.entry.debt.DebtPrefill
 import app.moneta.feature.operations.entry.logic.AmountExpression
+import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
@@ -46,16 +50,24 @@ import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.table.TableBase
 import app.moneta.feature.operations.table.TableHost
 import app.moneta.feature.operations.table.TableUiState
+import app.moneta.feature.operations.table.isRepeat
 import app.moneta.feature.operations.table.logic.CategoryMenu
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.yearMonth
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private const val DEBT = "Долг…"
 private const val IN_FORM = "В форме…"
 private const val BY_AMOUNT = "По сумме"
 private const val PAYEES_SHOWN = 50
+
+/** Longer than the pause before a held key starts to repeat. */
+private val REPEAT_GAP = 1.seconds
 
 private val EntryKind.title: String
     get() = when (this) {
@@ -95,7 +107,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
 
     val shown: Boolean get() = model.lineShown
     private var draft: LineDraft?
-        get() = model.line
+        get() = model.line?.let { line -> model.base.value?.let { line.on(it.refs.today) } ?: line }
         set(value) {
             model.line = value
         }
@@ -137,10 +149,35 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
 
     /** Asked before [TableHost.onShortcut]. */
     fun onShortcut(shortcut: MtShortcut): Boolean {
+        if (isOpening && !shortcut.command) return true
         if (shortcut != MtShortcut(Key.N) || touch || host.formOpen) return false
         if (host.menu != null || host.bulkAsk != null || host.table.editing != null) return false
         open()
         return true
+    }
+
+    /** The card a key has just opened from the line, until it has the focus: the keys of the table are not for the table. */
+    private var opening: String? = null
+    private val isOpening: Boolean get() = opening != null && opening == host.card.shown
+
+    fun opened() {
+        opening = null
+    }
+
+    /** The Enter that led to the form is still down: its repeats must not save the form. */
+    private var enterHeld = false
+    private var enterDown: TimeMark? = null
+
+    /** Every key of the section, before anyone takes it; `true` — it goes no further. */
+    fun onAnyKey(event: KeyEvent): Boolean {
+        val down = event.type == KeyEventType.KeyDown
+        if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+            val repeats = event.isRepeat ?: (enterDown?.let { it.elapsedNow() < REPEAT_GAP } == true)
+            enterDown = if (down) TimeSource.Monotonic.markNow() else null
+            enterHeld = enterHeld && down && repeats
+            if (enterHeld) return true
+        }
+        return isOpening && down && event.key != Key.Escape && !event.isCtrlPressed && !event.isMetaPressed
     }
 
     private var escapeReleaseDue = false
@@ -212,6 +249,8 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
     private fun toCard(detail: FeedDetail) {
         hide()
         host.card.show(detail.encode())
+        opening = detail.encode()
+        enterHeld = true
     }
 
     private fun existing(line: LineDraft, base: TableBase): PayeeId? {
@@ -230,8 +269,16 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
             accountId = base.refs.accounts.firstOrNull { it.id == line.accountId && !it.archived }?.id?.value?.toString(),
             person = if (existing(line, base) == null) line.payee.trim() else "",
             comment = line.comment.trim(),
+            categoryId = line.categoryId?.takeIf { line.categoryChosen && fitsDebt(it, line, base) }?.value?.toString(),
             onWritten = ::saved,
         )
+    }
+
+    /** A given debt on a budget account is taken from an envelope. */
+    private fun fitsDebt(id: CategoryId, line: LineDraft, base: TableBase): Boolean {
+        val category = base.refs.names.categories[id] ?: return false
+        val inBudget = base.refs.names.accounts[line.accountId]?.inBudget == true
+        return inBudget && !category.archived && !category.isSystem && CategoryRule.allows(CategoryMode.Expense, category)
     }
 
     private fun change(transform: (LineDraft, TableBase) -> LineDraft): Boolean {
@@ -249,9 +296,10 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
     private val isTransfer: Boolean get() = draft?.kind == EntryKind.Transfer
 
     private fun commitDate(text: String): Boolean {
+        if (!state.edited) return true
         val today = model.base.value?.refs?.today ?: return false
         val date = LineDate.parse(text, today) ?: return false
-        return change { line, _ -> line.copy(date = date) }
+        return change { line, _ -> line.copy(date = date, dateChosen = true) }
     }
 
     private fun commitCategory(text: String): Boolean = when {
@@ -428,7 +476,9 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
 
     /** The line as the table is to show it, or `null` while it is hidden. Bound in any case: N opens it before a frame. */
     @Composable
-    fun shownLine(withComment: Boolean): MtEntryLine? {
+    fun shownLine(withComment: Boolean, today: LocalDate): MtEntryLine? {
+        // For the closed fields to show the date that Enter writes.
+        LaunchedEffect(today) { draft = draft }
         val colors = MonetaTheme.extendedColors
         val line = remember(this, withComment, colors) { line(fields(withComment, colors)) }
         SideEffect {

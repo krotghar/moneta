@@ -2,15 +2,18 @@ package app.moneta.feature.operations.table.line
 
 import androidx.compose.ui.input.key.Key
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.goal.SavingsGoalInput
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.FeedRequests
 import app.moneta.feature.operations.table.TableScreen
 import app.moneta.feature.operations.table.TableStand
 import app.moneta.feature.operations.table.december
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -375,7 +378,15 @@ class EntryLineScreenTest {
         assertEquals(expected, actual)
     }
 
-    private fun openDebt(payee: String) {
+    /** Opens the closed field that says [field] and clicks [option] in its list. */
+    private fun choose(field: String, option: String) {
+        screen.click(screen.fieldBox(field))
+        screen.frames()
+        screen.clickInMenu(option)
+        screen.frames()
+    }
+
+    private fun openDebt(payee: String, more: () -> Unit = {}) {
         screen.press(Key.N)
         screen.click("$DATE: 26.12")
         screen.frames()
@@ -384,6 +395,7 @@ class EntryLineScreenTest {
         screen.type(payee)
         screen.press(Key.Enter)
         screen.type("100+50")
+        more()
         chooseKind("Долг…")
         screen.frames(60)
     }
@@ -391,21 +403,26 @@ class EntryLineScreenTest {
     @Test
     fun `WHEN a debt is chosen in the line and saved EXPECT all that was typed written and the line empty`() {
         // Prepare
-        val card = seed()
-        stand.run { stand.account("А другой") }
+        seed()
+        val other = stand.run { stand.account("А другой") }
         show()
         val expected = listOf<Any?>(
-            Triple(december(24), card, 15_000L), DebtDirection.GIVEN, listOf("Арам", "Кофейня"), "", false,
+            Triple(december(24), other, 15_000L), DebtDirection.GIVEN, "до зарплаты", listOf("Арам", "Кофейня"), "", false,
         )
 
         // Do
-        openDebt("Арам")
+        openDebt("Арам") {
+            choose("Счёт: Карта", "А другой")
+            screen.click(screen.fieldBox("Комментарий"))
+            screen.frames()
+            screen.type("до зарплаты")
+        }
         screen.click("Сохранить")
         screen.frames(60)
         val debt = stand.all().single { it.details is OperationDetails.Debt }
         val details = debt.details as OperationDetails.Debt
         screen.press(Key.N)
-        val actual = listOf(Triple(debt.date, details.accountId, details.amountMinor), details.direction, names(), screen.field(PAYEE), screen.has("$AMOUNT: 100+50"))
+        val actual = listOf(Triple(debt.date, details.accountId, details.amountMinor), details.direction, debt.comment, names(), screen.field(PAYEE), screen.has("$AMOUNT: 100+50"))
 
         // Check
         assertEquals(expected, actual)
@@ -446,5 +463,244 @@ class EntryLineScreenTest {
 
         // Check
         assertEquals<Triple<Int, String?, Boolean>>(expected, actual)
+    }
+
+    /** Every key of the line's Enter and those after it, with no frame between. */
+    private fun keysAfterEnter(width: Int, lead: () -> Unit): List<Any?> {
+        show(width)
+        lead()
+        screen.down(Key.Enter)
+        listOf(Key.N, Key.LeftBracket, Key.DirectionDown, Key.Two, Key.Delete, Key.C, Key.Enter).forEach { screen.down(it) }
+        screen.up(Key.Enter)
+        screen.frames(60)
+        return listOf(
+            screen.guard.formOpen, screen.field(PAYEE), screen.has("$PAYEE: Чай"), screen.has("Декабрь 2026"), stand.all().size, screen.passed.toList(),
+        ).also { screen.close() }
+    }
+
+    private fun leadToForm() {
+        typed()
+        choose("Счёт: Карта", "Вклад")
+        // Without the comment column the amount is next.
+        if (screen.field(AMOUNT) == null) screen.click(screen.fieldBox("$AMOUNT: 1500"))
+        screen.frames()
+    }
+
+    private fun leadToDebt() {
+        typed()
+        screen.click("$KIND: Расход")
+        screen.frames()
+        screen.type("Долг")
+    }
+
+    private fun goalAccount(): AccountId = stand.run {
+        val deposit = stand.account("Вклад", inBudget = false)
+        stand.koin.get<SavingsGoalRepository>().create(deposit, SavingsGoalInput("Отпуск", 1_000_000, null))
+        deposit
+    }
+
+    @Test
+    fun `WHEN keys follow the Enter that leads to a form or a debt EXPECT it open and none of them heard by the table or the shell`() {
+        // Prepare
+        seed()
+        goalAccount()
+        val one = listOf<Any?>(true, null, false, true, 1, emptyList<Any>())
+        val expected = List(4) { one }
+
+        // Do
+        val actual = listOf(1440, 1000).flatMap { width -> listOf(keysAfterEnter(width, ::leadToForm), keysAfterEnter(width, ::leadToDebt)) }
+        show()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account has an open goal EXPECT the form and nothing written`() {
+        // Prepare
+        seed()
+        goalAccount()
+        show()
+        leadToForm()
+        val expected = Triple(true, 0, false)
+
+        // Do
+        screen.press(Key.Enter)
+        screen.frames(60)
+        val actual = Triple(screen.guard.formOpen, added().size, screen.has("$PAYEE: Чай"))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** Enter down, repeated until long after the form is there, up; then pressed anew. Operations after each. */
+    private fun heldEnter(lead: () -> Unit): Pair<Int, Int> {
+        show()
+        lead()
+        repeat(12) {
+            screen.down(Key.Enter)
+            screen.frames(10)
+        }
+        screen.up(Key.Enter)
+        screen.frames(60)
+        val held = stand.all().size
+        screen.press(Key.Enter)
+        screen.frames(60)
+        return (held to stand.all().size).also { screen.close() }
+    }
+
+    @Test
+    fun `WHEN the Enter that leads to a form or a debt is held EXPECT nothing saved until it is pressed anew`() {
+        // Prepare
+        seed()
+        goalAccount()
+        val expected = listOf(1 to 2, 2 to 3)
+
+        // Do
+        val actual = listOf(heldEnter(::leadToForm), heldEnter(::leadToDebt))
+        show()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the day changes under the line EXPECT its own date moved on the screen and in the operation, and after it`() {
+        // Prepare
+        seed()
+        show()
+        typed()
+        val expected = listOf<Any?>(true, listOf(december(27), december(28)))
+
+        // Do
+        stand.day.value = december(27)
+        screen.frames()
+        val shown = screen.has("$DATE: 27.12")
+        screen.press(Key.Enter)
+        screen.press(Key.Escape)
+        stand.day.value = december(28)
+        screen.frames()
+        typed("Сок", "7")
+        screen.press(Key.Enter)
+        val actual = listOf<Any?>(shown, stand.all().filter { it.comment != "first" }.map { it.date }.sorted())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the day changes under a chosen date EXPECT it kept for this operation and the next`() {
+        // Prepare
+        seed()
+        show()
+        screen.press(Key.N)
+        screen.click(screen.fieldBox("$DATE: 26.12"))
+        screen.frames()
+        screen.type("24.12")
+        screen.press(Key.Tab)
+        screen.type("Чай")
+        screen.press(Key.Enter)
+        screen.type("1500")
+        val expected = List(2) { december(24) }
+
+        // Do
+        stand.day.value = december(27)
+        screen.frames()
+        screen.press(Key.Enter)
+        screen.type("Сок")
+        screen.press(Key.Enter)
+        screen.type("7")
+        stand.day.value = december(28)
+        screen.frames()
+        screen.press(Key.Enter)
+        val actual = stand.all().filter { it.comment != "first" }.map { it.date }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the day changes with the date field open and untouched EXPECT the new day written`() {
+        // Prepare
+        seed()
+        show()
+        typed()
+        screen.click(screen.fieldBox("$DATE: 26.12"))
+        screen.frames()
+        val expected = listOf(december(27))
+
+        // Do
+        stand.day.value = december(27)
+        screen.frames()
+        screen.press(Key.Enter)
+        val actual = stand.all().filter { it.comment != "first" }.map { it.date }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a category is chosen for a debt EXPECT it in the debt, and not the usual one of the payee`() {
+        // Prepare
+        seed()
+        val food = stand.run { stand.category("Еда") }
+        val expected = listOf(food, null)
+
+        // Do
+        val actual = listOf(true, false).map { chosen ->
+            show()
+            openDebt("Кофейня") { if (chosen) choose("Категория: Кафе", "Еда") }
+            screen.click("Сохранить")
+            screen.frames(60)
+            screen.close()
+            stand.all().filter { it.details is OperationDetails.Debt }.maxBy { it.meta.createdAt }.let { (it.details as OperationDetails.Debt).categoryId }
+        }
+        show()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** Enter with the write waiting at the gate, [meanwhile], then the write fails. */
+    private fun failLater(meanwhile: () -> Unit) {
+        seed()
+        show()
+        typed()
+        val gate = CompletableDeferred<Unit>()
+        stand.writeGate = gate
+        stand.failWrites = true
+        screen.press(Key.Enter)
+        meanwhile()
+        gate.complete(Unit)
+        screen.frames()
+    }
+
+    @Test
+    fun `WHEN the write fails with the line hidden EXPECT it still hidden and back with the next N`() {
+        // Prepare
+        failLater { screen.press(Key.Escape) }
+        val expected = listOf<Any?>(false, "Чай", true)
+
+        // Do
+        val hidden = screen.has("$PAYEE: Чай")
+        screen.press(Key.N)
+        val actual = listOf<Any?>(hidden, screen.field(PAYEE), screen.has("$AMOUNT: 1500"))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the write fails after the section is left EXPECT the line there on the way back`() {
+        // Prepare
+        failLater { screen.leave() }
+        val expected = listOf(true, true, true)
+
+        // Do
+        screen.comeBack()
+        val actual = listOf(screen.has("$PAYEE: Чай"), screen.has("$AMOUNT: 1500"), screen.hasPart("Не записано: 26.12, Чай, 1500"))
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

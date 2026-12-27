@@ -17,6 +17,8 @@ import app.moneta.feature.operations.feed.usdCardId
 import app.moneta.feature.operations.table.logic.depositId
 import app.moneta.feature.operations.table.logic.refsWith
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -172,6 +174,20 @@ class LineDraftTest {
 
         // Do
         val actual = transfer.copy(payee = "Кофе", categoryId = cafeId, categoryChosen = true, comment = "x").next()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the day changes EXPECT a chosen date kept and the line's own moved, after a save too`() {
+        // Prepare
+        val tomorrow = today.plus(1, DateTimeUnit.DAY)
+        val chosen = coffee.copy(dateChosen = true)
+        val expected = listOf(tomorrow, tomorrow, today, today)
+
+        // Do
+        val actual = listOf(coffee, coffee.next(), chosen, chosen.next()).map { it.on(tomorrow).date }
 
         // Check
         assertEquals(expected, actual)

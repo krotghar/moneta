@@ -33,6 +33,7 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.PlannedOccurrence
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.afterDelete
+import app.moneta.feature.operations.feed.isForm
 import app.moneta.feature.operations.table.logic.EditAccess
 import app.moneta.feature.operations.table.logic.EditField
 import app.moneta.feature.operations.table.logic.PostWay
@@ -166,7 +167,7 @@ internal class TableHost(
     val base: TableBase? get() = model.base.value
 
     /** The form writes its operation whole: an action on the marked rows would be silently taken back by its save. */
-    val formOpen: Boolean get() = guard?.formOpen == true
+    val formOpen: Boolean get() = guard?.formOpen == true || FeedDetail.decode(card.shown).isForm
 
     /** The rows that have left the lists are done with. */
     fun settle(base: TableBase) {
@@ -383,7 +384,7 @@ internal class TableHost(
         // Whatever is open: the write it is pressed after may be the form's, and the next cell may be opening.
         if (shortcut == MtShortcut(Key.Z, command = true)) return edits.undoAfterWrites()
         // A key meant for the form must not act on the table; `target` has nothing for a form either.
-        if (guard?.formOpen == true) return false
+        if (formOpen) return false
         if (menu != null || bulkAsk != null || table.editing != null || shortcut.shift) return false
         bulkKey(shortcut)?.let { return it }
         if (shortcut.command) {

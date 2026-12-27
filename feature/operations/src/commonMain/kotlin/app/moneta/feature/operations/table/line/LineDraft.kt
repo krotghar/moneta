@@ -42,6 +42,8 @@ internal data class LineDraft(
     val categoryChosen: Boolean = false,
     val comment: String = "",
     val amount: String = "",
+    /** By the user; otherwise the date is always today's, see [on]. */
+    val dateChosen: Boolean = false,
 ) {
     val hasText: Boolean
         get() = payee.isNotBlank() || categoryChosen || comment.isNotBlank() || amount.isNotBlank()
@@ -72,7 +74,10 @@ internal data class LineDraft(
         }
     }
 
-    fun next(): LineDraft = LineDraft(kind, date, accountId, toAccountId)
+    fun next(): LineDraft = LineDraft(kind, date, accountId, toAccountId, dateChosen = dateChosen)
+
+    /** The line may stay open over midnight. */
+    fun on(today: LocalDate): LineDraft = if (dateChosen || date == today) this else copy(date = today)
 
     /** The form keeps a payee by id only, so a new name goes to the start of the comment. */
     fun toEntry(refs: TableRefs): EntryDraft {

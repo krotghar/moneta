@@ -73,7 +73,7 @@ internal class TableStand : AutoCloseable {
     /** Every [OperationRepository.change] and [OperationRepository.create] of the table fails, as when the database cannot be written. */
     var failWrites = false
 
-    /** Every [OperationRepository.change] waits for it. */
+    /** Every [OperationRepository.change] and [OperationRepository.create] of the table waits for it. */
     var writeGate: CompletableDeferred<Unit>? = null
 
     private val fixed = module {
@@ -119,6 +119,7 @@ internal class TableStand : AutoCloseable {
             originalPayee: String?,
             recurringOperationId: RecurringOperationId?,
         ): OperationId {
+            writeGate?.await()
             check(!failWrites) { "The disk is full" }
             return real.create(input, externalRef, originalPayee, recurringOperationId)
         }

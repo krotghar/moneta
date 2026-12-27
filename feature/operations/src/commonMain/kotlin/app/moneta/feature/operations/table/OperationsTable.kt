@@ -42,7 +42,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -116,10 +115,10 @@ internal fun OperationsTable(host: TableHost, lines: LineHost, state: TableUiSta
         val window = LocalWindowLayout.current
         val widths = remember(window) { TableWidths.of(window) }
         val touch = LocalTouchInput.current
-        val line = lines.shownLine(withComment = widths.comment != null).takeIf { !touch }
+        val line = lines.shownLine(withComment = widths.comment != null, today = content.base.refs.today).takeIf { !touch }
         LaunchedEffect(lines.asked) { if (lines.asked) lines.ask() }
         Box(Modifier.weight(1f)) {
-            if (content.rows.isNotEmpty() || line != null) Rows(host, content, widths, line, lines::onTableKey)
+            if (content.rows.isNotEmpty() || line != null) Rows(host, content, widths, line, lines)
             if (content.rows.isEmpty()) EmptyTable(host.model, content)
         }
         BulkStrip(host, content)
@@ -164,7 +163,7 @@ private fun FollowFilter(host: TableHost, filter: TableFilter) {
 }
 
 @Composable
-private fun Rows(host: TableHost, content: TableUiState.Content, widths: TableWidths, line: MtEntryLine?, onLineKey: (KeyEvent) -> Boolean) {
+private fun Rows(host: TableHost, content: TableUiState.Content, widths: TableWidths, line: MtEntryLine?, lines: LineHost) {
     SideEffect { host.commentColumn = widths.comment != null }
     val extended = MonetaTheme.extendedColors
     val shown by rememberUpdatedState(content)
@@ -182,11 +181,14 @@ private fun Rows(host: TableHost, content: TableUiState.Content, widths: TableWi
         rowDescription = { it.description(today) },
         modifier = Modifier.onGloballyPositioned { host.tableArea = it.boundsInWindow() },
         onCurrent = { host.onCurrent(it) },
-        onHit = { host.onHit(it) },
-        onKey = { onLineKey(it) || host.onTableKey(it) },
+        onHit = {
+            lines.opened()
+            host.onHit(it)
+        },
+        onKey = { lines.onTableKey(it) || host.onTableKey(it) },
         onPreviewKey = {
             host.onAnyKey(it)
-            false
+            lines.onAnyKey(it)
         },
         sort = content.sort.asHeader(),
         onSort = { host.model.setSort(TableSort(if (it.column == TableColumn.AMOUNT) TableSortKey.Amount else TableSortKey.Date, it.descending)) },

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -28,7 +29,7 @@ internal fun TableCard(detail: FeedDetail?, host: TableHost, lines: LineHost, co
             }
         }
     }
-    Box(leaveOnPress, propagateMinConstraints = true) { CardOf(detail, host, lines, content, navigator) }
+    Box(leaveOnPress.onFocusChanged { if (it.hasFocus) lines.opened() }, propagateMinConstraints = true) { CardOf(detail, host, lines, content, navigator) }
 }
 
 @Composable
