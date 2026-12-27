@@ -1,6 +1,7 @@
 package app.moneta.feature.accounts.list
 
 import androidx.compose.runtime.saveable.SaverScope
+import app.moneta.core.model.account.AccountType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -37,10 +38,10 @@ class AccountsDetailTest {
     @Test
     fun `WHEN new account form is open and list changes EXPECT form stays`() {
         // Prepare
-        val expected = AccountsDetail.New
+        val expected = AccountsDetail.New()
 
         // Do
-        val actual = onAccountsChanged(AccountsDetail.New, emptySet())
+        val actual = onAccountsChanged(AccountsDetail.New(), emptySet())
 
         // Check
         assertEquals(expected, actual)
@@ -59,29 +60,57 @@ class AccountsDetailTest {
     }
 
     @Test
-    fun `WHEN card detail saved and restored EXPECT same detail`() {
+    fun `WHEN every detail variant saved and restored EXPECT same details`() {
         // Prepare
-        val expected = selectedCard
+        val expected = listOf(
+            selectedCard,
+            AccountsDetail.Edit("account-1"),
+            AccountsDetail.New(),
+            AccountsDetail.New(AccountType.LOAN),
+            AccountsDetail.Goal("account-1", "goal-1"),
+            AccountsDetail.GoalForm("account-1"),
+            AccountsDetail.GoalForm("account-1", "goal-1"),
+            AccountsDetail.Split("account-1"),
+            AccountsDetail.Split("account-1", "goal-1"),
+            AccountsDetail.TakeBack("account-1"),
+            AccountsDetail.Person("payee-1"),
+            AccountsDetail.Debt(),
+            AccountsDetail.Debt(payeeId = "payee-1"),
+            AccountsDetail.Debt(kind = "GIVE"),
+            AccountsDetail.Debt("payee-1", "GIVE"),
+        )
 
         // Do
-        val saved = with(AccountsDetailSaver) { saverScope.save(selectedCard) }!!
-        val actual = AccountsDetailSaver.restore(saved)
+        val actual = expected.map { detail ->
+            AccountsDetailSaver.restore(with(AccountsDetailSaver) { saverScope.save(detail) }!!)
+        }
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN new detail saved and restored EXPECT new detail`() {
+    fun `WHEN detail saved by the previous version restored EXPECT same detail`() {
         // Prepare
-        val expected = AccountsDetail.New
+        val expected = listOf(AccountsDetail.New(), selectedCard)
 
         // Do
-        val saved = with(AccountsDetailSaver) { saverScope.save(AccountsDetail.New) }!!
-        val actual = AccountsDetailSaver.restore(saved)
+        val actual = listOf("new", "card:account-1").map { AccountsDetailSaver.restore(it) }
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN account of a goal form is gone from the list EXPECT nothing selected`() {
+        // Prepare
+        val ids = setOf("account-2")
+
+        // Do
+        val actual = onAccountsChanged(AccountsDetail.GoalForm("account-1"), ids)
+
+        // Check
+        assertNull(actual)
     }
 
     @Test

@@ -4,6 +4,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -31,21 +33,27 @@ import app.moneta.app.di.featureModules
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
+import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
-import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.OperationRepository
+import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.operations.feed.FeedRequests
@@ -53,27 +61,29 @@ import app.moneta.sync.client.InMemorySyncTokenStore
 import app.moneta.sync.client.PlatformSync
 import app.moneta.sync.client.SyncTokenStore
 import app.moneta.sync.client.di.syncModule
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import kotlinx.datetime.LocalDate
-import org.koin.core.Koin
-import org.koin.compose.KoinIsolatedContext
-import org.koin.core.KoinApplication
-import org.koin.dsl.koinApplication
-import org.koin.dsl.module
+import app.moneta.sync.client.engine.SyncStatus
 import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
+import org.koin.compose.KoinIsolatedContext
+import org.koin.core.Koin
+import org.koin.core.KoinApplication
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 
 private const val WIDE = 1440
 private const val COMPACT = 1000
@@ -134,6 +144,14 @@ class AppShellTest {
     /** Not `runTest`: the tickers of the shell never let it become idle. */
     private fun seed() {
         val job = CoroutineScope(dispatcher).async { fill() }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+    }
+
+    private fun addBankAccount() {
+        val accounts = koin.get<AccountRepository>()
+        val job = CoroutineScope(dispatcher).async {
+            accounts.create(AccountInput("Зарплатная", AccountType.BANK_ACCOUNT, AMD, true, false, 0, day, null))
+        }
         while (!job.isCompleted) dispatcher.scheduler.runCurrent()
     }
 
@@ -211,10 +229,11 @@ class AppShellTest {
 
     private fun has(text: String, part: Boolean = false): Boolean = texts().any { if (part) text in it else it == text }
 
+    /** [last] — the one drawn last: in the content, not in the side panel. */
     private fun click(text: String, part: Boolean = false, atStart: Boolean = false, last: Boolean = false) {
         await("«$text»") { has(text, part) }
-        val found = nodes().filter { node -> node.strings().any { if (part) text in it else it == text } }
-        val bounds = (if (last) found.last() else found.first()).boundsInWindow
+        val matching = nodes().filter { node -> node.strings().any { if (part) text in it else it == text } }
+        val bounds = (if (last) matching.last() else matching.first()).boundsInWindow
         val at = Offset(if (atStart) bounds.left + 1 else bounds.center.x, bounds.center.y)
         scene?.sendPointerEvent(PointerEventType.Move, at)
         scene?.sendPointerEvent(PointerEventType.Press, at)
@@ -269,6 +288,71 @@ class AppShellTest {
         }
 
         // Check
+        assertEquals(expected, actual)
+    }
+
+    /** The card «Карта», a bank account beside it and the reconciliation of the card, opened from «Счета». */
+    private fun openReconciliation() {
+        click("Счета")
+        // The row of the table: «Карта» alone is also the account of the side panel, there before the table is.
+        click("Карта, ", part = true)
+        click("Ещё действия", last = true)
+        // The item of the menu, not the button of the section above the table.
+        click("Сверить с выпиской", last = true)
+        await("the reconciliation") { has("Сверка с выпиской") }
+    }
+
+    /** The chips of the accounts tell nothing to semantics: the chosen one is the filled one. */
+    private fun chosen(account: String): Boolean {
+        scene?.sendPointerEvent(PointerEventType.Move, Offset.Zero)
+        frames()
+        val name = nodes().last { account in it.strings() }.boundsInWindow
+        val pixels = checkNotNull(scene).render(time).toComposeImageBitmap().toPixelMap()
+        val inside = pixels[name.right.toInt() + 4, name.center.y.toInt()]
+        val beside = pixels[name.right.toInt() + 4, name.top.toInt() - 14]
+        return inside != beside
+    }
+
+    @Test
+    fun `WHEN a reconciliation switched to another account is asked for again EXPECT the card's own and the panel shown`() {
+        // Prepare
+        seed()
+        addBankAccount()
+        show(WIDE)
+        openReconciliation()
+        click("Зарплатная", last = true)
+        val expected = listOf(true, true)
+
+        // Do
+        click("Счета")
+        click("Счета")
+        openReconciliation()
+
+        // Check
+        val actual = listOf(chosen("Карта"), has("Аналитика"))
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the family is left over the reconciliation EXPECT it back at its start`() {
+        // Prepare
+        seed()
+        addBankAccount()
+        show(WIDE)
+        openReconciliation()
+        val family = koin.get<FamilyScope>()
+        family.onSync(SyncStatus.Connected("Family", null, "one", null, 0, false, null, 0))
+        click("Зарплатная", last = true)
+        // The card of the route is asked about: the clicked chip keeps the focus, which paints it too.
+        val expected = false to true
+
+        // Do
+        val before = chosen("Карта")
+        family.onSync(SyncStatus.NotConnected)
+        frames()
+
+        // Check
+        val actual = before to chosen("Карта")
         assertEquals(expected, actual)
     }
 
@@ -487,6 +571,144 @@ class AppShellTest {
         assertEquals(expected, actual)
     }
 
+    private fun <T> onDatabase(block: suspend () -> T): T {
+        val job = CoroutineScope(dispatcher).async { block() }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+        return job.getCompleted()
+    }
+
+    /** «Арам» owes 500 ֏ taken from the card. */
+    private fun seedDebt() {
+        onDatabase {
+            val card = koin.get<AccountRepository>().observeAccounts(includeArchived = false).first().first { it.name == "Карта" }.id
+            val person = koin.get<PayeeRepository>().create("Арам")
+            koin.get<OperationRepository>()
+                .create(OperationInput(day, OperationDetails.Debt(card, 500_00, DebtDirection.GIVEN, person), null, emptySet()))
+        }
+    }
+
+    private fun debts(): List<Long> = onDatabase {
+        koin.get<OperationRepository>().observeOperations().first().mapNotNull { (it.details as? OperationDetails.Debt)?.amountMinor }
+    }.sorted()
+
+    private fun typeInto(label: String, text: String) {
+        fun field() = nodes().firstOrNull {
+            it.config.getOrNull(SemanticsProperties.EditableText) != null &&
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+        }
+        await("the field «$label»") { field() != null }
+        field()?.config?.get(SemanticsActions.SetText)?.action?.invoke(AnnotatedString(text))
+        frames()
+    }
+
+    /** The row of «Арам» on «Счета», «Вернули» of his card, and the amount. */
+    private fun typedReturn() {
+        click("Счета")
+        click("Арам, ", part = true)
+        click("Вернули")
+        typeInto("Вам возвращают", "200")
+    }
+
+    private fun money(minor: Long): String = formatAmount(Money(minor, AMD), AmountSign.None)
+
+    @Test
+    fun `WHEN a person of the accounts table returns a debt EXPECT their card with the new saldo`() {
+        // Prepare
+        seed()
+        seedDebt()
+        show(WIDE)
+        typedReturn()
+        val expected = listOf(200_00L, 500_00L) to true
+
+        // Do
+        press(Key.Enter)
+        await("the person card") { has("История") && has(money(300_00)) }
+        val actual = debts() to !has("Что происходит")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Ctrl Z follows the save of a debt at once EXPECT that debt taken back and the edit before kept`() {
+        // Prepare
+        seed()
+        seedDebt()
+        show(WIDE)
+        var earlierUndone = false
+        onDatabase { koin.get<UndoHistory>().record("Прежняя правка") { earlierUndone = true } }
+        typedReturn()
+        val expected = listOf(500_00L) to false
+
+        // Do
+        scene?.sendKeyEvent(KeyEvent(Key.Enter, KeyEventType.KeyDown))
+        scene?.sendKeyEvent(KeyEvent(Key.Z, KeyEventType.KeyDown, isCtrlPressed = true))
+        await("the return taken back") { has("Что происходит").not() && debts() == listOf(500_00L) }
+        frames(60)
+        val actual = debts() to earlierUndone
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the window is left over a typed debt EXPECT the question every time`() {
+        // Prepare
+        seed()
+        seedDebt()
+        show(WIDE)
+        typedReturn()
+        val expected = listOf(true, true, true)
+
+        // Do
+        val actual = listOf("Бюджет" to false, "Наличные, " to true, "Новая операция" to false).map { (target, part) ->
+            click(target, part = part)
+            has(QUESTION).also { click("Остаться") }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an account of the table is clicked twice EXPECT its operations`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        click("Счета")
+        val expected = Triple("Операции", cash, true)
+
+        // Do
+        click("Наличные, ", part = true)
+        click("Наличные, ", part = true)
+        await("the filtered feed") { has(NO_MATCHES) }
+        val actual = Triple(selected(), koin.get<FeedRequests>().account.value, has(NO_MATCHES))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a typed debt is saved on the way to another section EXPECT no form on the return to «Счета»`() {
+        // Prepare
+        seed()
+        seedDebt()
+        show(WIDE)
+        typedReturn()
+        click("Бюджет")
+        click("Сохранить")
+        await("the other section") { selected() == "Бюджет" }
+        val expected = Triple(false, true, listOf(200_00L, 500_00L))
+
+        // Do
+        click("Счета")
+        await("the accounts") { has(money(300_00), part = true) }
+        val actual = Triple(has("Что происходит"), has(money(300_00), part = true), debts())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     private fun SemanticsNode.typed(): String? = config.getOrNull(SemanticsProperties.EditableText)?.text
 
     private fun fields(): List<String> = nodes().mapNotNull { it.typed() }
@@ -632,13 +854,9 @@ class AppShellTest {
         seedRule()
         show(WIDE)
         click("Счета")
-        // The second one: the first is the account of the side panel, which leads to the feed.
-        await("the accounts") { texts().count { it == "Наличные" } > 1 }
-        click("Наличные", last = true)
+        click("Наличные, ", part = true)
         await("the planned row") { has(RULE, part = true) }
         click(RULE, part = true)
-        await("the sheet") { has(RULE_TEXT, part = true) }
-        click(RULE_TEXT, part = true)
         await("the rule form") { has("Изменения только для будущих повторов.") }
         val expected = listOf(true, false, true)
         val panel = has("Новая операция")

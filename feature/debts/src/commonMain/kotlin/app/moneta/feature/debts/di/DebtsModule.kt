@@ -9,5 +9,5 @@ import org.koin.dsl.module
 
 val debtsModule: Module = module {
     viewModel { DebtsViewModel(get(), get(), get(), get(), get(), get()) }
-    viewModel { (payeeId: PayeeId) -> DebtPersonViewModel(payeeId, get(), get(), get(), get()) }
+    viewModel { (payeeId: PayeeId) -> DebtPersonViewModel(payeeId, get(), get(), get(), get(), get()) }
 }
