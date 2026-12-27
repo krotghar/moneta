@@ -66,7 +66,7 @@ internal class CellFocus {
     /** A cell has opened and the field has not got the focus yet: what is typed is for the cell already. */
     var awaited = false
 
-    /** The focus went elsewhere and the text was not accepted: the cell stays open, but the keys are not for it. */
+    /** The focus went away and the text was not accepted: the cell stays open, and the keys are not for it if somebody else has the focus. */
     var left = false
 
     /** What the field holds: the text it was last composed with, or its own change since. */

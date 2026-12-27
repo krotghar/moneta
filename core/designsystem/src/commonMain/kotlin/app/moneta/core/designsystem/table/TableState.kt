@@ -4,7 +4,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,8 +87,14 @@ internal class TableView<K : Any> {
 /** The cursor, the marks and the open field of an [MtTable]. All by row key. */
 @Stable
 class MtTableState<K : Any> internal constructor(val list: LazyListState, marks: Set<K> = emptySet()) {
-    internal var selection by mutableStateOf(TableSelection(base = marks, marked = marks))
-        private set
+    private var held by mutableStateOf(TableSelection(base = marks, marked = marks))
+    internal var selection: TableSelection<K>
+        get() = held
+        private set(value) {
+            held = value
+            current = value.current
+            marked = value.marked
+        }
     internal val input = CellInput(
         object : CellTable<K> {
             override fun editOf(cell: MtCell<K>): MtCellEdit? {
@@ -107,9 +112,12 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState, marks:
     internal val view = TableView<K>()
     internal val focusRequester = FocusRequester()
 
-    val current: K? by derivedStateOf { selection.current }
+    /** Neither is a `derivedStateOf`: in a browser it now and then keeps the value from before the last change. */
+    var current: K? by mutableStateOf(null)
+        private set
 
-    val marked: Set<K> by derivedStateOf { selection.marked }
+    var marked: Set<K> by mutableStateOf(marks)
+        private set
 
     val editing: MtCell<K>? get() = input.open?.cell
 
@@ -141,7 +149,7 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState, marks:
     private val keys = FieldKeys(
         shown = { input.open?.value ?: TextFieldValue() },
         press = ::press,
-        isOpen = { input.open != null && !field.left },
+        isOpen = { input.open != null && !(field.left && view.focusTaken()) },
         command = { view.onCommand(it) },
         free = { key ->
             yieldFocus()

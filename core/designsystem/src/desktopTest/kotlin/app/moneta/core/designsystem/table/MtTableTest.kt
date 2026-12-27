@@ -4,6 +4,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.NativeClipboard
 import java.awt.datatransfer.StringSelection
 import androidx.compose.foundation.focusable
@@ -28,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -116,6 +118,7 @@ class MtTableTest {
     /** Draws a third, narrow `end` column when set. */
     private var parts: (MtCellScope.() -> Unit)? = null
     private lateinit var table: MtTableState<String>
+    private lateinit var focus: FocusManager
     private val outside = FocusRequester()
     private var outsideFocused = false
     private var scene: ImageComposeScene? = null
@@ -149,6 +152,7 @@ class MtTableTest {
         val scene = ImageComposeScene(600, TABLE_HEIGHT + 60, Density(1f), dispatcher) {
             CompositionLocalProvider(LocalApplePlatform provides apple, LocalTouchInput provides false, LocalClipboard provides clipboard) {
                 MonetaTheme { Root {
+                    focus = LocalFocusManager.current
                     table = key(visit) { marks?.let { rememberMtTableState(it) } ?: rememberMtTableState() }
                     remember(table) { onState(table) }
                     val columns = listOfNotNull(
@@ -562,6 +566,29 @@ class MtTableTest {
 
         // Check
         assertEquals<List<MtShortcut>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a refused amount is open and the focus is nobody's EXPECT the keys still for the cell`() {
+        // Prepare
+        val page = pagedTable("r1")
+        typing = false
+        accepts = false
+        page.press("4", "Enter")
+        frames()
+        focus.clearFocus(force = true)
+        frames()
+        writes.clear()
+        accepts = true
+        val expected = Triple(listOf("sum r1 42"), MtCell("r2", "sum"), emptyList<MtShortcut>())
+
+        // Do
+        page.press("2", "Enter")
+        frames()
+        val actual = Triple(writes.toList(), table.editing, passed.toList())
+
+        // Check
+        assertEquals<Triple<List<String>, MtCell<String>?, List<MtShortcut>>>(expected, actual)
     }
 
     /** The digits of [passed], which open the sections of the shell. */
