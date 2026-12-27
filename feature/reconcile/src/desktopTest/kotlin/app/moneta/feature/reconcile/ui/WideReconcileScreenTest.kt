@@ -45,6 +45,7 @@ import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.Route
@@ -152,11 +153,13 @@ class WideReconcileScreenTest {
             application.koin.get<CategoryRepository>(),
             application.koin.get<PayeeRepository>(),
             { flowOf(day) },
+            application.koin.get<RecurringOperationRepository>(),
             dispatcher,
             memory.sessionOf(card, wide = true),
         )
         val edits = ReconcileEdits(
-            operations, accounts, application.koin.get<SavingsGoalRepository>(), UndoHistory(), CoroutineScope(dispatcher),
+            operations, accounts, application.koin.get<SavingsGoalRepository>(), application.koin.get<RecurringOperationRepository>(),
+            UndoHistory(), CoroutineScope(dispatcher),
         )
         val navigator = object : Navigator {
             override fun navigateTo(route: Route) = Unit

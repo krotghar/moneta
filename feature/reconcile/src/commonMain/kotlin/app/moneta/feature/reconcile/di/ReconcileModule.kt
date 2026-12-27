@@ -13,9 +13,9 @@ import org.koin.dsl.module
 
 val reconcileModule: Module = module {
     single { ReconcileMemory() }
-    single { ReconcileEdits(get(), get(), get(), get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
+    single { ReconcileEdits(get(), get(), get(), get(), get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
     viewModel { (args: ReconcileArgs) ->
         val kept = get<ReconcileMemory>().sessionOf(args.accountId, args.wide)
-        ReconcileViewModel(args.accountId, get(), get(), get(), get(), get(), kept = kept)
+        ReconcileViewModel(args.accountId, get(), get(), get(), get(), get(), get(), kept = kept)
     }
 }
