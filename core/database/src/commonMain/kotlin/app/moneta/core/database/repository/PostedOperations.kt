@@ -1,14 +1,15 @@
 package app.moneta.core.database.repository
 
 import app.moneta.core.database.MonetaDatabase
-import app.moneta.core.database.SelectPostedFromRules
 import app.moneta.core.database.SelectWithLiveOperation
 import app.moneta.core.database.internal.toLocalDate
 import app.moneta.core.database.internal.toUuid
+import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.OccurrenceState
 import app.moneta.core.model.recurring.RecurringOperationId
+import kotlinx.datetime.LocalDate
 import kotlin.math.abs
 
 /**
@@ -24,7 +25,7 @@ internal fun MonetaDatabase.postedOperations(occurrences: List<SelectWithLiveOpe
 }
 
 /** Every live operation of the occurrences of [ruleIds]: two people may have posted one payment without knowing of each other. */
-internal fun MonetaDatabase.livePostings(ruleIds: Set<String>): Map<OccurrenceKey, Set<OperationId>> {
+fun MonetaDatabase.livePostings(ruleIds: Set<String>): Map<OccurrenceKey, Set<OperationId>> {
     if (ruleIds.isEmpty()) return emptyMap()
     val occurrences = recurringOccurrenceQueries.selectWithLiveOperation().executeAsList().filter { it.recurring_operation_id in ruleIds }
     val live = liveOperations(occurrences, ruleIds)
@@ -32,6 +33,18 @@ internal fun MonetaDatabase.livePostings(ruleIds: Set<String>): Map<OccurrenceKe
         val key = OccurrenceKey(RecurringOperationId(row.recurring_operation_id.toUuid()), row.date.toLocalDate())
         key to live.getValue(row.id).mapTo(mutableSetOf()) { OperationId(it.toUuid()) }
     }
+}
+
+/** The occurrences [operation], deleted or live, was posted for; empty for one that is not a posting. */
+fun MonetaDatabase.occurrencesOf(operation: Operation): List<OccurrenceKey> {
+    val rule = operation.recurringOperationId ?: return emptyList()
+    val rows = recurringOccurrenceQueries.selectWithLiveOperation().executeAsList()
+        .filter { it.recurring_operation_id == rule.value.toString() }
+    val own = rows.filter { it.operation_id == operation.id.value.toString() }.ifEmpty {
+        if (rows.isEmpty() || operation.externalRef != null) return emptyList()
+        listOf(rows.postedAt(operation.meta.createdAt.toEpochMilliseconds(), operation.date))
+    }
+    return own.map { OccurrenceKey(rule, it.date.toLocalDate()) }
 }
 
 /** By the row id of the occurrence, the operation it remembers first; the others are looked for among the rules [searched]. */
@@ -43,7 +56,7 @@ private fun MonetaDatabase.liveOperations(occurrences: List<SelectWithLiveOperat
     val byRule = occurrences.groupBy { it.recurring_operation_id }
     recurringOccurrenceQueries.selectPostedFromRules(searched).executeAsList().filter { it.id !in remembered }.forEach { operation ->
         val rows = byRule[operation.recurring_operation_id] ?: return@forEach
-        live.getOrPut(operation.occurrenceAmong(rows).id) { mutableListOf() } += operation.id
+        live.getOrPut(rows.postedAt(operation.created_at, operation.date.toLocalDate()).id) { mutableListOf() } += operation.id
     }
     return live
 }
@@ -51,8 +64,8 @@ private fun MonetaDatabase.liveOperations(occurrences: List<SelectWithLiveOperat
 internal val SelectWithLiveOperation.isSkipped: Boolean get() = deleted_at == null && state == OccurrenceState.SKIPPED.name
 
 /** The first posting writes the operation and the occurrence at one moment; a later one leaves only its time and date to go by. */
-private fun SelectPostedFromRules.occurrenceAmong(rows: List<SelectWithLiveOperation>): SelectWithLiveOperation =
-    rows.filter { it.created_at == created_at }
-        .ifEmpty { rows.filter { created_at in it.created_at..it.updated_at } }
-        .ifEmpty { rows }
-        .minBy { abs(it.date.toLocalDate().toEpochDays() - date.toLocalDate().toEpochDays()) }
+private fun List<SelectWithLiveOperation>.postedAt(createdAt: Long, date: LocalDate): SelectWithLiveOperation =
+    filter { it.created_at == createdAt }
+        .ifEmpty { filter { createdAt in it.created_at..it.updated_at } }
+        .ifEmpty { this }
+        .minBy { abs(it.date.toLocalDate().toEpochDays() - date.toEpochDays()) }

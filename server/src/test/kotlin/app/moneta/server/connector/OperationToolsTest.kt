@@ -11,6 +11,9 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.RecurringPlan
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
@@ -31,6 +34,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -212,6 +216,31 @@ class OperationToolsTest {
         val actual = listOf(
             found.text("id"), summary.text("total_amount"), summary.getValue("rows").jsonArray.single().jsonObject.text("name"),
         )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another device posted the payment again EXPECT the deleted operation not restored twice over`() = runBlocking {
+        // Prepare
+        val due = phone.today.minus(DatePeriod(days = 2))
+        val details = OperationDetails.Expense(AccountId(card), 10_000, null, null)
+        val rules = phone.get<RecurringOperationRepository>()
+        val rule = rules.create(RecurringOperationInput(details, null, RecurrenceRule(due, null, PeriodUnit.MONTH, 1)))
+        val first = rules.post(rule, due, OperationInput(phone.today, details, null, emptySet()))
+        phone.sync()
+        write("delete_operation", "id" to first.value.toString())
+        val second = Phone(server).use { other ->
+            other.engine.join(server.url, phone.engine.createInvite().code, "Member", "Tablet")
+            other.get<RecurringOperationRepository>().post(rule, due, OperationInput(due, details, null, emptySet())).also { other.sync() }
+        }
+        val refusal = "Операция не возвращена. Этот платёж уже провели заново: операция ${second.value}, $due, 100.00 AMD. Возврат создал бы дубль"
+        val expected = Triple("deleted", refusal, listOf(second))
+
+        // Do
+        val reply = write("restore_operation", "id" to first.value.toString())
+        val actual = Triple(reply.text("status"), reply["notes"]?.jsonArray?.first()?.jsonPrimitive?.content, phoneOperations().map { it.id })
 
         // Check
         assertEquals(expected, actual)
