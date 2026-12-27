@@ -128,6 +128,9 @@ internal sealed interface TableUiState {
         /** Rows whose date is written in full strength: the first ones of their day in a table sorted by date. */
         val firstOfDay: Set<String> = if (sort.key == TableSortKey.Date) firstOfDay(rows) else emptySet()
 
+        /** No rows, and not because the budget has yet to name those of «Разнести». */
+        val hasNothing: Boolean get() = rows.isEmpty() && (filter.view != TableView.Uncategorized || base.uncategorizedKnown)
+
         /** Something besides the month narrows the table: «Сбросить» is offered. */
         val hasChips: Boolean
             get() = filter.accountId != null || filter.categoryId != null || filter.kind != null || filter.tagId != null || filter.view != TableView.All

@@ -493,12 +493,12 @@ internal fun TableBase.access(row: TableRow, field: EditField): EditAccess =
     row.access(field, refs.names.accounts, refs.today, linkedToGoal = row.operation?.id in goalOperations)
 
 @Composable
-internal fun rememberTableHost(card: MtCardState<String>): TableHost {
+internal fun rememberTableHost(card: MtCardState<String>, startMarks: Set<String> = emptySet()): TableHost {
     val model = koinViewModel<OperationsTableViewModel>()
     val edits = koinInject<OperationEdits>()
     val scope = rememberCoroutineScope()
     val doubleClick = LocalViewConfiguration.current.doubleTapTimeoutMillis
-    val table = rememberMtTableState(model.marks)
+    val table = rememberMtTableState(model.marks.ifEmpty { startMarks })
     val guard = LocalLeaveGuard.current
     val overlays = LocalWindowLayout.current.size?.cardOverlays == true
     val host = remember(model, edits, card, table, guard, scope) { TableHost(model, edits, card, table, guard, scope) }

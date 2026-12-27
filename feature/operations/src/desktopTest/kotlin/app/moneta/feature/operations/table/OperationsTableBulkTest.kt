@@ -10,6 +10,9 @@ import app.moneta.core.model.operation.categoryId
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.model.repository.TagRepository
+import app.moneta.core.model.tag.TagId
+import app.moneta.core.model.tag.TagInput
 import app.moneta.feature.operations.feed.FeedRequests
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
@@ -227,6 +230,67 @@ class OperationsTableBulkTest {
         // Do
         screen.clickInMenu("Еда")
         val actual = categories(seed.ids)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Delete comes before the table has dropped a gone row EXPECT it left alone`() {
+        // Prepare
+        val seed = seed()
+        val screen = show()
+        screen.mark("кофе", "чай")
+        stand.run { stand.operations.change(setOf(seed.ids[0])) { it.toInput().copy(date = LocalDate(2026, 11, 20)) } }
+        // The rows are counted, and no frame has drawn them yet.
+        repeat(20) { stand.dispatcher.scheduler.runCurrent() }
+        val expected = setOf<String?>("кофе", "сок")
+
+        // Do
+        screen.down(Key.Delete)
+        screen.frames()
+        val actual = left()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a tag of some marked rows is clicked twice EXPECT it put on all of them and then taken off`() {
+        // Prepare
+        val seed = seed()
+        val trip = stand.run { stand.koin.get<TagRepository>().create(TagInput("trip", false)) }
+        stand.run { stand.operations.change(setOf(seed.ids[0])) { it.toInput().copy(tagIds = setOf(trip)) } }
+        val screen = show()
+        screen.mark("кофе", "чай")
+        fun tags() = seed.ids.map { stand.stored(it)!!.tagIds }
+        val expected = Triple(true, listOf(setOf(trip), setOf(trip), emptySet()), List(3) { emptySet<TagId>() })
+
+        // Do
+        screen.clickInMenu("Метка")
+        val some = screen.has("у 1 из 2")
+        screen.clickInMenu("trip")
+        val added = tags()
+        screen.clickInMenu("Метка")
+        screen.clickInMenu("trip")
+        val actual = Triple(some, added, tags())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN yesterday is chosen for the marked rows EXPECT their date changed alone`() {
+        // Prepare
+        val seed = seed()
+        val screen = show()
+        screen.mark("кофе", "чай")
+        val expected = listOf(december(25), december(25), december(18))
+
+        // Do
+        screen.clickInMenu("Дата")
+        screen.clickInMenu("Вчера")
+        val actual = seed.ids.map { stand.stored(it)!!.date }
 
         // Check
         assertEquals(expected, actual)

@@ -135,14 +135,15 @@ private val BAR_STRIP = 64.dp
 private val FORM_CARD_WIDTH = 360.dp
 
 /**
- * How the desktop preview opens the feed: scrolled to the very top, with the sheet of a rule open, searching [query], or
- * with [detail] in the card of a wide window.
+ * How the desktop preview opens the feed: scrolled to the very top, with the sheet of a rule open, searching [query],
+ * with [detail] in the card of a wide window or with the rows of [marks] marked in its table.
  */
 internal data class FeedStart(
     val atTop: Boolean = false,
     val sheetOfRule: RecurringOperationId? = null,
     val query: String? = null,
     val detail: FeedDetail? = null,
+    val marks: Set<String> = emptySet(),
 )
 
 @Composable
@@ -173,7 +174,7 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
         // `show`, not `replace`: the shell could not ask about an editor that another screen kept out of sight.
         if (wide) card.show(FeedDetail.New.encode()) else navigator.navigateTo(OperationEditorRoute())
     }
-    val host = if (wide) rememberTableHost(card) else null
+    val host = if (wide) rememberTableHost(card, start.marks) else null
     val categoryPending by requests.categoryPending.collectAsState()
     LaunchedEffect(categoryPending, host) {
         if (host == null || categoryPending == null) return@LaunchedEffect

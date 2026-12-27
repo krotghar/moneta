@@ -216,7 +216,9 @@ class AppShellTest {
         await("«$text»") { has(text, part) }
         val found = nodes().filter { node -> node.strings().any { if (part) text in it else it == text } }
         val bounds = (if (last) found.last() else found.first()).boundsInWindow
-        val at = Offset(if (atStart) bounds.left + 1 else bounds.center.x, bounds.center.y)
+        // The start of a row of the table is its check box: past it, on the date, a click chooses the row and opens nothing.
+        val start = if (bounds.width > 500) bounds.left + 60 else bounds.left + 1
+        val at = Offset(if (atStart) start else bounds.center.x, bounds.center.y)
         scene?.sendPointerEvent(PointerEventType.Move, at)
         scene?.sendPointerEvent(PointerEventType.Press, at)
         scene?.sendPointerEvent(PointerEventType.Release, at)

@@ -58,8 +58,29 @@ private val WIDE_TODAY = LocalDate(2026, 12, 26)
 
 private val wideWindows = listOf(1024 to 768, 1280 to 800, 1440 to 900, 1920 to 1080)
 
+/** Marked rows: the bar under the table and, beside it, the card of the selection. */
+private fun marked(name: String, width: Int, height: Int, marks: (PreviewWideIds) -> List<FeedDetail>) =
+    PreviewScreen("$name-$width", height, width, WIDE_TODAY) { app ->
+        val ids = remember { runBlocking { seedWidePreviewData(app.koin, WIDE_TODAY) } }
+        PreviewShell { FeedRoute(PreviewNavigator, FeedStart(marks = marks(ids).mapTo(mutableSetOf()) { it.encode() })) }
+    }
+
+private fun markedPreviews(): List<PreviewScreen> {
+    val alike = { ids: PreviewWideIds -> listOf(ids.purchase, ids.uncategorized).map(FeedDetail::Operation) }
+    return wideWindows.flatMap { (width, height) ->
+        listOf(
+            marked("feed-wide-marks", width, height, alike),
+            marked("feed-wide-marks-mixed", width, height) { ids ->
+                listOf(ids.purchase, ids.uncategorized, ids.foreign, ids.exchange, ids.debt, ids.abroad).map(FeedDetail::Operation) +
+                    FeedDetail.Planned(ids.overdue)
+            },
+            marked("feed-wide-marks-planned", width, height) { ids -> ids.waiting.map(FeedDetail::Planned) },
+        )
+    } + marked("feed-wide-marks", 840, 700, alike)
+}
+
 /** The table of the wide layout on every step of its width: with nothing open, its filters, its cards and the entry form. */
-internal fun wideFeedPreviews(): List<PreviewScreen> = wideWindows.flatMap { (width, height) ->
+internal fun wideFeedPreviews(): List<PreviewScreen> = markedPreviews() + wideWindows.flatMap { (width, height) ->
     fun wide(name: String, query: String? = null, detail: (PreviewWideIds) -> FeedDetail? = { null }) =
         PreviewScreen("$name-$width", height, width, WIDE_TODAY) { app ->
             val ids = remember { runBlocking { seedWidePreviewData(app.koin, WIDE_TODAY) } }

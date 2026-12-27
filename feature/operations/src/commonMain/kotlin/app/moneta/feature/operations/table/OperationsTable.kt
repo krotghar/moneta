@@ -119,9 +119,8 @@ internal fun OperationsTable(host: TableHost, state: TableUiState, onRecurring: 
 @Composable
 private fun KeepMarks(host: TableHost, content: TableUiState.Content) {
     LaunchedEffect(host) { snapshotFlow { host.table.marked }.collect(host.model::setMarks) }
-    // Without rows the table is gone and would keep the marks for those that come back. Not for «Разнести» before the
-    // budget has named its rows.
-    val nothing = content.rows.isEmpty() && (content.filter.view != TableView.Uncategorized || content.base.uncategorizedKnown)
+    // Without rows the table is gone and would keep the marks for those that come back.
+    val nothing = content.hasNothing
     LaunchedEffect(nothing) { if (nothing) host.table.clearMarks() }
 }
 
