@@ -45,6 +45,19 @@ internal class TableView<K : Any> {
     var onFreeKey: (PageKey) -> Boolean = { false }
     var focusTaken: () -> Boolean = { false }
 
+    /** A digit typed on by heart after the cell has closed is a part of an amount and must not open another section. */
+    private var digitsUntil = 0.0
+
+    fun cellClosed() {
+        digitsUntil = (keyPage ?: return).now + DIGITS_AFTER_CELL
+    }
+
+    fun takesDigit(): Boolean {
+        val taken = (keyPage ?: return false).now < digitsUntil
+        if (taken) cellClosed()
+        return taken
+    }
+
     /** The focus is somewhere in the table. */
     var hasFocus = false
     var slots: List<ColumnSlot> = emptyList()
@@ -68,6 +81,7 @@ internal class TableView<K : Any> {
 
     private companion object {
         const val CLICK_SERIES = 400L
+        const val DIGITS_AFTER_CELL = 1000.0
     }
 }
 
@@ -200,6 +214,7 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState, marks:
                 focus()
             }
             view.fieldClosed()
+            view.cellClosed()
         }
     }
 

@@ -564,6 +564,64 @@ class MtTableTest {
         assertEquals<List<MtShortcut>>(expected, actual)
     }
 
+    /** The digits of [passed], which open the sections of the shell. */
+    private fun sections(): List<Key> = passed.map { it.key }.filter { it == Key.Five || it == Key.Two || it == Key.Zero }
+
+    @Test
+    fun `WHEN an amount is typed on after Esc, slowly EXPECT no section opened by any of its digits`() {
+        // Prepare
+        val page = pagedTable("r1")
+        typing = false
+        val expected = emptyList<Key>()
+
+        // Do
+        page.press("Escape")
+        page.write("500")
+        repeat(2) {
+            page.now += 900
+            page.write("0")
+        }
+        val actual = sections()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a digit comes a second after the cell has closed EXPECT the section opened`() {
+        // Prepare
+        val page = pagedTable("r1")
+        typing = false
+        page.press("Escape", "5")
+        page.now += 1000
+        val expected = listOf(Key.Two)
+
+        // Do
+        page.press("2")
+        val actual = sections()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a row is chosen and no cell has been open EXPECT a digit to open the section at once`() {
+        // Prepare
+        val page = paged()
+        rooted = true
+        show()
+        click(at(3))
+        page.press("ArrowDown")
+        val expected = Triple(listOf(Key.Two), "r4", null)
+
+        // Do
+        page.press("2")
+        val actual = Triple(sections(), table.current, table.editing)
+
+        // Check
+        assertEquals<Triple<List<Key>, String?, MtCell<String>?>>(expected, actual)
+    }
+
     private val letterC = PageKey("c", "KeyC")
 
     private fun FakePage.write(text: String) = text.forEach { press(PageKey(it.toString())) }

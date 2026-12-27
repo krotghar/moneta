@@ -694,8 +694,8 @@ private suspend fun AwaitPointerEventScope.awaitRelease(down: PointerInputChange
 
 /**
  * A key of the page while no cell is open, in the order it would go up the focus: the caller before the table, the table,
- * the caller after it, the shell. A character stops here in any case: a digit typed on by heart is a part of an amount and
- * must not open another section, and the rest must not get to the input of a field that is just closing.
+ * the caller after it, the shell. A character stops here in any case: it must not get to the input of a field that is just
+ * closing.
  */
 private fun <T : Any, K : Any> freeKey(
     state: MtTableState<K>,
@@ -706,7 +706,7 @@ private fun <T : Any, K : Any> freeKey(
 ): Boolean {
     if (data.onPreviewKey(event) || !key.down) return true
     if (tableKey(state, data, event) || state.editing == null && data.onKey(event)) return true
-    if (event.utf16CodePoint in '0'.code..'9'.code && key.isPrintable) return true
+    if (event.utf16CodePoint in '0'.code..'9'.code && key.isPrintable && state.view.takesDigit()) return true
     if (event.key == Key.Escape) {
         shortcuts?.back()
         return true
