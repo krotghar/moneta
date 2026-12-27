@@ -96,6 +96,20 @@ class LineOptionsTest {
     }
 
     @Test
+    fun `WHEN a line with a payee becomes a transfer EXPECT the name kept at the start of the comment`() {
+        // Prepare
+        val line = empty.copy(payee = "Кофе ", comment = "с собой")
+        val expected = "" to "Кофе · с собой"
+
+        // Do
+        val transfer = LineOptions.withKind(line, EntryKind.Transfer, refs, history)
+        val actual = transfer.payee to transfer.comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the account of a transfer becomes its target EXPECT another target`() {
         // Prepare
         val line = LineDraft(EntryKind.Transfer, today, cardId, depositId)

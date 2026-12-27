@@ -374,7 +374,7 @@ private fun wordKeyOf(event: PageKey): EarlyKey? = when (event.key) {
 
 private fun plainKeyOf(event: PageKey): EarlyKey? = when (event.key) {
     "Escape" -> EarlyKey.Escape
-    "Enter" -> EarlyKey.Enter(event.shift)
+    "Enter" -> EarlyKey.Enter(event.shift, event.repeat)
     "Tab" -> EarlyKey.Tab(event.shift)
     "Backspace" -> EarlyKey.Backspace
     "ArrowUp" -> EarlyKey.Up

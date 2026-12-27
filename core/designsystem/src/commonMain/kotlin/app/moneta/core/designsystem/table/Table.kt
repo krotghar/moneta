@@ -53,6 +53,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -151,7 +152,7 @@ private class Pointer {
  * of the cell in edit is a component. Arrows, Home, End, Page keys, Space, Ctrl/Cmd+A and Esc (with rows marked or a field open) are
  * the table's own, the rest goes to [onKey] and then further. In a browser the keys do not come through the focus, so what a
  * parent does with them in `onPreviewKeyEvent` has to be given as [onPreviewKey] too. [onCurrent] follows the cursor, [onHit] the pointer.
- * Sorting is the caller's: a click on a sortable header only asks by [onSort].
+ * Sorting is the caller's: a click on a sortable header only asks by [onSort]. [line] — for new records, under the header.
  */
 @Composable
 fun <T : Any, K : Any> MtTable(
@@ -169,6 +170,7 @@ fun <T : Any, K : Any> MtTable(
     rowHeight: Dp = 36.dp,
     sort: MtSort? = null,
     onSort: (MtSort) -> Unit = {},
+    line: MtEntryLine? = null,
 ) {
     val colors = MonetaTheme.colors
     val density = LocalDensity.current
@@ -234,8 +236,9 @@ fun <T : Any, K : Any> MtTable(
         }
         FollowRows(state, latest)
         MtTypedText { state.input.open?.touched == true }
-        Column {
+        Column(Modifier.onPreviewKeyEvent { line?.state?.hearsEarly(it) == true }) {
             TableHeader(rows.size, keys, columns, slots, state, sort, onSort)
+            if (line != null) EntryLineRow(line, columns.map { it.key }, slots, painter)
             val scrollbarPx = if (platformHasScrollbar) with(density) { TableMetrics.Scrollbar.toPx() } else 0f
             Box(
                 Modifier.fillMaxSize()

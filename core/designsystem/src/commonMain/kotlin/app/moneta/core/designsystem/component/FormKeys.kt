@@ -205,7 +205,7 @@ internal class FormTextKeys(
     private fun command(key: PageKey): Boolean {
         if (!key.isSave) return false
         owner.flush()
-        form.save()
+        if (!key.repeat) form.save()
         return true
     }
 
@@ -228,7 +228,8 @@ internal class FormTextKeys(
             EarlyKey.Up -> change(text.held.edited(EarlyKey.Edit(EditAction.Home)))
             EarlyKey.Down -> change(text.held.edited(EarlyKey.Edit(EditAction.End)))
             is EarlyKey.Tab -> form.move(back = key.shift)
-            is EarlyKey.Enter -> form.enter(key.shift)
+            // Held since before the form opened, it must not save what the user has not seen.
+            is EarlyKey.Enter -> if (!key.repeat) form.enter(key.shift)
             EarlyKey.Escape -> form.dismiss()
             EarlyKey.Undo -> if (!form.undo() && text.undone()) tell()
         }
@@ -245,7 +246,7 @@ private class FormButtonKeys(private val form: FormKeys, private val act: (() ->
         passed = null
         if (key.composing || key.alt) return false
         when {
-            key.isSave -> form.save()
+            key.isSave -> if (!key.repeat) form.save()
             key.ctrl || key.meta -> return key.code == "KeyZ" && !key.shift && form.undo()
             key.key == "Escape" -> form.dismiss()
             key.key == "Tab" -> form.move(back = key.shift)
@@ -253,7 +254,7 @@ private class FormButtonKeys(private val form: FormKeys, private val act: (() ->
                 passed = key.key
                 return false
             }
-            form.asking -> if (key.key == "Enter") form.save()
+            form.asking -> if (key.key == "Enter" && !key.repeat) form.save()
             key.key == "Enter" || key.key == " " -> if (!key.repeat) act.invoke()
             else -> return false
         }

@@ -50,7 +50,10 @@ import app.moneta.core.navigation.Route
 import app.moneta.feature.operations.table.OperationEdits
 import app.moneta.feature.operations.table.TableStand
 import app.moneta.feature.operations.table.standToday
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import org.koin.compose.KoinIsolatedContext
@@ -759,6 +762,41 @@ class DebtEntryCardTest {
             }
         }
         stand.koin.loadModules(listOf(module { single<PayeeRepository> { broken } }), allowOverride = true)
+    }
+
+    @Test
+    fun `WHEN the accounts come after the form is ready EXPECT the account given to the form and not the default one`() {
+        // Prepare
+        val given = stand.run { stand.account("Наличные") }
+        stand.run { stand.koin.get<DefaultAccountPreference>().set(card()) }
+        val gate = CompletableDeferred<Unit>()
+        val real = stand.koin.get<AccountRepository>()
+        var calls = 0
+        val late = object : AccountRepository by real {
+            // The first to ask is the view model.
+            override fun observeAccounts(includeArchived: Boolean) = if (calls++ == 0) {
+                real.observeAccounts(includeArchived)
+            } else {
+                flow {
+                    gate.await()
+                    emitAll(real.observeAccounts(includeArchived))
+                }
+            }
+        }
+        stand.koin.loadModules(listOf(module { single<AccountRepository> { late } }), allowOverride = true)
+        val prefill = DebtPrefill("500", standToday, given.value.toString())
+        val person = person().value.toString()
+        val screen = CardScreen(stand, null, null) { DebtEntryCard(person, null, {}, {}, prefill) }.also { screen = it }
+        val expected = listOf(given to 50_000L)
+
+        // Do
+        gate.complete(Unit)
+        screen.frames(60)
+        screen.save()
+        val actual = written().map { it.accountId to it.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test

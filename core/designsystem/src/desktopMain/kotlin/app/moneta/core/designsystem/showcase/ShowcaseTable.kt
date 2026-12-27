@@ -23,10 +23,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.component.MtMenuEntry
 import app.moneta.core.designsystem.component.shortcutOf
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.table.MtCellEdit
+import app.moneta.core.designsystem.table.MtEntryLine
+import app.moneta.core.designsystem.table.MtLineField
 import app.moneta.core.designsystem.table.MtRowKind
 import app.moneta.core.designsystem.table.MtSort
 import app.moneta.core.designsystem.table.MtTable
@@ -34,6 +37,7 @@ import app.moneta.core.designsystem.table.MtTableColumn
 import app.moneta.core.designsystem.table.MtTableGesture
 import app.moneta.core.designsystem.table.MtTableState
 import app.moneta.core.designsystem.table.mtCheckColumn
+import app.moneta.core.designsystem.table.rememberMtLineState
 import app.moneta.core.designsystem.table.rememberMtTableState
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -122,11 +126,42 @@ internal fun TableShowcase(state: MtTableState<String> = rememberMtTableState(),
             },
         )
     }
+    val typed = remember { mutableStateMapOf<String, String>() }
+    val lineState = rememberMtLineState(state)
+    val line = remember(lineState) {
+        fun field(key: String, title: String, end: Boolean = false, options: ((String) -> List<MtMenuEntry>)? = null) = MtLineField(
+            key,
+            edit = {
+                MtCellEdit(typed[key].orEmpty(), title, { text ->
+                    (!end || text.isEmpty() || text.toLongOrNull() != null).also { if (it) typed[key] = text }
+                }, end = end)
+            },
+            options = options, free = true,
+        ) { typed[key].orEmpty().let { if (it.isEmpty()) text(title, muted) else text(it) } }
+        MtEntryLine(
+            lineState,
+            listOf(
+                field("payee", "Кому или от кого", options = { payees.map { name -> MtMenuEntry.Item(name) { typed["payee"] = name } } }),
+                field("note", "Комментарий"),
+                field("sum", "Сумма, Enter", end = true),
+            ),
+            onEnter = {
+                if (typed["sum"].isNullOrEmpty()) {
+                    "sum"
+                } else {
+                    typed.clear()
+                    "payee"
+                }
+            },
+            onEscape = { if (!lineState.finish()) lineState.close() },
+            hasText = { typed.values.any { it.isNotEmpty() } },
+        )
+    }
     Box(Modifier.fillMaxSize().background(colors.surface).onGloballyPositioned { origin = it.positionInWindow() }) {
         MtTable(
             rows, { it.id }, columns, state, { "${it.date}, ${it.payee}, ${amount(sums[it.id] ?: it.sum)}" },
             kind = { if (it.group) MtRowKind.Group else MtRowKind.Row },
-            sort = sort, onSort = { sort = it },
+            sort = sort, onSort = { sort = it }, line = line,
             onHit = { hit ->
                 when {
                     hit.gesture == MtTableGesture.Menu -> menu = hit.at to hit.key

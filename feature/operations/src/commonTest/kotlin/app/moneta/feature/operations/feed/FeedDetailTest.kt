@@ -24,6 +24,8 @@ class FeedDetailTest {
             FeedDetail.Operation(opened),
             FeedDetail.Edit(opened),
             FeedDetail.New,
+            FeedDetail.Drafted,
+            FeedDetail.Debt,
             FeedDetail.Planned(occurrence),
             FeedDetail.Post(occurrence, editPlanned = false),
             FeedDetail.Post(occurrence, editPlanned = true),

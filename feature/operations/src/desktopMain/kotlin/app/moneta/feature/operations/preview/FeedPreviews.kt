@@ -7,6 +7,12 @@ import app.moneta.feature.operations.feed.FeedRoute
 import app.moneta.feature.operations.feed.FeedStart
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.core.model.common.SyncButtonState
+import app.moneta.feature.operations.entry.logic.EntryKind
+import app.moneta.feature.operations.table.TableBase
+import app.moneta.feature.operations.table.line.LineDraft
+import app.moneta.feature.operations.table.line.LineField
+import app.moneta.feature.operations.table.line.LineOptions
+import app.moneta.feature.operations.table.line.LineStart
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import androidx.compose.foundation.layout.Box
@@ -79,8 +85,25 @@ private fun markedPreviews(): List<PreviewScreen> {
     } + marked("feed-wide-marks", 840, 700, alike)
 }
 
+/** The entry line: with a payee typed, with the list of categories under it and for a transfer. */
+private fun linePreviews(): List<PreviewScreen> = (listOf(840 to 700) + wideWindows).flatMap { (width, height) ->
+    fun line(name: String, start: LineStart) = PreviewScreen("$name-$width", height, width, WIDE_TODAY) { app ->
+        remember { runBlocking { seedWidePreviewData(app.koin, WIDE_TODAY) } }
+        PreviewShell { FeedRoute(PreviewNavigator, FeedStart(line = start)) }
+    }
+
+    fun filled(line: LineDraft, base: TableBase) = LineOptions.withPayee(line, "Кофейня на углу", base.refs, base.allOperations)
+    listOf(
+        line("feed-wide-line", LineStart(LineField.AMOUNT, fill = ::filled)),
+        line("feed-wide-line-options", LineStart(LineField.CATEGORY) { line, base -> filled(line, base).copy(amount = "1500+300") }),
+        line("feed-wide-line-transfer", LineStart(LineField.AMOUNT, "20000") { line, base ->
+            LineOptions.withKind(line, EntryKind.Transfer, base.refs, base.allOperations)
+        }),
+    )
+}
+
 /** The table of the wide layout on every step of its width: with nothing open, its filters, its cards and the entry form. */
-internal fun wideFeedPreviews(): List<PreviewScreen> = markedPreviews() + wideWindows.flatMap { (width, height) ->
+internal fun wideFeedPreviews(): List<PreviewScreen> = markedPreviews() + linePreviews() + wideWindows.flatMap { (width, height) ->
     fun wide(name: String, query: String? = null, detail: (PreviewWideIds) -> FeedDetail? = { null }) =
         PreviewScreen("$name-$width", height, width, WIDE_TODAY) { app ->
             val ids = remember { runBlocking { seedWidePreviewData(app.koin, WIDE_TODAY) } }

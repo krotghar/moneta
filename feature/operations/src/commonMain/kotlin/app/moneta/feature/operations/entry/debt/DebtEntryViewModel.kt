@@ -286,6 +286,9 @@ internal class DebtEntryViewModel(
 
     fun selectCategory(id: CategoryId?) = change { it.copy(categoryId = id) }
 
+    /** Not shown here, only written with the debt. */
+    fun setComment(text: String) = change { it.copy(comment = text) }
+
     fun setDate(date: LocalDate) = change { if (it.date == date) it else it.copy(date = date) }
 
     fun onKey(key: KeypadKey) = change { old ->

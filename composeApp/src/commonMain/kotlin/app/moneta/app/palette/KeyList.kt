@@ -4,7 +4,7 @@ internal data class KeyLine(val keys: String, val action: String)
 
 /** Only what works today; a key that appears or goes changes this list. [command] is «Cmd» or «Ctrl». */
 internal fun keyList(command: String): List<KeyLine> = listOf(
-    KeyLine("N", "новая операция"),
+    KeyLine("N", "новая операция строкой"),
     KeyLine("1 … 5", "разделы"),
     KeyLine("$command K", "перейти или сделать"),
     KeyLine("$command Z", "отменить"),
@@ -19,6 +19,8 @@ internal fun keyList(command: String): List<KeyLine> = listOf(
     KeyLine("Пробел", "отметить строку"),
     KeyLine("Shift ↑ ↓", "отметить подряд"),
     KeyLine("$command A", "отметить все показанные"),
+    KeyLine("Tab и Shift Tab", "соседнее поле строки"),
+    KeyLine("Enter в строке", "сохранить и начать следующую"),
     KeyLine("$command Enter", "сохранить форму"),
-    KeyLine("Esc", "снять отметки или закрыть"),
+    KeyLine("Esc", "снять отметки, закрыть строку или карточку"),
 )

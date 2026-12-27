@@ -119,12 +119,15 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
         }
     }
 
+    /** The other keys the shell has heard. */
+    val passed = mutableListOf<MtShortcut>()
+
     /** Ctrl/Cmd+Z the section has not taken. */
     @Composable
     private fun ShellUndo() {
         val scope = rememberCoroutineScope()
         MtShortcuts { shortcut ->
-            (shortcut == MtShortcut(Key.Z, command = true)).also { if (it) scope.launch { stand.undo.undoLast() } }
+            (shortcut == MtShortcut(Key.Z, command = true)).also { if (it) scope.launch { stand.undo.undoLast() } else passed += shortcut }
         }
     }
 
@@ -235,6 +238,11 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
     }
 
     fun click(text: String) = click(bounds(text).center)
+
+    /** The closed field of the entry line that says [text], under the header with the same words. */
+    fun fieldBox(text: String): Offset = nodes().first { node ->
+        text in node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() && node.config.getOrNull(SemanticsActions.OnClick) != null
+    }.boundsInWindow.center
 
     fun click(
         at: Offset,

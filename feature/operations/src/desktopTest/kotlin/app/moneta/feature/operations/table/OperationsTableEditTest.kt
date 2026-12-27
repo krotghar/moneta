@@ -137,6 +137,28 @@ class OperationsTableEditTest {
     }
 
     @Test
+    fun `WHEN a bracket follows the Enter that opens the form with no frame EXPECT the month kept`() {
+        // Prepare
+        val seed = seed()
+        stand.run {
+            stand.operations.markReconciled(setOf(seed.first))
+            stand.add(LocalDate(2026, 11, 3), OperationDetails.Expense(stand.account("Старый"), 100, null, null))
+        }
+        show()
+        screen.click(screen.cell("first", AMOUNT))
+        val expected = true to "Декабрь 2026"
+
+        // Do
+        screen.down(Key.Enter)
+        screen.down(Key.LeftBracket)
+        screen.frames(60)
+        val actual = screen.has(FORM) to shownMonth()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN amount is not a number EXPECT the field kept`() {
         // Prepare
         val seed = seed()
@@ -629,17 +651,17 @@ class OperationsTableEditTest {
     }
 
     @Test
-    fun `WHEN a new operation follows a click at once EXPECT its form kept`() {
+    fun `WHEN a new operation follows a click at once EXPECT the line kept open and no card over it`() {
         // Prepare
         seed()
         show(1000)
         screen.clickAtOnce(screen.cell("first", "Счёт"))
-        val expected = true to null
+        val expected = "" to null
 
         // Do
         stand.koin.get<FeedRequests>().newOperation()
         screen.frames(60)
-        val actual = screen.has("Новая операция") to screen.cardComment()
+        val actual = screen.field("Кому или от кого") to screen.cardComment()
 
         // Check
         assertEquals(expected, actual)

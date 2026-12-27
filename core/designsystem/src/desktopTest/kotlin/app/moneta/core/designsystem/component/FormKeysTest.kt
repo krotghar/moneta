@@ -342,6 +342,85 @@ class FormKeysTest {
         assertEquals(expected, log)
     }
 
+    /** The form opens while Enter is down; then it is pressed anew. How many times saved after each. */
+    private fun heldOpening(ctrl: Boolean, before: () -> Unit = {}): Pair<Int, Int> = screen().use {
+        fun enter(repeat: Boolean = false, down: Boolean = true) = page.press(PageKey("Enter", "Enter", ctrl = ctrl, repeat = repeat, down = down))
+        log.clear()
+        isOpen = false
+        it.draw()
+        enter()
+        isOpen = true
+        it.draw()
+        before()
+        repeat(5) { _ ->
+            enter(repeat = true)
+            it.draw()
+        }
+        val held = log.size
+        enter(down = false)
+        enter()
+        it.settle()
+        held to log.size
+    }
+
+    @Test
+    fun `WHEN the form opens under a held Enter EXPECT it saved only once Enter is pressed anew`() {
+        // Prepare
+        val expected = List(3) { 0 to 1 }
+
+        // Do
+        val actual = listOf(
+            heldOpening(ctrl = false),
+            heldOpening(ctrl = true),
+            heldOpening(ctrl = true) { repeat(3) { page.press("Tab") } },
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the repeats of a held Enter wait for the field to hear something of its own EXPECT none of them saves`() {
+        // Prepare
+        val expected = 0 to 1
+
+        // Do
+        val actual = screen().use {
+            it.draw()
+            page.compose()
+            repeat(3) { page.press(PageKey("Enter", "Enter", repeat = true)) }
+            it.settle()
+            val held = log.size
+            page.press("Enter")
+            it.settle()
+            held to log.size
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter is held as the question comes EXPECT it answered only once Enter is pressed anew`() {
+        // Prepare
+        val expected = 0 to 1
+
+        // Do
+        val actual = screen().use {
+            it.draw()
+            type("1")
+            page.press("Escape")
+            repeat(3) { page.press(PageKey("Enter", "Enter", repeat = true)) }
+            val held = log.size
+            page.press("Enter")
+            it.settle()
+            held to log.size
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     @Test
     fun `WHEN Escape follows the first key with no frame EXPECT the question and nothing closed`() {
         // Prepare

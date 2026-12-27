@@ -20,6 +20,12 @@ internal sealed interface FeedDetail {
     /** A new operation: «Новая операция» of the side panel or of the placeholder. */
     data object New : FeedDetail
 
+    /** The entry form with what was typed in the entry line, for what the line cannot hold. */
+    data object Drafted : FeedDetail
+
+    /** A new debt with what was typed in the entry line. */
+    data object Debt : FeedDetail
+
     /** An occurrence of a recurring rule: what its sheet shows on a phone. */
     data class Planned(val key: OccurrenceKey) : FeedDetail
 
@@ -30,6 +36,8 @@ internal sealed interface FeedDetail {
         is Operation -> "$OPERATION:${id.value}"
         is Edit -> "$FORM:${id.value}"
         New -> NEW
+        Drafted -> DRAFTED
+        Debt -> DEBT
         is Planned -> "$PLANNED:${key.recurringOperationId.value}:${key.date}"
         is Post -> "${if (editPlanned) EDIT else POST}:${key.recurringOperationId.value}:${key.date}"
     }
@@ -38,6 +46,8 @@ internal sealed interface FeedDetail {
         private const val OPERATION = "op"
         private const val FORM = "form"
         private const val NEW = "new"
+        private const val DRAFTED = "drafted"
+        private const val DEBT = "debt"
         private const val PLANNED = "planned"
         private const val POST = "post"
         private const val EDIT = "edit"
@@ -47,6 +57,8 @@ internal sealed interface FeedDetail {
             val parts = text?.split(':') ?: return null
             when (parts.first()) {
                 NEW -> New.takeIf { parts.size == 1 }
+                DRAFTED -> Drafted.takeIf { parts.size == 1 }
+                DEBT -> Debt.takeIf { parts.size == 1 }
                 OPERATION -> Operation(OperationId(Uuid.parse(parts[1]))).takeIf { parts.size == 2 }
                 FORM -> Edit(OperationId(Uuid.parse(parts[1]))).takeIf { parts.size == 2 }
                 PLANNED, POST, EDIT -> {
@@ -65,7 +77,11 @@ internal sealed interface FeedDetail {
 }
 
 /** The card holds the entry form, which is wider than the cards. */
-internal val FeedDetail?.isForm: Boolean get() = this is FeedDetail.New || this is FeedDetail.Edit || this is FeedDetail.Post
+internal val FeedDetail?.isForm: Boolean
+    get() = when (this) {
+        is FeedDetail.Edit, FeedDetail.New, FeedDetail.Drafted, FeedDetail.Debt, is FeedDetail.Post -> true
+        null, is FeedDetail.Operation, is FeedDetail.Planned -> false
+    }
 
 /** What the column shows once [id] is deleted from the list: the card or the form of that operation closes. */
 internal fun FeedDetail?.afterDelete(id: OperationId): FeedDetail? = takeUnless { (it is FeedDetail.Operation && it.id == id) || (it is FeedDetail.Edit && it.id == id) }

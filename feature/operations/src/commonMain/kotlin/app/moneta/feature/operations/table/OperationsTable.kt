@@ -77,12 +77,14 @@ import app.moneta.core.designsystem.component.menuAnchor
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.table.MtEntryLine
 import app.moneta.core.designsystem.table.MtSort
 import app.moneta.core.designsystem.table.MtTable
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.operation.OperationKind
+import app.moneta.feature.operations.table.line.LineHost
 import app.moneta.feature.operations.table.logic.TableFilter
 import app.moneta.feature.operations.table.logic.TableSort
 import app.moneta.feature.operations.table.logic.TableSortKey
@@ -102,7 +104,7 @@ internal fun monthTitle(month: YearMonth): String = RuDates.monthName(month, cur
 
 /** The section «Операции» on a wide window: the month and the search, the filters, the table. */
 @Composable
-internal fun OperationsTable(host: TableHost, state: TableUiState, onRecurring: () -> Unit, modifier: Modifier = Modifier) {
+internal fun OperationsTable(host: TableHost, lines: LineHost, state: TableUiState, onRecurring: () -> Unit, modifier: Modifier = Modifier) {
     val content = state as? TableUiState.Content
     Column(modifier.fillMaxSize()) {
         TableTitle(host, content, onRecurring)
@@ -110,8 +112,14 @@ internal fun OperationsTable(host: TableHost, state: TableUiState, onRecurring: 
         FollowFilter(host, content.filter)
         KeepMarks(host, content)
         TableFilters(host, content)
+        val window = LocalWindowLayout.current
+        val widths = remember(window) { TableWidths.of(window) }
+        val touch = LocalTouchInput.current
+        val line = lines.shownLine(withComment = widths.comment != null, today = content.base.refs.today).takeIf { !touch }
+        LaunchedEffect(lines.asked) { if (lines.asked) lines.ask() }
         Box(Modifier.weight(1f)) {
-            if (content.rows.isEmpty()) EmptyTable(host.model, content) else Rows(host, content)
+            if (content.rows.isNotEmpty() || line != null) Rows(host, content, widths, line, lines)
+            if (content.rows.isEmpty()) EmptyTable(host.model, content)
         }
         BulkStrip(host, content)
     }
@@ -135,7 +143,8 @@ private fun KeepMarks(host: TableHost, content: TableUiState.Content) {
     LaunchedEffect(host.focusAsked, hasRows) {
         if (!host.focusAsked || !hasRows) return@LaunchedEffect
         withFrameNanos {}
-        host.table.focus()
+        // The line may have been opened meanwhile, and the keys are its.
+        if (host.focusAsked) host.table.focus()
         host.focusAsked = false
     }
 }
@@ -154,9 +163,7 @@ private fun FollowFilter(host: TableHost, filter: TableFilter) {
 }
 
 @Composable
-private fun Rows(host: TableHost, content: TableUiState.Content) {
-    val window = LocalWindowLayout.current
-    val widths = remember(window) { TableWidths.of(window) }
+private fun Rows(host: TableHost, content: TableUiState.Content, widths: TableWidths, line: MtEntryLine?, lines: LineHost) {
     SideEffect { host.commentColumn = widths.comment != null }
     val extended = MonetaTheme.extendedColors
     val shown by rememberUpdatedState(content)
@@ -174,14 +181,18 @@ private fun Rows(host: TableHost, content: TableUiState.Content) {
         rowDescription = { it.description(today) },
         modifier = Modifier.onGloballyPositioned { host.tableArea = it.boundsInWindow() },
         onCurrent = { host.onCurrent(it) },
-        onHit = { host.onHit(it) },
-        onKey = { host.onTableKey(it) },
+        onHit = {
+            lines.opened()
+            host.onHit(it)
+        },
+        onKey = { lines.onTableKey(it) || host.onTableKey(it) },
         onPreviewKey = {
             host.onAnyKey(it)
-            false
+            lines.onAnyKey(it)
         },
         sort = content.sort.asHeader(),
         onSort = { host.model.setSort(TableSort(if (it.column == TableColumn.AMOUNT) TableSortKey.Amount else TableSortKey.Date, it.descending)) },
+        line = line,
     )
 }
 
