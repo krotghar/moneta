@@ -141,7 +141,7 @@ class MtTableState<K : Any> internal constructor(val list: LazyListState, marks:
     private val keys = FieldKeys(
         shown = { input.open?.value ?: TextFieldValue() },
         press = ::press,
-        isOpen = { input.open != null && !field.left },
+        isOpen = { input.open != null && !(field.left && view.focusTaken()) },
         command = { view.onCommand(it) },
         free = { key ->
             yieldFocus()
