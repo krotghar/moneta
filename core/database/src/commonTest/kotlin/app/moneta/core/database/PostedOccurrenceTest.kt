@@ -159,6 +159,82 @@ class PostedOccurrenceTest {
         assertEquals(expected, actual)
     }
 
+    /** A payment with two live operations, as after two people posted it offline: the occurrence remembers the last one. */
+    private suspend fun postedTwice(rule: RecurringOperationId): Pair<OperationId, OperationId> {
+        val forgotten = postAndDelete(rule, november)
+        val remembered = recurring.post(rule, november, paidInTime)
+        operations.restore(forgotten)
+        return forgotten to remembered
+    }
+
+    private suspend fun liveIds(): Set<OperationId> = operations.observeOperations().first().map { it.id }.toSet()
+
+    @Test
+    fun `WHEN one of two live operations of a payment deleted in bulk EXPECT either brought back`() = runTest(dispatcher) {
+        // Prepare
+        val (forgotten, remembered) = postedTwice(rule())
+        val expected = List(2) { setOf(forgotten, remembered) }
+
+        // Do
+        val actual = listOf(remembered, forgotten).map { id ->
+            operations.restoreAll(operations.deleteAll(setOf(id)))
+            liveIds()
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN both live operations of a payment deleted in bulk EXPECT both brought back in any order and again`() = runTest(dispatcher) {
+        // Prepare
+        val (forgotten, remembered) = postedTwice(rule())
+        val both = setOf(forgotten, remembered)
+        val expected = List(4) { both to both }
+
+        // Do
+        val actual = List(4) { turn ->
+            val asked = if (turn < 2) listOf(forgotten, remembered) else listOf(remembered, forgotten)
+            val deleted = operations.deleteAll(asked.toSet())
+            operations.restoreAll(if (turn % 2 == 0) deleted else deleted.reversed()) to liveIds()
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN both operations of a payment deleted in bulk and it is posted again EXPECT neither brought back`() = runTest(dispatcher) {
+        // Prepare
+        val rule = rule()
+        val (forgotten, remembered) = postedTwice(rule)
+        val deleted = operations.deleteAll(setOf(forgotten, remembered))
+        val last = recurring.post(rule, november, paidInTime)
+        val expected = emptySet<OperationId>() to setOf(last)
+
+        // Do
+        val actual = operations.restoreAll(deleted) to liveIds()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations of two deletions of one payment restored together EXPECT only the first of them back`() = runTest(dispatcher) {
+        // Prepare
+        val rule = rule()
+        val first = operations.deleteAll(setOf(recurring.post(rule, november, paidInTime)))
+        val second = operations.deleteAll(setOf(recurring.post(rule, november, paidInTime)))
+        val expected = setOf(first.single().operation.id)
+
+        // Do
+        operations.restoreAll(first + second)
+        val actual = liveIds()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     @Test
     fun `WHEN all operations of a payment deleted EXPECT it is awaited again`() = runTest(dispatcher) {
         // Prepare

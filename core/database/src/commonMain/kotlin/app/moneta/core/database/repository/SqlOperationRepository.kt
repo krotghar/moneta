@@ -19,7 +19,6 @@ import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.IdGenerator
 import app.moneta.core.model.common.shareLatest
 import app.moneta.core.model.operation.NewOperation
-import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.repository.DeletedOperation
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationFilter
@@ -243,13 +242,16 @@ internal class SqlOperationRepository(
     override suspend fun deleteAll(ids: Set<OperationId>, accept: (Operation) -> Boolean): List<DeletedOperation> {
         if (ids.isEmpty()) return emptyList()
         return writer.write {
-            ids.mapNotNull { id ->
-                val key = id.value.toString()
-                val live = stored(key)?.takeIf { it.meta.deletedAt == null && accept(it) } ?: return@mapNotNull null
-                val occurrences = if (live.recurringOperationId == null) emptyList() else database.occurrencesPostedWith(key)
+            val taken = ids.mapNotNull { id -> stored(id.value.toString())?.takeIf { it.meta.deletedAt == null && accept(it) } }
+            // An imported operation keeps its rule but is never a posting.
+            val rules = taken.filter { it.externalRef == null }.mapNotNull { it.recurringOperationId?.value?.toString() }.toSet()
+            val postings = database.livePostings(rules)
+            taken.mapNotNull { operation ->
+                val key = operation.id.value.toString()
                 queries.softDelete(now, now, key)
                 logChange(EntityType.OPERATION, key, ChangeType.DELETE)
-                stored(key)?.let { DeletedOperation(it, occurrences) }
+                val own = postings.filterValues { operation.id in it }
+                stored(key)?.let { DeletedOperation(it, own.keys.toList(), own.values.flatten().toSet()) }
             }
         }
     }
@@ -257,10 +259,12 @@ internal class SqlOperationRepository(
     override suspend fun restoreAll(deleted: List<DeletedOperation>): Set<OperationId> {
         if (deleted.isEmpty()) return emptySet()
         return writer.write {
-            deleted.mapNotNullTo(mutableSetOf()) { (left, occurrences) ->
+            val rules = deleted.flatMap { it.occurrences }.map { it.recurringOperationId.value.toString() }.toSet()
+            val postings = database.livePostings(rules).toMutableMap()
+            deleted.mapNotNullTo(mutableSetOf()) { (left, occurrences, postedWith) ->
                 val key = left.id.value.toString()
                 if (left.meta.deletedAt == null || stored(key) != left) return@mapNotNullTo null
-                if (occurrences.any { postedByAnother(it, key) }) return@mapNotNullTo null
+                if (occurrences.any { !postedWith.containsAll(postings[it].orEmpty()) }) return@mapNotNullTo null
                 try {
                     database.validateDetails(left.details, left.tagIds)
                 } catch (_: DomainException) {
@@ -268,17 +272,10 @@ internal class SqlOperationRepository(
                 }
                 queries.restore(now, key)
                 logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
+                occurrences.forEach { postings[it] = postings[it].orEmpty() + left.id }
                 left.id
             }
         }
-    }
-
-    /** The occurrence is now posted with a live operation other than [key]. */
-    private fun postedByAnother(occurrence: OccurrenceKey, key: String): Boolean {
-        val row = database.recurringOccurrenceQueries
-            .selectByKey(occurrence.recurringOperationId.value.toString(), occurrence.date.toDbDate())
-            .executeAsOneOrNull() ?: return false
-        return database.postedOperations()[row.id].let { it != null && it != key }
     }
 
     /** The row with its tags, a soft-deleted one too. */
