@@ -249,7 +249,7 @@ class AccountGoalsViewModelTest {
         viewModel.submit(GoalWrite.Move("Разложено по целям", mapOf(tripId to 50_000_000L)) { null })
         advanceUntilIdle()
         goals.move(today, mapOf(tripId to -30_000_000L))
-        val expected = listOf<Long?>(50_000_000, -30_000_000) to "Не удалось вернуть"
+        val expected = listOf<Long?>(50_000_000, -30_000_000) to "Не вернуть: деньги цели с тех пор изменились"
 
         // Do
         undo.undoLast()

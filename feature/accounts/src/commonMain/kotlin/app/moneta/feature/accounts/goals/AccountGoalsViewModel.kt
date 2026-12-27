@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.designsystem.undo.UndoRefused
+import app.moneta.core.designsystem.undo.undoOnlyIf
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.goal.AccountGoals
@@ -235,7 +237,7 @@ internal class AccountGoalsViewModel(
             is GoalWrite.Create -> {
                 val id = goals.create(accountId, write.input)
                 undo.record("Цель добавлена: ${write.input.name}") {
-                    check(goal(id)?.input() == write.input) { "Changed since it was added" }
+                    undoOnlyIf(goal(id)?.input() == write.input) { CHANGED_SINCE }
                     goals.delete(id)
                 }
             }
@@ -244,7 +246,7 @@ internal class AccountGoalsViewModel(
                 goals.update(write.id, write.input)
                 if (before != write.input) {
                     undo.record("Цель изменена: ${write.input.name}") {
-                        check(goal(write.id)?.input() == write.input) { "Changed since the edit" }
+                        undoOnlyIf(goal(write.id)?.input() == write.input) { CHANGED_SINCE }
                         goals.update(write.id, before)
                     }
                 }
@@ -254,9 +256,9 @@ internal class AccountGoalsViewModel(
                 if (write.closed && state.savedMinor > 0) return GOALS_CHANGED
                 goals.setClosed(write.id, write.closed)
                 undo.record(if (write.closed) "Цель закрыта: ${state.goal.name}" else "Цель открыта: ${state.goal.name}") {
-                    val now = checkNotNull(ledger()?.first?.goals?.firstOrNull { it.goal.id == write.id })
-                    check((now.goal.closedAt != null) == write.closed) { "Changed since" }
-                    check(write.closed || now.savedMinor <= 0) { "A goal with money cannot be closed" }
+                    val now = ledger()?.first?.goals?.firstOrNull { it.goal.id == write.id } ?: throw UndoRefused(CHANGED_SINCE)
+                    undoOnlyIf((now.goal.closedAt != null) == write.closed) { CHANGED_SINCE }
+                    undoOnlyIf(write.closed || now.savedMinor <= 0) { "Не вернуть: на цели уже есть деньги" }
                     goals.setClosed(write.id, !write.closed)
                 }
             }
@@ -282,8 +284,8 @@ internal class AccountGoalsViewModel(
     /** The opposite move of the same date, when the goals still hold what it takes out of them. */
     private suspend fun takeBack(date: LocalDate, amounts: Map<SavingsGoalId, Long>) {
         val states = checkNotNull(ledger()).first.open.associateBy { it.goal.id }
-        check(amounts.all { (id, amount) -> states[id]?.let { amount <= 0 || it.savedMinor >= amount } == true }) {
-            "The money has left the goal"
+        undoOnlyIf(amounts.all { (id, amount) -> states[id]?.let { amount <= 0 || it.savedMinor >= amount } == true }) {
+            "Не вернуть: деньги цели с тех пор изменились"
         }
         goals.move(date, amounts.mapValues { -it.value })
     }
@@ -305,5 +307,6 @@ internal class AccountGoalsViewModel(
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
         const val SAVE_FAILED = "Не удалось сохранить цель"
+        const val CHANGED_SINCE = "Не вернуть: цель с тех пор изменили"
     }
 }

@@ -6,6 +6,7 @@ import app.moneta.core.budget.AllocationEdit
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.BudgetSnapshot
 import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.designsystem.undo.UndoRefused
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.CurrencyCode
@@ -130,7 +131,13 @@ class BudgetTableViewModel(
     private fun record(edit: AllocationEdit, whole: Boolean = false, text: () -> String) {
         if (edit.isEmpty) return
         recorded++
-        undo.record(text()) { service.revert(edit, whole) }
+        undo.record(text()) {
+            try {
+                service.revert(edit, whole)
+            } catch (_: DomainException.Conflict) {
+                throw UndoRefused("Не вернуть: конверт с тех пор изменили")
+            }
+        }
     }
 
     private fun act(write: Boolean = true, action: suspend () -> Unit) {
