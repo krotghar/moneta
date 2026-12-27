@@ -23,11 +23,14 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.yield
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 
@@ -58,11 +61,12 @@ class AnalyticsService(
 ) {
     private val lastBuilt = MutableStateFlow<Pair<BookSources, AnalyticsBook>?>(null)
 
+    /** A slow subscriber gets the last book, not every one in between. */
     fun observeBook(): Flow<AnalyticsState> =
         settings.observeBudgetSettings().distinctUntilChanged().flatMapLatest { budgetSettings ->
             val main = budgetSettings.mainCurrency
             if (main == null) flowOf(AnalyticsState.NotConfigured) else observeConfigured(main, budgetSettings.startMonth)
-        }
+        }.conflate()
 
     private fun observeConfigured(main: CurrencyCode, startMonth: YearMonth?): Flow<AnalyticsState> {
         val accountsFlow = accounts.observeAccounts(includeArchived = true)
@@ -79,9 +83,13 @@ class AnalyticsService(
             hidden.observeHidden(),
             ratesFlow,
         ) { values -> values.toList() }
-        return combine(sources, today.observeToday()) { values, day ->
-            AnalyticsState.Ready(bookFor(BookSources(main, startMonth, values, day))) as AnalyticsState
-        }.flowOn(computeDispatcher)
+        return combine(sources, today.observeToday()) { values, day -> BookSources(main, startMonth, values, day) }
+            .mapLatest {
+                // What is already on its way through the flows above arrives first, and this older data is dropped unbuilt.
+                repeat(SOURCE_STAGES) { yield() }
+                AnalyticsState.Ready(bookFor(it)) as AnalyticsState
+            }
+            .flowOn(computeDispatcher)
     }
 
     /** The last built book again when nothing it is built from changed: a new subscription does not rebuild it. */
@@ -127,6 +135,7 @@ class AnalyticsService(
     private data class BookSources(val main: CurrencyCode, val startMonth: YearMonth?, val values: List<Any?>, val day: LocalDate)
 
     private companion object {
+        const val SOURCE_STAGES = 8
         val RATES_FROM = LocalDate(1900, 1, 1)
         val RATES_TO = LocalDate(2999, 12, 31)
         val ALLOCATIONS_FROM = YearMonth(1900, 1)
