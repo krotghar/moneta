@@ -15,7 +15,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 internal sealed interface EarlyKey {
     data class Text(val text: String) : EarlyKey
     data object Backspace : EarlyKey
-    data class Enter(val shift: Boolean) : EarlyKey
+    data class Enter(val shift: Boolean, val repeat: Boolean = false) : EarlyKey
     data class Tab(val shift: Boolean) : EarlyKey
     data object Escape : EarlyKey
     data object Up : EarlyKey
