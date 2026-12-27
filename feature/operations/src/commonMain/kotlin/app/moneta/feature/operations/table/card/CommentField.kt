@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.component.MtTypedText
 import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.operation.OperationId
@@ -63,6 +64,8 @@ private class CommentDraft(private val id: OperationId, comment: String, private
         if (focused && !now) write()
         focused = now
     }
+
+    val typed: Boolean get() = text != stored
 
     /** After a failure the text still differs from [stored], so it is written with the next occasion. */
     fun write() {
@@ -95,6 +98,7 @@ internal fun CommentField(id: OperationId, comment: String, host: TableHost, ask
         requester.requestFocus()
     }
     DisposableEffect(draft) { onDispose { draft.write() } }
+    MtTypedText { draft.typed }
 
     fun done() {
         draft.write()

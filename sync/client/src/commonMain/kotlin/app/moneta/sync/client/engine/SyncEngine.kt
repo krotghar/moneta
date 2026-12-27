@@ -291,8 +291,14 @@ class SyncEngine(
         local.familyId != null && q.countOutboxPending().executeAsOne() + q.countUnsyncedChanges().executeAsOne() > 0
 
     /** Whether edits live only here: not sent yet or rejected by the server. Synchronous for the same reason. */
-    fun closingLosesChanges(): Boolean =
-        hasUnsentChanges() || (local.familyId != null && q.countOutboxRejected().executeAsOne() > 0)
+    fun closingLosesChanges(): Boolean = changesOnlyHere() > 0
+
+    /** How many edits a closed tab would lose. */
+    fun changesOnlyHere(): Long = if (local.familyId == null) {
+        0
+    } else {
+        q.countOutboxPending().executeAsOne() + q.countUnsyncedChanges().executeAsOne() + q.countOutboxRejected().executeAsOne()
+    }
 
     /** Captures local edits into the outbox; cheap, called after local changes. */
     suspend fun capture() = lock.withLock {
