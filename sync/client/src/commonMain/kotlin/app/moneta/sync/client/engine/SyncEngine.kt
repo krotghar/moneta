@@ -479,7 +479,7 @@ class SyncEngine(
             val s = stamps()
             replica(s).capture()
             saveHlc(s)
-            replica(s).pushBatch(serverTime)
+            replica(s).pushBatch(serverTime).also { serverTime?.let(::returnFromFuture) }
         }
         var size = SyncLimits.PUSH_MAX_RECORDS
         var offset = 0
@@ -586,6 +586,16 @@ class SyncEngine(
         val last = s.last ?: return
         val stored = storedHlc()
         if (stored == null || last > stored) local.lastHlc = last.toString()
+    }
+
+    /**
+     * Inside a transaction, after the outbox is aligned: one edit made with the clock a year ahead would otherwise keep every
+     * later one in that year, and an old edit would win over newer ones of the family.
+     */
+    private fun returnFromFuture(serverTime: Long) {
+        if (storedHlc()?.isAheadOf(serverTime) != true) return
+        stamps = null
+        local.lastHlc = Hlc(serverTime, 0, "server").toString()
     }
 
     private fun reassignAuthor(old: String, new: String) {

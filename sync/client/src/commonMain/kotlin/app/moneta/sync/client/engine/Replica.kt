@@ -39,6 +39,7 @@ internal class Replica(
     private val appliedRevision: Int,
     private val newId: () -> String,
 ) {
+    private val serverStamps = ServerStamps(store)
     private val payeeKeys = PayeeKeys(q, store) { id, fields ->
         complete(Codecs.of(EntityType.PAYEE), EntityType.PAYEE, id, fields, Codecs.of(EntityType.PAYEE).read(q, id))
     }
@@ -82,7 +83,8 @@ internal class Replica(
             effective[name] != value && !FieldRevisions.isPending(local.type, name, appliedRevision)
         }
         if (changed.isEmpty()) return
-        val t = hlc.stampAt(changedAt)
+        // The clock may have been moved back after the edits it stamped too far ahead.
+        val t = hlc.stampAt(changedAt).above((known.values + out?.fields.orEmpty().values).maxOfOrNull { it.t })
         store.setOutbox(local.type, local.id, out?.fields.orEmpty() + changed.mapValues { FieldValue(it.value, t) })
     }
 
@@ -194,8 +196,12 @@ internal class Replica(
      * of the last pull, `null` before the first one.
      */
     fun pushBatch(serverTime: Long?): List<SyncRecord> {
-        serverTime?.let(payeeKeys::alignStamps)
-        return payeeKeys.sendable(store.pendingOutbox(), serverTimeKnown = serverTime != null).mapNotNull(::toPush)
+        val pending = store.pendingOutbox().map { if (serverTime == null) it else serverStamps.align(it, serverTime) }
+        // Rejected records are not sent, but are still compared with what the family sends.
+        if (serverTime != null && q.countOutboxRejected().executeAsOne() > 0) {
+            for (codec in Codecs.all) store.outboxes(codec.type).filter { it.rejected }.forEach { serverStamps.align(it, serverTime) }
+        }
+        return payeeKeys.sendable(pending, serverTimeKnown = serverTime != null).mapNotNull(::toPush)
     }
 
     private fun toPush(out: OutboxEntry): SyncRecord? {
