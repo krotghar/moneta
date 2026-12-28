@@ -22,6 +22,7 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.app.TestMain
 import app.moneta.app.appModule
 import app.moneta.app.di.featureModules
 import app.moneta.app.navigation.AppShell
@@ -39,13 +40,9 @@ import app.moneta.sync.client.SyncTokenStore
 import app.moneta.sync.client.di.syncModule
 import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import org.junit.Rule
 import org.koin.compose.KoinIsolatedContext
@@ -70,6 +67,7 @@ class MoreHostTest {
     val swing = SwingThreadRule()
 
     private val dispatcher = StandardTestDispatcher()
+    private lateinit var main: TestMain
     private val quickEntries = QuickEntryInbox()
     private val joinLinks = JoinLinkInbox()
     private lateinit var application: KoinApplication
@@ -79,8 +77,7 @@ class MoreHostTest {
 
     @BeforeTest
     fun setUp() {
-        // Unconfined: the lifecycle asks `Main` for its thread and waits for the answer.
-        Dispatchers.setMain(UnconfinedTestDispatcher(dispatcher.scheduler))
+        main = TestMain(dispatcher.scheduler)
         val platform = object : DatabasePlatform {
             override val dispatcher: CoroutineDispatcher = this@MoreHostTest.dispatcher
             override fun createDriver(): SqlDriver = JdbcSqliteDriver(
@@ -102,8 +99,7 @@ class MoreHostTest {
     fun tearDown() {
         scene?.close()
         stores.forEach { it.clear() }
-        application.close()
-        Dispatchers.resetMain()
+        main.reset { application.close() }
     }
 
     private fun frames(count: Int = 20) = repeat(count) {
