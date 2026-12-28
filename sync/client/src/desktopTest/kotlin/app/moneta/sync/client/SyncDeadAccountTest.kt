@@ -398,4 +398,36 @@ abstract class DeadAccountScenarios(private val ownerFirst: Boolean) {
                 .create(RecurringOperationInput(expense(gifts), null, RecurrenceRule(day, null, PeriodUnit.MONTH, 1, monthDay = 1)))
         },
     )
+
+    @Test
+    fun `WHEN the last operation of a deleted account deleted and restored EXPECT account live and then deleted as before everywhere`() = runBlocking {
+        // Prepare
+        family()
+        owner.advance(1)
+        owner.accounts.delete(dead)
+        member.advance(2)
+        val id = member.write(OperationDetails.Expense(dead, 1_500, food, null))
+        settle()
+        val devices = listOf(owner, member, fresh)
+        suspend fun state() = devices.map { device ->
+            device.engine.sync()
+            val row = device.database.accountQueries.selectByIdIncludingDeleted(dead.value.toString()).executeAsOne()
+            row.deleted_at to device.accounts.observeBalances(asOf = null).first().singleOrNull { it.accountId == dead }?.balance?.amountMinor
+        }
+        val before = state()
+        val expected = listOf(List(3) { null to 50_000L }, before) to List(3) { 48_500L }
+
+        // Do
+        member.advance(1)
+        member.operations.delete(id)
+        member.engine.sync()
+        val kept = state()
+        member.advance(1)
+        member.operations.restore(id)
+        member.engine.sync()
+        val actual = listOf(kept, state()) to before.map { it.second }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

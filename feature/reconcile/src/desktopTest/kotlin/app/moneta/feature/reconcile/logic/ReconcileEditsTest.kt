@@ -516,6 +516,54 @@ class ReconcileEditsTest {
         assertEquals(expected, actual)
     }
 
+    /** The account was deleted by another device; the moved operation was the last thing on it. */
+    private fun movedOffDeletedAccount(startBalance: Long) = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(account("Карта", AMD).copy(startBalanceMinor = startBalance))
+        val second = card("Вторая")
+        val shown = expense(card)
+        val queries = application.koin.get<MonetaDatabase>().accountQueries
+        queries.softDelete(1, 1, card.value.toString())
+        val edits = edits()
+        val expected = shown.details to 1L
+
+        // Do
+        edits.move(shown, card, second)
+        advanceUntilIdle()
+        history.undoLast()
+        advanceUntilIdle()
+        val actual = read(shown.id).details to queries.selectByIdIncludingDeleted(card.value.toString()).executeAsOne().deleted_at
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the move of the last operation off a deleted account is undone EXPECT it back there`() = movedOffDeletedAccount(startBalance = 0)
+
+    @Test
+    fun `WHEN the move off a deleted account with money is undone EXPECT it back and the account deleted as before`() =
+        movedOffDeletedAccount(startBalance = 50_000)
+
+    @Test
+    fun `WHEN the target account is deleted before the move EXPECT it named and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        val card = card()
+        val gone = card("Вторая")
+        val shown = expense(card)
+        accounts.delete(gone)
+        val edits = edits()
+        val expected = shown.details to listOf("Счёт удалён — выберите другой")
+
+        // Do
+        edits.move(shown, card, gone)
+        advanceUntilIdle()
+
+        // Check
+        val actual = read(shown.id).details to messages.toList()
+        assertEquals(expected, actual)
+    }
+
     @Test
     fun `WHEN the family moved the operation again EXPECT the undo of the move leaves it`() = runTest(dispatcher) {
         // Prepare

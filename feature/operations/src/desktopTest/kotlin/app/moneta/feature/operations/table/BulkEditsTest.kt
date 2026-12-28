@@ -167,7 +167,7 @@ class BulkEditsTest {
     }
 
     @Test
-    fun `WHEN the earlier category of one is deleted EXPECT the others returned`() {
+    fun `WHEN the earlier category of one is deleted EXPECT it back with its operation`() {
         // Prepare
         val seed = seed()
         val ids = seed.expenses(1, seed.food) + seed.expenses(1, seed.cafe)
@@ -178,8 +178,9 @@ class BulkEditsTest {
         undo()
 
         // Check
-        val expected = listOf(seed.food, seed.taxi) to "Возвращено не всё: 1 из 2, остальные с тех пор изменили"
-        val actual = categories(ids) to notice()
+        val expected = listOf(seed.food, seed.cafe) to true
+        val actual = categories(ids) to
+            stand.run { stand.koin.get<CategoryRepository>().observeCategories().first().any { it.id == seed.cafe } }
         assertEquals(expected, actual)
     }
 

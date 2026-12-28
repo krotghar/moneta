@@ -760,6 +760,36 @@ class RecurringViewModelsTest {
         assertEquals(expected, actual)
     }
 
+    private fun refusedWithGoneAccount(field: RuleField, choose: (RecurringFormViewModel, gone: AccountId) -> Unit) = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val gone = accounts.create(cardInput.copy(name = "Старая карта"))
+        val viewModel = opened()
+        viewModel.setAmountText(AmountSlot.From, "100")
+        choose(viewModel, gone)
+        accounts.delete(gone)
+        settle()
+        val expected = RuleOutcome.Invalid(field, "Счёт удалён — выберите заново") to 0
+
+        // Do
+        val refused = submitted(viewModel)
+        val actual = refused to storedRules().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account was deleted while the form was open EXPECT its field named`() =
+        refusedWithGoneAccount(RuleField.Account) { form, gone -> form.selectAccount(gone) }
+
+    @Test
+    fun `WHEN the target account was deleted while the form was open EXPECT its field named`() =
+        refusedWithGoneAccount(RuleField.ToAccount) { form, gone ->
+            form.setKind(RuleKind.Transfer)
+            form.selectToAccount(gone)
+        }
+
     @Test
     fun `WHEN payee of an open income or debt rule merged EXPECT the form of the phone saved with the one it went into`() = runTest(dispatcher) {
         // Prepare

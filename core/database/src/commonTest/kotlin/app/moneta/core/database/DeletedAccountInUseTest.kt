@@ -470,4 +470,49 @@ class DeletedAccountInUseTest {
         // Do / Check
         assertFailsWith<DomainException.TagGone> { operations.create(input(expense(card)).copy(tagIds = setOf(trip))) }
     }
+
+    @Test
+    fun `WHEN plan of the last operation on another account taken back EXPECT account deleted as before`() = deletedAgain(48_500) {
+        val id = write(expense(cash))
+        suspend {
+            val planned = rules.plan(id, OperationInput(LocalDate(2027, 1, 5), expense(card), null, emptySet()))
+            operations.restore(id)
+            rules.delete(planned)
+        }
+    }
+
+    @Test
+    fun `WHEN another edit of an account live for good taken back EXPECT account stays live`() = runTest(dispatcher) {
+        // Prepare
+        val id = write(expense(cash))
+        deletedElsewhere(cash)
+        operations.delete(id)
+        val later = write(expense(cash, 2_000))
+        operations.update(later, input(expense(cash, 2_000)).copy(comment = "typo"))
+        val expected = null to listOf("CREATE", "UPDATE")
+
+        // Do
+        operations.change(setOf(later), putBack = true) { input(expense(cash, 2_000)) }
+        val actual = deletedAt(cash) to accountLog(cash)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another edit of a rule on an account live for good taken back EXPECT account stays live`() = runTest(dispatcher) {
+        // Prepare
+        val id = rules.create(monthly(expense(cash)))
+        deletedElsewhere(cash)
+        rules.delete(id)
+        val later = rules.create(monthly(expense(cash, 2_000)))
+        val expected = null to listOf("CREATE", "UPDATE")
+
+        // Do
+        rules.update(later, monthly(expense(cash, 2_000)), putBack = true)
+        val actual = deletedAt(cash) to accountLog(cash)
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
