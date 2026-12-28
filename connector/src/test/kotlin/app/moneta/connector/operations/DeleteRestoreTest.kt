@@ -7,6 +7,7 @@ import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.OneTimePlan
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringPlan
+import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
@@ -494,13 +495,29 @@ class DeleteRestoreTest {
     }
 
     @Test
-    fun `WHEN the payee of the deleted operation is gone EXPECT an explanation`() = runBlocking {
+    fun `WHEN the payee of the deleted operation is gone EXPECT both back`() = runBlocking {
         // Prepare
         val payee: PayeeId = family.addPayee("Магазин")
         val id = family.addOnPhone(OperationDetails.Expense(family.card, 100, null, payee))
         family.onPhone { it.get<OperationRepository>().delete(OperationId(Uuid.parse(id))) }
         family.onPhone { it.get<PayeeRepository>().delete(payee) }
-        val expected = "Счёт, категория, получатель или метка этой операции удалены: вернуть её нельзя, создай новую"
+        val expected = false to listOf("Магазин")
+
+        // Do
+        val reply = family.restore(id)
+        val actual = reply.isError to family.payees()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the category of the deleted operation is gone EXPECT an explanation`() = runBlocking {
+        // Prepare
+        val id = family.addOnPhone(OperationDetails.Expense(family.card, 100, family.taxi, null))
+        family.onPhone { it.get<OperationRepository>().delete(OperationId(Uuid.parse(id))) }
+        family.onPhone { it.get<CategoryRepository>().delete(family.taxi) }
+        val expected = "Счёт, категория или метка этой операции удалены: вернуть её нельзя, создай новую"
 
         // Do
         val actual = family.restore(id).text

@@ -104,7 +104,7 @@ internal class SqlPayeeRepository(
             val namesakes = queries.selectAll().executeAsList().filter { it.id != fromKey && sameName(it.name, fromRow.name) }
             val operationKeys = queries.selectOperationIds(fromKey).executeAsList()
             val ruleKeys = queries.selectRecurringIds(fromKey).executeAsList()
-            // Deleted rows move too: «Вернуть» restores an operation only with a live payee.
+            // Deleted rows move too: «Вернуть» would bring the merged payee back with the operation.
             operationKeys.forEach { id ->
                 queries.reassignOperation(intoKey, now, id)
                 logChange(EntityType.OPERATION, id, ChangeType.UPDATE)

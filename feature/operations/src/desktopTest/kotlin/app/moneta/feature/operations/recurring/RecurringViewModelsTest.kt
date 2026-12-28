@@ -610,7 +610,7 @@ class RecurringViewModelsTest {
         viewModel.remove {}
         advanceUntilIdle()
         accounts.delete(card)
-        val expected = "Не вернуть: счёт, категория или получатель правила удалены" to 0
+        val expected = "Не вернуть: счёт или категория правила удалены" to 0
 
         // Do
         undo()

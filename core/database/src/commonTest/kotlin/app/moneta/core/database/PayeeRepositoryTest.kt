@@ -5,6 +5,7 @@ import app.moneta.core.database.repository.SqlAccountRepository
 import app.moneta.core.database.repository.SqlOperationRepository
 import app.moneta.core.database.repository.SqlPayeeRepository
 import app.moneta.core.database.repository.SqlRecurringOperationRepository
+import app.moneta.core.database.repository.payeeInsteadOf
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.AuthorId
@@ -823,6 +824,31 @@ class PayeeRepositoryTest {
         operations.restore(d.debt)
         recurring.restore(d.rule)
         val actual = rowsPayees(d) to shown().map { it.first }.toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deleted payee with operations has a new namesake EXPECT the new one found, first in the list and given operations`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        operations.delete(d.debt)
+        deletedElsewhere(d.from)
+        val gone = repository.create("Yerevan City")
+        operations.create(
+            OperationInput(LocalDate(2026, 3, 2), OperationDetails.Expense(accounts.observeAccounts().first().single().id, 5, null, gone), null, emptySet()),
+        ).let { operations.delete(it) }
+        repository.delete(gone)
+        now += 1.hours
+        val namesake = repository.create("Yerevan City")
+        val expected = listOf(namesake, listOf(namesake, d.from), namesake)
+
+        // Do
+        val found = repository.findByName("yerevan city")
+        val listed = repository.observePayees().first().filter { it.name == "Yerevan City" }.map { it.id }
+        val restored = database.payeeInsteadOf(gone.value.toString())
+        val actual = listOf(found, listed, restored?.let { PayeeId(Uuid.parse(it)) })
 
         // Check
         assertEquals(expected, actual)

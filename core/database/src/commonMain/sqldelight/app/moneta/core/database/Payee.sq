@@ -24,12 +24,13 @@ restore:
 UPDATE payee SET deleted_at = NULL, updated_at = :updatedAt WHERE id = :id;
 
 -- A deleted payee is alive while a live operation or rule refers to it: another device may have deleted or merged it
--- without knowing of them.
+-- without knowing of them. Of namesakes the one not deleted comes first.
 selectAll:
 SELECT * FROM payee
 WHERE deleted_at IS NULL
     OR EXISTS (SELECT 1 FROM operation o WHERE o.payee_id = payee.id AND o.deleted_at IS NULL)
-    OR id IN (SELECT r.payee_id FROM recurring_operation r WHERE r.deleted_at IS NULL);
+    OR id IN (SELECT r.payee_id FROM recurring_operation r WHERE r.deleted_at IS NULL)
+ORDER BY deleted_at IS NOT NULL, created_at, id;
 
 -- Alive in the same sense as in selectAll.
 selectById:
