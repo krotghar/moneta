@@ -20,6 +20,9 @@ internal class SyncStore(private val q: SyncQueries) {
     fun shadow(type: EntityType, id: String): FieldMap? =
         q.selectShadow(type.name, id).executeAsOneOrNull()?.let(::decode)
 
+    fun shadows(type: EntityType): Map<String, FieldMap> =
+        q.selectShadows(type.name).executeAsList().associate { it.record_id to decode(it.fields) }
+
     fun setShadow(type: EntityType, id: String, fields: FieldMap) {
         q.deleteShadow(type.name, id)
         q.insertShadow(type.name, id, encode(fields))
@@ -27,6 +30,9 @@ internal class SyncStore(private val q: SyncQueries) {
 
     fun outbox(type: EntityType, id: String): OutboxEntry? =
         q.selectOutbox(type.name, id).executeAsOneOrNull()?.let { OutboxEntry(type, id, decode(it.fields), it.rejected != 0L) }
+
+    fun outboxes(type: EntityType): List<OutboxEntry> =
+        q.selectOutboxOfType(type.name).executeAsList().map { OutboxEntry(type, it.record_id, decode(it.fields), it.rejected != 0L) }
 
     fun pendingOutbox(): List<OutboxEntry> = q.selectOutboxPending().executeAsList().mapNotNull { row ->
         EntityType.entries.firstOrNull { it.name == row.entity_type }?.let { OutboxEntry(it, row.record_id, decode(row.fields), false) }

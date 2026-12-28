@@ -116,6 +116,7 @@ class SyncEngine(
     /** In memory only: an updated app must try again instead of staying stopped. */
     private var outdated = false
     private var running = false
+    private var serverTime: Long? = null
     private var compactionFailed = false
 
     /** Reads the stored state; call once at start. */
@@ -358,6 +359,10 @@ class SyncEngine(
             var received = pullAndApply(url, token, onPulled)
             push(url, token)
             received += pullAndApply(url, token)
+            if (db { replica(stamps()).hasKeysToGiveUp() }) {
+                push(url, token)
+                received += pullAndApply(url, token)
+            }
             runCatching { refreshFamilyLocked(url, token) }
             db { local.lastSyncAt = clock.now().toEpochMilliseconds() }
             compact()
@@ -445,6 +450,7 @@ class SyncEngine(
                 local.cursor = page.after
             }
             after = page.after
+            serverTime = page.serverTime
             db { stamps().receive(Hlc(page.serverTime.coerceAtLeast(0), 0, "server")) }
         } while (page.hasMore)
         val result = db {
@@ -473,7 +479,7 @@ class SyncEngine(
             val s = stamps()
             replica(s).capture()
             saveHlc(s)
-            replica(s).pushBatch()
+            replica(s).pushBatch(serverTime)
         }
         var size = SyncLimits.PUSH_MAX_RECORDS
         var offset = 0

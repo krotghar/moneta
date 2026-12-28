@@ -1352,6 +1352,29 @@ class ImporterTest {
     }
 
     @Test
+    fun `WHEN merchant merged into another payee EXPECT next import adds and revives nobody`() = runTest {
+        // Prepare
+        runImport()
+        val shop = payees.findByExternalRef(zenRef("m-shop"))!!.id
+        val holder = payees.create("Holder")
+        now = importTime + 1.hours
+        payees.merge(shop, holder)
+        val expected = Triple(listOf("Employer", "Holder"), holder, holder)
+
+        // Do
+        runImport()
+        val details = operations.findByExternalRef(zenRef("op-expense"))!!.details as OperationDetails.Expense
+        val actual = Triple(
+            payees.observePayees().first().map { it.name }.sorted(),
+            payees.findByExternalRef(zenRef("m-shop"))?.id,
+            details.payeeId,
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN merchant renamed here after Zenmoney change EXPECT local edit newer reported`() = runTest {
         // Prepare
         runImport()
