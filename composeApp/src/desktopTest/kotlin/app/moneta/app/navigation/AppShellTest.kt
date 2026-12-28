@@ -229,17 +229,26 @@ class AppShellTest {
 
     private fun has(text: String, part: Boolean = false): Boolean = texts().any { if (part) text in it else it == text }
 
-    /** [last] — the one drawn last: in the content, not in the side panel. */
-    private fun click(text: String, part: Boolean = false, atStart: Boolean = false, last: Boolean = false) {
+    /**
+     * [last] — the one drawn last: in the content, not in the side panel. [millis] — the time of the click: the table tells
+     * a double click by it.
+     */
+    private fun click(
+        text: String,
+        part: Boolean = false,
+        atStart: Boolean = false,
+        last: Boolean = false,
+        millis: Long = System.nanoTime() / 1_000_000,
+    ) {
         await("«$text»") { has(text, part) }
         val matching = nodes().filter { node -> node.strings().any { if (part) text in it else it == text } }
         val bounds = (if (last) matching.last() else matching.first()).boundsInWindow
         // The start of a row of the table is its check box: past it, on the date, a click chooses the row and opens nothing.
         val start = if (bounds.width > 500) bounds.left + 60 else bounds.left + 1
         val at = Offset(if (atStart) start else bounds.center.x, bounds.center.y)
-        scene?.sendPointerEvent(PointerEventType.Move, at)
-        scene?.sendPointerEvent(PointerEventType.Press, at)
-        scene?.sendPointerEvent(PointerEventType.Release, at)
+        scene?.sendPointerEvent(PointerEventType.Move, at, timeMillis = millis)
+        scene?.sendPointerEvent(PointerEventType.Press, at, timeMillis = millis)
+        scene?.sendPointerEvent(PointerEventType.Release, at, timeMillis = millis)
         frames()
     }
 
@@ -754,8 +763,9 @@ class AppShellTest {
         val expected = Triple("Операции", cash, true)
 
         // Do
-        click("Наличные, ", part = true)
-        click("Наличные, ", part = true)
+        val first = System.nanoTime() / 1_000_000
+        click("Наличные, ", part = true, millis = first)
+        click("Наличные, ", part = true, millis = first + 100)
         await("the filtered feed") { has(NO_MATCHES) }
         val actual = Triple(selected(), koin.get<FeedRequests>().account.value, has(NO_MATCHES))
 
