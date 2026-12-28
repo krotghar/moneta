@@ -87,8 +87,11 @@ class FormJournalTest {
             payees.merge(old, other)
         }
         undo()
+        val inRule = (rule(rule)?.details as OperationDetails.Expense).payeeId
+        // Merged again, or the rule would keep the payee alive for the operation.
+        stand.run { payees.merge(old, other) }
         undo()
-        val actual = (stand.stored(id)?.details as OperationDetails.Expense).payeeId to (rule(rule)?.details as OperationDetails.Expense).payeeId
+        val actual = (stand.stored(id)?.details as OperationDetails.Expense).payeeId to inRule
 
         // Check
         assertEquals(expected, actual)
