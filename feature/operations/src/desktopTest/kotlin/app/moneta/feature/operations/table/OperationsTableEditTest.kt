@@ -10,8 +10,10 @@ import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.FeedRequests
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.datetime.LocalDate
+import org.junit.Rule
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,6 +23,9 @@ private const val AMOUNT = "Сумма"
 private const val MENU = "Категория: начните печатать"
 
 class OperationsTableEditTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val stand = TableStand()
     private lateinit var screen: TableScreen
 

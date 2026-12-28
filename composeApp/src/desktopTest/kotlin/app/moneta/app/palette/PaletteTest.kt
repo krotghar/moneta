@@ -47,6 +47,7 @@ import app.moneta.sync.client.InMemorySyncTokenStore
 import app.moneta.sync.client.PlatformSync
 import app.moneta.sync.client.SyncTokenStore
 import app.moneta.sync.client.di.syncModule
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +59,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
+import org.junit.Rule
 import org.koin.compose.KoinIsolatedContext
 import org.koin.core.KoinApplication
 import org.koin.dsl.koinApplication
@@ -79,6 +81,9 @@ private val day = LocalDate(2026, 12, 1)
 /** The quick jump and the list of shortcuts over the shell, offscreen; the harness of `AppShellTest`. */
 @OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class PaletteTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val dispatcher = StandardTestDispatcher()
     private lateinit var application: KoinApplication
     private var scene: ImageComposeScene? = null

@@ -20,11 +20,15 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.use
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @OptIn(InternalComposeUiApi::class)
 class ShortcutRootTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private val log = mutableListOf<Key>()
 

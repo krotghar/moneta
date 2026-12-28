@@ -15,9 +15,11 @@ import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.model.tag.TagInput
 import app.moneta.feature.operations.feed.FeedRequests
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
+import org.junit.Rule
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,6 +29,9 @@ private const val MENU = "Категория: начните печатать"
 
 /** Actions on the marked rows of the table, on the screen. */
 class OperationsTableBulkTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val stand = TableStand()
     private var screen: TableScreen? = null
 

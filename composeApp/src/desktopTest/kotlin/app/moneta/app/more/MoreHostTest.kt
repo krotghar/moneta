@@ -37,6 +37,7 @@ import app.moneta.sync.client.InMemorySyncTokenStore
 import app.moneta.sync.client.PlatformSync
 import app.moneta.sync.client.SyncTokenStore
 import app.moneta.sync.client.di.syncModule
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
@@ -46,6 +47,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
+import org.junit.Rule
 import org.koin.compose.KoinIsolatedContext
 import org.koin.core.KoinApplication
 import org.koin.dsl.koinApplication
@@ -64,6 +66,9 @@ private val day = LocalDate(2026, 12, 1)
 
 @OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class MoreHostTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val dispatcher = StandardTestDispatcher()
     private val quickEntries = QuickEntryInbox()
     private val joinLinks = JoinLinkInbox()

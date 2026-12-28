@@ -17,11 +17,15 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MtAnchoredMenuTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private val log = mutableListOf<String>()
     private var open by mutableStateOf(false)

@@ -18,6 +18,10 @@ class KmpComposeConventionPlugin : Plugin<Project> {
                 implementation(libs.library("compose-ui"))
                 implementation(libs.library("compose-material3"))
             }
+            // SwingThreadRule: for the tests that render.
+            if (file("src/desktopTest").exists()) {
+                sourceSets.getByName("desktopTest").kotlin.srcDir(rootProject.file("build-logic/compose-tests"))
+            }
         }
 
         // Every frame a test renders is a native Skia image that only the GC frees, and the small Java heap rarely calls

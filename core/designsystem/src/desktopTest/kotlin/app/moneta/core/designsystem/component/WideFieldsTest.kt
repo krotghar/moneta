@@ -5,11 +5,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.datetime.LocalDate
 
 class WideFieldsTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private val today = LocalDate(2026, 12, 26)
     private var text by mutableStateOf("24.12.2027")

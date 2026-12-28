@@ -13,8 +13,10 @@ import app.moneta.feature.operations.feed.FeedRequests
 import app.moneta.feature.operations.table.TableScreen
 import app.moneta.feature.operations.table.TableStand
 import app.moneta.feature.operations.table.december
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import org.junit.Rule
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,6 +27,9 @@ private const val KIND = "Тип операции"
 private const val DATE = "Дата"
 
 class EntryLineScreenTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val stand = TableStand()
     private lateinit var screen: TableScreen
 

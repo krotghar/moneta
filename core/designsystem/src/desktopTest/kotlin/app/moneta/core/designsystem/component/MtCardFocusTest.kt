@@ -17,10 +17,14 @@ import app.moneta.core.designsystem.table.MtTable
 import app.moneta.core.designsystem.table.MtTableColumn
 import app.moneta.core.designsystem.table.MtTableState
 import app.moneta.core.designsystem.table.rememberMtTableState
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MtCardFocusTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private val shown = mutableStateOf<String?>(null)
     private val heard = mutableListOf<MtShortcut>()

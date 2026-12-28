@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.unit.dp
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -28,6 +30,8 @@ private const val NOTE = "Комментарий"
 
 /** The keys of a browser come faster than the frames: whatever is pressed is for the field the user is in by then. */
 class FormKeysTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private val today = LocalDate(2026, 12, 27)
     private val page = FakePage()
