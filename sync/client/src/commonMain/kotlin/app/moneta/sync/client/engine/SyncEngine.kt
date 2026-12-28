@@ -358,6 +358,10 @@ class SyncEngine(
             var received = pullAndApply(url, token, onPulled)
             push(url, token)
             received += pullAndApply(url, token)
+            if (db { replica(stamps()).hasKeysToGiveUp() }) {
+                push(url, token)
+                received += pullAndApply(url, token)
+            }
             runCatching { refreshFamilyLocked(url, token) }
             db { local.lastSyncAt = clock.now().toEpochMilliseconds() }
             compact()

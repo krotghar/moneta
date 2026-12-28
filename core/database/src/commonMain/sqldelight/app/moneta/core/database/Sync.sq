@@ -29,6 +29,9 @@ CREATE INDEX sync_inbox_record ON sync_inbox (entity_type, record_id);
 selectShadow:
 SELECT fields FROM sync_shadow WHERE entity_type = :entityType AND record_id = :recordId;
 
+selectShadows:
+SELECT record_id, fields FROM sync_shadow WHERE entity_type = :entityType;
+
 deleteShadow:
 DELETE FROM sync_shadow WHERE entity_type = :entityType AND record_id = :recordId;
 
@@ -37,6 +40,9 @@ INSERT INTO sync_shadow (entity_type, record_id, fields) VALUES (:entityType, :r
 
 selectOutbox:
 SELECT * FROM sync_outbox WHERE entity_type = :entityType AND record_id = :recordId;
+
+selectOutboxOfType:
+SELECT * FROM sync_outbox WHERE entity_type = :entityType;
 
 selectOutboxPending:
 SELECT * FROM sync_outbox WHERE rejected = 0 ORDER BY entity_type, record_id;
@@ -135,6 +141,8 @@ payeeById:
 SELECT * FROM payee WHERE id = :id;
 allPayees:
 SELECT * FROM payee;
+payeeByKey:
+SELECT id FROM payee WHERE external_source = :source AND external_id = :externalId;
 tagById:
 SELECT * FROM tag WHERE id = :id;
 allTags:
@@ -222,6 +230,8 @@ updatePayeeRow:
 UPDATE payee SET name = :name, external_source = :externalSource, external_id = :externalId,
     created_at = :createdAt, updated_at = :updatedAt, deleted_at = :deletedAt, author_id = :authorId
 WHERE id = :id;
+setPayeeKey:
+UPDATE payee SET external_source = :externalSource, external_id = :externalId WHERE id = :id;
 insertPayeeRow:
 INSERT INTO payee VALUES ?;
 

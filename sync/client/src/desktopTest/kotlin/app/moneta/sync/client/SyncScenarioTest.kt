@@ -752,21 +752,41 @@ class SyncScenarioTest {
         assertEquals(expected, actual)
     }
 
-    /** An imported payee [from] and two others, one operation on each. */
-    private class PayeeTrio(val ref: ExternalRef, val from: PayeeId, val second: PayeeId, val third: PayeeId, val operations: List<OperationId>)
+    /** An imported payee [from] and two others, one operation and one regular rule on each. */
+    private class PayeeTrio(
+        val ref: ExternalRef,
+        val from: PayeeId,
+        val second: PayeeId,
+        val third: PayeeId,
+        val operations: List<OperationId>,
+        val rules: List<RecurringOperationId>,
+    )
+
+    /** What a device shows of a trio: the payee of every operation and rule (`null` — not shown), the key holder, live payees. */
+    private data class TrioView(val operations: List<PayeeId?>, val rules: List<PayeeId?>, val keyHolder: PayeeId?, val live: Set<PayeeId>)
 
     private suspend fun trio(key: String, account: AccountId): PayeeTrio {
         val ref = ExternalRef(ExternalSource.ZENMONEY, key)
         val ids = listOf(owner.payees.create("From $key", ref), owner.payees.create("Second $key"), owner.payees.create("Third $key"))
-        return PayeeTrio(ref, ids[0], ids[1], ids[2], ids.map { owner.paid(account, it) })
+        val rules = owner.get<RecurringOperationRepository>()
+        return PayeeTrio(
+            ref, ids[0], ids[1], ids[2], ids.map { owner.paid(account, it) },
+            ids.map { rules.create(RecurringOperationInput(OperationDetails.Expense(account, 500, null, it), null, RecurrenceRule(day, null, PeriodUnit.MONTH, 1))) },
+        )
     }
 
-    /** What a device shows of a trio: the payee of every operation (`null` — no operation), the key holder, live payees. */
-    private suspend fun TestClient.view(trio: PayeeTrio): Triple<List<PayeeId?>, PayeeId?, Set<PayeeId>> {
-        val shown = allOperations().associate { it.id to (it.details as OperationDetails.Expense).payeeId }
+    private suspend fun TestClient.view(trio: PayeeTrio): TrioView {
+        val operations = allOperations().associate { it.id to (it.details as OperationDetails.Expense).payeeId }
+        val rules = get<RecurringOperationRepository>().observeRecurringOperations().first()
+            .associate { it.id to (it.details as OperationDetails.Expense).payeeId }
         val live = payees.observePayees().first().map { it.id }.toSet()
-        return Triple(trio.operations.map { shown[it] }, payees.findByExternalRef(trio.ref)?.id, live intersect setOf(trio.from, trio.second, trio.third))
+        return TrioView(
+            trio.operations.map { operations[it] }, trio.rules.map { rules[it] }, payees.findByExternalRef(trio.ref)?.id,
+            live intersect setOf(trio.from, trio.second, trio.third),
+        )
     }
+
+    private fun trioView(payees: List<PayeeId>, keyHolder: PayeeId, live: Set<PayeeId>) = TrioView(payees, payees, keyHolder, live)
 
     /** Syncs [order] until everything is exchanged, then joins a new device; views of [trios] and the sync problem on every device. */
     private suspend fun viewsAfterSync(order: List<TestClient>, trios: List<PayeeTrio>) =
@@ -779,7 +799,7 @@ class SyncScenarioTest {
             }
         }
 
-    private fun onEveryDevice(vararg views: Triple<List<PayeeId?>, PayeeId?, Set<PayeeId>>) =
+    private fun onEveryDevice(vararg views: TrioView) =
         listOf("owner", "member", "fresh").associateWith { views.toList() to null }
 
     private suspend fun mergeIntoDifferentPayees(order: List<TestClient>) {
@@ -790,8 +810,8 @@ class SyncScenarioTest {
         owner.engine.createFamily(server.url, server.secret, "Family", "Owner", "Phone")
         memberJoined()
         val expected = onEveryDevice(
-            Triple(listOf(memberLater.third, memberLater.second, memberLater.third), memberLater.third, setOf(memberLater.second, memberLater.third)),
-            Triple(listOf(ownerLater.second, ownerLater.second, ownerLater.third), ownerLater.second, setOf(ownerLater.second, ownerLater.third)),
+            trioView(listOf(memberLater.third, memberLater.second, memberLater.third), memberLater.third, setOf(memberLater.second, memberLater.third)),
+            trioView(listOf(ownerLater.second, ownerLater.second, ownerLater.third), ownerLater.second, setOf(ownerLater.second, ownerLater.third)),
         )
 
         // Do
@@ -825,8 +845,8 @@ class SyncScenarioTest {
         owner.engine.createFamily(server.url, server.secret, "Family", "Owner", "Phone")
         memberJoined()
         val expected = onEveryDevice(
-            Triple(listOf(memberLater.third, memberLater.third, memberLater.third), memberLater.third, setOf(memberLater.from, memberLater.third)),
-            Triple(listOf(ownerLater.from, ownerLater.third, ownerLater.third), ownerLater.from, setOf(ownerLater.from, ownerLater.third)),
+            trioView(listOf(memberLater.third, memberLater.third, memberLater.third), memberLater.third, setOf(memberLater.from, memberLater.third)),
+            trioView(listOf(ownerLater.from, ownerLater.third, ownerLater.third), ownerLater.from, setOf(ownerLater.from, ownerLater.third)),
         )
 
         // Do

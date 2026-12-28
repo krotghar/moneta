@@ -38,6 +38,9 @@ internal class Replica(
     private val appliedRevision: Int,
     private val newId: () -> String,
 ) {
+    private val payeeKeys = PayeeKeys(q, store) { id, fields ->
+        complete(Codecs.of(EntityType.PAYEE), EntityType.PAYEE, id, fields, Codecs.of(EntityType.PAYEE).read(q, id))
+    }
 
     /**
      * Turns unsynced `change_log` entries into stamped outbox fields: fields that differ from what the server is
@@ -129,12 +132,13 @@ internal class Replica(
                 .thenBy { it.type == EntityType.CATEGORY && (it.fields["parentId"]?.v ?: NULL) !is JsonNull }
                 .thenBy { it.revision },
         )
+        val released = payeeKeys.settle(records)
         val skipped = mutableListOf<SkippedRecord>()
         var changed = 0
         for (record in records) {
             driver.execute(null, "SAVEPOINT sync_record", 0)
             try {
-                if (apply(record, fallbackAuthor, now)) changed++
+                if (apply(record, fallbackAuthor, now, record.type == EntityType.PAYEE && record.id in released)) changed++
                 driver.execute(null, "RELEASE sync_record", 0)
                 record.revision?.let(store::removeInbox)
             } catch (e: CancellationException) {
@@ -150,8 +154,8 @@ internal class Replica(
         return InboxResult(skipped, changed)
     }
 
-    /** Returns whether the local row was written. */
-    private fun apply(server: SyncRecord, fallbackAuthor: String, now: Long): Boolean {
+    /** Returns whether the local row was written; [touched] — its row was already changed for this record. */
+    private fun apply(server: SyncRecord, fallbackAuthor: String, now: Long, touched: Boolean): Boolean {
         server.fields.values.forEach { hlc.receive(it.t) }
         val codec = Codecs.of(server.type)
         val schema = EntitySchemas.of(server.type)
@@ -164,7 +168,7 @@ internal class Replica(
             RecordMerge.merge(server, SyncRecord(server.type, server.id, pending), schema).record.fields
         }
         val values = codec.defaults + local?.fields.orEmpty() + merged.mapValues { it.value.v }
-        val written = local == null || local.fields != values.filterKeys { it in local.fields }
+        val written = touched || local == null || local.fields != values.filterKeys { it in local.fields }
         if (written) {
             val meta = RowMeta(
                 createdAt = server.createdAt ?: local?.createdAt ?: now,
@@ -186,17 +190,22 @@ internal class Replica(
 
     /** Pending records to push, with whole groups (protocol §5): missing group fields keep their known stamp. */
     fun pushBatch(): List<SyncRecord> = store.pendingOutbox().mapNotNull { out ->
+        val fields = payeeKeys.sendable(out)
+        if (fields.isEmpty()) return@mapNotNull null
         val codec = Codecs.of(out.type)
         val local = codec.read(q, out.id)
         val shadow = store.shadow(out.type, out.id)
         SyncRecord(
             type = out.type,
             id = out.id,
-            fields = complete(codec, out.type, out.id, out.fields, local),
+            fields = complete(codec, out.type, out.id, fields, local),
             createdAt = local?.createdAt,
             authorId = local?.authorId,
         ).takeIf { shadow != null || local != null }
     }
+
+    /** Whether a push now would carry an import key given up in favour of a claim the last pull confirmed. */
+    fun hasKeysToGiveUp(): Boolean = payeeKeys.hasSendable()
 
     /** Server acknowledged [sent]: what was sent is now the known server state, unless edited meanwhile. */
     fun acknowledge(sent: List<SyncRecord>, rejected: Set<Pair<EntityType, String>>) {
