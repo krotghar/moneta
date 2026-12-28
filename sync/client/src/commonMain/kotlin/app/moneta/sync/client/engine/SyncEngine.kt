@@ -116,6 +116,7 @@ class SyncEngine(
     /** In memory only: an updated app must try again instead of staying stopped. */
     private var outdated = false
     private var running = false
+    private var serverTime = 0L
     private var compactionFailed = false
 
     /** Reads the stored state; call once at start. */
@@ -449,6 +450,7 @@ class SyncEngine(
                 local.cursor = page.after
             }
             after = page.after
+            serverTime = page.serverTime
             db { stamps().receive(Hlc(page.serverTime.coerceAtLeast(0), 0, "server")) }
         } while (page.hasMore)
         val result = db {
@@ -472,12 +474,13 @@ class SyncEngine(
         return result.changed
     }
 
+    /** Always after a pull: [serverTime] is of this cycle. */
     private suspend fun push(url: String, token: String) {
         val records = db {
             val s = stamps()
             replica(s).capture()
             saveHlc(s)
-            replica(s).pushBatch()
+            replica(s).pushBatch(serverTime)
         }
         var size = SyncLimits.PUSH_MAX_RECORDS
         var offset = 0

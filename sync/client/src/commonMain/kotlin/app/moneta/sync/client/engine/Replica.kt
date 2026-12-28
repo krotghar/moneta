@@ -8,6 +8,7 @@ import app.moneta.sync.client.codec.Fields
 import app.moneta.sync.client.codec.LocalRecord
 import app.moneta.sync.client.codec.RowMeta
 import app.moneta.sync.client.store.FieldMap
+import app.moneta.sync.client.store.OutboxEntry
 import app.moneta.sync.client.store.SyncStore
 import app.moneta.sync.protocol.Hlc
 import app.moneta.sync.protocol.HlcClock
@@ -188,12 +189,20 @@ internal class Replica(
         return written
     }
 
-    /** Pending records to push, with whole groups (protocol §5): missing group fields keep their known stamp. */
-    fun pushBatch(): List<SyncRecord> = payeeKeys.sendable(store.pendingOutbox()).mapNotNull { out ->
+    /**
+     * Pending records to push, with whole groups (protocol §5): missing group fields keep their known stamp. [serverTime] —
+     * of the last pull.
+     */
+    fun pushBatch(serverTime: Long): List<SyncRecord> {
+        payeeKeys.alignStamps(serverTime)
+        return payeeKeys.sendable(store.pendingOutbox()).mapNotNull(::toPush)
+    }
+
+    private fun toPush(out: OutboxEntry): SyncRecord? {
         val codec = Codecs.of(out.type)
         val local = codec.read(q, out.id)
         val shadow = store.shadow(out.type, out.id)
-        SyncRecord(
+        return SyncRecord(
             type = out.type,
             id = out.id,
             fields = complete(codec, out.type, out.id, out.fields, local),

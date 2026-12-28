@@ -168,6 +168,24 @@ class PayeeKeysTest {
     }
 
     @Test
+    fun `WHEN a queued key is stamped far ahead of the server EXPECT its stamp pulled back but above the known one`() = runBlocking {
+        // Prepare
+        val server = T0 - 600_000
+        receive(payee(FIRST, Hlc(10, 0, "a"), revision = 1), payee(SECOND, Hlc(server + 1_000, 7, "b"), revision = 2, value = null))
+        client.payees.merge(PayeeId(Uuid.parse(FIRST)), PayeeId(Uuid.parse(SECOND)))
+        tx { replica.capture() }
+        val counters = listOf(FIRST, SECOND).map { queued(it)!!.getValue("externalId").t.counter }
+        val expected = listOf(Hlc(server, counters[0], NODE), Hlc(server + 1_001, counters[1], NODE))
+
+        // Do
+        tx { replica.pushBatch(server) }
+        val actual = listOf(FIRST, SECOND).map { queued(it)!!.getValue("externalId").t }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the same device takes another key in the same millisecond EXPECT its claim wins over the give-up in either order`() {
         // Prepare
         val claim = Hlc(10, 0, "a")

@@ -186,6 +186,29 @@ class SyncPayeeKeysTest {
     }
 
     @Test
+    fun `WHEN the clock is far ahead and the answer to a merge is lost EXPECT the key not lost to the family`() = runBlocking {
+        // Prepare
+        val (_, payees) = family()
+        val (a, b, c) = payees
+        val expected = listOf(b, b, b)
+
+        // Do
+        // The server pulls the stamps of the member back to its own time, but the member does not learn it.
+        member.advance(10)
+        member.payees.merge(a, c)
+        member.spy.loseAnswer = true
+        member.engine.sync()
+        owner.advance(1)
+        owner.payees.merge(a, b)
+        repeat(3) { listOf(owner, member).forEach { it.engine.sync() } }
+        val onServer = payees.singleOrNull { serverKey(it).v == JsonPrimitive("m-1") }
+        val actual = listOf(onServer, owner.holder(), member.holder())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the server rejects the later claim EXPECT the earlier holder keeps the key in the family`() = runBlocking {
         // Prepare
         val (_, payees) = family()
