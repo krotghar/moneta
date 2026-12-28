@@ -15,6 +15,7 @@ import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.sync.client.api.SyncApi
 import app.moneta.sync.client.api.SyncNetworkException
+import app.moneta.sync.client.store.SyncLocal
 import app.moneta.sync.protocol.api.PullResponse
 import app.moneta.sync.protocol.api.PushRequest
 import app.moneta.sync.protocol.api.PushResponse
@@ -39,6 +40,7 @@ internal class SpyApi(private val delegate: SyncApi) : SyncApi by delegate {
     var loseAnswer = false
     var loseRequest = false
     var beforePush: suspend () -> Unit = {}
+    var pageSize: Int? = null
 
     /** Pages still answered before one is lost. */
     var pagesUntilLoss: Int? = null
@@ -59,13 +61,13 @@ internal class SpyApi(private val delegate: SyncApi) : SyncApi by delegate {
         }
         pagesUntilLoss = pagesUntilLoss?.minus(1)
         pulledAfter += after
-        return delegate.pull(server, token, after, limit)
+        return delegate.pull(server, token, after, pageSize ?: limit)
     }
 }
 
 /** Two devices of a family and a server, each with its own clock: the clock of [phone] is the one that gets skewed. */
 internal class SkewedFamily : AutoCloseable {
-    private val real = MutableClock(System.currentTimeMillis())
+    private val real = MutableClock(1_798_000_000_000)
     val server = TestServer(clock = real)
     val phone = TestClient("phone", real.millis, wrapApi = ::SpyApi)
     // A lock of its own, as on another device: it may sync in the middle of a cycle of the phone.
@@ -106,6 +108,17 @@ internal class SkewedFamily : AutoCloseable {
     }
 
     val TestClient.spy: SpyApi get() = api as SpyApi
+
+    /** The device as an update from a version up to 1.3.1 finds it: the repair is ahead. */
+    fun TestClient.updateFromOld() {
+        database.transaction {
+            val local = SyncLocal(database.syncQueries)
+            local.pullScope = local.pullScope!!.replace(":s1", "")
+            local.repairLeft = null
+        }
+        spy.sent.clear()
+        spy.pulledAfter.clear()
+    }
 
     suspend fun TestClient.edit(change: (OperationInput) -> OperationInput) {
         val current = operations.observeOperation(ids.operation).first()!!
