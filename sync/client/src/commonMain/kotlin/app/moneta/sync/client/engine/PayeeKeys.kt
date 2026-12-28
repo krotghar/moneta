@@ -61,22 +61,34 @@ internal class PayeeKeys(
     }
 
     /**
-     * [out] without a give-up the server must not see yet: until it is known to have the later claim, that claim may still
-     * be rejected, and the key would be left to nobody.
+     * What may be sent of [outbox]: a give-up stays here until the server is known to have the later claim. That claim may
+     * still be rejected, and the key would be left to nobody.
      */
-    fun sendable(out: OutboxEntry): FieldMap {
-        if (out.type != EntityType.PAYEE) return out.fields
-        val known = store.shadow(EntityType.PAYEE, out.id)
-        if (!isGiveUp(out.fields, known)) return out.fields
-        val own = Claim(out.id, known!!.key()!!, known.keyStamp())
-        val confirmed = store.shadows(EntityType.PAYEE).any { (id, fields) -> fields.key() == own.key && Claim(id, own.key, fields.keyStamp()) > own }
-        return if (confirmed) out.fields else out.fields - KEY_FIELDS
+    fun sendable(outbox: List<OutboxEntry>): List<OutboxEntry> {
+        val latest by lazy { latestConfirmed() }
+        return outbox.mapNotNull { out ->
+            val own = givenUp(out)
+            if (own == null || latest.getValue(own.key) > own) out else out.copy(fields = out.fields - KEY_FIELDS).takeIf { it.fields.isNotEmpty() }
+        }
     }
 
     /** Whether a give-up waits in the outbox and the server already has the later claim. */
-    fun hasSendable(): Boolean = store.outboxes(EntityType.PAYEE).any { out ->
-        !out.rejected && isGiveUp(out.fields, store.shadow(EntityType.PAYEE, out.id)) && KEY_FIELDS.all { it in sendable(out) }
+    fun hasSendable(): Boolean {
+        val waiting = store.outboxes(EntityType.PAYEE).filter { !it.rejected }.mapNotNull(::givenUp)
+        if (waiting.isEmpty()) return false
+        val latest = latestConfirmed()
+        return waiting.any { latest.getValue(it.key) > it }
     }
+
+    /** The claim of the server that [out] gives up; `null` — [out] is an ordinary edit. */
+    private fun givenUp(out: OutboxEntry): Claim? {
+        if (out.type != EntityType.PAYEE || KEY_FIELDS.any { it !in out.fields }) return null
+        val known = store.shadow(EntityType.PAYEE, out.id) ?: return null
+        return if (isGiveUp(out.fields, known)) claim(out.id, known, null) else null
+    }
+
+    private fun latestConfirmed(): Map<Key, Claim> =
+        store.shadows(EntityType.PAYEE).mapNotNull { (id, fields) -> claim(id, fields, null) }.groupBy { it.key }.mapValues { it.value.max() }
 
     private fun claim(id: String, server: FieldMap?, out: OutboxEntry?): Claim? {
         val pending = out?.fields?.takeIf { fields -> KEY_FIELDS.any { it in fields } && !isGiveUp(fields, server) }

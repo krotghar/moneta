@@ -1352,16 +1352,14 @@ class ImporterTest {
     }
 
     @Test
-    fun `WHEN merchant merged into two payees and one of them holds its key EXPECT next import adds and revives nobody`() = runTest {
+    fun `WHEN merchant merged into another payee EXPECT next import adds and revives nobody`() = runTest {
         // Prepare
         runImport()
         val shop = payees.findByExternalRef(zenRef("m-shop"))!!.id
         val holder = payees.create("Holder")
-        payees.create("Other")
         now = importTime + 1.hours
-        // What a sync leaves of the merges «Shop → Other» and «Shop → Holder» made on two devices.
         payees.merge(shop, holder)
-        val expected = Triple(listOf("Employer", "Holder", "Other"), holder, holder)
+        val expected = Triple(listOf("Employer", "Holder"), holder, holder)
 
         // Do
         runImport()

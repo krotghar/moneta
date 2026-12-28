@@ -189,16 +189,14 @@ internal class Replica(
     }
 
     /** Pending records to push, with whole groups (protocol §5): missing group fields keep their known stamp. */
-    fun pushBatch(): List<SyncRecord> = store.pendingOutbox().mapNotNull { out ->
-        val fields = payeeKeys.sendable(out)
-        if (fields.isEmpty()) return@mapNotNull null
+    fun pushBatch(): List<SyncRecord> = payeeKeys.sendable(store.pendingOutbox()).mapNotNull { out ->
         val codec = Codecs.of(out.type)
         val local = codec.read(q, out.id)
         val shadow = store.shadow(out.type, out.id)
         SyncRecord(
             type = out.type,
             id = out.id,
-            fields = complete(codec, out.type, out.id, fields, local),
+            fields = complete(codec, out.type, out.id, out.fields, local),
             createdAt = local?.createdAt,
             authorId = local?.authorId,
         ).takeIf { shadow != null || local != null }

@@ -12,6 +12,7 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.sync.client.api.SyncApi
+import app.moneta.sync.client.api.SyncNetworkException
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.client.store.SyncLocal
 import app.moneta.sync.client.store.SyncStore
@@ -36,10 +37,11 @@ private val day = LocalDate(2026, 12, 1)
 
 /** The settled import key against a real server: what is sent, what the server keeps, what a stuck device gets back. */
 class SyncPayeeKeysTest {
-    /** Counts the records sent, rejects the chosen ones, runs [beforeGiveUp] once, before the first push that clears a key of the server. */
+    /** Counts the records sent, rejects the chosen ones, loses an answer, runs [beforeGiveUp] once, before the first push that clears a key of the server. */
     private class PushSpy(private val delegate: SyncApi) : SyncApi by delegate {
         var sent = 0
         var rejects: (SyncRecord) -> Boolean = { false }
+        var loseAnswer = false
         var clears: (SyncRecord) -> Boolean = { false }
         var beforeGiveUp: suspend () -> Unit = {}
 
@@ -48,6 +50,7 @@ class SyncPayeeKeysTest {
             sent += request.records.size
             val (refused, passed) = request.records.partition(rejects)
             val response = delegate.push(server, token, PushRequest(passed))
+            if (loseAnswer.also { loseAnswer = false }) throw SyncNetworkException(java.io.IOException("Answer lost"))
             return response.copy(rejected = response.rejected + refused.map { Rejection(it.type, it.id, RejectReason.INVALID_VALUE) })
         }
     }
@@ -137,24 +140,46 @@ class SyncPayeeKeysTest {
     }
 
     @Test
-    fun `WHEN an ordinary merge and its return arrive EXPECT the other device sends nothing`() = runBlocking {
+    fun `WHEN an ordinary merge and its return arrive EXPECT the other device receives both payees each time and sends nothing`() = runBlocking {
         // Prepare
         val (_, payees) = family()
         val (a, b) = payees
         member.spy.sent = 0
-        val expected = listOf(b, a) to 0
+        val expected = listOf(b to 2, a to 2) to 0
 
         // Do
         owner.advance(1)
         val merge = owner.payees.merge(a, b)
         owner.engine.sync()
-        member.engine.sync()
+        val merging = member.engine.syncOnce().received
         val merged = member.holder()
         owner.advance(1)
         owner.payees.unmerge(merge)
         owner.engine.sync()
-        member.engine.sync()
-        val actual = listOf(merged, member.holder()) to member.spy.sent
+        val returning = member.engine.syncOnce().received
+        val actual = listOf(merged to merging, member.holder() to returning) to member.spy.sent
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the answer to a give-up is lost EXPECT the next cycles settle the key on every device`() = runBlocking {
+        // Prepare
+        val (_, payees) = family()
+        val (a, b, c) = payees
+        owner.advance(1)
+        owner.payees.merge(a, b)
+        owner.engine.sync()
+        member.advance(2)
+        member.payees.merge(a, c)
+        member.spy.clears = { it.id == b.value.toString() && it.fields["externalId"]?.v == JsonNull }
+        member.spy.beforeGiveUp = { member.spy.loseAnswer = true }
+        val expected = listOf(JsonNull, c, c, 0L)
+
+        // Do
+        repeat(2) { listOf(member, owner).forEach { it.engine.sync() } }
+        val actual = listOf(serverKey(b).v, owner.holder(), member.holder(), member.engine.changesOnlyHere())
 
         // Check
         assertEquals(expected, actual)
