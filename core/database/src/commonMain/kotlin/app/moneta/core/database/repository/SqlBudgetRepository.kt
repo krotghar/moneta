@@ -33,6 +33,10 @@ internal class SqlBudgetRepository(
 
     override suspend fun setAllocations(changes: List<AllocationChange>) {
         writer.write {
+            // Before the first write: money moved off a deleted category may be all that keeps it.
+            changes.map { it.categoryId.value.toString() to it.month.toDbMonth() }
+                .filter { (category, month) -> allocations.selectByCategoryAndMonth(category, month).executeAsOneOrNull() == null }
+                .forEach { (category, _) -> database.requireCategory(category) }
             for (change in changes) {
                 val categoryKey = change.categoryId.value.toString()
                 val monthKey = change.month.toDbMonth()
@@ -48,7 +52,6 @@ internal class SqlBudgetRepository(
                     )
                     logChange(EntityType.BUDGET_ALLOCATION, existing.id, ChangeType.UPDATE)
                 } else {
-                    database.requireCategory(categoryKey)
                     val id = idGenerator.newId().toString()
                     allocations.insert(
                         BudgetAllocationRow(

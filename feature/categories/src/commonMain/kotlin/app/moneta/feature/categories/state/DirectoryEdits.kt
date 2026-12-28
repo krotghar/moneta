@@ -73,6 +73,8 @@ class DirectoryEdits(
         } catch (error: DomainException) {
             return false
         }
+        // Deleted by another device, it was kept only by its money: with that gone there is nothing to archive.
+        if (category(id) == null) return true
         categories.update(id, stored.toInput().copy(archived = true))
         return true
     }

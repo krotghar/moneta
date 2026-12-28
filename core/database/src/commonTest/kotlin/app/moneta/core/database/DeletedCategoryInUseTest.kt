@@ -108,7 +108,7 @@ class DeletedCategoryInUseTest {
 
     @Test
     fun `WHEN deleted category has a rule EXPECT it alive`() = shownWith {
-        rules.create(RecurringOperationInput(expense(gifts).details, null, RecurrenceRule(day, null, PeriodUnit.MONTH, 1, monthDay = 1)))
+        rules.create(monthly(gifts))
     }
 
     @Test
@@ -129,6 +129,16 @@ class DeletedCategoryInUseTest {
     fun `WHEN deleted category has a deleted subcategory with money allocated EXPECT it alive`() = shownWith {
         val birthday = categories.create(giftsInput.copy(parentId = gifts, name = "Birthday"))
         budget.setAllocations(listOf(AllocationChange(birthday, month, Money(6_000, AMD))))
+        deletedElsewhere(birthday)
+    }
+
+    private fun monthly(category: CategoryId) =
+        RecurringOperationInput(expense(category).details, null, RecurrenceRule(day, null, PeriodUnit.MONTH, 1, monthDay = 1))
+
+    @Test
+    fun `WHEN deleted category has a deleted subcategory with a rule EXPECT it alive`() = shownWith {
+        val birthday = categories.create(giftsInput.copy(parentId = gifts, name = "Birthday"))
+        rules.create(monthly(birthday))
         deletedElsewhere(birthday)
     }
 
@@ -178,15 +188,56 @@ class DeletedCategoryInUseTest {
         assertEquals(expected, actual)
     }
 
-    @Test
-    fun `WHEN category with a deleted subcategory in use is deleted EXPECT Conflict`() = runTest(dispatcher) {
+    private fun keptBySubcategory(use: suspend (CategoryId) -> Unit) = runTest(dispatcher) {
         // Prepare
         val birthday = categories.create(giftsInput.copy(parentId = gifts, name = "Birthday"))
-        operations.create(expense(birthday))
+        use(birthday)
         deletedElsewhere(birthday)
 
         // Do / Check
         assertFailsWith<DomainException.Conflict> { categories.delete(gifts) }
+    }
+
+    @Test
+    fun `WHEN category with a deleted subcategory with an operation is deleted EXPECT Conflict`() = keptBySubcategory { operations.create(expense(it)) }
+
+    @Test
+    fun `WHEN category with a deleted subcategory with a rule is deleted EXPECT Conflict`() = keptBySubcategory { rules.create(monthly(it)) }
+
+    @Test
+    fun `WHEN category with a deleted subcategory with money allocated is deleted EXPECT Conflict`() =
+        keptBySubcategory { budget.setAllocations(listOf(AllocationChange(it, month, Money(6_000, AMD)))) }
+
+    @Test
+    fun `WHEN deleted category in use is restored EXPECT it live, its own name not in the way`() = runTest(dispatcher) {
+        // Prepare
+        operations.create(expense(gifts))
+        deletedElsewhere(gifts)
+        val expected = null
+
+        // Do
+        categories.restore(gifts)
+        val actual = database.categoryQueries.selectByIdIncludingDeleted(gifts.value.toString()).executeAsOne().deleted_at
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN all money of a deleted subcategory is moved to its deleted parent EXPECT it there`() = runTest(dispatcher) {
+        // Prepare
+        val birthday = categories.create(giftsInput.copy(parentId = gifts, name = "Birthday"))
+        budget.setAllocations(listOf(AllocationChange(birthday, month, Money(6_000, AMD))))
+        deletedElsewhere(birthday)
+        deletedElsewhere(gifts)
+        val expected = mapOf(birthday to 0L, gifts to 6_000L)
+
+        // Do
+        budget.setAllocations(listOf(AllocationChange(birthday, month, Money(0, AMD)), AllocationChange(gifts, month, Money(6_000, AMD))))
+        val actual = budget.observeAllocations(month, month).first().associate { it.categoryId to it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test
