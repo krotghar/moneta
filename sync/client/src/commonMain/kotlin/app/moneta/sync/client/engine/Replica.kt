@@ -24,6 +24,9 @@ import kotlin.coroutines.cancellation.CancellationException
 /** A record of the inbox that could not be written locally (UNIQUE/FK/broken value): skipped, the sync goes on. */
 internal data class SkippedRecord(val type: EntityType, val id: String, val reason: String)
 
+/** The one load that also looks for edits the server refused silently: [node] — of this device, [serverTime] — of its last page. */
+internal class Repair(val node: String, val serverTime: Long)
+
 /** Outcome of [Replica.applyInbox]: records that could not be written, and how many actually changed a local row. */
 internal data class InboxResult(val skipped: List<SkippedRecord>, val changed: Int)
 
@@ -39,6 +42,7 @@ internal class Replica(
     private val appliedRevision: Int,
     private val newId: () -> String,
 ) {
+    private val serverStamps = ServerStamps(store)
     private val payeeKeys = PayeeKeys(q, store) { id, fields ->
         complete(Codecs.of(EntityType.PAYEE), EntityType.PAYEE, id, fields, Codecs.of(EntityType.PAYEE).read(q, id))
     }
@@ -82,7 +86,9 @@ internal class Replica(
             effective[name] != value && !FieldRevisions.isPending(local.type, name, appliedRevision)
         }
         if (changed.isEmpty()) return
-        val t = hlc.stampAt(changedAt)
+        // The clock may have been moved back after the edits it stamped too far ahead.
+        val merged = EntitySchemas.of(local.type).let { schema -> changed.keys.flatMapTo(mutableSetOf(), schema::mergedWith) }
+        val t = hlc.stampAt(changedAt).above(listOfNotNull(known.latestStamp(merged), out?.fields?.latestStamp(merged)).maxOrNull())
         store.setOutbox(local.type, local.id, out?.fields.orEmpty() + changed.mapValues { FieldValue(it.value, t) })
     }
 
@@ -125,7 +131,7 @@ internal class Replica(
     }
 
     /** Applies the inbox in dependency order; records that cannot be written stay there and are retried next time. */
-    fun applyInbox(fallbackAuthor: String, now: Long): InboxResult {
+    fun applyInbox(fallbackAuthor: String, now: Long, repair: Repair? = null): InboxResult {
         capture()
         val order = Codecs.all.withIndex().associate { it.value.type to it.index }
         val records = store.inbox().sortedWith(
@@ -139,6 +145,7 @@ internal class Replica(
         for (record in records) {
             driver.execute(null, "SAVEPOINT sync_record", 0)
             try {
+                if (repair != null) serverStamps.requeueRefused(record.fields, record.type, record.id, repair.node, repair.serverTime)
                 if (apply(record, fallbackAuthor, now, record.type == EntityType.PAYEE && record.id in released)) changed++
                 driver.execute(null, "RELEASE sync_record", 0)
                 record.revision?.let(store::removeInbox)
@@ -194,8 +201,10 @@ internal class Replica(
      * of the last pull, `null` before the first one.
      */
     fun pushBatch(serverTime: Long?): List<SyncRecord> {
-        serverTime?.let(payeeKeys::alignStamps)
-        return payeeKeys.sendable(store.pendingOutbox(), serverTimeKnown = serverTime != null).mapNotNull(::toPush)
+        val pending = store.pendingOutbox().map { if (serverTime == null) it else serverStamps.align(it, serverTime) }
+        // A rejected claim is not sent, but it is still compared with the claims of other payees here.
+        if (serverTime != null) store.outboxes(EntityType.PAYEE).filter { it.rejected }.forEach { serverStamps.align(it, serverTime) }
+        return payeeKeys.sendable(pending, serverTimeKnown = serverTime != null).mapNotNull(::toPush)
     }
 
     private fun toPush(out: OutboxEntry): SyncRecord? {
