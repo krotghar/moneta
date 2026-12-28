@@ -36,7 +36,7 @@ internal fun MonetaDatabase.payeeInsteadOf(id: String?): String? {
 
 /**
  * Checks that everything an operation (or a recurring operation) refers to exists and is alive. For a record that is
- * [putBack] the accounts, the payee (see [payeeInsteadOf]) and the tags have only to exist: they come back with it.
+ * [putBack] everything (of the payee see [payeeInsteadOf]) has only to exist: it comes back with it.
  */
 internal fun MonetaDatabase.validateDetails(details: OperationDetails, tagIds: Set<TagId> = emptySet(), putBack: Boolean = false) {
     val columns = details.toColumns()
@@ -45,7 +45,12 @@ internal fun MonetaDatabase.validateDetails(details: OperationDetails, tagIds: S
     val outcome = columns.outcomeAccountId?.let(::account)
     val income = columns.incomeAccountId?.let(::account)
     columns.categoryId?.let {
-        if (requireCategory(it).is_system != 0L) {
+        val category = if (!putBack) {
+            requireCategory(it)
+        } else {
+            categoryQueries.selectByIdIncludingDeleted(it).executeAsOneOrNull() ?: throw DomainException.CategoryGone(it)
+        }
+        if (category.is_system != 0L) {
             throw DomainException.InvalidInput("Operations cannot use the system category; leave it empty")
         }
     }

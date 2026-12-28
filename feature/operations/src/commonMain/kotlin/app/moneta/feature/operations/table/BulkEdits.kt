@@ -205,7 +205,7 @@ internal class BulkEdits(
         val written = operations.change(before.keys, putBack = true) { fresh ->
             val value = before.getValue(fresh.id).current(edit)
             val access = EditRules.access(fresh, edit.field, references.accounts, references.today, fresh.id in references.goalOperations)
-            if (fresh.current(edit) == edit && access == EditAccess.Allowed && references.returnable(value)) fresh.with(value) else null
+            if (fresh.current(edit) == edit && access == EditAccess.Allowed) fresh.with(value) else null
         }
         refuseIfNotAll(written.size, previous.size, "изменили")
     }
@@ -250,9 +250,6 @@ internal class BulkEdits(
             is FieldEdit.SetTag -> null
             is FieldEdit.SetPayee, is FieldEdit.SetComment, is FieldEdit.SetAmount -> error("Not an edit of several operations: $edit")
         }
-
-        /** A deleted account or tag comes back with the operation, a category does not. */
-        fun returnable(value: FieldEdit): Boolean = value !is FieldEdit.SetCategory || value.id == null || categories.any { it.id == value.id }
 
         fun text(edit: FieldEdit, outcome: BulkOutcome): String = when (edit) {
             is FieldEdit.SetCategory -> outcome.text(categories.firstOrNull { it.id == edit.id }?.name ?: NO_CATEGORY_TITLE)

@@ -41,16 +41,16 @@ interface OperationRepository {
     /**
      * Reads every live operation of [ids] and writes what [change] makes of it, all in a single transaction, so nothing
      * gets in between; `null` leaves the operation alone. An exception, from [change] too, leaves all of them as they
-     * were. Returns the written operations as they were before. With [putBack] — an undo — accounts, a payee and
-     * tags deleted since come back as in [restore].
+     * were. Returns the written operations as they were before. With [putBack] — an undo — what was
+     * deleted since comes back as in [restore].
      */
     suspend fun change(ids: Set<OperationId>, putBack: Boolean = false, change: (Operation) -> OperationInput?): List<Operation>
     suspend fun delete(id: OperationId)
 
     /**
      * Brings a soft-deleted operation back with the same id, creation time, import key and tags; a live one stays as it
-     * is. Accounts, a payee and tags deleted since come back with it, but a new live payee of the same name takes the place of
-     * the old one. Throws NotFound for an unknown id and for a category deleted since.
+     * is. Accounts, a category, a payee and tags deleted since come back with it, but a new live payee of the same name takes
+     * the place of the old one. Throws NotFound for an unknown id.
      */
     suspend fun restore(id: OperationId)
 
@@ -62,10 +62,8 @@ interface OperationRepository {
 
     /**
      * Brings back the operations of [deleted] that are still as [deleteAll] left them, in a single transaction: one
-     * changed, deleted or restored since (by the family too) is left alone, and so is one whose category
-     * is gone (the rest is as in [restore]) and one whose occurrence has a live posting that was not there before the deletion: the money
-     * would be counted twice.
-     * Returns the ids brought back.
+     * changed, deleted or restored since (by the family too) is left alone, and so is one whose occurrence has a live posting that was not there before the deletion: the money
+     * would be counted twice. What is gone comes back as in [restore]. Returns the ids brought back.
      */
     suspend fun restoreAll(deleted: List<DeletedOperation>): Set<OperationId>
 

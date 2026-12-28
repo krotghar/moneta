@@ -165,7 +165,7 @@ class RepositoryOperationDeletionTest {
     }
 
     @Test
-    fun `WHEN restore refused because the category was deleted EXPECT message instead of a crash`() = runTest(dispatcher) {
+    fun `WHEN operation taken back after its category was deleted EXPECT both back`() = runTest(dispatcher) {
         // Prepare
         val categories = application.koin.get<CategoryRepository>()
         val food = categories.create(CategoryInput(null, "Еда", CategoryKind.EXPENSE, archived = false, color = null, icon = null))
@@ -174,12 +174,12 @@ class RepositoryOperationDeletionTest {
         advanceUntilIdle()
         categories.delete(food)
         advanceUntilIdle()
-        val expected = "Не вернуть: операцию или её категорию с тех пор изменили или удалили"
+        val expected = true to true
 
         // Do
         deletion.undo(id)
         advanceUntilIdle()
-        val actual = deletion.messages.first()
+        val actual = (stored(id) != null) to categories.observeCategories().first().any { it.id == food }
 
         // Check
         assertEquals(expected, actual)
@@ -194,7 +194,7 @@ class RepositoryOperationDeletionTest {
         operations.restore(id)
         operations.update(id, requireNotNull(stored(id)).toInput().copy(comment = "theirs"))
         operations.delete(id)
-        val expected = "Не вернуть: операцию или её категорию с тех пор изменили или удалили" to false
+        val expected = "Не вернуть: операцию с тех пор изменили или удалили" to false
 
         // Do
         deletion.undo(id)

@@ -55,6 +55,7 @@ private val AMD = CurrencyCode("AMD")
 private val USD = CurrencyCode("USD")
 private val november = YearMonth(2026, 11)
 private val december = YearMonth(2026, 12)
+private val january = YearMonth(2027, 1)
 private val opened = LocalDate(2026, 11, 5)
 private val day = LocalDate(2026, 12, 1)
 
@@ -62,7 +63,7 @@ class SyncDeadAccountTest : DeadAccountScenarios(ownerFirst = true)
 
 class SyncDeadAccountReversedTest : DeadAccountScenarios(ownerFirst = false)
 
-/** An account or a tag deleted on one device while the other one, offline, writes to it. [ownerFirst]: who deleted syncs first. */
+/** An account, a category or a tag deleted on one device while the other one, offline, writes to it. [ownerFirst]: who deleted syncs first. */
 abstract class DeadAccountScenarios(private val ownerFirst: Boolean) {
     private val server = TestServer()
     private val start = System.currentTimeMillis()
@@ -82,8 +83,9 @@ abstract class DeadAccountScenarios(private val ownerFirst: Boolean) {
         val people: Map<String, Long>,
         val capital: String,
         val pastCapital: Long,
-        val free: Pair<Long, Long>,
-        val envelopes: Map<String, Long>,
+        /** Of November, December and January. */
+        val free: List<Long>,
+        val envelopes: List<Map<String, Long>>,
         val goals: Int,
         val unnamed: Int,
         val refused: List<String>,
@@ -137,8 +139,7 @@ abstract class DeadAccountScenarios(private val ownerFirst: Boolean) {
         val payeeList = payees.observePayees().first()
         val names = categories.observeCategories().first().associate { it.id to it.name }
         val tagIds = tags.observeTags().first().map { it.id }.toSet()
-        val now = (get<BudgetService>().latestMonth(december) as BudgetSnapshot.Ready).month as BudgetMonth.Active
-        val past = (get<BudgetService>().latestMonth(november) as BudgetSnapshot.Ready).month as BudgetMonth.Active
+        val months = listOf(november, december, january).map { (get<BudgetService>().latestMonth(it) as BudgetSnapshot.Ready).month as BudgetMonth.Active }
         val book = (get<AnalyticsService>().observeBook().first() as AnalyticsState.Ready).book
         val parts = book.capital(AnalyticsPeriod.Month(december))
         val refused = buildList {
@@ -153,8 +154,8 @@ abstract class DeadAccountScenarios(private val ownerFirst: Boolean) {
                 " + off " + parts.composition.offBudget.sumOf { it.amount.amountMinor } + " + debts " + parts.composition.debts.amountMinor +
                 " + loans " + parts.composition.loans.sumOf { it.amount.amountMinor },
             pastCapital = parts.points.single { it.month == november }.total.amountMinor,
-            free = past.free.total.amountMinor to now.free.total.amountMinor,
-            envelopes = now.envelopes.associate { (names[it.categoryId] ?: "?") to it.available.total.amountMinor }.toSortedMap(),
+            free = months.map { it.free.total.amountMinor },
+            envelopes = months.map { month -> month.envelopes.associate { (names[it.categoryId] ?: "?") to it.available.total.amountMinor }.filterValues { it != 0L } },
             goals = get<SavingsGoalRepository>().observeGoals().first().count { it.accountId in byId },
             unnamed = (live.map { it.details } + rules.map { it.details }).sumOf { details -> details.accountIds().count { it !in byId } } +
                 live.count { operation -> operation.tagIds.any { it !in tagIds } } +
@@ -319,7 +320,7 @@ abstract class DeadAccountScenarios(private val ownerFirst: Boolean) {
             // The old expense of 4 000 is deleted for good, only the account comes back.
             expect = { written, _ ->
                 written.copy(
-                    accounts = mapOf("Card" to 99_000L, "Second" to 48_500L), free = 130_000L to 130_000L, pastCapital = 150_000,
+                    accounts = mapOf("Card" to 99_000L, "Second" to 48_500L), free = List(3) { 130_000L }, envelopes = listOf(emptyMap(), mapOf("Food" to 17_500L), mapOf("Food" to 17_500L)), pastCapital = 150_000,
                     capital = "147500 = budget 147500 + off 0 + debts 0 + loans 0",
                 )
             },
@@ -329,5 +330,72 @@ abstract class DeadAccountScenarios(private val ownerFirst: Boolean) {
     @Test
     fun `WHEN tag deleted and put on an expense EXPECT it seen everywhere`() = apart(
         remove = { owner.tags.delete(tag) }, write = { member.write(OperationDetails.Expense(card, 1_500, food, null), tags = setOf(tag)) },
+    )
+
+    /** Gifts had 6 000 in November. The category itself or its subcategory is deleted while the other device spends on it. */
+    private fun spentOnDeleted(date: LocalDate, subcategory: Boolean, kind: (CategoryId) -> OperationDetails) {
+        var target by Delegates.notNull<CategoryId>()
+        apart(
+            prepare = {
+                target = if (subcategory) {
+                    owner.get<BudgetRepository>().setAllocations(listOf(AllocationChange(gifts, november, Money(6_000, AMD))))
+                    owner.categories.create(CategoryInput(gifts, "Birthday", CategoryKind.EXPENSE, archived = false, color = null, icon = null))
+                } else {
+                    gifts
+                }
+            },
+            remove = { owner.categories.delete(target) },
+            write = { member.write(kind(target), date) },
+        )
+    }
+
+    private fun expense(category: CategoryId) = OperationDetails.Expense(card, 1_500, category, null)
+
+    @Test
+    fun `WHEN category deleted and an expense of the past month EXPECT envelopes as the writer saw them everywhere`() =
+        spentOnDeleted(LocalDate(2026, 11, 20), subcategory = false, ::expense)
+
+    @Test
+    fun `WHEN category deleted and an expense of this month EXPECT envelopes as the writer saw them everywhere`() =
+        spentOnDeleted(day, subcategory = false, ::expense)
+
+    @Test
+    fun `WHEN subcategory deleted and an expense of the past month EXPECT envelopes as the writer saw them everywhere`() =
+        spentOnDeleted(LocalDate(2026, 11, 20), subcategory = true, ::expense)
+
+    @Test
+    fun `WHEN subcategory deleted and an expense of this month EXPECT envelopes as the writer saw them everywhere`() =
+        spentOnDeleted(day, subcategory = true, ::expense)
+
+    @Test
+    fun `WHEN category deleted and a refund EXPECT it in the envelope everywhere`() =
+        spentOnDeleted(day, subcategory = false) { OperationDetails.Income(card, 1_000, it, null) }
+
+    @Test
+    fun `WHEN subcategory deleted and a refund EXPECT it in the envelope everywhere`() =
+        spentOnDeleted(LocalDate(2026, 11, 20), subcategory = true) { OperationDetails.Income(card, 1_000, it, null) }
+
+    @Test
+    fun `WHEN category deleted and money allocated EXPECT the envelope everywhere`() = apart(
+        remove = { owner.categories.delete(gifts) },
+        write = { member.get<BudgetRepository>().setAllocations(listOf(AllocationChange(gifts, december, Money(6_000, AMD)))) },
+    )
+
+    @Test
+    fun `WHEN category deleted and a subcategory with an expense EXPECT both seen everywhere`() = apart(
+        remove = { owner.categories.delete(gifts) },
+        write = {
+            val child = member.categories.create(CategoryInput(gifts, "Birthday", CategoryKind.EXPENSE, archived = false, color = null, icon = null))
+            member.write(expense(child))
+        },
+    )
+
+    @Test
+    fun `WHEN category deleted and a rule EXPECT it seen everywhere`() = apart(
+        remove = { owner.categories.delete(gifts) },
+        write = {
+            member.get<RecurringOperationRepository>()
+                .create(RecurringOperationInput(expense(gifts), null, RecurrenceRule(day, null, PeriodUnit.MONTH, 1, monthDay = 1)))
+        },
     )
 }

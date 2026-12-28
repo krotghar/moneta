@@ -1004,7 +1004,7 @@ class OperationRepositoryTest {
     }
 
     @Test
-    fun `WHEN the category of one deleted operation is gone EXPECT the others restored`() = runTest(dispatcher) {
+    fun `WHEN the category of one deleted operation is gone EXPECT all restored with it`() = runTest(dispatcher) {
         // Prepare
         val tagged = repository.create(expenseInput)
         val plain = repository.create(incomeInput)
@@ -1015,7 +1015,9 @@ class OperationRepositoryTest {
         val restored = repository.restoreAll(deleted)
 
         // Check
-        val expected = Triple(setOf(plain), mapOf(plain to incomeInput), listOf("CREATE", "CREATE", "DELETE", "DELETE", "UPDATE"))
+        val expected = Triple(
+            setOf(tagged, plain), mapOf(tagged to expenseInput, plain to incomeInput), listOf("CREATE", "CREATE", "DELETE", "DELETE", "UPDATE", "UPDATE"),
+        )
         val actual = Triple(restored, observedInputs(), operationLog())
         assertEquals(expected, actual)
     }
