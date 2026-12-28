@@ -16,10 +16,12 @@ import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.navigation.RecurringFormRoute
+import app.moneta.testing.SwingThreadRule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
+import org.junit.Rule
 
 private val AMD = CurrencyCode("AMD")
 
@@ -39,6 +41,8 @@ private suspend fun RecurringScreen.rentAndFinished() {
 }
 
 class RecurringSectionTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     @Test
     fun `WHEN there are no rules EXPECT the empty section with a button`() {

@@ -5,6 +5,7 @@ import app.moneta.connector.Harness
 import app.moneta.connector.Reply
 import app.moneta.connector.accountInput
 import app.moneta.connector.principal
+import app.moneta.connector.replica.Replicas
 import app.moneta.connector.tool.MAX_RESPONSE_CHARS
 import app.moneta.connector.tool.money
 import app.moneta.core.analytics.AnalyticsBook
@@ -539,6 +540,59 @@ class AnalyticsToolsTest {
             reply.json.texts("owed_to_you", "you_owe"), person.text("person"),
             person.getValue("balances").jsonArray.map { it.jsonObject.texts("owes_you", "you_owe", "since", "returned") },
         )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a person was deleted by a device that did not know of the debt EXPECT him listed, and the debts of the capital`() = runBlocking {
+        // Prepare
+        seed(rates = emptyList())
+        val late = principal(alice.familyId)
+        val replicas = Replicas(harness.backend, harness.clock)
+        var person: PayeeId by Delegates.notNull()
+        harness.seed(alice) { person = it.get<PayeeRepository>().create("Гор") }
+        replicas.use(late) { phone ->
+            phone.refresh()
+            harness.seed(alice) { it.get<PayeeRepository>().delete(person) }
+            phone.koin.get<OperationRepository>()
+                .create(OperationInput(LocalDate(2030, 3, 15), OperationDetails.Debt(card, 900_000, DebtDirection.GIVEN, person), null, emptySet()))
+            phone.send()
+        }
+        replicas.close()
+        val expected = setOf("Гор", "Арам") to money(phoneBook().capital(MARCH).composition.debts)
+
+        // Do
+        val reply = harness.call(alice, listDebts)
+        val actual = reply.rows("people").map { it.text("person") }.toSet() to reply.json.text("owed_to_you")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an account was deleted by a device that did not know of its operation EXPECT it listed, and the capital of the app`() = runBlocking {
+        // Prepare
+        seed()
+        val late = principal(alice.familyId)
+        val replicas = Replicas(harness.backend, harness.clock)
+        var safe: AccountId by Delegates.notNull()
+        harness.seed(alice) { safe = it.get<AccountRepository>().create(accountInput("Сейф", 5_000_000)) }
+        val before = phoneBook().capital(MARCH).total.amountMinor
+        replicas.use(late) { phone ->
+            phone.refresh()
+            harness.seed(alice) { it.get<AccountRepository>().delete(safe) }
+            phone.koin.get<OperationRepository>()
+                .create(OperationInput(LocalDate(2030, 3, 15), OperationDetails.Expense(safe, 900_000, food, null), null, emptySet()))
+            phone.send()
+        }
+        replicas.close()
+        val expected = money(Money(4_100_000, AMD)) to money(Money(before - 900_000, AMD))
+
+        // Do
+        val listed = harness.listAccounts(alice).rows("accounts").single { it.text("name") == "Сейф" }.text("balance")
+        val actual = listed to report("capital").json.text("total_amount")
 
         // Check
         assertEquals(expected, actual)

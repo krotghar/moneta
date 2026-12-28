@@ -14,15 +14,16 @@ interface RecurringOperationRepository {
     fun observeRecurringOperations(): Flow<List<RecurringOperation>>
     fun observeRecurringOperation(id: RecurringOperationId): Flow<RecurringOperation?>
     suspend fun create(input: RecurringOperationInput, externalRef: ExternalRef? = null): RecurringOperationId
-    suspend fun update(id: RecurringOperationId, input: RecurringOperationInput)
+
+    /** With [putBack] — an undo — what was deleted since comes back as in [restore]. */
+    suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean = false)
     suspend fun delete(id: RecurringOperationId)
 
     /**
      * Brings a soft-deleted rule back with the same id, creation time, import key and handled occurrences; a live one
-     * stays as it is.
+     * stays as it is. Accounts, a category and a payee deleted since come back with it, or a new live payee of the same name.
      *
-     * @throws app.moneta.core.model.common.DomainException.NotFound for an unknown id and for an account, category or
-     * payee deleted since; nothing is written.
+     * @throws app.moneta.core.model.common.DomainException.NotFound for an unknown id; nothing is written.
      */
     suspend fun restore(id: RecurringOperationId)
 

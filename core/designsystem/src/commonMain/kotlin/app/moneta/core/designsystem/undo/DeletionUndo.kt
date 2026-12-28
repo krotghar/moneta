@@ -13,7 +13,7 @@ suspend fun OperationRepository.takeBack(deleted: DeletedOperation, recurring: R
         if (deleted.occurrences.any { it in handled }) {
             "Не вернуть: этот платёж уже провели или пропустили"
         } else {
-            "Не вернуть: операцию или её счёт с тех пор изменили или удалили"
+            "Не вернуть: операцию с тех пор изменили или удалили"
         },
     )
 }

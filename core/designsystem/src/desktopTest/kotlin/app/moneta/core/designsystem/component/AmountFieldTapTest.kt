@@ -8,6 +8,8 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.use
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -18,6 +20,8 @@ private val leftEdgeOfAmount = Offset(17f, 56f)
 private val emptyPlaceOfField = Offset(250f, 56f)
 
 class AmountFieldTapTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private fun tap(at: Offset): Pair<List<Int>, Int> {
         val positions = mutableListOf<Int>()

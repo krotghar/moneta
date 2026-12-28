@@ -51,6 +51,7 @@ import app.moneta.core.rates.RefreshResult
 import app.moneta.core.rates.TrackedCurrencies
 import app.moneta.feature.currency.calculator.CurrencyCalculatorViewModel
 import app.moneta.feature.currency.rates.CurrencyRatesViewModel
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +63,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
+import org.junit.Rule
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -214,6 +216,8 @@ private class Screen(rates: Rates, val undo: UndoHistory, currencies: Set<Curren
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CurrencySectionTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private val cba = rate(today, "400", RateSource.CBA)
 

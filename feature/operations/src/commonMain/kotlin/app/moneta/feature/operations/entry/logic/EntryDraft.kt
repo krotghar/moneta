@@ -13,6 +13,7 @@ import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.tag.TagId
 import app.moneta.feature.operations.entry.TAGS_ON_ENTRY
+import app.moneta.feature.operations.table.ACCOUNT_GONE
 import kotlinx.datetime.LocalDate
 
 internal enum class AmountSlot { From, To }
@@ -22,10 +23,14 @@ internal enum class EntryError(val text: String) {
     NotPositive("Сумма должна быть больше нуля"),
     TooLarge("Слишком большая сумма"),
     NoAccount("Выберите счёт"),
+    AccountGone("$ACCOUNT_GONE — выберите заново"),
     SameAccount("Выберите разные счета"),
     NoToAmount("Введите сумму зачисления"),
     NoAccountAmount("Введите сумму в валюте счёта"),
 }
+
+/** [chosen] is not among the accounts: nothing is chosen, or it was deleted while the form was open. */
+internal fun noAccount(chosen: AccountId?): EntryError = if (chosen == null) EntryError.NoAccount else EntryError.AccountGone
 
 internal sealed interface EntryResult {
     data class Valid(val input: OperationInput) : EntryResult
@@ -72,9 +77,9 @@ internal data class EntryDraft(
      * [TAGS_ON_ENTRY].
      */
     fun toInput(accounts: List<Account>, isEdit: Boolean = false): EntryResult {
-        val from = accounts.firstOrNull { it.id == accountId } ?: return EntryResult.Invalid(EntryError.NoAccount)
+        val from = accounts.firstOrNull { it.id == accountId } ?: return EntryResult.Invalid(noAccount(accountId))
         val to = if (kind == EntryKind.Transfer) {
-            accounts.firstOrNull { it.id == toAccountId } ?: return EntryResult.Invalid(EntryError.NoAccount)
+            accounts.firstOrNull { it.id == toAccountId } ?: return EntryResult.Invalid(noAccount(toAccountId))
         } else {
             null
         }

@@ -12,10 +12,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.unit.dp
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MtCardFormTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private val log = mutableListOf<String>()
     private val form = MtFormState()

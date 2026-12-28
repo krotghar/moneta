@@ -8,10 +8,14 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.use
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class PlannedSheetButtonsTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     @Test
     fun `WHEN buttons of a repeating rule shown EXPECT both of the same height`() {

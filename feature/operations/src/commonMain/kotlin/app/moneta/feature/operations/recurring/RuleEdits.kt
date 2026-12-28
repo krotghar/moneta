@@ -9,7 +9,7 @@ import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.repository.RecurringOperationRepository
 import kotlinx.coroutines.flow.first
 
-private const val GONE = "Не вернуть: счёт, категория или получатель правила удалены"
+private const val GONE = "Не вернуть: правила больше нет"
 
 /** Records how to take back what the card of a wide window writes into a rule. One per app: a step outlives its card. */
 internal class RuleEdits(
@@ -46,7 +46,7 @@ internal class RuleEdits(
             rule = if (sameSchedule) old.rule else now.rule,
             trackFrom = if (sameSchedule) old.trackFrom else now.trackFrom,
         )
-        if (reverted != now) recurring.update(id, reverted)
+        if (reverted != now) recurring.update(id, reverted, putBack = true)
     }
 
     private fun RecurringOperation.toInput() = RecurringOperationInput(details, comment, rule, trackFrom)

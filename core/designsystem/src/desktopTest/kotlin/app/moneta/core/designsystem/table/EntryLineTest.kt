@@ -50,8 +50,10 @@ import app.moneta.core.designsystem.component.keyPage
 import app.moneta.core.designsystem.component.mtLayerOpening
 import app.moneta.core.designsystem.component.platformKeyPage
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import org.junit.Rule
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -77,6 +79,9 @@ private fun accepts(field: String, text: String): Boolean = when (field) {
 
 @OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class EntryLineTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val draft = mutableStateMapOf<String, String>().apply { putAll(blank) }
     private val saved = mutableListOf<String>()
     private val cells = mutableListOf<String>()

@@ -569,6 +569,32 @@ class OperationsFeedViewModelTest {
     }
 
     @Test
+    fun `WHEN the filtered account is gone and back with its operation EXPECT the feed empty and then as before`() = runTest(dispatcher) {
+        // Prepare
+        val cash = accounts.create(cashInput)
+        val id = operations.create(OperationInput(november30, OperationDetails.Expense(cash, 2_000, null, null), null, emptySet()))
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        viewModel.setAccount(cash)
+        advanceUntilIdle()
+        fun shown() = (viewModel.state.value as FeedUiState.Content).let { it.chips.account to it.operationRows.map { row -> row.amount } }
+        val before = shown()
+        val expected = emptyList<Money>() to before
+
+        // Do
+        operations.delete(id)
+        accounts.delete(cash)
+        advanceUntilIdle()
+        val gone = shown().second
+        operations.restore(id)
+        advanceUntilIdle()
+        val actual = gone to shown()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN parent category filter is set EXPECT operations of its subcategory are included`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)

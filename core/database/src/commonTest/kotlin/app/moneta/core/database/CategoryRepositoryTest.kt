@@ -277,17 +277,17 @@ class CategoryRepositoryTest {
     }
 
     @Test
-    fun `WHEN subcategory restored after its parent deleted EXPECT NotFound and nothing written`() = runTest(dispatcher) {
+    fun `WHEN subcategory restored after its parent deleted EXPECT both back`() = runTest(dispatcher) {
         // Prepare
         val parent = repository.create(food)
         val id = repository.create(groceries)
         repository.delete(id)
         repository.delete(parent)
-        val expected = everything()
+        val expected = mapOf(parent to null, id to parent)
 
         // Do
-        assertFailsWith<DomainException.NotFound> { repository.restore(id) }
-        val actual = everything()
+        repository.restore(id)
+        val actual = repository.observeCategories().first().filter { !it.isSystem }.associate { it.id to it.parentId }
 
         // Check
         assertEquals(expected, actual)

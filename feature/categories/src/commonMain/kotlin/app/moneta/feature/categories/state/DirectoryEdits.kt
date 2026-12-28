@@ -60,7 +60,7 @@ class DirectoryEdits(
                 icon = reverted(now.icon, before.icon, after.icon),
             )
             undoOnlyIf(back != now) { CHANGED_SINCE }
-            categories.update(id, back)
+            categories.update(id, back, putBack = true)
         }
     }
 
@@ -73,6 +73,8 @@ class DirectoryEdits(
         } catch (error: DomainException) {
             return false
         }
+        // Deleted by another device, it was kept only by its money: with that gone there is nothing to archive.
+        if (category(id) == null) return true
         categories.update(id, stored.toInput().copy(archived = true))
         return true
     }

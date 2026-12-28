@@ -5,10 +5,14 @@ import app.moneta.core.designsystem.undo.UndoHistory
 import kotlinx.coroutines.CompletableDeferred
 import androidx.compose.runtime.CompositionLocalProvider
 import app.moneta.core.designsystem.table.LocalApplePlatform
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MtUndoToastTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private val history = UndoHistory()
 

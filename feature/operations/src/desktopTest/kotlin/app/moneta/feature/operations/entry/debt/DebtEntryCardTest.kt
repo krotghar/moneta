@@ -50,12 +50,14 @@ import app.moneta.core.navigation.Route
 import app.moneta.feature.operations.table.OperationEdits
 import app.moneta.feature.operations.table.TableStand
 import app.moneta.feature.operations.table.standToday
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
+import org.junit.Rule
 import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.module
 import kotlin.test.AfterTest
@@ -197,6 +199,9 @@ private class CardScreen(
 }
 
 class DebtEntryCardTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val stand = TableStand()
     private var screen: CardScreen? = null
 
@@ -269,6 +274,32 @@ class DebtEntryCardTest {
         // Do
         screen.enter()
         val actual = written() to screen.focused(GIVE_LABEL)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the person was merged while the card was open EXPECT them named and the debt written once another is chosen`() {
+        // Prepare
+        val account = card()
+        val gone = person("Арам")
+        val other = person("Гор")
+        debt(account, other, 700, DebtDirection.GIVEN)
+        val screen = show(gone)
+        screen.type(GIVE_LABEL, "500")
+        stand.run { stand.koin.get<PayeeRepository>().merge(gone, other) }
+        screen.frames(60)
+        val expected = Triple(true, 1, listOf(other to 700L, other to 50_000L))
+
+        // Do
+        screen.enter()
+        val named = screen.has("Человек удалён или объединён с другим — выберите заново")
+        val before = written().size
+        screen.click("Гор")
+        screen.click("Сохранить")
+        screen.frames(60)
+        val actual = Triple(named, before, written().map { it.counterpartyId to it.amountMinor }.sortedBy { it.second })
 
         // Check
         assertEquals(expected, actual)

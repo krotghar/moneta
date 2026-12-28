@@ -31,6 +31,7 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.budget.BudgetService
+import org.junit.Rule
 import org.koin.core.module.dsl.viewModel
 import app.moneta.feature.accounts.card.AccountCardViewModel
 import app.moneta.feature.accounts.card.AccountCardScreen
@@ -68,6 +69,7 @@ import app.moneta.feature.accounts.di.accountsModule
 import app.moneta.feature.accounts.list.AccountsDetail
 import app.moneta.feature.accounts.list.AccountsScreen
 import app.moneta.feature.accounts.today
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +101,9 @@ private const val WIDE = 1440
 /** «Счета» offscreen with the form of a new account in the card, on real repositories in memory. */
 @OptIn(ExperimentalCoroutinesApi::class, InternalComposeUiApi::class)
 class AccountFormCardTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val dispatcher = StandardTestDispatcher()
     private val platform = object : DatabasePlatform {
         override val dispatcher: CoroutineDispatcher = this@AccountFormCardTest.dispatcher

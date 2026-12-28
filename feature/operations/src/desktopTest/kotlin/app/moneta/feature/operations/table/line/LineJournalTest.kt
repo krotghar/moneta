@@ -196,7 +196,7 @@ class LineJournalTest {
         val seed = seed()
         stand.run { categories.delete(seed.cafe) }
         val expected = listOf<Any>(
-            listOf(seed.line), listOf("Не записано: 24.12, Кофе, 1500 — счёт или категория были удалены"),
+            listOf(seed.line), listOf("Не записано: 24.12, Кофе, 1500 — категория удалена"),
             emptyList<String>(), emptyList<Long>(),
         )
 

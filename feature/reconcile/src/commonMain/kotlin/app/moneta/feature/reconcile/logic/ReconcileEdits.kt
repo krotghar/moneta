@@ -92,7 +92,11 @@ internal class ReconcileEdits(
         }
         val accountList = accounts.observeAccounts(includeArchived = true).first().associateBy { it.id }
         val account = accountList[target]
-        if (account == null || account.archived || account.currency != accountList[accountId]?.currency) {
+        if (account == null) {
+            messageChannel.send(ACCOUNT_GONE)
+            return@write
+        }
+        if (account.archived || account.currency != accountList[accountId]?.currency) {
             messageChannel.send(ReconcileTexts.MESSAGE_FAILED)
             return@write
         }
@@ -224,7 +228,7 @@ internal class ReconcileEdits(
     }
 
     private suspend fun restoreAccount(before: Operation, accountId: AccountId, target: AccountId) {
-        val written = operations.change(setOf(before.id)) { fresh ->
+        val written = operations.change(setOf(before.id), putBack = true) { fresh ->
             // The move cleared the mark: one that is there now was put after it.
             check(!fresh.reconciled) { "Reconciled since" }
             val details = checkNotNull(withAccount(fresh.details, target, accountId)) { "Not on that account any more" }
@@ -242,6 +246,7 @@ internal class ReconcileEdits(
     private companion object {
         const val GONE = "Операции больше нет"
         const val CHANGED = "Операцию изменили, посмотрите строку ещё раз"
+        const val ACCOUNT_GONE = "Счёт удалён — выберите другой"
         const val LINKED_TO_GOAL = "Операция связана с целью: счёт меняется в форме"
     }
 }

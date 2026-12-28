@@ -10,12 +10,17 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.FeedRequests
 import app.moneta.feature.operations.table.logic.FieldEdit
+import app.moneta.testing.SwingThreadRule
 import kotlinx.datetime.LocalDate
+import org.junit.Rule
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class OperationsTableScreenTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val stand = TableStand()
     private var screen: TableScreen? = null
 

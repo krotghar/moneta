@@ -103,21 +103,23 @@ internal class SqlRecurringOperationRepository(
                 if (existing.deleted_at != null) queries.restore(now, key)
                 updateRule(key, rule)
             }
+            leaves(operation.outcome_account_id, operation.income_account_id)
             database.operationQueries.softDelete(now, now, key)
             logChange(EntityType.OPERATION, key, ChangeType.DELETE)
         }
         return RecurringOperationId(id.value)
     }
 
-    override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput) {
-        writer.write { updateRule(id.value.toString(), input) }
+    override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean) {
+        writer.write { updateRule(id.value.toString(), input, putBack) }
     }
 
-    private fun WriteScope.updateRule(key: String, input: RecurringOperationInput) {
-        queries.selectById(key).executeAsOneOrNull()
+    private fun WriteScope.updateRule(key: String, input: RecurringOperationInput, putBack: Boolean = false) {
+        val existing = queries.selectById(key).executeAsOneOrNull()
             ?: throw DomainException.NotFound("RecurringOperation", key)
-        database.validateDetails(input.details)
+        database.validateDetails(input.details, putBack = putBack)
         val columns = input.details.toColumns()
+        val payeeId = (if (putBack) database.payeeInsteadOf(columns.payeeId) else null) ?: columns.payeeId
         if (columns.originalAmount != null) {
             throw DomainException.InvalidInput("Recurring operations do not keep an original amount")
         }
@@ -128,7 +130,7 @@ internal class SqlRecurringOperationRepository(
             incomeAccountId = columns.incomeAccountId,
             incomeAmount = columns.incomeAmount,
             categoryId = columns.categoryId,
-            payeeId = columns.payeeId,
+            payeeId = payeeId,
             comment = input.comment,
             startDate = input.rule.startDate.toDbDate(),
             endDate = input.rule.endDate?.toDbDate(),
@@ -141,14 +143,20 @@ internal class SqlRecurringOperationRepository(
             updatedAt = now,
             id = key,
         )
+        leaves(existing.outcome_account_id, existing.income_account_id)
+        if (putBack) {
+            val before = setOf(existing.outcome_account_id, existing.income_account_id)
+            returnsTo(*listOf(columns.outcomeAccountId, columns.incomeAccountId).filter { it !in before }.toTypedArray())
+        }
         logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
     }
 
     override suspend fun delete(id: RecurringOperationId) {
         val key = id.value.toString()
         writer.write {
-            queries.selectById(key).executeAsOneOrNull()
+            val row = queries.selectById(key).executeAsOneOrNull()
                 ?: throw DomainException.NotFound("RecurringOperation", key)
+            leaves(row.outcome_account_id, row.income_account_id)
             queries.softDelete(now, now, key)
             logChange(EntityType.RECURRING_OPERATION, key, ChangeType.DELETE)
         }
@@ -160,7 +168,9 @@ internal class SqlRecurringOperationRepository(
             val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
                 ?: throw DomainException.NotFound("RecurringOperation", key)
             if (row.deleted_at == null) return@write
-            database.validateDetails(row.toDomain().details)
+            database.validateDetails(row.toDomain().details, putBack = true)
+            database.payeeInsteadOf(row.payee_id)?.let { database.payeeQueries.reassignRecurring(it, now, key) }
+            returnsTo(row.outcome_account_id, row.income_account_id)
             queries.restore(now, key)
             logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
         }

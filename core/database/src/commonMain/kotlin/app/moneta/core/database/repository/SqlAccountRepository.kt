@@ -27,6 +27,7 @@ import app.moneta.core.model.rate.Bank
 import app.moneta.core.model.repository.AccountRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
@@ -42,11 +43,13 @@ internal class SqlAccountRepository(
 
     override fun observeAccounts(includeArchived: Boolean): Flow<List<Account>> =
         queries.selectAll().asFlow().mapToList(dispatcher).map { rows ->
-            rows.map { it.toDomain() }.filter { includeArchived || !it.archived }.sortedByName { it.name }
+            rows.map { it.toAlive() }.filter { includeArchived || !it.archived }.sortedByName { it.name }
         }
+            // The query depends on operations too: most of their writes leave the accounts as they were.
+            .distinctUntilChanged()
 
     override fun observeAccount(id: AccountId): Flow<Account?> =
-        queries.selectById(id.value.toString()).asFlow().mapToOneOrNull(dispatcher).map { it?.toDomain() }
+        queries.selectById(id.value.toString()).asFlow().mapToOneOrNull(dispatcher).map { it?.toAlive() }.distinctUntilChanged()
 
     override fun observeBalances(asOf: LocalDate?): Flow<List<AccountBalance>> =
         queries.accountBalances(asOf?.toDbDate()) { id, currency, balance ->
@@ -175,4 +178,6 @@ internal class SqlAccountRepository(
     override suspend fun findByExternalRef(ref: ExternalRef): Account? = withContext(dispatcher) {
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.toDomain()
     }
+
+    private fun AccountRow.toAlive(): Account = copy(deleted_at = null).toDomain()
 }

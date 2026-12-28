@@ -20,11 +20,15 @@ import androidx.compose.ui.input.key.Key
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /** A browser: an Esc from a text field reaches Compose only, never the «back» of the window. */
 class FieldEscapeTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private val log = mutableListOf<String>()
     private val guard = MtLeaveGuard()

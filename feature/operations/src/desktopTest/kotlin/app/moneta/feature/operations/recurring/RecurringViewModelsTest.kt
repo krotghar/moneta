@@ -46,6 +46,8 @@ import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.test.TestScope
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.payeeId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -603,18 +605,18 @@ class RecurringViewModelsTest {
     }
 
     @Test
-    fun `WHEN removal of a rule with a deleted account taken back EXPECT the reason shown and the rule still deleted`() = runTest(dispatcher) {
+    fun `WHEN removal of a rule with a deleted account taken back EXPECT both back`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         val viewModel = existing(rule(card))
         viewModel.remove {}
         advanceUntilIdle()
         accounts.delete(card)
-        val expected = "Не вернуть: счёт, категория или получатель правила удалены" to 0
+        val expected = listOf(card) to 1
 
         // Do
         undo()
-        val actual = history.notice.value?.text to storedRules().size
+        val actual = accounts.observeAccounts().first().map { it.id } to storedRules().size
 
         // Check
         assertEquals(expected, actual)
@@ -725,6 +727,112 @@ class RecurringViewModelsTest {
         val shop = payees.observePayees().first().single()
         val expected = "Shop" to shop.id
         val actual = shop.name to (storedRules().single().details as OperationDetails.Expense).payeeId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the payee was merged while the form was open EXPECT it named, the rest kept and saved with another one`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val gone = payees.create("Shop")
+        val shop = payees.create("Магазин")
+        val viewModel = opened()
+        viewModel.setAmountText(AmountSlot.From, "100")
+        viewModel.applyPayee(PayeePick(gone, "Shop"))
+        payees.merge(gone, shop)
+        settle()
+        val text = "Получатель удалён или объединён с другим — выберите заново"
+        val expected = listOf(RuleOutcome.Invalid(RuleField.Payee, text), text, 0, OperationDetails.Expense(card, 10_000, null, shop))
+
+        // Do
+        val refused = submitted(viewModel)
+        viewModel.save()
+        advanceUntilIdle()
+        val message = viewModel.messages.first()
+        val written = storedRules().size
+        viewModel.applyPayee(PayeePick(shop, "Магазин"))
+        submitted(viewModel)
+        val actual = listOf(refused, message, written, storedRules().single().details)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun refusedWithGoneAccount(field: RuleField, choose: (RecurringFormViewModel, gone: AccountId) -> Unit) = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val gone = accounts.create(cardInput.copy(name = "Старая карта"))
+        val viewModel = opened()
+        viewModel.setAmountText(AmountSlot.From, "100")
+        choose(viewModel, gone)
+        accounts.delete(gone)
+        settle()
+        val expected = RuleOutcome.Invalid(field, "Счёт удалён — выберите заново") to 0
+
+        // Do
+        val refused = submitted(viewModel)
+        val actual = refused to storedRules().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the account was deleted while the form was open EXPECT its field named`() =
+        refusedWithGoneAccount(RuleField.Account) { form, gone -> form.selectAccount(gone) }
+
+    @Test
+    fun `WHEN the target account was deleted while the form was open EXPECT its field named`() =
+        refusedWithGoneAccount(RuleField.ToAccount) { form, gone ->
+            form.setKind(RuleKind.Transfer)
+            form.selectToAccount(gone)
+        }
+
+    @Test
+    fun `WHEN payee of an open income or debt rule merged EXPECT the form of the phone saved with the one it went into`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val gone = payees.create("Shop")
+        val other = payees.create("Other")
+        val ids = listOf(
+            OperationDetails.Income(card, 1_200, null, gone), OperationDetails.Debt(card, 1_200, DebtDirection.GIVEN, gone),
+        ).map { rules.create(RecurringOperationInput(it, null, monthly)) }
+        val source = operations.create(OperationInput(today, OperationDetails.Income(card, 1_200, null, gone), null, emptySet()))
+        val forms = ids.map { existing(it) } + opened(RecurringFormRoute(fromOperationId = source.value.toString()))
+        payees.merge(gone, other)
+        settle()
+        val expected = List(3) { "typed" to other }
+
+        // Do
+        forms.forEach { form ->
+            form.setComment("typed")
+            form.save()
+            settle()
+        }
+        val actual = storedRules().map { it.comment to it.details.payeeId() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the payee of a rule changed and the old one merged since EXPECT undo to bring it back`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val old = payees.create("Shop")
+        val other = payees.create("Other")
+        val id = rules.create(RecurringOperationInput(OperationDetails.Expense(card, 1_200_000, null, old), null, monthly))
+        val viewModel = existing(id)
+        viewModel.applyPayee(PayeePick(other, "Other"))
+        submitted(viewModel)
+        payees.merge(old, other)
+        val expected = old to setOf(old, other)
+
+        // Do
+        undo()
+        val actual = (stored(id).details as OperationDetails.Expense).payeeId to payees.observePayees().first().map { it.id }.toSet()
 
         // Check
         assertEquals(expected, actual)
@@ -1082,9 +1190,9 @@ class RecurringViewModelsTest {
             return real.create(input, externalRef).also { written = true }
         }
 
-        override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput) {
+        override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean) {
             if (writes) throw Error("db")
-            real.update(id, input)
+            real.update(id, input, putBack)
             written = true
         }
 

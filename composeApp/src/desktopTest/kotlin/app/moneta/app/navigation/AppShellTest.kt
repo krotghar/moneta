@@ -28,6 +28,7 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.app.TestMain
 import app.moneta.app.appModule
 import app.moneta.app.di.featureModules
 import app.moneta.core.database.DatabasePlatform
@@ -62,6 +63,7 @@ import app.moneta.sync.client.PlatformSync
 import app.moneta.sync.client.SyncTokenStore
 import app.moneta.sync.client.di.syncModule
 import app.moneta.sync.client.engine.SyncStatus
+import app.moneta.testing.SwingThreadRule
 import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -69,16 +71,19 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
+import app.moneta.core.model.money.FixedDecimal
+import app.moneta.core.model.rate.ExchangeRateInput
+import app.moneta.core.model.rate.RateSource
+import app.moneta.core.model.repository.ExchangeRateRepository
+import app.moneta.core.model.repository.SettingsRepository
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.LocalDate
+import org.junit.Rule
 import org.koin.compose.KoinIsolatedContext
 import org.koin.core.Koin
 import org.koin.core.KoinApplication
@@ -102,7 +107,11 @@ private val day = LocalDate(2026, 12, 1)
  */
 @OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class AppShellTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val dispatcher = StandardTestDispatcher()
+    private lateinit var main: TestMain
     private val quickEntries = QuickEntryInbox()
     private val joinLinks = JoinLinkInbox()
     private lateinit var application: KoinApplication
@@ -114,8 +123,7 @@ class AppShellTest {
 
     @BeforeTest
     fun setUp() {
-        // Unconfined: the lifecycle asks `Main` for its thread and waits for the answer.
-        Dispatchers.setMain(UnconfinedTestDispatcher(dispatcher.scheduler))
+        main = TestMain(dispatcher.scheduler)
         val platform = object : DatabasePlatform {
             override val dispatcher: CoroutineDispatcher = this@AppShellTest.dispatcher
             override fun createDriver(): SqlDriver = JdbcSqliteDriver(
@@ -137,8 +145,7 @@ class AppShellTest {
     fun tearDown() {
         scene?.close()
         stores.forEach { it.clear() }
-        application.close()
-        Dispatchers.resetMain()
+        main.reset { application.close() }
     }
 
     /** Not `runTest`: the tickers of the shell never let it become idle. */
@@ -229,17 +236,26 @@ class AppShellTest {
 
     private fun has(text: String, part: Boolean = false): Boolean = texts().any { if (part) text in it else it == text }
 
-    /** [last] — the one drawn last: in the content, not in the side panel. */
-    private fun click(text: String, part: Boolean = false, atStart: Boolean = false, last: Boolean = false) {
+    /**
+     * [last] — the one drawn last: in the content, not in the side panel. [millis] — the time of the click: the table tells
+     * a double click by it.
+     */
+    private fun click(
+        text: String,
+        part: Boolean = false,
+        atStart: Boolean = false,
+        last: Boolean = false,
+        millis: Long = System.nanoTime() / 1_000_000,
+    ) {
         await("«$text»") { has(text, part) }
         val matching = nodes().filter { node -> node.strings().any { if (part) text in it else it == text } }
         val bounds = (if (last) matching.last() else matching.first()).boundsInWindow
         // The start of a row of the table is its check box: past it, on the date, a click chooses the row and opens nothing.
         val start = if (bounds.width > 500) bounds.left + 60 else bounds.left + 1
         val at = Offset(if (atStart) start else bounds.center.x, bounds.center.y)
-        scene?.sendPointerEvent(PointerEventType.Move, at)
-        scene?.sendPointerEvent(PointerEventType.Press, at)
-        scene?.sendPointerEvent(PointerEventType.Release, at)
+        scene?.sendPointerEvent(PointerEventType.Move, at, timeMillis = millis)
+        scene?.sendPointerEvent(PointerEventType.Press, at, timeMillis = millis)
+        scene?.sendPointerEvent(PointerEventType.Release, at, timeMillis = millis)
         frames()
     }
 
@@ -379,6 +395,30 @@ class AppShellTest {
         press(Key.N, 'n')
         press(Key.Two, '2')
         val actual = selected() to has("Сумма расхода")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a person deleted by another device has a debt EXPECT him and the debt on the accounts`() {
+        // Prepare
+        seed()
+        val job = CoroutineScope(dispatcher).async {
+            val person = koin.get<PayeeRepository>().create("Арам")
+            koin.get<OperationRepository>().create(
+                OperationInput(day, OperationDetails.Debt(checkNotNull(cash), 777_00, DebtDirection.GIVEN, person), null, emptySet()),
+            )
+            koin.get<MonetaDatabase>().payeeQueries.softDelete(1, 1, person.value.toString())
+        }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+        show(PHONE)
+        val expected = listOf(true, true, true)
+
+        // Do
+        click("Счета", last = true)
+        await("the accounts") { has("Наличные") }
+        val actual = listOf("Мне должны", "Арам", "777").map { has(it, part = true) }
 
         // Check
         assertEquals(expected, actual)
@@ -754,8 +794,9 @@ class AppShellTest {
         val expected = Triple("Операции", cash, true)
 
         // Do
-        click("Наличные, ", part = true)
-        click("Наличные, ", part = true)
+        val first = System.nanoTime() / 1_000_000
+        click("Наличные, ", part = true, millis = first)
+        click("Наличные, ", part = true, millis = first + 100)
         await("the filtered feed") { has(NO_MATCHES) }
         val actual = Triple(selected(), koin.get<FeedRequests>().account.value, has(NO_MATCHES))
 
@@ -943,5 +984,64 @@ class AppShellTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    /** Dollars with a debt, a transfer and an expense, in a started budget. */
+    private fun seedDollars(): String {
+        val usd = CurrencyCode("USD")
+        val opened = LocalDate(2026, 11, 5)
+        val job = CoroutineScope(dispatcher).async {
+            val settings = koin.get<SettingsRepository>()
+            settings.setMainCurrency(AMD)
+            settings.setBudgetStartMonth(YearMonth(2026, 11))
+            koin.get<ExchangeRateRepository>()
+                .upsert(ExchangeRateInput(LocalDate(2026, 11, 1), usd, AMD, FixedDecimal.parse("400"), RateSource.MANUAL))
+            val accounts = koin.get<AccountRepository>()
+            val card = accounts.create(AccountInput("Карта", AccountType.CARD, AMD, true, false, 100_000_00, opened, null))
+            val dollars = accounts.create(AccountInput("Доллары", AccountType.CASH, usd, true, false, 500_00, opened, null))
+            val person = koin.get<PayeeRepository>().create("Арам")
+            listOf(
+                OperationDetails.Debt(dollars, 120_00, DebtDirection.GIVEN, person) to "ремонт",
+                OperationDetails.Transfer(card, 41_000_00, dollars, 100_00, null) to "обмен",
+                OperationDetails.Expense(dollars, 5_00, null, null) to "кофе",
+            ).forEach { (details, comment) -> koin.get<OperationRepository>().create(OperationInput(day, details, comment, emptySet())) }
+            dollars.value.toString()
+        }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+        return job.getCompleted()
+    }
+
+    /** All that the feed, the accounts and the budget say on a wide window, and the accounts on a phone. */
+    private fun money(): List<List<String>> {
+        fun section(title: String, last: Boolean, ready: String): List<String> {
+            click(title, last = last)
+            await(ready) { has(ready, part = true) }
+            frames(60)
+            return texts().sorted()
+        }
+        show(WIDE)
+        frames(60)
+        val feed = texts().sorted()
+        val wide = listOf(section("Счета", last = false, "Расходится на"), section("Бюджет", last = false, "Свободно для распределения"))
+        scene?.close()
+        show(PHONE)
+        return listOf(feed) + wide + listOf(section("Счета", last = true, "Расходится на"))
+    }
+
+    @Test
+    fun `WHEN an account with operations was deleted by another device EXPECT every screen as if it was not`() {
+        // Prepare
+        val dollars = seedDollars()
+        val queries = koin.get<MonetaDatabase>().accountQueries
+        queries.softDelete(1, 1, dollars)
+        val shown = money()
+        scene?.close()
+
+        // Do
+        queries.restore(1, dollars)
+        val expected = money()
+
+        // Check
+        assertEquals(expected, shown)
     }
 }

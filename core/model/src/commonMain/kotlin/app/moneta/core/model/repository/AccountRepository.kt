@@ -12,6 +12,11 @@ import app.moneta.core.model.rate.Bank
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.LocalDate
 
+/**
+ * A deleted account that a live operation or rule refers to is alive everywhere here, with its start balance: another
+ * device may have deleted it without knowing of them. Once nothing refers to it, it is gone again if the start balance is
+ * zero, or else live for good: money goes only with an account the user deletes.
+ */
 interface AccountRepository {
     /** Ordered by name (case-insensitive, Unicode-aware). */
     fun observeAccounts(includeArchived: Boolean = true): Flow<List<Account>>

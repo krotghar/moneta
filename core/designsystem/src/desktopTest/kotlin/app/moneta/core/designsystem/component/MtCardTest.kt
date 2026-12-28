@@ -21,10 +21,14 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MtCardTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private val shown = mutableStateOf<String?>("first")
     private val width = mutableStateOf(1000)

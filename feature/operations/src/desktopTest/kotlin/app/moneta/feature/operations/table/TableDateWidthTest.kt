@@ -13,13 +13,17 @@ import app.moneta.feature.operations.table.line.LineDate
 import app.moneta.feature.operations.table.logic.TableRowMapper
 import app.moneta.feature.operations.table.logic.expense
 import app.moneta.feature.operations.table.logic.refsWith
+import app.moneta.testing.SwingThreadRule
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class TableDateWidthTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     @Test
     fun `WHEN dates of this year and of others are written EXPECT all of them to fit the column on every window`() {

@@ -74,7 +74,7 @@ private val createCategory = writeTool(
     var existing: Category? = null
     var similar = emptyList<Category>()
     // Все проверки внутри create: повтор после перезапуска нашёл бы собственную запись как похожую.
-    val created = createOnce(exists = { categoryRecord(it) != null }) {
+    val created = createOnce(exists = { categoryExists(it) }) {
         val parent = args.text("parent")?.let { parentCategory(it, kind) }
         val newKind = kind ?: parent?.kind?.takeIf { it != CategoryKind.BOTH } ?: CategoryKind.EXPENSE
         val others = categories.observeCategories().first().filter { !it.isSystem && it.id != parent?.id }
@@ -100,7 +100,7 @@ private val createCategory = writeTool(
             putNotes("Есть похожие категории. Если нужна именно новая — allow_similar: true и новый request_id")
             boundedList("similar", similar.map { category -> buildJsonObject { putCategory(category, all) } })
         }
-        categoryRecord(created.id)?.deleted == true -> buildJsonObject {
+        all.none { it.id == CategoryId(created.id) } -> buildJsonObject {
             put("id", created.id.toString())
             put("deleted", true)
             putNotes(RECORD_DELETED_BEFORE)

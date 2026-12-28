@@ -17,11 +17,16 @@ import app.moneta.core.designsystem.chart.BarGroup
 import app.moneta.core.designsystem.chart.LineChart
 import app.moneta.core.designsystem.chart.LineSeries
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @OptIn(InternalComposeUiApi::class)
 class ChartHoverTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     /** Texts on the chart with the pointer at [x], then after it has left. */
     private fun hover(x: Float, type: PointerType, chart: @Composable () -> Unit): Pair<List<String>, List<String>> {
         val scene = ImageComposeScene(400, 200, Density(1f)) { MonetaTheme(darkTheme = false) { chart() } }

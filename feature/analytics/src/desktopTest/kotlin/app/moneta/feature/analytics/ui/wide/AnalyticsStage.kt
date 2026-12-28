@@ -38,6 +38,8 @@ import app.moneta.feature.analytics.navigation.AnalyticsScreen
 import app.moneta.feature.analytics.navigation.ReportNav
 import org.koin.compose.KoinIsolatedContext
 import org.koin.core.KoinApplication
+import java.awt.Toolkit
+import javax.swing.Timer
 
 /** The section on synthetic data offscreen, [width] dp wide (density 1); a [route] other than the root is a phone screen. */
 @OptIn(InternalComposeUiApi::class)
@@ -75,6 +77,7 @@ internal class AnalyticsStage(app: KoinApplication, width: Int = 1440, height: I
     private fun frames(count: Int) = repeat(count) {
         time += 16_000_000L
         scene.render(time)
+        letSwingRun()
     }
 
     /** The reports are computed on other threads: frames until [condition] or five seconds. */
@@ -83,9 +86,15 @@ internal class AnalyticsStage(app: KoinApplication, width: Int = 1440, height: I
         while (!condition()) {
             check(System.nanoTime() < deadline) { "Not shown: $what. On screen: ${texts()}" }
             frames(1)
-            Thread.sleep(5)
         }
         frames(4)
+    }
+
+    /** The view models live on the thread of Swing, and the test holds it: here it does what has come for it in 5 ms. */
+    private fun letSwingRun() {
+        val loop = Toolkit.getDefaultToolkit().systemEventQueue.createSecondaryLoop()
+        Timer(5) { loop.exit() }.apply { isRepeats = false }.start()
+        loop.enter()
     }
 
     fun awaitText(text: String) = await(text) { has(text) }

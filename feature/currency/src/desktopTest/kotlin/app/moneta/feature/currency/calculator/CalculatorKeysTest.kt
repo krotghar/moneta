@@ -24,11 +24,15 @@ import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.WindowLayout
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.money.CurrencyCode
+import app.moneta.testing.SwingThreadRule
 import kotlinx.datetime.LocalDate
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class CalculatorKeysTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     @OptIn(InternalComposeUiApi::class)
     @Test

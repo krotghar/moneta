@@ -752,6 +752,125 @@ class SyncScenarioTest {
         assertEquals(expected, actual)
     }
 
+    /** An imported payee [from] and two others, one operation and one regular rule on each. */
+    private class PayeeTrio(
+        val ref: ExternalRef,
+        val from: PayeeId,
+        val second: PayeeId,
+        val third: PayeeId,
+        val operations: List<OperationId>,
+        val rules: List<RecurringOperationId>,
+    )
+
+    /** What a device shows of a trio: the payee of every operation and rule (`null` — not shown), the key holder, live payees. */
+    private data class TrioView(val operations: List<PayeeId?>, val rules: List<PayeeId?>, val keyHolder: PayeeId?, val live: Set<PayeeId>)
+
+    private suspend fun trio(key: String, account: AccountId): PayeeTrio {
+        val ref = ExternalRef(ExternalSource.ZENMONEY, key)
+        val ids = listOf(owner.payees.create("From $key", ref), owner.payees.create("Second $key"), owner.payees.create("Third $key"))
+        val rules = owner.get<RecurringOperationRepository>()
+        return PayeeTrio(
+            ref, ids[0], ids[1], ids[2], ids.map { owner.paid(account, it) },
+            ids.map { rules.create(RecurringOperationInput(OperationDetails.Expense(account, 500, null, it), null, RecurrenceRule(day, null, PeriodUnit.MONTH, 1))) },
+        )
+    }
+
+    private suspend fun TestClient.view(trio: PayeeTrio): TrioView {
+        val operations = allOperations().associate { it.id to (it.details as OperationDetails.Expense).payeeId }
+        val rules = get<RecurringOperationRepository>().observeRecurringOperations().first()
+            .associate { it.id to (it.details as OperationDetails.Expense).payeeId }
+        val live = payees.observePayees().first().map { it.id }.toSet()
+        return TrioView(
+            trio.operations.map { operations[it] }, trio.rules.map { rules[it] }, payees.findByExternalRef(trio.ref)?.id,
+            live intersect setOf(trio.from, trio.second, trio.third),
+        )
+    }
+
+    private fun trioView(payees: List<PayeeId>, keyHolder: PayeeId, live: Set<PayeeId>) = TrioView(payees, payees, keyHolder, live)
+
+    /** Syncs [order] until everything is exchanged, then joins a new device; views of [trios] and the sync problem on every device. */
+    private suspend fun viewsAfterSync(order: List<TestClient>, trios: List<PayeeTrio>) =
+        TestClient("fresh", start).use { fresh ->
+            repeat(3) { order.forEach { it.engine.sync() } }
+            fresh.engine.join(server.url, owner.engine.createInvite().code, "Third", "New phone")
+            repeat(2) { (order + fresh).forEach { it.engine.sync() } }
+            listOf(owner, member, fresh).associate { client ->
+                client.name to (trios.map { client.view(it) } to (client.engine.status.value as SyncStatus.Connected).problem)
+            }
+        }
+
+    private fun onEveryDevice(vararg views: TrioView) =
+        listOf("owner", "member", "fresh").associateWith { views.toList() to null }
+
+    private suspend fun mergeIntoDifferentPayees(order: List<TestClient>) {
+        // Prepare
+        val account = owner.account("Card")
+        val memberLater = trio("member-later", account)
+        val ownerLater = trio("owner-later", account)
+        owner.engine.createFamily(server.url, server.secret, "Family", "Owner", "Phone")
+        memberJoined()
+        val expected = onEveryDevice(
+            trioView(listOf(memberLater.third, memberLater.second, memberLater.third), memberLater.third, setOf(memberLater.second, memberLater.third)),
+            trioView(listOf(ownerLater.second, ownerLater.second, ownerLater.third), ownerLater.second, setOf(ownerLater.second, ownerLater.third)),
+        )
+
+        // Do
+        owner.advance(2)
+        owner.payees.merge(memberLater.from, memberLater.second)
+        member.advance(3)
+        member.payees.merge(memberLater.from, memberLater.third)
+        member.payees.merge(ownerLater.from, ownerLater.third)
+        owner.advance(2)
+        owner.payees.merge(ownerLater.from, ownerLater.second)
+        val actual = viewsAfterSync(order, listOf(memberLater, ownerLater))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two devices merge an imported payee into different ones offline and owner syncs first EXPECT later merge on every device`() =
+        runBlocking { mergeIntoDifferentPayees(listOf(owner, member)) }
+
+    @Test
+    fun `WHEN two devices merge an imported payee into different ones offline and member syncs first EXPECT later merge on every device`() =
+        runBlocking { mergeIntoDifferentPayees(listOf(member, owner)) }
+
+    private suspend fun returnAgainstMerge(order: List<TestClient>) {
+        // Prepare
+        val account = owner.account("Card")
+        val memberLater = trio("member-later", account)
+        val ownerLater = trio("owner-later", account)
+        val merges = listOf(memberLater, ownerLater).map { owner.payees.merge(it.from, it.second) }
+        owner.engine.createFamily(server.url, server.secret, "Family", "Owner", "Phone")
+        memberJoined()
+        val expected = onEveryDevice(
+            trioView(listOf(memberLater.third, memberLater.third, memberLater.third), memberLater.third, setOf(memberLater.from, memberLater.third)),
+            trioView(listOf(ownerLater.from, ownerLater.third, ownerLater.third), ownerLater.from, setOf(ownerLater.from, ownerLater.third)),
+        )
+
+        // Do
+        owner.advance(2)
+        owner.payees.unmerge(merges[0])
+        member.advance(3)
+        member.payees.merge(memberLater.second, memberLater.third)
+        member.payees.merge(ownerLater.second, ownerLater.third)
+        owner.advance(2)
+        owner.payees.unmerge(merges[1])
+        val actual = viewsAfterSync(order, listOf(memberLater, ownerLater))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a merge is returned while another device merges its target offline and owner syncs first EXPECT later one on every device`() =
+        runBlocking { returnAgainstMerge(listOf(owner, member)) }
+
+    @Test
+    fun `WHEN a merge is returned while another device merges its target offline and member syncs first EXPECT later one on every device`() =
+        runBlocking { returnAgainstMerge(listOf(member, owner)) }
+
     @Test
     fun `WHEN payee with a deleted operation merged and returned EXPECT the operation follows on the other device`() = runBlocking {
         // Prepare

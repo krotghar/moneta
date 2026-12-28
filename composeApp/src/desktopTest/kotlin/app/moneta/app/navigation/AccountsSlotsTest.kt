@@ -24,6 +24,7 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.moneta.app.TestMain
 import app.moneta.app.appModule
 import app.moneta.app.di.featureModules
 import app.moneta.core.database.DatabasePlatform
@@ -53,17 +54,15 @@ import app.moneta.sync.client.InMemorySyncTokenStore
 import app.moneta.sync.client.PlatformSync
 import app.moneta.sync.client.SyncTokenStore
 import app.moneta.sync.client.di.syncModule
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
+import org.junit.Rule
 import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -84,7 +83,11 @@ private object NoNavigator : Navigator {
 /** What the app gives «Счета» of the debts, slot to slot, with the graph of the whole app. */
 @OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class AccountsSlotsTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val dispatcher = StandardTestDispatcher()
+    private lateinit var main: TestMain
     private val platform = object : DatabasePlatform {
         override val dispatcher: CoroutineDispatcher = this@AccountsSlotsTest.dispatcher
         override fun createDriver(): SqlDriver = JdbcSqliteDriver(
@@ -111,15 +114,14 @@ class AccountsSlotsTest {
 
     @BeforeTest
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher(dispatcher.scheduler))
+        main = TestMain(dispatcher.scheduler)
     }
 
     @AfterTest
     fun tearDown() {
         scene?.close()
         models.viewModelStore.clear()
-        application.close()
-        Dispatchers.resetMain()
+        main.reset { application.close() }
     }
 
     /** A person who owes 500, on the card of «Счета». */

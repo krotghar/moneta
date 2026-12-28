@@ -43,11 +43,43 @@ UPDATE category SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = 
 restore:
 UPDATE category SET deleted_at = NULL, updated_at = :updatedAt WHERE id = :id;
 
+-- A deleted category is alive while a live operation or rule, money allocated to it or a subcategory alive in the same
+-- sense refers to it, as an account is. Of namesakes the one not deleted comes first.
 selectAll:
-SELECT * FROM category WHERE deleted_at IS NULL;
+SELECT category.* FROM category
+WHERE category.deleted_at IS NULL
+    OR EXISTS (SELECT 1 FROM operation o WHERE o.category_id = category.id AND o.deleted_at IS NULL)
+    OR category.id IN (SELECT r.category_id FROM recurring_operation r WHERE r.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM budget_allocation b WHERE b.category_id = category.id AND b.deleted_at IS NULL AND b.amount <> 0)
+    OR EXISTS (
+        SELECT 1 FROM category child
+        WHERE child.parent_id = category.id AND (
+            child.deleted_at IS NULL
+            OR EXISTS (SELECT 1 FROM operation o WHERE o.category_id = child.id AND o.deleted_at IS NULL)
+            OR child.id IN (SELECT r.category_id FROM recurring_operation r WHERE r.deleted_at IS NULL)
+            OR EXISTS (SELECT 1 FROM budget_allocation b WHERE b.category_id = child.id AND b.deleted_at IS NULL AND b.amount <> 0)
+        )
+    )
+ORDER BY category.deleted_at IS NOT NULL, category.created_at, category.id;
 
+-- Alive in the same sense as in selectAll.
 selectById:
-SELECT * FROM category WHERE id = :id AND deleted_at IS NULL;
+SELECT category.* FROM category
+WHERE category.id = :id AND (
+    category.deleted_at IS NULL
+    OR EXISTS (SELECT 1 FROM operation o WHERE o.category_id = category.id AND o.deleted_at IS NULL)
+    OR category.id IN (SELECT r.category_id FROM recurring_operation r WHERE r.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM budget_allocation b WHERE b.category_id = category.id AND b.deleted_at IS NULL AND b.amount <> 0)
+    OR EXISTS (
+        SELECT 1 FROM category child
+        WHERE child.parent_id = category.id AND (
+            child.deleted_at IS NULL
+            OR EXISTS (SELECT 1 FROM operation o WHERE o.category_id = child.id AND o.deleted_at IS NULL)
+            OR child.id IN (SELECT r.category_id FROM recurring_operation r WHERE r.deleted_at IS NULL)
+            OR EXISTS (SELECT 1 FROM budget_allocation b WHERE b.category_id = child.id AND b.deleted_at IS NULL AND b.amount <> 0)
+        )
+    )
+);
 
 selectByIdIncludingDeleted:
 SELECT * FROM category WHERE id = :id;
@@ -57,7 +89,13 @@ SELECT * FROM category
 WHERE external_source = :source AND external_id = :externalId;
 
 countLiveChildren:
-SELECT COUNT(*) FROM category WHERE parent_id = :id AND deleted_at IS NULL;
+SELECT COUNT(*) FROM category
+WHERE category.parent_id = :id AND (
+    category.deleted_at IS NULL
+    OR EXISTS (SELECT 1 FROM operation o WHERE o.category_id = category.id AND o.deleted_at IS NULL)
+    OR category.id IN (SELECT r.category_id FROM recurring_operation r WHERE r.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM budget_allocation b WHERE b.category_id = category.id AND b.deleted_at IS NULL AND b.amount <> 0)
+);
 
 countLiveReferences:
 SELECT

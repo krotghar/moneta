@@ -23,6 +23,7 @@ import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.isOneTime
 import app.moneta.core.model.recurring.toInput
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.operation.primaryAccountId
 import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.debtAmountDiffers
 import app.moneta.feature.operations.entry.logic.debtPostDraft
@@ -34,6 +35,8 @@ import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.positionIn
+import app.moneta.feature.operations.table.TAG_DROPPED
+import app.moneta.feature.operations.table.goneText
 import app.moneta.core.model.account.DefaultAccount
 import app.moneta.core.model.common.DefaultAccountPreference
 import kotlin.coroutines.cancellation.CancellationException
@@ -356,6 +359,7 @@ internal class DebtEntryViewModel(
                     return@launch
                 }
                 busy = false
+                if (error is DomainException.TagGone) dropGoneTags()
                 messageChannel.send(if (error is DomainException) saveErrorText(error) else SAVE_FAILED_MESSAGE)
             }
         }
@@ -370,17 +374,29 @@ internal class DebtEntryViewModel(
     }
 
     /** The rule with the typed amount, only while the switch is on and the amount really differs from the rule's. */
-    private fun ruleUpdate(input: OperationInput): RecurringOperationInput? {
+    private suspend fun ruleUpdate(input: OperationInput): RecurringOperationInput? {
         val posted = rule?.takeUnless { it.isOneTime } ?: return null
         if (!rememberAmount.value) return null
         if (!debtAmountDiffers(posted, (input.details as OperationDetails.Debt).amountMinor)) return null
-        return posted.toInput().let { it.copy(details = it.details.withAmountsOf(input.details)) }
+        val now = recurring.observeRecurringOperation(posted.id).first() ?: return null
+        // The rule may have been moved to an account of another currency meanwhile.
+        fun currencyOf(details: OperationDetails) = data.value?.accounts?.firstOrNull { it.id == details.primaryAccountId() }?.currency
+        if (currencyOf(now.details) != currencyOf(input.details)) return null
+        return now.toInput().let { it.copy(details = it.details.withAmountsOf(input.details)) }
     }
 
     private suspend fun resolvePerson(name: String): PayeeId = payees.findByName(name) ?: payees.create(name)
 
+    /** The tags are not shown here: they are those of the operation. */
+    private suspend fun dropGoneTags() {
+        val live = editId?.let { operations.observeOperation(it).first() }?.tagIds.orEmpty()
+        draft.update { it?.copy(tagIds = live) }
+    }
+
     private fun saveErrorText(error: DomainException): String = when (error) {
-        is DomainException.NotFound -> "Счёт, категория или человек были удалены — выберите заново"
+        is DomainException.PayeeGone -> PERSON_GONE
+        is DomainException.TagGone -> TAG_DROPPED
+        is DomainException.NotFound -> "${goneText(error) ?: "Счёт или категория были удалены"} — выберите заново"
         is DomainException.InvalidInput -> "Проверьте данные долга"
         is DomainException.Conflict -> SAVE_FAILED_MESSAGE
     }
@@ -392,3 +408,5 @@ internal class DebtEntryViewModel(
         draft.update { old -> if (old == null) null else transform(old) }
     }
 }
+
+internal const val PERSON_GONE = "Человек удалён или объединён с другим — выберите заново"
