@@ -1978,6 +1978,33 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `WHEN the rule was moved to a dollar account while it is posted in drams EXPECT its amount kept`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = accounts.create(usdInput)
+        val rent = RecurringOperationInput(OperationDetails.Expense(card, 1_200_000, null, null), null, rentRule)
+        val rule = recurring.create(rent)
+        val viewModel = EntryViewModel(EntryTarget.Post(rule, planDate), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val moved = OperationDetails.Expense(dollars, 3_000, null, null)
+        recurring.update(rule, rent.copy(details = moved))
+        advanceUntilIdle()
+        val expected = OperationDetails.Expense(card, 500, null, null) to moved
+
+        // Do
+        viewModel.clearAmount()
+        viewModel.onKey(KeypadKey.Digit(5))
+        viewModel.setRememberAmount(true)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().single().details to recurring.observeRecurringOperation(rule).first()?.details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN payee of an open income merged EXPECT the edit and the posting saved with the one it went into`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)

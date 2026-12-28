@@ -23,6 +23,7 @@ import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.isOneTime
 import app.moneta.core.model.recurring.toInput
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.operation.primaryAccountId
 import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.debtAmountDiffers
 import app.moneta.feature.operations.entry.logic.debtPostDraft
@@ -375,6 +376,9 @@ internal class DebtEntryViewModel(
         if (!rememberAmount.value) return null
         if (!debtAmountDiffers(posted, (input.details as OperationDetails.Debt).amountMinor)) return null
         val now = recurring.observeRecurringOperation(posted.id).first() ?: return null
+        // The rule may have been moved to an account of another currency meanwhile.
+        fun currencyOf(details: OperationDetails) = data.value?.accounts?.firstOrNull { it.id == details.primaryAccountId() }?.currency
+        if (currencyOf(now.details) != currencyOf(input.details)) return null
         return now.toInput().let { it.copy(details = it.details.withAmountsOf(input.details)) }
     }
 

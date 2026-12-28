@@ -713,9 +713,10 @@ internal class EntryViewModel(
     /** The rule with the typed amounts, only while the switch is on and the amounts really differ from the rule's. */
     private suspend fun ruleUpdate(current: EntryDraft, loaded: EntryData): RecurringOperationInput? {
         val posted = rule?.takeUnless { it.isOneTime } ?: return null
-        if (!rememberAmount.value || postChange(current, loaded.accounts, posted) !is PostChange.Differs) return null
-        val typed = (current.toInput(loaded.accounts) as? EntryResult.Valid)?.input?.details ?: return null
+        if (!rememberAmount.value) return null
         val now = recurring.observeRecurringOperation(posted.id).first() ?: return null
+        if (postChange(current, loaded.accounts, now) !is PostChange.Differs) return null
+        val typed = (current.toInput(loaded.accounts) as? EntryResult.Valid)?.input?.details ?: return null
         return now.toInput().let { it.copy(details = it.details.withAmountsOf(typed)) }
     }
 

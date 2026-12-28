@@ -324,6 +324,30 @@ class DebtEntryViewModelTest {
     }
 
     @Test
+    fun `WHEN the rule was moved to a dollar account while the debt is posted in drams EXPECT its amount kept`() = runTest(dispatcher) {
+        // Prepare
+        val (target, person) = postTarget(1_000_000)
+        val viewModel = viewModel(target)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val dollars = accounts.create(dollarInput)
+        recurring.update(target.recurringId, RecurringOperationInput(OperationDetails.Debt(dollars, 3_000, DebtDirection.GIVEN, person), null, monthly))
+        advanceUntilIdle()
+        val expected = 500_000L to 3_000L
+
+        // Do
+        viewModel.clearAmount()
+        viewModel.type(5, 0, 0, 0)
+        viewModel.setRememberAmount(true)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single().amountMinor to ruleAmount(target)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN person of the rule merged and another one chosen with the switch on EXPECT operation and rule both take the amount`() = runTest(dispatcher) {
         // Prepare
         val (target, _) = postTarget(1_000_000)
