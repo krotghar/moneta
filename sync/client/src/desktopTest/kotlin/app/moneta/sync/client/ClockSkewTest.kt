@@ -1,8 +1,11 @@
 package app.moneta.sync.client
 
+import app.cash.sqldelight.db.SqlDriver
 import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.sync.client.engine.SyncEngine
 import app.moneta.sync.protocol.merge.EntityType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
@@ -327,6 +330,29 @@ class ClockSkewTest {
         phone.pay(5_000)
         sync(phone)
         val actual = phone.spy.sent.filter { it.type == EntityType.OPERATION }.map { it.fields.getValue("outcomeAmount").t.wallMillis }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the clock stays ahead through restarts and lost answers EXPECT the last amount everywhere each time`() = test {
+        // Prepare
+        phone.skew(60)
+        val amounts = List(6) { 5_000L + it }
+        val expected = amounts.map { listOf(it, it) }
+
+        // Do
+        val actual = amounts.mapIndexed { i, amount ->
+            val engine = SyncEngine(phone.database, phone.get<SqlDriver>(), phone.api, phone.tokens, phone.clock, Dispatchers.IO)
+            phone.pay(amount - 100)
+            phone.spy.loseAnswer = i % 2 == 0
+            engine.sync()
+            phone.pay(amount)
+            repeat(2) { engine.sync() }
+            sync(tablet)
+            listOf(phone.amount(), tablet.amount())
+        }
 
         // Check
         assertEquals(expected, actual)

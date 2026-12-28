@@ -7,8 +7,9 @@ import app.moneta.sync.protocol.Hlc
 import app.moneta.sync.protocol.api.SyncLimits
 import app.moneta.sync.protocol.entity.EntitySchema
 import app.moneta.sync.protocol.entity.EntitySchemas
-import app.moneta.sync.protocol.merge.EntityType
+import app.moneta.sync.protocol.entity.validate
 import app.moneta.sync.protocol.merge.FieldValue
+import app.moneta.sync.protocol.merge.SyncRecord
 
 /**
  * The server pulls stamps far ahead of its clock back to its own time and does not say so. The device would go on
@@ -33,46 +34,61 @@ internal class ServerStamps(private val store: SyncStore) {
     }
 
     /**
-     * What a version without [align] left: the device takes the server to have its last edit, but the server refused it for
-     * an earlier edit of the same device. Queues that edit again and corrects the shadow; an edit of any other device on the
-     * server stays. [node] — of this device, [serverTime] — of the load [server] came with.
+     * Once after an update, before the record of the full load is applied. A version without [align] took the server to have
+     * edits it had silently refused: the shadow is later than the server. The shadow is corrected, and such an edit is queued
+     * again if the server has an earlier edit of this device ([node]) in its place. It is stamped right after that one: any
+     * other edit made since wins. Import keys are not entered by hand, and a key may have moved to another record since.
      */
-    fun requeueRefused(server: FieldMap, type: EntityType, id: String, node: String, serverTime: Long) {
-        val shadow = store.shadow(type, id) ?: return
-        val stale = shadow.filter { (name, known) -> server[name].let { it != null && it.t < known.t } }
-        if (stale.isEmpty()) return
-        val refused = EntitySchemas.of(type).units()
-            // Import keys are not entered by hand, and a key may have moved to another record since.
-            .filter { "externalId" !in it.names && it.isRefused(shadow, server, node) }
-            .flatMap { unit ->
-                val t = Hlc(serverTime, 0, node).above(server.latestStamp(unit.names))
-                unit.names.mapNotNull { name -> shadow[name]?.let { name to FieldValue(it.v, t) } }
-            }.toMap()
-        store.setShadow(type, id, shadow + stale.keys.associateWith { server.getValue(it) })
-        if (refused.isEmpty()) return
-        store.setOutbox(type, id, refused + store.outbox(type, id)?.fields.orEmpty())
+    fun repair(server: SyncRecord, node: String) {
+        val shadow = store.shadow(server.type, server.id).orEmpty()
+        val out = store.outbox(server.type, server.id)
+        if (out == null && shadow.none { (name, known) -> server.fields[name].let { it != null && it.t < known.t } }) return
+        val schema = EntitySchemas.of(server.type)
+        val waiting = completeGroups(out?.fields.orEmpty(), shadow, schema)
+        val requeued = fitting(refused(shadow, server.fields, schema, node) - waiting.keys, waiting, server, schema)
+        if (shadow.isNotEmpty()) store.setShadow(server.type, server.id, shadow.mapValues { (name, known) -> server.fields[name]?.takeIf { it.t < known.t } ?: known })
+        val queue = requeued + distinct(waiting, server.fields)
+        if (queue != out?.fields.orEmpty()) store.setOutbox(server.type, server.id, queue, rejected = out?.rejected == true && requeued.isEmpty())
     }
 
-    /** Fields that win or lose together; [whole] — by the latest stamp of the group, otherwise by the stamp of each field. */
-    private class MergeUnit(val names: Set<String>, val whole: Boolean) {
-        fun isRefused(shadow: FieldMap, server: FieldMap, node: String): Boolean {
-            val different = names.filter { name -> server[name].let { it != null && shadow[name] != null && it.v != shadow.getValue(name).v } }
-            if (different.isEmpty()) return false
-            val pairs = if (whole) {
-                listOf(shadow.latestStamp(names)!! to server.latestStamp(names)!!)
-            } else {
-                different.map { shadow.getValue(it).t to server.getValue(it).t }
-            }
-            return pairs.all { (own, other) -> own > other && own.node == node && other.node == node }
-        }
+    /** With the values this device had: after the correction the rest of a group would come from an edit of somebody else. */
+    private fun completeGroups(waiting: FieldMap, shadow: FieldMap, schema: EntitySchema): FieldMap {
+        val names = schema.atomicGroups.filter { group -> group != KEY && group.any { it in waiting } }.flatten()
+        return shadow.filterKeys { it in names } + waiting
     }
 
-    private fun EntitySchema.units(): List<MergeUnit> {
-        val shape = shapeGroup.orEmpty()
-        val groups = atomicGroups.filter { group -> group.none { it in shape } }
-        val single = fieldNames - shape - groups.flatten().toSet()
-        return listOfNotNull(shapeGroup?.let { MergeUnit(it, whole = false) }) + groups.map { MergeUnit(it, whole = true) } +
-            single.map { MergeUnit(setOf(it), whole = false) }
+    /**
+     * The server answers a repeated edit with the stamp it once gave it, even when the edit loses by that stamp, and does not
+     * say so. Moved by a millisecond, the edit is a new one and is compared as it is here. [PayeeKeys] knows its own edits by
+     * the stamp.
+     */
+    private fun distinct(waiting: FieldMap, server: FieldMap): FieldMap {
+        if (waiting.all { (name, field) -> server[name]?.v == field.v }) return waiting
+        return waiting.mapValues { (name, field) -> if (name in KEY) field else field.copy(t = field.t.copy(wallMillis = field.t.wallMillis + 1)) }
+    }
+
+    private fun refused(shadow: FieldMap, server: FieldMap, schema: EntitySchema, node: String): FieldMap {
+        val groups = schema.atomicGroups
+        val units = groups + (schema.fieldNames - groups.flatten().toSet()).map(::setOf)
+        return units.filter { it != KEY }.flatMap { unit ->
+            val own = shadow.latestStamp(unit) ?: return@flatMap emptyList()
+            val kept = server.latestStamp(unit) ?: return@flatMap emptyList()
+            if (own <= kept || own.node != node || kept.node != node) return@flatMap emptyList()
+            val t = kept.copy(wallMillis = kept.wallMillis + 1)
+            unit.filter { name -> shadow[name].let { it != null && server[name]?.v != it.v } }.map { it to FieldValue(shadow.getValue(it).v, t) }
+        }.toMap()
+    }
+
+    /** [refused], without the form of an operation, or nothing: whatever still makes a valid record with the fields of the server. */
+    private fun fitting(refused: FieldMap, waiting: FieldMap, server: SyncRecord, schema: EntitySchema): FieldMap {
+        val known = server.fields.filterKeys { it in schema.fieldNames }
+        return listOf(refused, refused - schema.shapeGroup.orEmpty()).firstOrNull { fields ->
+            listOf(known + fields, known + fields + waiting).all { schema.validate(server.id, it) == null }
+        }.orEmpty()
+    }
+
+    private companion object {
+        val KEY = setOf("externalSource", "externalId")
     }
 }
 

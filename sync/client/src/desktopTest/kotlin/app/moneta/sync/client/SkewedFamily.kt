@@ -37,6 +37,7 @@ internal class SpyApi(private val delegate: SyncApi) : SyncApi by delegate {
     val sent = mutableListOf<SyncRecord>()
     val pulledAfter = mutableListOf<Long>()
     var loseAnswer = false
+    var loseRequest = false
     var beforePush: suspend () -> Unit = {}
     var pageSize: Int? = null
 
@@ -46,6 +47,7 @@ internal class SpyApi(private val delegate: SyncApi) : SyncApi by delegate {
     override suspend fun push(server: String, token: String, request: PushRequest): PushResponse {
         beforePush.also { beforePush = {} }()
         sent += request.records
+        if (loseRequest.also { loseRequest = false }) throw SyncNetworkException(IOException("Request lost"))
         val response = delegate.push(server, token, request)
         if (loseAnswer.also { loseAnswer = false }) throw SyncNetworkException(IOException("Answer lost"))
         return response

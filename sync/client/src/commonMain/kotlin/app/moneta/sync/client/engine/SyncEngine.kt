@@ -142,7 +142,7 @@ class SyncEngine(
                 val s = stamps()
                 replica(s).stageEverything(session.deviceId)
                 local.appliedFieldsRevision = FieldRevisions.CURRENT
-                local.lostEditsResent = true
+                local.repairLeft = emptySet()
                 saveHlc(s)
             }
             problem = null
@@ -164,7 +164,7 @@ class SyncEngine(
                 wipe()
                 adopt(url, session)
                 local.appliedFieldsRevision = FieldRevisions.CURRENT
-                local.lostEditsResent = true
+                local.repairLeft = emptySet()
             }
             problem = null
             publish()
@@ -183,7 +183,7 @@ class SyncEngine(
                 wipe()
                 adopt(normalize(server), session)
                 local.appliedFieldsRevision = FieldRevisions.CURRENT
-                local.lostEditsResent = true
+                local.repairLeft = emptySet()
             }
             problem = null
             outdated = false
@@ -458,9 +458,10 @@ class SyncEngine(
         } while (page.hasMore)
         val result = db {
             val s = stamps()
-            val repair = if (local.lostEditsResent) null else serverTime?.let { Repair(local.deviceId.orEmpty(), it) }
+            val left = local.repairLeft
+            val repair = if (left?.isEmpty() == true) null else Repair(local.deviceId.orEmpty(), left)
             val applied = replica(s).applyInbox(local.memberId.orEmpty(), clock.now().toEpochMilliseconds(), repair)
-            if (repair != null) local.lostEditsResent = true
+            if (repair != null) local.repairLeft = repair.left(applied.skipped)
             val revision = local.appliedFieldsRevision
             if (revision < FieldRevisions.CURRENT && applied.skipped.none { FieldRevisions.hasFields(it.type) }) {
                 replica(s).restagePending(revision)

@@ -1,18 +1,29 @@
 package app.moneta.sync.client
 
 import app.moneta.core.model.account.AccountGoal
+import app.moneta.core.model.category.CategoryInput
+import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.ExternalRef
 import app.moneta.core.model.common.ExternalSource
+import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.sync.client.engine.FieldRevisions
 import app.moneta.sync.client.store.SyncLocal
 import app.moneta.sync.client.store.SyncStore
 import app.moneta.sync.protocol.Hlc
+import app.moneta.sync.protocol.api.PushRequest
 import app.moneta.sync.protocol.api.Role
 import app.moneta.sync.protocol.api.SessionResponse
 import app.moneta.sync.protocol.merge.EntityType
 import app.moneta.sync.protocol.merge.FieldValue
+import app.moneta.sync.protocol.merge.SyncRecord
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.AfterTest
@@ -48,7 +59,7 @@ class LostEditsTest {
         phone.database.transaction {
             val local = SyncLocal(phone.database.syncQueries)
             local.pullScope = local.pullScope!!.replace(":s1", "")
-            local.set("sync.lostEditsResent", null)
+            local.repairLeft = null
         }
         phone.spy.sent.clear()
         phone.spy.pulledAfter.clear()
@@ -165,13 +176,12 @@ class LostEditsTest {
         refusedThenUpdated()
         phone.skew(0)
         pass(10)
-        val expected = Triple(List(3) { goal }, setOf("goalAmount", "goalDate"), 1)
+        val expected = List(3) { goal } to listOf(setOf("goalAmount", "goalDate"))
 
         // Do
         settle()
-        val sent = phone.spy.sent.toList()
-        val stamps = sent.single().fields.values.map { it.t }.toSet().size
-        val actual = Triple(everywhere { accounts.observeAccount(ids.account).first()?.goal }, sent.single().fields.keys, stamps)
+        val sent = phone.spy.sent.map { it.fields.keys }
+        val actual = everywhere { accounts.observeAccount(ids.account).first()?.goal } to sent
 
         // Check
         assertEquals(expected, actual)
@@ -321,6 +331,296 @@ class LostEditsTest {
         // Do
         val received = phone.engine.syncOnce().received
         val actual = listOf(state(), received, phone.spy.sent.size, phone.spy.pulledAfter.count { it == 0L })
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another device changed the amount before the load but sends it after EXPECT that amount everywhere`() = test {
+        // Prepare
+        ownCorrectionRefused()
+        tablet.pay(4_500)
+        pass(1)
+        val expected = List(3) { 4_500L }
+
+        // Do
+        sync(phone)
+        settle()
+        val actual = everywhere { amount() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another device changed only the category before the load but sends it after EXPECT own amount and that category everywhere`() = test {
+        // Prepare
+        ownCorrectionRefused()
+        val drinks = tablet.categories.create(CategoryInput(null, "Drinks", CategoryKind.EXPENSE, false, null, null))
+        val changed = OperationDetails.Expense(ids.account, 5_500, drinks, null)
+        val unchanged = tablet.amount()!!
+        tablet.edit { it.copy(details = OperationDetails.Expense(ids.account, unchanged, drinks, null)) }
+        pass(1)
+        val expected = List(3) { changed }
+
+        // Do
+        sync(phone)
+        settle()
+        val actual = everywhere { details() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another device changed the category before the update EXPECT own amount and that category everywhere`() = test {
+        // Prepare
+        ownCorrectionRefused()
+        sync(tablet)
+        val drinks = tablet.categories.create(CategoryInput(null, "Drinks", CategoryKind.EXPENSE, false, null, null))
+        tablet.edit { it.copy(details = OperationDetails.Expense(ids.account, 5_000, drinks, null)) }
+        sync(tablet)
+        val expected = List(3) { OperationDetails.Expense(ids.account, 5_500, drinks, null) }
+
+        // Do
+        settle()
+        val actual = everywhere { details() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN own fields do not fit the operation of the server EXPECT its operation everywhere and nothing sent`() = test {
+        // Prepare
+        phone.skew(6)
+        phone.pay(5_000)
+        pass(2)
+        sync(phone)
+        // Only the amount was taken from this device before: the other fields of the form are not its own on the server.
+        phone.edit { it.copy(details = OperationDetails.Income(ids.account, 700, null, null)) }
+        refusedThenUpdated()
+        phone.skew(0)
+        pass(10)
+        val expected = List(3) { OperationDetails.Expense(ids.account, 5_000, ids.category, null) } to 0
+
+        // Do
+        settle()
+        val sent = phone.spy.sent.size
+        val actual = everywhere { details() } to sent
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an edit of the refused goal waits EXPECT the whole goal of this device everywhere`() = test {
+        // Prepare
+        val others = AccountGoal(4_500, LocalDate(2028, 1, 1))
+        val refused = AccountGoal(5_500, LocalDate(2027, 6, 1))
+        val waiting = refused.copy(date = LocalDate(2027, 9, 1))
+        tablet.accounts.updatePlanning(ids.account, others, null)
+        sync(tablet, phone)
+        phone.skew(6)
+        phone.accounts.updatePlanning(ids.account, refused, null)
+        refusedThenUpdated()
+        pass(1)
+        phone.accounts.updatePlanning(ids.account, waiting, null)
+        val expected = List(3) { waiting }
+
+        // Do
+        settle()
+        val actual = everywhere { accounts.observeAccount(ids.account).first()?.goal }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an edit of the refused schedule waits EXPECT the whole schedule of this device everywhere`() = test {
+        // Prepare
+        val start = LocalDate(2026, 12, 1)
+        val details = OperationDetails.Expense(ids.account, 2_000, ids.category, null)
+        fun weekly(day: DayOfWeek) = RecurrenceRule(start, null, PeriodUnit.WEEK, 1, setOf(day))
+        val monthly = RecurrenceRule(start, null, PeriodUnit.MONTH, 1, emptySet())
+        val id = tablet.get<RecurringOperationRepository>().create(RecurringOperationInput(details, null, monthly))
+        sync(tablet, phone)
+        val recurring = phone.get<RecurringOperationRepository>()
+        phone.skew(6)
+        recurring.update(id, RecurringOperationInput(details, null, weekly(DayOfWeek.MONDAY)))
+        refusedThenUpdated()
+        pass(1)
+        recurring.update(id, RecurringOperationInput(details, null, weekly(DayOfWeek.TUESDAY)))
+        val expected = List(3) { weekly(DayOfWeek.TUESDAY) }
+
+        // Do
+        settle()
+        val actual = everywhere { get<RecurringOperationRepository>().observeRecurringOperations().first().single().rule }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** The old version sent an amount with a stamp ahead and did not get the answer; the server keeps it with its own time. */
+    private suspend fun SkewedFamily.sentWithoutAnswerThenUpdated() {
+        phone.skew(6)
+        phone.pay(5_000)
+        phone.engine.capture()
+        phone.database.transactionWithResult { SyncStore(phone.database.syncQueries).pendingOutbox() }.forEach { out ->
+            val whole = phone.database.transactionWithResult { SyncStore(phone.database.syncQueries).shadow(out.type, out.id) }!! + out.fields
+            tablet.api.push(server.url, phone.tokens.read()!!, PushRequest(listOf(SyncRecord(out.type, out.id, whole))))
+        }
+        pass(1)
+        tablet.pay(4_500)
+        sync(tablet)
+        update()
+    }
+
+    @Test
+    fun `WHEN the old version lost an answer and the stamp is no longer far ahead EXPECT one amount everywhere`() = test {
+        // Prepare
+        sentWithoutAnswerThenUpdated()
+        pass(1)
+        val expected = List(3) { 5_000L }
+
+        // Do
+        sync(phone)
+        settle()
+        val actual = everywhere { amount() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the old version lost an answer and the stamp is past EXPECT one amount everywhere`() = test {
+        // Prepare
+        sentWithoutAnswerThenUpdated()
+        pass(30)
+        val expected = List(3) { 5_000L }
+
+        // Do
+        settle()
+        val actual = everywhere { amount() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the old version lost the answer to a new operation EXPECT one amount everywhere`() = test {
+        // Prepare
+        phone.skew(6)
+        val created = phone.operations.create(OperationInput(LocalDate(2026, 12, 1), OperationDetails.Expense(ids.account, 5_000, ids.category, null), null, emptySet()))
+        phone.engine.capture()
+        val out = phone.database.transactionWithResult { SyncStore(phone.database.syncQueries).pendingOutbox() }.single()
+        val sample = onServer(EntityType.OPERATION, ids.operation.value.toString())
+        tablet.api.push(server.url, phone.tokens.read()!!, PushRequest(listOf(sample.copy(id = out.id, fields = out.fields, revision = null))))
+        sync(tablet)
+        pass(1)
+        tablet.operations.update(created, OperationInput(LocalDate(2026, 12, 1), OperationDetails.Expense(ids.account, 4_500, ids.category, null), null, emptySet()))
+        sync(tablet)
+        update()
+        pass(1)
+        val expected = List(3) { 5_000L }
+
+        // Do
+        sync(phone)
+        settle()
+        val actual = everywhere { (operations.observeOperation(created).first()?.details as? OperationDetails.Expense)?.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a given up import key waits EXPECT its stamp not moved by the load`() = test {
+        // Prepare
+        val key = ExternalRef(ExternalSource.ZENMONEY, "m-1")
+        val payees = listOf(phone.payees.create("A", key), phone.payees.create("B"), phone.payees.create("C"))
+        sync(phone, tablet)
+        pass(1)
+        tablet.payees.merge(payees[0], payees[1])
+        sync(tablet)
+        pass(1)
+        phone.payees.merge(payees[0], payees[2])
+        update()
+        val expected = List(3) { payees[2] }
+
+        // Do
+        settle()
+        val lost = onServer(EntityType.PAYEE, payees[1].value.toString()).fields.getValue("externalId")
+        val actual = everywhere { this.payees.findByExternalRef(key)?.id } to lost.t.node.endsWith("-0")
+
+        // Check
+        assertEquals(expected to true, actual)
+    }
+
+    @Test
+    fun `WHEN a new edit waits during the load EXPECT it kept over an earlier amount and lost to a later one`() = test {
+        // Prepare
+        tablet.pay(4_000)
+        pass(1)
+        phone.pay(5_000)
+        update()
+        sync(tablet, phone, tablet)
+        val overEarlier = everywhere { amount() }
+        pass(1)
+        phone.pay(6_000)
+        update()
+        pass(1)
+        tablet.pay(4_500)
+        val expected = List(3) { 5_000L } to List(3) { 4_500L }
+
+        // Do
+        settle()
+        val actual = overEarlier to everywhere { amount() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the push after the load does not arrive EXPECT the same stamp sent again`() = test {
+        // Prepare
+        sentWithoutAnswerThenUpdated()
+        pass(1)
+        phone.spy.loseRequest = true
+
+        // Do
+        sync(phone)
+        pass(1)
+        sync(phone)
+        val stamps = phone.spy.sent.map { it.fields.getValue("outcomeAmount").t }
+        val actual = stamps.size to stamps.toSet().size
+
+        // Check
+        val expected = 2 to 1
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a record cannot be written for long EXPECT one load, and own amount sent once it can be written`() = test {
+        // Prepare
+        ownCorrectionRefused()
+        val token = tablet.tokens.read()!!
+        val ghost = "00000000-0000-0000-0000-0000000000e1"
+        val operation = onServer(EntityType.OPERATION, ids.operation.value.toString())
+        val account = onServer(EntityType.ACCOUNT, ids.account.value.toString())
+        val moved = Hlc(now, 0, "another")
+        tablet.api.push(server.url, token, PushRequest(listOf(
+            operation.copy(revision = null, fields = operation.fields + ("outcomeAccountId" to FieldValue(JsonPrimitive(ghost), moved))),
+        )))
+        repeat(3) { sync(phone) }
+        val loads = phone.spy.pulledAfter.count { it == 0L }
+        val sentWhileStuck = phone.spy.sent.size
+        tablet.api.push(server.url, token, PushRequest(listOf(account.copy(id = ghost, revision = null))))
+        val expected = Triple(1, 0, List(3) { 5_500L })
+
+        // Do
+        settle()
+        val actual = Triple(loads, sentWhileStuck, everywhere { amount() })
 
         // Check
         assertEquals(expected, actual)
