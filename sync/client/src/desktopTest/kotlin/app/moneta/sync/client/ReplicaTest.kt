@@ -63,7 +63,7 @@ class ReplicaTest {
         val operation = client.operations.create(OperationInput(day, OperationDetails.Expense(account, 1_000, null, null), comment, emptySet()))
         tx {
             replica.stageEverything(NODE)
-            replica.acknowledge(replica.pushBatch(), emptySet())
+            replica.acknowledge(replica.pushBatch(client.clock.millis), emptySet())
         }
         return account to operation
     }
@@ -74,7 +74,7 @@ class ReplicaTest {
         client.accounts.updatePlanning(id, AccountGoal(3_000, null), null)
         tx {
             replica.stageEverything(NODE)
-            replica.acknowledge(replica.pushBatch(), emptySet())
+            replica.acknowledge(replica.pushBatch(client.clock.millis), emptySet())
         }
         client.get<SqlDriver>().execute(null, "UPDATE account SET goal_amount = NULL, goal_date = NULL", 0)
         client.advance(10)
@@ -185,7 +185,7 @@ class ReplicaTest {
 
     private fun captureAndPush() = tx {
         replica.capture()
-        replica.pushBatch()
+        replica.pushBatch(client.clock.millis)
     }
 
     /** What a rate record says to the server: key, rate, source and whether it is deleted. */
@@ -359,7 +359,7 @@ class ReplicaTest {
         client.operations.update(operation, OperationInput(day, OperationDetails.Expense(account, 2_000, null, null), "lunch", emptySet()))
         val record = tx {
             replica.capture()
-            replica.pushBatch().single()
+            replica.pushBatch(client.clock.millis).single()
         }
 
         // Check
@@ -456,7 +456,7 @@ class ReplicaTest {
         // Do
         val pushed = tx {
             replica.capture()
-            replica.pushBatch()
+            replica.pushBatch(client.clock.millis)
         }
 
         // Check
@@ -473,19 +473,19 @@ class ReplicaTest {
         val id = operation.value.toString()
         tx {
             replica.capture()
-            replica.acknowledge(replica.pushBatch(), setOf(EntityType.OPERATION to id))
+            replica.acknowledge(replica.pushBatch(client.clock.millis), setOf(EntityType.OPERATION to id))
         }
 
         // Do
         val again = tx {
             replica.capture()
-            replica.pushBatch()
+            replica.pushBatch(client.clock.millis)
         }
         client.advance(1)
         client.operations.update(operation, OperationInput(current.date, current.details, "fixed", current.tagIds))
         val afterEdit = tx {
             replica.capture()
-            replica.pushBatch()
+            replica.pushBatch(client.clock.millis)
         }
 
         // Check
@@ -504,7 +504,7 @@ class ReplicaTest {
         // Do
         val staged = tx {
             replica.stageEverything(NODE)
-            replica.pushBatch()
+            replica.pushBatch(client.clock.millis)
         }
 
         // Check
@@ -523,7 +523,7 @@ class ReplicaTest {
         budget.setAllocations(listOf(app.moneta.core.model.budget.AllocationChange(food, month, app.moneta.core.model.money.Money(100, CurrencyCode("USD")))))
         tx {
             replica.stageEverything(NODE)
-            replica.acknowledge(replica.pushBatch(), emptySet())
+            replica.acknowledge(replica.pushBatch(client.clock.millis), emptySet())
         }
         val id = "${food.value}|2026-12"
         val theirs = Hlc(T0 + 60_000, 0, "device-b")
@@ -537,7 +537,7 @@ class ReplicaTest {
             replica.capture()
             store.addInbox(listOf(SyncRecord(EntityType.BUDGET_ALLOCATION, id, server, T0, AUTHOR, revision = 1)))
             replica.applyInbox(AUTHOR, T0)
-            replica.pushBatch().single()
+            replica.pushBatch(client.clock.millis).single()
         }
 
         // Check
@@ -582,14 +582,14 @@ class ReplicaTest {
         client.accounts.updatePlanning(id, null, LoanPlan(5_000, LoanPaymentKind.ANNUITY, 100))
         tx {
             replica.stageEverything(NODE)
-            replica.acknowledge(replica.pushBatch(), emptySet())
+            replica.acknowledge(replica.pushBatch(client.clock.millis), emptySet())
         }
         val key = id.value.toString()
         tx { store.setOutbox(EntityType.ACCOUNT, key, mapOf("loanAmount" to FieldValue(JsonPrimitive(7_000L), Hlc(T0, 0, NODE)))) }
         val expected = setOf("loanAmount")
 
         // Do
-        val actual = tx { oldReplica.pushBatch().single().fields.keys }
+        val actual = tx { oldReplica.pushBatch(client.clock.millis).single().fields.keys }
 
         // Check
         assertEquals(expected, actual)
@@ -603,14 +603,14 @@ class ReplicaTest {
         client.accounts.updatePlanning(id, null, LoanPlan(5_000, LoanPaymentKind.ANNUITY, 100))
         tx {
             replica.stageEverything(NODE)
-            replica.acknowledge(replica.pushBatch(), emptySet())
+            replica.acknowledge(replica.pushBatch(client.clock.millis), emptySet())
         }
         val key = id.value.toString()
         tx { store.setOutbox(EntityType.ACCOUNT, key, mapOf("loanAmount" to FieldValue(JsonPrimitive(7_000L), Hlc(T0, 0, NODE)))) }
         val expected = setOf("loanAmount", "loanPaymentKind", "loanPayment")
 
         // Do
-        val actual = tx { replica.pushBatch().single().fields.keys }
+        val actual = tx { replica.pushBatch(client.clock.millis).single().fields.keys }
 
         // Check
         assertEquals(expected, actual)
