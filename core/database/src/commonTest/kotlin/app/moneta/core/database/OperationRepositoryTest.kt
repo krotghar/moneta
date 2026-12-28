@@ -627,16 +627,16 @@ class OperationRepositoryTest {
     }
 
     @Test
-    fun `WHEN operation restored after its tag deleted EXPECT NotFound and operation stays deleted`() = runTest(dispatcher) {
+    fun `WHEN operation restored after its tag deleted EXPECT both back`() = runTest(dispatcher) {
         // Prepare
         val id = repository.create(expenseInput)
         repository.delete(id)
         tags.delete(tag1)
-        val expected = emptyList<Operation>()
+        val expected = mapOf(id to expenseInput) to listOf("trip", "work")
 
         // Do
-        assertFailsWith<DomainException.NotFound> { repository.restore(id) }
-        val actual = repository.observeOperations().first()
+        repository.restore(id)
+        val actual = observedInputs() to tags.observeTags().first().map { it.name }
 
         // Check
         assertEquals(expected, actual)
@@ -1004,12 +1004,12 @@ class OperationRepositoryTest {
     }
 
     @Test
-    fun `WHEN the tag of one deleted operation is gone EXPECT the others restored`() = runTest(dispatcher) {
+    fun `WHEN the category of one deleted operation is gone EXPECT the others restored`() = runTest(dispatcher) {
         // Prepare
         val tagged = repository.create(expenseInput)
         val plain = repository.create(incomeInput)
         val deleted = repository.deleteAll(linkedSetOf(tagged, plain))
-        tags.delete(tag1)
+        categories.delete(category)
 
         // Do
         val restored = repository.restoreAll(deleted)

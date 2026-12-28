@@ -177,8 +177,7 @@ internal class OperationEdits(
             // Throwable: a failure in the browser's database is not an Exception.
             messageChannel.send(
                 when (error) {
-                    is DomainException.PayeeGone -> PAYEE_GONE
-                    is DomainException.NotFound -> notFound
+                    is DomainException.NotFound -> goneText(error) ?: notFound
                     is DomainException.Conflict -> conflict
                     else -> failed
                 },
@@ -233,12 +232,12 @@ internal class OperationEdits(
     private fun refusalOf(fresh: Operation, edit: FieldEdit, references: References): String? = when (edit) {
         is FieldEdit.SetCategory -> when (Targets.category(fresh, edit.id, references.categories, references.accounts)) {
             null -> null
-            TargetProblem.Gone -> EDIT_NOT_FOUND
+            TargetProblem.Gone -> CATEGORY_GONE
             TargetProblem.Archived, TargetProblem.Unsuitable -> CATEGORY_UNSUITABLE
         }
         is FieldEdit.SetAccount -> when (Targets.account(fresh, edit.id, references.accounts)) {
             null -> null
-            TargetProblem.Gone -> EDIT_NOT_FOUND
+            TargetProblem.Gone -> ACCOUNT_GONE
             TargetProblem.Archived, TargetProblem.Unsuitable -> ACCOUNT_UNSUITABLE
         }
         is FieldEdit.SetDate -> if (edit.date > references.today) FUTURE_DATE else null
@@ -314,6 +313,20 @@ internal class OperationEdits(
 
 internal const val FAILED = "Не удалось сохранить"
 internal const val PAYEE_GONE = "Получатель удалён или объединён с другим"
+internal const val ACCOUNT_GONE = "Счёт удалён"
+internal const val CATEGORY_GONE = "Категория удалена"
+internal const val TAG_GONE = "Метка удалена"
+internal const val TAG_DROPPED = "$TAG_GONE и снята с операции — сохраните ещё раз"
+
+/** Which of the things an operation refers to is gone; `null` — the operation or the rule itself. */
+internal fun goneText(error: DomainException.NotFound): String? = when (error) {
+    is DomainException.PayeeGone -> PAYEE_GONE
+    is DomainException.AccountGone -> ACCOUNT_GONE
+    is DomainException.CategoryGone -> CATEGORY_GONE
+    is DomainException.TagGone -> TAG_GONE
+    else -> null
+}
+
 internal const val EDIT_NOT_FOUND = "Счёт, категория или метка были удалены"
 internal const val POST_NOT_FOUND = "Правило, счёт или категория были удалены"
 internal const val CATEGORY_UNSUITABLE = "Эта категория операции не подходит"

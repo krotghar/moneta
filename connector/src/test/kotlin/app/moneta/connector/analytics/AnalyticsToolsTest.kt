@@ -572,6 +572,33 @@ class AnalyticsToolsTest {
     }
 
     @Test
+    fun `WHEN an account was deleted by a device that did not know of its operation EXPECT it listed, and the capital of the app`() = runBlocking {
+        // Prepare
+        seed()
+        val late = principal(alice.familyId)
+        val replicas = Replicas(harness.backend, harness.clock)
+        var safe: AccountId by Delegates.notNull()
+        harness.seed(alice) { safe = it.get<AccountRepository>().create(accountInput("Сейф", 5_000_000)) }
+        val before = phoneBook().capital(MARCH).total.amountMinor
+        replicas.use(late) { phone ->
+            phone.refresh()
+            harness.seed(alice) { it.get<AccountRepository>().delete(safe) }
+            phone.koin.get<OperationRepository>()
+                .create(OperationInput(LocalDate(2030, 3, 15), OperationDetails.Expense(safe, 900_000, food, null), null, emptySet()))
+            phone.send()
+        }
+        replicas.close()
+        val expected = money(Money(4_100_000, AMD)) to money(Money(before - 900_000, AMD))
+
+        // Do
+        val listed = harness.listAccounts(alice).rows("accounts").single { it.text("name") == "Сейф" }.text("balance")
+        val actual = listed to report("capital").json.text("total_amount")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN one person is asked EXPECT the history with running balances, newest first`() = runBlocking {
         // Prepare
         seed()

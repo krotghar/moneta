@@ -77,7 +77,8 @@ import app.moneta.feature.operations.entry.logic.recordedText
 import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.entry.logic.withHiddenPayeeOf
 import app.moneta.feature.operations.picker.PayeePick
-import app.moneta.feature.operations.table.PAYEE_GONE
+import app.moneta.feature.operations.table.TAG_DROPPED
+import app.moneta.feature.operations.table.goneText
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -131,7 +132,7 @@ internal class EntryViewModel(
     accounts: AccountRepository,
     categories: CategoryRepository,
     payees: PayeeRepository,
-    tags: TagRepository,
+    private val tags: TagRepository,
     private val rateConverter: RateConverter,
     private val clock: Clock,
     private val deletion: OperationDeletion,
@@ -752,15 +753,22 @@ internal class EntryViewModel(
                     return@launch
                 }
                 busy = false
+                if (error is DomainException.TagGone) dropGoneTags()
                 messageChannel.send(if (error is DomainException) failure(error) else SAVE_FAILED_MESSAGE)
             }
         }
     }
 
+    /** A deleted tag is not shown, so nobody could take it off. */
+    private suspend fun dropGoneTags() {
+        val live = tags.observeTags(includeArchived = true).first().mapTo(mutableSetOf()) { it.id }
+        draft.update { it?.copy(tagIds = it.tagIds intersect live) }
+    }
+
     private fun saveErrorText(error: DomainException): String = when (error) {
-        is DomainException.PayeeGone -> "$PAYEE_GONE — выберите заново"
-        is DomainException.NotFound ->
-            if (post != null) "Правило, счёт или категория были удалены — откройте заново" else "Счёт, категория или метка были удалены — выберите заново"
+        is DomainException.TagGone -> TAG_DROPPED
+        is DomainException.NotFound -> goneText(error)?.let { "$it — выберите заново" }
+            ?: if (post != null) "Правило удалено — откройте заново" else "Операция удалена"
         is DomainException.InvalidInput -> "Проверьте суммы перевода"
         is DomainException.Conflict -> SAVE_FAILED_MESSAGE
     }

@@ -35,6 +35,8 @@ import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.positionIn
+import app.moneta.feature.operations.table.TAG_DROPPED
+import app.moneta.feature.operations.table.goneText
 import app.moneta.core.model.account.DefaultAccount
 import app.moneta.core.model.common.DefaultAccountPreference
 import kotlin.coroutines.cancellation.CancellationException
@@ -357,6 +359,7 @@ internal class DebtEntryViewModel(
                     return@launch
                 }
                 busy = false
+                if (error is DomainException.TagGone) dropGoneTags()
                 messageChannel.send(if (error is DomainException) saveErrorText(error) else SAVE_FAILED_MESSAGE)
             }
         }
@@ -384,9 +387,16 @@ internal class DebtEntryViewModel(
 
     private suspend fun resolvePerson(name: String): PayeeId = payees.findByName(name) ?: payees.create(name)
 
+    /** The tags are not shown here: they are those of the operation. */
+    private suspend fun dropGoneTags() {
+        val live = editId?.let { operations.observeOperation(it).first() }?.tagIds.orEmpty()
+        draft.update { it?.copy(tagIds = live) }
+    }
+
     private fun saveErrorText(error: DomainException): String = when (error) {
         is DomainException.PayeeGone -> PERSON_GONE
-        is DomainException.NotFound -> "Счёт или категория были удалены — выберите заново"
+        is DomainException.TagGone -> TAG_DROPPED
+        is DomainException.NotFound -> "${goneText(error) ?: "Счёт или категория были удалены"} — выберите заново"
         is DomainException.InvalidInput -> "Проверьте данные долга"
         is DomainException.Conflict -> SAVE_FAILED_MESSAGE
     }

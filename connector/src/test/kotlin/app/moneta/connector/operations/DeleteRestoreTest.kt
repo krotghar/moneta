@@ -517,7 +517,7 @@ class DeleteRestoreTest {
         val id = family.addOnPhone(OperationDetails.Expense(family.card, 100, family.taxi, null))
         family.onPhone { it.get<OperationRepository>().delete(OperationId(Uuid.parse(id))) }
         family.onPhone { it.get<CategoryRepository>().delete(family.taxi) }
-        val expected = "Счёт, категория или метка этой операции удалены: вернуть её нельзя, создай новую"
+        val expected = "Категория этой операции удалена: вернуть её нельзя, создай новую"
 
         // Do
         val actual = family.restore(id).text

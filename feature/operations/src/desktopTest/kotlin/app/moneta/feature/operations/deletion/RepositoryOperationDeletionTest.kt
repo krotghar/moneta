@@ -15,7 +15,10 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.category.CategoryInput
+import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.operations.table.toInput
@@ -162,14 +165,16 @@ class RepositoryOperationDeletionTest {
     }
 
     @Test
-    fun `WHEN restore refused because the account was deleted EXPECT message instead of a crash`() = runTest(dispatcher) {
+    fun `WHEN restore refused because the category was deleted EXPECT message instead of a crash`() = runTest(dispatcher) {
         // Prepare
-        val id = createOperation(1_000)
+        val categories = application.koin.get<CategoryRepository>()
+        val food = categories.create(CategoryInput(null, "Еда", CategoryKind.EXPENSE, archived = false, color = null, icon = null))
+        val id = operations.create(OperationInput(day, OperationDetails.Expense(accounts.create(cardInput), 1_000, food, null), null, emptySet()))
         deletion.delete(id)
         advanceUntilIdle()
-        accounts.delete(requireNotNull(card))
+        categories.delete(food)
         advanceUntilIdle()
-        val expected = "Не вернуть: операцию или её счёт с тех пор изменили или удалили"
+        val expected = "Не вернуть: операцию или её категорию с тех пор изменили или удалили"
 
         // Do
         deletion.undo(id)
@@ -189,7 +194,7 @@ class RepositoryOperationDeletionTest {
         operations.restore(id)
         operations.update(id, requireNotNull(stored(id)).toInput().copy(comment = "theirs"))
         operations.delete(id)
-        val expected = "Не вернуть: операцию или её счёт с тех пор изменили или удалили" to false
+        val expected = "Не вернуть: операцию или её категорию с тех пор изменили или удалили" to false
 
         // Do
         deletion.undo(id)

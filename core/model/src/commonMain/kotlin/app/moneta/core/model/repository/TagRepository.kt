@@ -6,6 +6,7 @@ import app.moneta.core.model.tag.TagId
 import app.moneta.core.model.tag.TagInput
 import kotlinx.coroutines.flow.Flow
 
+/** A deleted tag that a live operation has is alive everywhere here, like a payee ([PayeeRepository]). */
 interface TagRepository {
     fun observeTags(includeArchived: Boolean = true): Flow<List<Tag>>
     suspend fun create(input: TagInput, externalRef: ExternalRef? = null): TagId

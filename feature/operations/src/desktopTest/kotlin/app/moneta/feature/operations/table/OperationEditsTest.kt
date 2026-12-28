@@ -360,7 +360,7 @@ class OperationEditsTest {
         tags.delete(seed.home)
         val before = stored(id)
         val edits = editsWith()
-        val expected = Triple(before, listOf("Счёт, категория или метка были удалены"), null)
+        val expected = Triple(before, listOf("Метка удалена"), null)
 
         // Do
         edits.apply(id, FieldEdit.SetTag(seed.home, on = true))

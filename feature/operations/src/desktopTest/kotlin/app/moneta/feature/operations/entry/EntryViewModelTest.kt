@@ -87,6 +87,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
+import app.moneta.core.model.tag.TagInput
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
@@ -958,7 +959,7 @@ class EntryViewModelTest {
         viewModel.selectCategory(food)
         categories.delete(food)
         advanceUntilIdle()
-        val expected = "Счёт, категория или метка были удалены — выберите заново"
+        val expected = "Категория удалена — выберите заново"
 
         // Do
         viewModel.onKey(KeypadKey.Digit(5))
@@ -996,6 +997,64 @@ class EntryViewModelTest {
         viewModel.save()
         advanceUntilIdle()
         val actual = Triple(message, written, operations.observeOperations().first().single().details)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN chosen account was deleted before saving EXPECT it named, the rest kept and saved with another one`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val gone = accounts.create(cardInput.copy(name = "Старая карта"))
+        val food = categories.create(foodInput)
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectAccount(gone)
+        viewModel.selectCategory(food)
+        viewModel.onKey(KeypadKey.Digit(5))
+        accounts.delete(gone)
+        advanceUntilIdle()
+        val expected = Triple("Счёт удалён — выберите заново", 0, OperationDetails.Expense(card, 500, food, null))
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val message = viewModel.messages.first()
+        val written = operations.observeOperations().first().size
+        viewModel.selectAccount(card)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = Triple(message, written, operations.observeOperations().first().single().details)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN chosen tag was deleted before saving EXPECT it named and dropped, the rest kept and saved`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val gone = tags.create(TagInput("поездка", archived = false))
+        val home = tags.create(TagInput("дом", archived = false))
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.setTags(setOf(gone, home))
+        viewModel.onKey(KeypadKey.Digit(5))
+        tags.delete(gone)
+        advanceUntilIdle()
+        val expected = Triple("Метка удалена и снята с операции — сохраните ещё раз", 0, OperationDetails.Expense(card, 500, null, null) to setOf(home))
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val message = viewModel.messages.first()
+        val written = operations.observeOperations().first().size
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = Triple(message, written, operations.observeOperations().first().single().let { it.details to it.tagIds })
 
         // Check
         assertEquals(expected, actual)

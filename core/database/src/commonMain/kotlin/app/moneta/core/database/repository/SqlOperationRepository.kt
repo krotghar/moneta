@@ -179,6 +179,11 @@ internal class SqlOperationRepository(
             updatedAt = now,
             id = key,
         )
+        leaves(existing.outcome_account_id, existing.income_account_id)
+        if (putBack) {
+            val before = setOf(existing.outcome_account_id, existing.income_account_id)
+            returnsTo(*listOf(columns.outcomeAccountId, columns.incomeAccountId).filter { it !in before }.toTypedArray())
+        }
         queries.deleteTagsFor(key)
         input.tagIds.forEach { queries.insertTag(key, it.value.toString()) }
         logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
@@ -221,7 +226,8 @@ internal class SqlOperationRepository(
     override suspend fun delete(id: OperationId) {
         val key = id.value.toString()
         writer.write {
-            queries.selectById(key).executeAsOneOrNull() ?: throw DomainException.NotFound("Operation", key)
+            val row = queries.selectById(key).executeAsOneOrNull() ?: throw DomainException.NotFound("Operation", key)
+            leaves(row.outcome_account_id, row.income_account_id)
             queries.softDelete(now, now, key)
             logChange(EntityType.OPERATION, key, ChangeType.DELETE)
         }
@@ -235,7 +241,7 @@ internal class SqlOperationRepository(
             if (row.deleted_at == null) return@write
             val tagIds = queries.selectTagsFor(key).executeAsList().map { TagId(it.toUuid()) }.toSet()
             database.validateDetails(row.toDomain(tagIds).details, tagIds, putBack = true)
-            bringBack(key, row.payee_id)
+            bringBack(row)
             logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
         }
     }
@@ -249,6 +255,7 @@ internal class SqlOperationRepository(
             val postings = database.livePostings(rules)
             taken.mapNotNull { operation ->
                 val key = operation.id.value.toString()
+                operation.details.toColumns().let { leaves(it.outcomeAccountId, it.incomeAccountId) }
                 queries.softDelete(now, now, key)
                 logChange(EntityType.OPERATION, key, ChangeType.DELETE)
                 val own = postings.filterValues { operation.id in it }
@@ -271,7 +278,7 @@ internal class SqlOperationRepository(
                 } catch (_: DomainException) {
                     return@mapNotNullTo null
                 }
-                bringBack(key, queries.selectByIdIncludingDeleted(key).executeAsOne().payee_id)
+                bringBack(queries.selectByIdIncludingDeleted(key).executeAsOne())
                 logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
                 occurrences.forEach { postings[it] = postings[it].orEmpty() + left.id }
                 left.id
@@ -279,9 +286,10 @@ internal class SqlOperationRepository(
         }
     }
 
-    private fun WriteScope.bringBack(key: String, payeeId: String?) {
-        database.payeeInsteadOf(payeeId)?.let { database.payeeQueries.reassignOperation(it, now, key) }
-        queries.restore(now, key)
+    private fun WriteScope.bringBack(row: OperationRow) {
+        database.payeeInsteadOf(row.payee_id)?.let { database.payeeQueries.reassignOperation(it, now, row.id) }
+        returnsTo(row.outcome_account_id, row.income_account_id)
+        queries.restore(now, row.id)
     }
 
     /** The row with its tags, a soft-deleted one too. */

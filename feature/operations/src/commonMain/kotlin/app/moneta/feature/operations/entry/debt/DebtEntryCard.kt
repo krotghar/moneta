@@ -368,7 +368,7 @@ private fun String.sameName(other: String): Boolean = trim().lowercase() == othe
 private fun fieldOf(message: String): String? = when (message) {
     DebtError.NoPerson.text, PERSON_GONE -> PERSON_FIELD
     DebtError.NoAmount.text, DebtError.NotPositive.text, DebtError.TooLarge.text -> AMOUNT_FIELD
-    DebtError.NoAccount.text -> ACCOUNT_FIELD
+    DebtError.NoAccount.text, DebtError.AccountGone.text -> ACCOUNT_FIELD
     else -> null
 }
 

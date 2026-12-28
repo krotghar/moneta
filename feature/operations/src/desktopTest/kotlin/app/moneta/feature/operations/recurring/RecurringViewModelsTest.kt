@@ -605,18 +605,18 @@ class RecurringViewModelsTest {
     }
 
     @Test
-    fun `WHEN removal of a rule with a deleted account taken back EXPECT the reason shown and the rule still deleted`() = runTest(dispatcher) {
+    fun `WHEN removal of a rule with a deleted account taken back EXPECT both back`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         val viewModel = existing(rule(card))
         viewModel.remove {}
         advanceUntilIdle()
         accounts.delete(card)
-        val expected = "Не вернуть: счёт или категория правила удалены" to 0
+        val expected = listOf(card) to 1
 
         // Do
         undo()
-        val actual = history.notice.value?.text to storedRules().size
+        val actual = accounts.observeAccounts().first().map { it.id } to storedRules().size
 
         // Check
         assertEquals(expected, actual)

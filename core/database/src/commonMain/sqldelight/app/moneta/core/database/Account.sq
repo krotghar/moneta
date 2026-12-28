@@ -73,11 +73,32 @@ WHERE id = :id;
 softDelete:
 UPDATE account SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
 
-selectAll:
-SELECT * FROM account WHERE deleted_at IS NULL;
+restore:
+UPDATE account SET deleted_at = NULL, updated_at = :updatedAt WHERE id = :id;
 
+-- A deleted account is alive while a live operation or rule refers to it: another device may have deleted it without
+-- knowing of them. A goal does not count: an account with goals and no operations may be deleted.
+selectAll:
+SELECT * FROM account
+WHERE deleted_at IS NULL
+    OR EXISTS (SELECT 1 FROM operation o WHERE o.outcome_account_id = account.id AND o.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM operation o WHERE o.income_account_id = account.id AND o.deleted_at IS NULL)
+    OR id IN (SELECT r.outcome_account_id FROM recurring_operation r WHERE r.deleted_at IS NULL)
+    OR id IN (SELECT r.income_account_id FROM recurring_operation r WHERE r.deleted_at IS NULL);
+
+-- Alive in the same sense as in selectAll.
 selectById:
-SELECT * FROM account WHERE id = :id AND deleted_at IS NULL;
+SELECT * FROM account
+WHERE id = :id AND (
+    deleted_at IS NULL
+    OR EXISTS (SELECT 1 FROM operation o WHERE o.outcome_account_id = account.id AND o.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM operation o WHERE o.income_account_id = account.id AND o.deleted_at IS NULL)
+    OR id IN (SELECT r.outcome_account_id FROM recurring_operation r WHERE r.deleted_at IS NULL)
+    OR id IN (SELECT r.income_account_id FROM recurring_operation r WHERE r.deleted_at IS NULL)
+);
+
+selectByIdIncludingDeleted:
+SELECT * FROM account WHERE id = :id;
 
 selectByExternal:
 SELECT * FROM account
@@ -90,10 +111,15 @@ SELECT
     + (SELECT COUNT(*) FROM recurring_operation r
         WHERE r.deleted_at IS NULL AND (r.outcome_account_id = :id OR r.income_account_id = :id));
 
+-- Of the accounts of selectAll.
 accountBalances:
 SELECT a.id, a.currency,
        CAST(a.start_balance
        + COALESCE((SELECT SUM(o.income_amount) FROM operation o WHERE o.income_account_id = a.id AND o.deleted_at IS NULL AND (:asOf IS NULL OR o.date <= :asOf)), 0)
        - COALESCE((SELECT SUM(o.outcome_amount) FROM operation o WHERE o.outcome_account_id = a.id AND o.deleted_at IS NULL AND (:asOf IS NULL OR o.date <= :asOf)), 0) AS INTEGER) AS balance
 FROM account a
-WHERE a.deleted_at IS NULL;
+WHERE a.deleted_at IS NULL
+    OR EXISTS (SELECT 1 FROM operation o WHERE o.outcome_account_id = a.id AND o.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM operation o WHERE o.income_account_id = a.id AND o.deleted_at IS NULL)
+    OR a.id IN (SELECT r.outcome_account_id FROM recurring_operation r WHERE r.deleted_at IS NULL)
+    OR a.id IN (SELECT r.income_account_id FROM recurring_operation r WHERE r.deleted_at IS NULL);
