@@ -19,6 +19,7 @@ import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.operations.table.UndoTurns
 import app.moneta.feature.operations.table.toInput
+import app.moneta.feature.operations.table.goneText
 import app.moneta.feature.operations.table.logic.TableRefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -130,8 +131,7 @@ internal class LineJournal(
             .filter { it.isNotEmpty() }
             .joinToString(", ")
         val reason = when (error) {
-            is DomainException.PayeeGone -> "получатель удалён или объединён с другим"
-            is DomainException.NotFound -> "счёт или категория были удалены"
+            is DomainException.NotFound -> goneText(error)?.replaceFirstChar { it.lowercase() } ?: "счёт или категория были удалены"
             else -> "не удалось сохранить"
         }
         return "Не записано: $typed — $reason"

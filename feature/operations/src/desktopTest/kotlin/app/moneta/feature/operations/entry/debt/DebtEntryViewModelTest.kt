@@ -1217,4 +1217,33 @@ class DebtEntryViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN chosen account was deleted before saving EXPECT it named, the rest kept and saved with another one`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val gone = accounts.create(cardInput.copy(name = "Старая карта"))
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.GIVE))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.type(2, 0)
+        viewModel.selectAccount(gone)
+        accounts.delete(gone)
+        advanceUntilIdle()
+        val expected = Triple("Счёт удалён — выберите заново", 0, OperationDetails.Debt(card, 2_000, DebtDirection.GIVEN, person))
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val message = viewModel.messages.first()
+        val written = debts().size
+        viewModel.selectAccount(card)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = Triple(message, written, debts().single())
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

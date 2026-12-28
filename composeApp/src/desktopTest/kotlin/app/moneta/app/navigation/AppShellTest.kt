@@ -76,6 +76,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import app.moneta.core.model.money.FixedDecimal
+import app.moneta.core.model.rate.ExchangeRateInput
+import app.moneta.core.model.rate.RateSource
+import app.moneta.core.model.repository.ExchangeRateRepository
+import app.moneta.core.model.repository.SettingsRepository
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.LocalDate
 import org.junit.Rule
 import org.koin.compose.KoinIsolatedContext
@@ -978,5 +984,64 @@ class AppShellTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    /** Dollars with a debt, a transfer and an expense, in a started budget. */
+    private fun seedDollars(): String {
+        val usd = CurrencyCode("USD")
+        val opened = LocalDate(2026, 11, 5)
+        val job = CoroutineScope(dispatcher).async {
+            val settings = koin.get<SettingsRepository>()
+            settings.setMainCurrency(AMD)
+            settings.setBudgetStartMonth(YearMonth(2026, 11))
+            koin.get<ExchangeRateRepository>()
+                .upsert(ExchangeRateInput(LocalDate(2026, 11, 1), usd, AMD, FixedDecimal.parse("400"), RateSource.MANUAL))
+            val accounts = koin.get<AccountRepository>()
+            val card = accounts.create(AccountInput("Карта", AccountType.CARD, AMD, true, false, 100_000_00, opened, null))
+            val dollars = accounts.create(AccountInput("Доллары", AccountType.CASH, usd, true, false, 500_00, opened, null))
+            val person = koin.get<PayeeRepository>().create("Арам")
+            listOf(
+                OperationDetails.Debt(dollars, 120_00, DebtDirection.GIVEN, person) to "ремонт",
+                OperationDetails.Transfer(card, 41_000_00, dollars, 100_00, null) to "обмен",
+                OperationDetails.Expense(dollars, 5_00, null, null) to "кофе",
+            ).forEach { (details, comment) -> koin.get<OperationRepository>().create(OperationInput(day, details, comment, emptySet())) }
+            dollars.value.toString()
+        }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+        return job.getCompleted()
+    }
+
+    /** All that the feed, the accounts and the budget say on a wide window, and the accounts on a phone. */
+    private fun money(): List<List<String>> {
+        fun section(title: String, last: Boolean, ready: String): List<String> {
+            click(title, last = last)
+            await(ready) { has(ready, part = true) }
+            frames(60)
+            return texts().sorted()
+        }
+        show(WIDE)
+        frames(60)
+        val feed = texts().sorted()
+        val wide = listOf(section("Счета", last = false, "Расходится на"), section("Бюджет", last = false, "Свободно для распределения"))
+        scene?.close()
+        show(PHONE)
+        return listOf(feed) + wide + listOf(section("Счета", last = true, "Расходится на"))
+    }
+
+    @Test
+    fun `WHEN an account with operations was deleted by another device EXPECT every screen as if it was not`() {
+        // Prepare
+        val dollars = seedDollars()
+        val queries = koin.get<MonetaDatabase>().accountQueries
+        queries.softDelete(1, 1, dollars)
+        val shown = money()
+        scene?.close()
+
+        // Do
+        queries.restore(1, dollars)
+        val expected = money()
+
+        // Check
+        assertEquals(expected, shown)
     }
 }

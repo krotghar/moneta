@@ -12,6 +12,7 @@ import app.moneta.core.model.operation.primaryAccountId
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
@@ -166,7 +167,7 @@ class BulkEditsTest {
     }
 
     @Test
-    fun `WHEN the earlier category of one is deleted EXPECT the others returned`() {
+    fun `WHEN the earlier category of one is deleted EXPECT it back with its operation`() {
         // Prepare
         val seed = seed()
         val ids = seed.expenses(1, seed.food) + seed.expenses(1, seed.cafe)
@@ -177,8 +178,9 @@ class BulkEditsTest {
         undo()
 
         // Check
-        val expected = listOf(seed.food, seed.taxi) to "Возвращено не всё: 1 из 2, остальные с тех пор изменили"
-        val actual = categories(ids) to notice()
+        val expected = listOf(seed.food, seed.cafe) to true
+        val actual = categories(ids) to
+            stand.run { stand.koin.get<CategoryRepository>().observeCategories().first().any { it.id == seed.cafe } }
         assertEquals(expected, actual)
     }
 
@@ -225,8 +227,29 @@ class BulkEditsTest {
         setCategory(ids, seed.cafe)
 
         // Check
-        val expected = Triple(listOf("Счёт, категория или метка были удалены"), listOf(seed.food, seed.food), null)
+        val expected = Triple(listOf("Категория удалена"), listOf(seed.food, seed.food), null)
         val actual = Triple(messages.toList(), categories(ids), notice())
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the last operations of an account are moved, it is deleted and the move undone EXPECT the account back with them`() {
+        // Prepare
+        val seed = seed()
+        val ids = seed.expenses(2)
+        val wallet = stand.run { stand.account("Wallet") }
+        stand.run {
+            edits.bulk.apply(stand.all().mapTo(mutableSetOf()) { it.id }, 0, FieldEdit.SetAccount(wallet), emptySet(), incomeOnly = false).join()
+            stand.koin.get<AccountRepository>().delete(seed.card)
+        }
+
+        // Do
+        undo()
+
+        // Check
+        val expected = listOf(seed.card, seed.card) to true
+        val actual = ids.map { stand.stored(it)!!.details.primaryAccountId() } to
+            stand.run { stand.koin.get<AccountRepository>().observeAccounts().first().any { it.id == seed.card } }
         assertEquals(expected, actual)
     }
 

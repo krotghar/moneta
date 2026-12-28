@@ -23,6 +23,7 @@ import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryError
+import app.moneta.feature.operations.entry.logic.noAccount
 import app.moneta.feature.operations.entry.logic.EntryKind
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
@@ -198,7 +199,7 @@ internal data class RecurringFormState(
         hasHandled: Boolean,
         today: LocalDate,
     ): RuleResult {
-        val from = accounts.firstOrNull { it.id == accountId } ?: return RuleResult.Invalid(EntryError.NoAccount)
+        val from = accounts.firstOrNull { it.id == accountId } ?: return RuleResult.Invalid(noAccount(accountId))
         val fromMinor = when (val result = amount.evaluate(CurrencyMinorUnits.of(from.currency))) {
             AmountResult.Empty -> return RuleResult.Invalid(EntryError.NoAmount)
             AmountResult.NotPositive -> return RuleResult.Invalid(EntryError.NotPositive)
@@ -210,7 +211,7 @@ internal data class RecurringFormState(
             RuleKind.Income -> OperationDetails.Income(from.id, fromMinor, categoryId, payeeId)
             RuleKind.Debt -> requireNotNull(debt).copy(amountMinor = fromMinor)
             RuleKind.Transfer -> {
-                val to = accounts.firstOrNull { it.id == toAccountId } ?: return RuleResult.Invalid(EntryError.NoAccount)
+                val to = accounts.firstOrNull { it.id == toAccountId } ?: return RuleResult.Invalid(noAccount(toAccountId))
                 if (to.id == from.id) return RuleResult.Invalid(EntryError.SameAccount)
                 val toMinor = if (to.currency == from.currency) {
                     fromMinor

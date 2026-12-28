@@ -553,17 +553,17 @@ class RecurringOperationRepositoryTest {
     }
 
     @Test
-    fun `WHEN rule restored after its account deleted EXPECT NotFound and nothing written`() = runTest(dispatcher) {
+    fun `WHEN rule restored after its account deleted EXPECT both back`() = runTest(dispatcher) {
         // Prepare
         val account = accounts.create(card)
         val id = repository.create(rent)
         repository.delete(id)
         accounts.delete(account)
-        val expected = everything()
+        val expected = listOf(id) to listOf(account)
 
         // Do
-        assertFailsWith<DomainException.NotFound> { repository.restore(id) }
-        val actual = everything()
+        repository.restore(id)
+        val actual = repository.observeRecurringOperations().first().map { it.id } to accounts.observeAccounts().first().map { it.id }
 
         // Check
         assertEquals(expected, actual)

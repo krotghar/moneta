@@ -24,11 +24,26 @@ UPDATE tag SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id;
 restore:
 UPDATE tag SET deleted_at = NULL, updated_at = :updatedAt WHERE id = :id;
 
+-- A deleted tag is alive while a live operation has it, as a payee is. Of namesakes the one not deleted comes first.
 selectAll:
-SELECT * FROM tag WHERE deleted_at IS NULL;
+SELECT * FROM tag
+WHERE deleted_at IS NULL
+    OR EXISTS (
+        SELECT 1 FROM operation_tag ot JOIN operation o ON o.id = ot.operation_id
+        WHERE ot.tag_id = tag.id AND o.deleted_at IS NULL
+    )
+ORDER BY deleted_at IS NOT NULL, created_at, id;
 
+-- Alive in the same sense as in selectAll.
 selectById:
-SELECT * FROM tag WHERE id = :id AND deleted_at IS NULL;
+SELECT * FROM tag
+WHERE id = :id AND (
+    deleted_at IS NULL
+    OR EXISTS (
+        SELECT 1 FROM operation_tag ot JOIN operation o ON o.id = ot.operation_id
+        WHERE ot.tag_id = tag.id AND o.deleted_at IS NULL
+    )
+);
 
 selectByIdIncludingDeleted:
 SELECT * FROM tag WHERE id = :id;

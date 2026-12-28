@@ -7,16 +7,12 @@ import app.moneta.core.database.DatabasePlatform
 import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
-internal class CategoryRecord(val deleted: Boolean)
-
-/** Запись категории вместе с удалёнными: репозиторий удалённых не отдаёт. */
-internal suspend fun ToolContext.categoryRecord(id: Uuid): CategoryRecord? = withContext(get<DatabasePlatform>().dispatcher) {
+/** Есть ли запись категории, удалённая тоже: репозиторий удалённых не отдаёт. */
+internal suspend fun ToolContext.categoryExists(id: Uuid): Boolean = withContext(get<DatabasePlatform>().dispatcher) {
     get<SqlDriver>().executeQuery(
         identifier = null,
-        sql = "SELECT deleted_at FROM category WHERE id = ?",
-        mapper = { cursor ->
-            QueryResult.Value(if (cursor.next().value) CategoryRecord(deleted = cursor.getLong(0) != null) else null)
-        },
+        sql = "SELECT 1 FROM category WHERE id = ?",
+        mapper = { cursor -> QueryResult.Value(cursor.next().value) },
         parameters = 1,
     ) { bindString(0, id.toString()) }.value
 }

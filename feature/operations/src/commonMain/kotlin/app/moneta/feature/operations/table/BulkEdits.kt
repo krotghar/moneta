@@ -202,10 +202,10 @@ internal class BulkEdits(
     private suspend fun takeBack(edit: FieldEdit, previous: List<Operation>) {
         val references = references()
         val before = previous.associateBy { it.id }
-        val written = operations.change(before.keys) { fresh ->
+        val written = operations.change(before.keys, putBack = true) { fresh ->
             val value = before.getValue(fresh.id).current(edit)
             val access = EditRules.access(fresh, edit.field, references.accounts, references.today, fresh.id in references.goalOperations)
-            if (fresh.current(edit) == edit && access == EditAccess.Allowed && references.alive(value)) fresh.with(value) else null
+            if (fresh.current(edit) == edit && access == EditAccess.Allowed) fresh.with(value) else null
         }
         refuseIfNotAll(written.size, previous.size, "изменили")
     }
@@ -233,7 +233,7 @@ internal class BulkEdits(
             is FieldEdit.SetCategory -> edit.id?.let { id ->
                 val category = categories.firstOrNull { it.id == id }
                 when {
-                    category == null -> EDIT_NOT_FOUND
+                    category == null -> CATEGORY_GONE
                     category.archived || category.isSystem -> CATEGORY_UNSUITABLE
                     else -> null
                 }
@@ -241,7 +241,7 @@ internal class BulkEdits(
             is FieldEdit.SetAccount -> {
                 val account = accounts[edit.id]
                 when {
-                    account == null -> EDIT_NOT_FOUND
+                    account == null -> ACCOUNT_GONE
                     account.archived -> ACCOUNT_UNSUITABLE
                     else -> null
                 }
@@ -249,13 +249,6 @@ internal class BulkEdits(
             is FieldEdit.SetDate -> if (edit.date > today) FUTURE_DATE else null
             is FieldEdit.SetTag -> null
             is FieldEdit.SetPayee, is FieldEdit.SetComment, is FieldEdit.SetAmount -> error("Not an edit of several operations: $edit")
-        }
-
-        fun alive(value: FieldEdit): Boolean = when (value) {
-            is FieldEdit.SetCategory -> value.id == null || categories.any { it.id == value.id }
-            is FieldEdit.SetAccount -> value.id in accounts
-            is FieldEdit.SetTag -> !value.on || tags.any { it.id == value.id }
-            else -> true
         }
 
         fun text(edit: FieldEdit, outcome: BulkOutcome): String = when (edit) {
@@ -295,7 +288,7 @@ internal class BulkEdits(
             throw error
         } catch (error: Throwable) {
             // Throwable: a failure in the browser's database is not an Exception.
-            tell(if (error is DomainException.NotFound) notFound else failed)
+            tell(if (error is DomainException.NotFound) goneText(error) ?: notFound else failed)
         }
     }
 }

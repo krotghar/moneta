@@ -17,6 +17,7 @@ import app.moneta.feature.operations.feed.usdCardId
 import app.moneta.feature.operations.table.logic.depositId
 import app.moneta.feature.operations.table.logic.refsWith
 import kotlinx.datetime.LocalDate
+import kotlin.uuid.Uuid
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.plus
 import kotlin.test.Test
@@ -44,6 +45,20 @@ class LineDraftTest {
 
         // Do
         val actual = coffee.copy(payee = " Кофе ", comment = " с собой ").checked()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a chosen account is deleted EXPECT its field and the account named`() {
+        // Prepare
+        val gone = AccountId(Uuid.parse("00000000-0000-0000-0000-0000000000ff"))
+        val text = "Счёт удалён — выберите заново"
+        val expected = listOf<Any>(LineField.ACCOUNT to text, LineField.CATEGORY to text, LineField.ACCOUNT to "Выберите счёт")
+
+        // Do
+        val actual = listOf(coffee.copy(accountId = gone), transfer.copy(toAccountId = gone), coffee.copy(accountId = null)).map { it.checked() }
 
         // Check
         assertEquals(expected, actual)
@@ -108,7 +123,7 @@ class LineDraftTest {
         // Prepare
         val expected: List<Any> = listOf(
             LineField.ACCOUNT to "Выберите счёт",
-            LineField.ACCOUNT to "Выберите счёт",
+            LineField.ACCOUNT to "Счёт удалён — выберите заново",
             LineField.CATEGORY to "Выберите счёт",
             LineField.CATEGORY to "Выберите разные счета",
         )

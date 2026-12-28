@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
@@ -999,4 +1000,110 @@ class CategoryViewModelsTest {
 
     private fun edits(history: UndoHistory = UndoHistory()) =
         DirectoryEdits(categories, tags, application.koin.get<PayeeRepository>(), history)
+
+    /** Deleted by another device; only the money of its envelope keeps it, and archiving takes that away. */
+    private suspend fun keptByMoney(): Pair<CategoryId, EnvelopeRelease> {
+        val month = YearMonth(2026, 12)
+        val amd = CurrencyCode("AMD")
+        val id = categories.create(foodInput)
+        budget.setAllocations(listOf(AllocationChange(id, month, Money(6_000, amd))))
+        application.koin.get<MonetaDatabase>().categoryQueries.softDelete(1, 1, id.value.toString())
+        return id to object : EnvelopeRelease {
+            override suspend fun releaseToFree(categoryId: CategoryId) = budget.setAllocations(listOf(AllocationChange(id, month, Money(0, amd))))
+        }
+    }
+
+    @Test
+    fun `WHEN category kept only by its money is archived in the editor EXPECT the screen closed without an error`() = runTest(dispatcher) {
+        // Prepare
+        val (id, emptied) = keptByMoney()
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, id, null, null, emptied)
+        val closes = mutableListOf<Unit>()
+        val told = mutableListOf<String>()
+        backgroundScope.launch { viewModel.closed.collect { closes.add(it) } }
+        backgroundScope.launch { viewModel.messages.collect { told.add(it) } }
+        val expected = 1 to emptyList<String>()
+
+        // Do
+        viewModel.archive()
+        advanceUntilIdle()
+        runCurrent()
+        val actual = closes.size to told.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category kept only by its money is archived by the switch and saved EXPECT the screen closed without an error`() = runTest(dispatcher) {
+        // Prepare
+        val (id, emptied) = keptByMoney()
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, id, null, null, emptied)
+        val closes = mutableListOf<Unit>()
+        val told = mutableListOf<String>()
+        backgroundScope.launch { viewModel.state.collect {} }
+        backgroundScope.launch { viewModel.closed.collect { closes.add(it) } }
+        backgroundScope.launch { viewModel.messages.collect { told.add(it) } }
+        advanceUntilIdle()
+        val expected = 1 to emptyList<String>()
+
+        // Do
+        viewModel.setArchived(true)
+        viewModel.save()
+        advanceUntilIdle()
+        runCurrent()
+        val actual = closes.size to told.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun savedAfterDeletion(change: CategoryEditorViewModel.() -> Unit) = runTest(dispatcher) {
+        // Prepare
+        val id = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, id, null, null, release)
+        val closes = mutableListOf<Unit>()
+        val told = mutableListOf<String>()
+        backgroundScope.launch { viewModel.state.collect {} }
+        backgroundScope.launch { viewModel.closed.collect { closes.add(it) } }
+        backgroundScope.launch { viewModel.messages.collect { told.add(it) } }
+        advanceUntilIdle()
+        viewModel.change()
+        categories.delete(id)
+        advanceUntilIdle()
+        val expected = 0 to listOf("Категория уже удалена")
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        runCurrent()
+        val actual = closes.size to told.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category was deleted while its name was edited EXPECT it said and the form open`() = savedAfterDeletion { setName("Food and drinks") }
+
+    @Test
+    fun `WHEN category was deleted before it was archived with a new name EXPECT it said and the form open`() = savedAfterDeletion {
+        setName("Food and drinks")
+        setArchived(true)
+    }
+
+    @Test
+    fun `WHEN category kept only by its money is archived in the wide section EXPECT done`() = runTest(dispatcher) {
+        // Prepare
+        val (id, emptied) = keptByMoney()
+        val edits = DirectoryEdits(categories, tags, application.koin.get<PayeeRepository>(), UndoHistory(), emptied)
+        val expected = true to null
+
+        // Do
+        val done = edits.archiveCategory(id)
+        val actual = done to categories.observeCategory(id).first()
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

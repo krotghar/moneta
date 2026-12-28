@@ -12,6 +12,7 @@ import app.moneta.core.model.tag.TagId
 import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountResult
+import app.moneta.feature.operations.table.ACCOUNT_GONE
 import kotlinx.datetime.LocalDate
 
 /** The three segments of the debt entry; the third one is «Вернули» or, when the user owes, «Вернул». */
@@ -35,6 +36,7 @@ internal enum class DebtError(val text: String) {
     NotPositive("Сумма должна быть больше нуля"),
     TooLarge("Слишком большая сумма"),
     NoAccount("Выберите счёт"),
+    AccountGone("$ACCOUNT_GONE — выберите заново"),
 }
 
 private const val DEFAULT_MINOR_DIGITS = 2
@@ -74,7 +76,7 @@ internal data class DebtDraft(
             AmountResult.TooLarge -> return DebtError.TooLarge
             is AmountResult.Value -> Unit
         }
-        if (account == null) return DebtError.NoAccount
+        if (account == null) return if (accountId == null) DebtError.NoAccount else DebtError.AccountGone
         return null
     }
 

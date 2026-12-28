@@ -1,6 +1,7 @@
 package app.moneta.connector.categories
 
 import app.moneta.connector.DELETED_BEFORE_NOTE
+import app.moneta.connector.replica.Replicas
 import app.moneta.connector.Harness
 import app.moneta.connector.Reply
 import app.moneta.connector.SAVED_BEFORE_NOTE
@@ -247,5 +248,32 @@ class CategoryToolsTest {
 
         // Check
         assertEquals<List<Any?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the created category is deleted but in use before the repeat EXPECT it as it is`() = runBlocking {
+        // Prepare
+        call("create_category", "name" to "Подарки", requestId = "request-0001")
+        val late = principal(alice.familyId)
+        val phones = Replicas(harness.backend, harness.clock)
+        phones.use(late) { phone ->
+            phone.refresh()
+            val categories = phone.koin.get<CategoryRepository>()
+            val gifts = categories.observeCategories().first().single { it.name == "Подарки" }.id
+            harness.seed(alice) { it.get<CategoryRepository>().delete(gifts) }
+            categories.create(CategoryInput(gifts, "Дни рождения", CategoryKind.EXPENSE, false, null, null))
+            phone.send()
+        }
+        phones.close()
+        val restarted = Harness(harness.clock, backend)
+        val expected = listOf<Any?>("true", "Подарки", null)
+
+        // Do
+        val reply = call("create_category", "name" to "Подарки", requestId = "request-0001", on = restarted)
+        restarted.replicas.close()
+        val actual = listOf<Any?>(reply.json.text("created"), reply.json.text("name"), reply.json.text("deleted"))
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

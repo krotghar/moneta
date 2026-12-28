@@ -512,15 +512,18 @@ class DeleteRestoreTest {
     }
 
     @Test
-    fun `WHEN the category of the deleted operation is gone EXPECT an explanation`() = runBlocking {
+    fun `WHEN the category of the deleted operation is gone EXPECT both back`() = runBlocking {
         // Prepare
         val id = family.addOnPhone(OperationDetails.Expense(family.card, 100, family.taxi, null))
         family.onPhone { it.get<OperationRepository>().delete(OperationId(Uuid.parse(id))) }
         family.onPhone { it.get<CategoryRepository>().delete(family.taxi) }
-        val expected = "Счёт, категория или метка этой операции удалены: вернуть её нельзя, создай новую"
+        val expected = false to true
 
         // Do
-        val actual = family.restore(id).text
+        val reply = family.restore(id)
+        var back = false
+        family.onPhone { phone -> back = phone.get<CategoryRepository>().observeCategories().first().any { it.id == family.taxi } }
+        val actual = reply.isError to back
 
         // Check
         assertEquals(expected, actual)

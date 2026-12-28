@@ -179,7 +179,7 @@ class SettingsViewModelTest {
             categories.map { list -> list.filter { includeArchived || !it.archived } }
         override fun observeCategory(id: CategoryId) = error("unexpected")
         override suspend fun create(input: CategoryInput, externalRef: ExternalRef?) = error("unexpected")
-        override suspend fun update(id: CategoryId, input: CategoryInput) = error("unexpected")
+        override suspend fun update(id: CategoryId, input: CategoryInput, putBack: Boolean) = error("unexpected")
         override suspend fun delete(id: CategoryId) = error("unexpected")
         override suspend fun restore(id: CategoryId) = error("unexpected")
         override suspend fun findByExternalRef(ref: ExternalRef) = error("unexpected")

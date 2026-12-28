@@ -103,6 +103,7 @@ internal class SqlRecurringOperationRepository(
                 if (existing.deleted_at != null) queries.restore(now, key)
                 updateRule(key, rule)
             }
+            leaves(operation.outcome_account_id, operation.income_account_id)
             database.operationQueries.softDelete(now, now, key)
             logChange(EntityType.OPERATION, key, ChangeType.DELETE)
         }
@@ -114,7 +115,7 @@ internal class SqlRecurringOperationRepository(
     }
 
     private fun WriteScope.updateRule(key: String, input: RecurringOperationInput, putBack: Boolean = false) {
-        queries.selectById(key).executeAsOneOrNull()
+        val existing = queries.selectById(key).executeAsOneOrNull()
             ?: throw DomainException.NotFound("RecurringOperation", key)
         database.validateDetails(input.details, putBack = putBack)
         val columns = input.details.toColumns()
@@ -142,14 +143,20 @@ internal class SqlRecurringOperationRepository(
             updatedAt = now,
             id = key,
         )
+        leaves(existing.outcome_account_id, existing.income_account_id)
+        if (putBack) {
+            val before = setOf(existing.outcome_account_id, existing.income_account_id)
+            returnsTo(*listOf(columns.outcomeAccountId, columns.incomeAccountId).filter { it !in before }.toTypedArray())
+        }
         logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
     }
 
     override suspend fun delete(id: RecurringOperationId) {
         val key = id.value.toString()
         writer.write {
-            queries.selectById(key).executeAsOneOrNull()
+            val row = queries.selectById(key).executeAsOneOrNull()
                 ?: throw DomainException.NotFound("RecurringOperation", key)
+            leaves(row.outcome_account_id, row.income_account_id)
             queries.softDelete(now, now, key)
             logChange(EntityType.RECURRING_OPERATION, key, ChangeType.DELETE)
         }
@@ -163,6 +170,7 @@ internal class SqlRecurringOperationRepository(
             if (row.deleted_at == null) return@write
             database.validateDetails(row.toDomain().details, putBack = true)
             database.payeeInsteadOf(row.payee_id)?.let { database.payeeQueries.reassignRecurring(it, now, key) }
+            returnsTo(row.outcome_account_id, row.income_account_id)
             queries.restore(now, key)
             logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
         }

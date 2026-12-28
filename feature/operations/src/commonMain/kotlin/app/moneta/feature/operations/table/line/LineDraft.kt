@@ -14,6 +14,7 @@ import app.moneta.feature.operations.entry.logic.CategoryRule
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryError
 import app.moneta.feature.operations.entry.logic.EntryKind
+import app.moneta.feature.operations.entry.logic.noAccount
 import app.moneta.feature.operations.entry.logic.EntryResult
 import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.table.TableColumn
@@ -49,9 +50,9 @@ internal data class LineDraft(
         get() = payee.isNotBlank() || categoryChosen || comment.isNotBlank() || amount.isNotBlank()
 
     fun check(refs: TableRefs, goalAccounts: Set<AccountId>): LineCheck {
-        val from = liveAccount(accountId, refs) ?: return LineCheck.Missing(LineField.ACCOUNT, EntryError.NoAccount.text)
+        val from = liveAccount(accountId, refs) ?: return LineCheck.Missing(LineField.ACCOUNT, missing(accountId, refs))
         val to = if (kind == EntryKind.Transfer) {
-            val target = liveAccount(toAccountId, refs) ?: return LineCheck.Missing(LineField.CATEGORY, EntryError.NoAccount.text)
+            val target = liveAccount(toAccountId, refs) ?: return LineCheck.Missing(LineField.CATEGORY, missing(toAccountId, refs))
             if (target.id == from.id) return LineCheck.Missing(LineField.CATEGORY, EntryError.SameAccount.text)
             target
         } else {
@@ -104,6 +105,9 @@ internal data class LineDraft(
         if (name.isEmpty()) null else refs.names.payees.values.firstOrNull { it.name.trim().equals(name, ignoreCase = true) }?.id
 
     private fun liveAccount(id: AccountId?, refs: TableRefs): Account? = refs.accounts.firstOrNull { it.id == id && !it.archived }
+
+    private fun missing(id: AccountId?, refs: TableRefs): String =
+        (if (refs.accounts.any { it.id == id }) EntryError.NoAccount else noAccount(id)).text
 
     private fun categoryFits(from: Account, to: Account?, refs: TableRefs): Boolean {
         if (kind == EntryKind.Transfer) return true

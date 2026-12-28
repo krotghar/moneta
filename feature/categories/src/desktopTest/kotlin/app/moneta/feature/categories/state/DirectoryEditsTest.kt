@@ -8,6 +8,7 @@ import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.money.CurrencyCode
@@ -336,6 +337,79 @@ class DirectoryEditsTest {
         // Do
         history.undoLast()
         val actual = history.notice.value?.text to (payees.findByName("Bazaar") == id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** «Подарки» are deleted by another device and seen only because of their subcategory. */
+    private fun parentBack(leave: suspend (CategoryId) -> Unit) = runTest(dispatcher) {
+        // Prepare
+        val gifts = categories.create(food.copy(name = "Подарки"))
+        val birthdays = categories.create(food.copy(parentId = gifts, name = "Дни рождения"))
+        application.koin.get<MonetaDatabase>().categoryQueries.softDelete(1, 1, gifts.value.toString())
+        suspend fun shown() = categories.observeCategories().first().filter { !it.isSystem }.associate { it.id to it.parentId }
+        val expected = false to mapOf(gifts to null, birthdays to gifts)
+
+        // Do
+        leave(birthdays)
+        val without = gifts in shown()
+        history.undoLast()
+        val actual = without to shown()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the only subcategory of a deleted category is deleted and taken back EXPECT both back`() = parentBack { edits.deleteCategory(it) }
+
+    @Test
+    fun `WHEN the only subcategory of a deleted category is moved out and taken back EXPECT both as before`() = parentBack { id ->
+        val before = categories.observeCategory(id).first()!!.let { CategoryInput(it.parentId, it.name, it.kind, it.archived, it.color, it.icon) }
+        edits.updateCategory(id, before, before.copy(parentId = null))
+    }
+
+    @Test
+    fun `WHEN one subcategory of a deleted category is deleted, the other moved out and both taken back EXPECT all as before`() = runTest(dispatcher) {
+        // Prepare
+        val gifts = categories.create(food.copy(name = "Подарки"))
+        val birthdays = categories.create(food.copy(parentId = gifts, name = "Дни рождения"))
+        val weddings = categories.create(food.copy(parentId = gifts, name = "Свадьбы"))
+        val queries = application.koin.get<MonetaDatabase>().categoryQueries
+        queries.softDelete(1, 1, gifts.value.toString())
+        suspend fun shown() = categories.observeCategories().first().filter { !it.isSystem }.associate { it.id to it.parentId }
+        fun deletedAt() = queries.selectByIdIncludingDeleted(gifts.value.toString()).executeAsOne().deleted_at
+        val before = shown() to deletedAt()
+        val expected = false to before
+
+        // Do
+        edits.deleteCategory(birthdays)
+        val under = food.copy(parentId = gifts, name = "Свадьбы")
+        edits.updateCategory(weddings, under, under.copy(parentId = null))
+        val without = gifts in shown()
+        history.undoLast()
+        history.undoLast()
+        val actual = without to (shown() to deletedAt())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a deleted category came back with its subcategory that goes again EXPECT it gone again`() = runTest(dispatcher) {
+        // Prepare
+        val gifts = categories.create(food.copy(name = "Подарки"))
+        val birthdays = categories.create(food.copy(parentId = gifts, name = "Дни рождения"))
+        application.koin.get<MonetaDatabase>().categoryQueries.softDelete(1, 1, gifts.value.toString())
+        edits.deleteCategory(birthdays)
+        history.undoLast()
+        val back = categoryNames()
+        val expected = listOf("Дни рождения", "Подарки") to emptyList<String>()
+
+        // Do
+        categories.delete(birthdays)
+        val actual = back to categoryNames()
 
         // Check
         assertEquals(expected, actual)

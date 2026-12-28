@@ -20,6 +20,7 @@ import app.moneta.core.model.common.IdGenerator
 import app.moneta.core.model.repository.CategoryRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import app.moneta.core.database.Category as CategoryRow
@@ -34,11 +35,13 @@ internal class SqlCategoryRepository(
 
     override fun observeCategories(includeArchived: Boolean): Flow<List<Category>> =
         queries.selectAll().asFlow().mapToList(dispatcher).map { rows ->
-            rows.map { it.toDomain() }.filter { includeArchived || !it.archived }.sortedByName { it.name }
+            rows.map { it.toAlive() }.filter { includeArchived || !it.archived }.sortedByName { it.name }
         }
+            // The query depends on operations too: most of their writes leave the categories as they were.
+            .distinctUntilChanged()
 
     override fun observeCategory(id: CategoryId): Flow<Category?> =
-        queries.selectById(id.value.toString()).asFlow().mapToOneOrNull(dispatcher).map { it?.toDomain() }
+        queries.selectById(id.value.toString()).asFlow().mapToOneOrNull(dispatcher).map { it?.toAlive() }.distinctUntilChanged()
 
     override suspend fun create(input: CategoryInput, externalRef: ExternalRef?): CategoryId {
         val id = idGenerator.newId()
@@ -67,7 +70,7 @@ internal class SqlCategoryRepository(
         return CategoryId(id)
     }
 
-    override suspend fun update(id: CategoryId, input: CategoryInput) {
+    override suspend fun update(id: CategoryId, input: CategoryInput, putBack: Boolean) {
         val key = id.value.toString()
         writer.write {
             val current = database.requireCategory(key)
@@ -78,7 +81,7 @@ internal class SqlCategoryRepository(
                 if (queries.countLiveChildren(key).executeAsOne() > 0) {
                     throw DomainException.Conflict("Category with children cannot get a parent")
                 }
-                requireValidParent(parentKey)
+                requireValidParent(parentKey, putBack)
             }
             queries.update(
                 parentId = input.parentId?.value?.toString(),
@@ -116,9 +119,9 @@ internal class SqlCategoryRepository(
             val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
                 ?: throw DomainException.NotFound("Category", key)
             if (row.deleted_at == null) return@write
-            row.parent_id?.let { requireValidParent(it) }
+            row.parent_id?.let { requireValidParent(it, putBack = true) }
             val taken = queries.selectAll().executeAsList().any {
-                it.is_system == 0L && it.parent_id == row.parent_id && sameName(it.name, row.name) && commonKind(it.kind, row.kind)
+                it.id != key && it.is_system == 0L && it.parent_id == row.parent_id && sameName(it.name, row.name) && commonKind(it.kind, row.kind)
             }
             if (taken) throw DomainException.NameTaken(row.name)
             queries.restore(now, key)
@@ -127,13 +130,21 @@ internal class SqlCategoryRepository(
     }
 
     override suspend fun findByExternalRef(ref: ExternalRef): Category? = withContext(dispatcher) {
-        queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.toDomain()
+        queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()
+            ?.let { row -> queries.selectById(row.id).executeAsOneOrNull()?.toAlive() ?: row.toDomain() }
     }
+
+    private fun CategoryRow.toAlive(): Category = copy(deleted_at = null).toDomain()
 
     private fun commonKind(a: String, b: String) = a == b || a == CategoryKind.BOTH.name || b == CategoryKind.BOTH.name
 
-    private fun WriteScope.requireValidParent(parentKey: String) {
-        val parent = database.requireCategory(parentKey)
+    /** A deleted parent is alive again with the subcategory that is [putBack] under it. */
+    private fun WriteScope.requireValidParent(parentKey: String, putBack: Boolean = false) {
+        val parent = if (putBack) {
+            queries.selectByIdIncludingDeleted(parentKey).executeAsOneOrNull() ?: throw DomainException.CategoryGone(parentKey)
+        } else {
+            database.requireCategory(parentKey)
+        }
         if (parent.is_system.toBool()) throw DomainException.Conflict("System category cannot be a parent")
         if (parent.parent_id != null) throw DomainException.InvalidInput("Categories have only two levels")
     }
