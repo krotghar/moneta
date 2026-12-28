@@ -380,7 +380,8 @@ internal class DebtEntryViewModel(
     private suspend fun resolvePerson(name: String): PayeeId = payees.findByName(name) ?: payees.create(name)
 
     private fun saveErrorText(error: DomainException): String = when (error) {
-        is DomainException.NotFound -> "Счёт, категория или человек были удалены — выберите заново"
+        is DomainException.PayeeGone -> PERSON_GONE
+        is DomainException.NotFound -> "Счёт или категория были удалены — выберите заново"
         is DomainException.InvalidInput -> "Проверьте данные долга"
         is DomainException.Conflict -> SAVE_FAILED_MESSAGE
     }
@@ -392,3 +393,5 @@ internal class DebtEntryViewModel(
         draft.update { old -> if (old == null) null else transform(old) }
     }
 }
+
+internal const val PERSON_GONE = "Человек удалён или объединён с другим — выберите заново"

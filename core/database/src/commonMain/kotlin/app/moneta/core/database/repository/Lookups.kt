@@ -14,7 +14,7 @@ internal fun MonetaDatabase.requireCategory(id: String): CategoryRow =
     categoryQueries.selectById(id).executeAsOneOrNull() ?: throw DomainException.NotFound("Category", id)
 
 internal fun MonetaDatabase.requirePayee(id: String) {
-    payeeQueries.selectById(id).executeAsOneOrNull() ?: throw DomainException.NotFound("Payee", id)
+    payeeQueries.selectById(id).executeAsOneOrNull() ?: throw DomainException.PayeeGone(id)
 }
 
 internal fun MonetaDatabase.requireTag(id: String) {
@@ -35,10 +35,10 @@ internal fun MonetaDatabase.payeeInsteadOf(id: String?): String? {
 }
 
 /**
- * Checks that everything an operation (or a recurring operation) refers to exists and is alive. The payee has only to
- * exist: the record itself makes it alive.
+ * Checks that everything an operation (or a recurring operation) refers to exists and is alive. For a record that is
+ * [putBack] the payee has only to exist, see [payeeInsteadOf].
  */
-internal fun MonetaDatabase.validateDetails(details: OperationDetails, tagIds: Set<TagId> = emptySet()) {
+internal fun MonetaDatabase.validateDetails(details: OperationDetails, tagIds: Set<TagId> = emptySet(), putBack: Boolean = false) {
     val columns = details.toColumns()
     val outcome = columns.outcomeAccountId?.let { requireAccount(it) }
     val income = columns.incomeAccountId?.let { requireAccount(it) }
@@ -48,7 +48,7 @@ internal fun MonetaDatabase.validateDetails(details: OperationDetails, tagIds: S
         }
     }
     columns.payeeId?.let {
-        payeeQueries.selectByIdIncludingDeleted(it).executeAsOneOrNull() ?: throw DomainException.NotFound("Payee", it)
+        if (!putBack) requirePayee(it) else payeeQueries.selectByIdIncludingDeleted(it).executeAsOneOrNull() ?: throw DomainException.PayeeGone(it)
     }
     tagIds.forEach { requireTag(it.value.toString()) }
     columns.originalCurrency?.let { originalCurrency ->

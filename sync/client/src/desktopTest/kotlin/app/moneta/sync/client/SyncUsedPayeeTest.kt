@@ -316,4 +316,63 @@ class SyncUsedPayeeTest {
             assertEquals(expected, actual)
         }
     }
+
+    /** B is deleted with the debt of A; the owner merges C into it while the member merges it into D. */
+    private fun revivedWhileMerged(memberLater: Boolean) = runBlocking {
+        // Prepare
+        family()
+        val d = owner.payees.create("Арам Д.")
+        owner.engine.sync()
+        member.engine.sync()
+        owner.advance(1)
+        owner.payees.merge(a, b)
+        member.advance(2)
+        member.payees.merge(b, c)
+        repeat(2) { listOf(owner, member).forEach { it.engine.sync() } }
+        val expected = List(3) { intact }
+
+        // Do
+        // Less than five minutes ahead of the server in all: later stamps are pulled back to its time.
+        owner.advance(if (memberLater) 2 else 3)
+        owner.payees.merge(c, b)
+        member.advance(if (memberLater) 2 else 1)
+        member.payees.merge(b, d)
+        settle(ownerFirst = memberLater)
+        val devices = listOf(owner, member, fresh)
+        val lists = devices.map { device -> device.payees.observePayees().first().map { it.id } }
+        val actual = devices.map { it.seen() }
+
+        // Check
+        assertEquals(expected to 1, actual to lists.distinct().size)
+    }
+
+    @Test
+    fun `WHEN payee revived by a merge and merged further later EXPECT devices agree and money intact`() = revivedWhileMerged(memberLater = true)
+
+    @Test
+    fun `WHEN payee merged further and revived by a merge later EXPECT devices agree and money intact`() = revivedWhileMerged(memberLater = false)
+
+    @Test
+    fun `WHEN payee revived by a merge EXPECT it not deleted on the other devices`() = runBlocking {
+        // Prepare
+        family()
+        owner.advance(1)
+        owner.payees.merge(a, b)
+        member.advance(2)
+        member.payees.merge(b, c)
+        settle(ownerFirst = true)
+        val expected = List(3) { null }
+
+        // Do
+        owner.advance(3)
+        owner.payees.merge(c, b)
+        owner.engine.sync()
+        val actual = listOf(owner, member, fresh).map { device ->
+            device.engine.sync()
+            device.database.payeeQueries.selectByIdIncludingDeleted(b.value.toString()).executeAsOne().deleted_at
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

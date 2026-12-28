@@ -27,13 +27,13 @@ interface PayeeRepository {
 
     /**
      * Moves every operation, debt and recurring rule of [from] (deleted ones too) to [into] and deletes [from], in one
-     * write. The import key of [from] goes to [into] when [into] has none. Throws `InvalidInput` when both are the same.
+     * write. The import key of [from] goes to [into] when [into] has none. A deleted [into] becomes live for good. Throws `InvalidInput` when both are the same.
      */
     suspend fun merge(from: PayeeId, into: PayeeId): PayeeMerge
 
     /**
      * Takes [merge] back in one write: brings `from` back and gives it the rows that still point at `into`, whatever
-     * else changed in them, and the import key if `into` still has it. Rows whose payee was changed since are left alone
+     * else changed in them, and the import key if `into` still has it; `into` is deleted again if the merge had revived it. Rows whose payee was changed since are left alone
      * and counted as skipped.
      *
      * @throws app.moneta.core.model.common.DomainException.NotFound if `from` is unknown.

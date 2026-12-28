@@ -1,7 +1,10 @@
 package app.moneta.core.model.common
 
 sealed class DomainException(message: String) : RuntimeException(message) {
-    class NotFound(entity: String, id: String) : DomainException("$entity not found: $id")
+    open class NotFound(entity: String, id: String) : DomainException("$entity not found: $id")
+
+    /** The payee is deleted or merged into another one, perhaps by another device while a form was open. */
+    class PayeeGone(id: String) : NotFound("Payee", id)
     class InvalidInput(reason: String) : DomainException(reason)
     open class Conflict(reason: String) : DomainException(reason)
 

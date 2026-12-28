@@ -160,9 +160,9 @@ class OperationEditsTest {
     private fun familyComments(vararg comments: String): OperationRepository {
         val left = comments.toMutableList()
         return object : OperationRepository by operations {
-            override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
+            override suspend fun change(ids: Set<OperationId>, putBack: Boolean, change: (Operation) -> OperationInput?): List<Operation> {
                 operations.update(ids.single(), input(ids.single())!!.copy(comment = left.removeAt(0)))
-                return operations.change(ids, change)
+                return operations.change(ids, putBack, change)
             }
         }
     }
@@ -338,7 +338,7 @@ class OperationEditsTest {
         // Prepare
         val id = seed().lunch()
         val broken = object : OperationRepository by operations {
-            override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> = throw Error("broken storage")
+            override suspend fun change(ids: Set<OperationId>, putBack: Boolean, change: (Operation) -> OperationInput?): List<Operation> = throw Error("broken storage")
         }
         val edits = editsWith(broken)
         val expected = listOf("Не удалось сохранить") to null
@@ -531,6 +531,45 @@ class OperationEditsTest {
         undo.undoLast()
         val after = payees.observePayees().first().map { it.name } to (stored(id)?.details as OperationDetails.Expense).payeeId
         val actual = Triple(names, text, after)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the payee before the edit was merged since EXPECT undo to bring it back`() = runTest(dispatcher) {
+        // Prepare
+        val seed = seed()
+        val id = seed.lunch()
+        val other = payees.create("Bakery")
+        val edits = editsWith()
+        edits.setPayee(id, "Bakery")
+        advanceUntilIdle()
+        payees.merge(seed.shop, other)
+        val expected = seed.shop to listOf("Bakery", "Shop")
+
+        // Do
+        undo.undoLast()
+        val actual = (stored(id)?.details as OperationDetails.Expense).payeeId to payees.observePayees().first().map { it.name }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a payee merged meanwhile is chosen EXPECT it named and nothing written`() = runTest(dispatcher) {
+        // Prepare
+        val seed = seed()
+        val id = seed.lunch()
+        val gone = payees.create("Bakery")
+        payees.merge(gone, seed.shop)
+        val edits = editsWith()
+        val expected = listOf("Получатель удалён или объединён с другим") to stored(id)
+
+        // Do
+        edits.apply(id, FieldEdit.SetPayee(gone))
+        advanceUntilIdle()
+        val actual = messages.toList() to stored(id)
 
         // Check
         assertEquals(expected, actual)
@@ -1020,9 +1059,9 @@ class OperationEditsTest {
 
     /** Every change takes a second. */
     private fun slow(): OperationRepository = object : OperationRepository by operations {
-        override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
+        override suspend fun change(ids: Set<OperationId>, putBack: Boolean, change: (Operation) -> OperationInput?): List<Operation> {
             delay(1_000)
-            return operations.change(ids, change)
+            return operations.change(ids, putBack, change)
         }
 
         override suspend fun delete(id: OperationId) {
@@ -1057,9 +1096,9 @@ class OperationEditsTest {
         val id = seed().lunch()
         var broken = false
         val repository = object : OperationRepository by operations {
-            override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
+            override suspend fun change(ids: Set<OperationId>, putBack: Boolean, change: (Operation) -> OperationInput?): List<Operation> {
                 check(!broken) { "The disk is full" }
-                return operations.change(ids, change)
+                return operations.change(ids, putBack, change)
             }
         }
         val edits = editsWith(repository)

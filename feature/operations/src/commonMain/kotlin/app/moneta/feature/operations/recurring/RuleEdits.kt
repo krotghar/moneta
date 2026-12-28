@@ -46,7 +46,7 @@ internal class RuleEdits(
             rule = if (sameSchedule) old.rule else now.rule,
             trackFrom = if (sameSchedule) old.trackFrom else now.trackFrom,
         )
-        if (reverted != now) recurring.update(id, reverted)
+        if (reverted != now) recurring.update(id, reverted, putBack = true)
     }
 
     private fun RecurringOperation.toInput() = RecurringOperationInput(details, comment, rule, trackFrom)

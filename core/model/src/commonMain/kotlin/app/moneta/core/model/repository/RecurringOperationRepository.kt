@@ -14,7 +14,9 @@ interface RecurringOperationRepository {
     fun observeRecurringOperations(): Flow<List<RecurringOperation>>
     fun observeRecurringOperation(id: RecurringOperationId): Flow<RecurringOperation?>
     suspend fun create(input: RecurringOperationInput, externalRef: ExternalRef? = null): RecurringOperationId
-    suspend fun update(id: RecurringOperationId, input: RecurringOperationInput)
+
+    /** With [putBack] — an undo — a payee deleted since comes back as in [restore]. */
+    suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean = false)
     suspend fun delete(id: RecurringOperationId)
 
     /**

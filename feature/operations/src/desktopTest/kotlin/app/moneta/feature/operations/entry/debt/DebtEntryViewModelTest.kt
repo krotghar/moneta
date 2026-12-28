@@ -1137,4 +1137,34 @@ class DebtEntryViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN chosen person was merged before saving EXPECT them named, the rest kept and saved with another one`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val gone = payees.create("Арам")
+        val person = payees.create("Арам Г.")
+        val viewModel = viewModel(DebtEntryTarget.New(gone, DebtEntryKind.GIVE))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.type(2, 0)
+        payees.merge(gone, person)
+        advanceUntilIdle()
+        val expected = Triple(
+            "Человек удалён или объединён с другим — выберите заново", 0, OperationDetails.Debt(card, 2_000, DebtDirection.GIVEN, person),
+        )
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val message = viewModel.messages.first()
+        val written = debts().size
+        viewModel.selectPerson(person)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = Triple(message, written, debts().single())
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

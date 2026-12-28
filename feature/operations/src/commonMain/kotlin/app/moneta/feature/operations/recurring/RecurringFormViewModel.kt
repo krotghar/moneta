@@ -46,6 +46,7 @@ import app.moneta.feature.operations.recurring.logic.mergedInput
 import app.moneta.feature.operations.recurring.logic.RuleEnding
 import app.moneta.feature.operations.recurring.logic.RuleKind
 import app.moneta.feature.operations.recurring.logic.RuleResult
+import app.moneta.feature.operations.table.PAYEE_GONE
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
@@ -585,6 +586,8 @@ internal class RecurringFormViewModel(
                 RuleOutcome.Failed(error.text)
             } catch (error: DomainException.Conflict) {
                 RuleOutcome.Failed(if (checkDates) CHANGED_ELSEWHERE else saveErrorText(error))
+            } catch (error: DomainException.PayeeGone) {
+                RuleOutcome.Invalid(RuleField.Payee, saveErrorText(error))
             } catch (error: DomainException) {
                 RuleOutcome.Failed(saveErrorText(error))
             } catch (error: CancellationException) {
@@ -716,7 +719,8 @@ internal class RecurringFormViewModel(
     }
 
     private fun saveErrorText(error: DomainException): String = when (error) {
-        is DomainException.NotFound -> "Счёт, категория или получатель были удалены — выберите заново"
+        is DomainException.PayeeGone -> "$PAYEE_GONE — выберите заново"
+        is DomainException.NotFound -> "Счёт или категория были удалены — выберите заново"
         is DomainException.InvalidInput -> "Проверьте расписание и суммы"
         is DomainException.Conflict -> NOT_SAVED
     }

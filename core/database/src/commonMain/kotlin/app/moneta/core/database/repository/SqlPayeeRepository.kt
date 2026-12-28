@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlin.time.Instant
 import app.moneta.core.database.Payee as PayeeRow
 
 internal class SqlPayeeRepository(
@@ -100,7 +101,7 @@ internal class SqlPayeeRepository(
         val intoKey = into.value.toString()
         return writer.write {
             val fromRow = queries.selectById(fromKey).executeAsOneOrNull() ?: throw DomainException.NotFound("Payee", fromKey)
-            database.requirePayee(intoKey)
+            val intoRow = queries.selectById(intoKey).executeAsOneOrNull() ?: throw DomainException.PayeeGone(intoKey)
             val namesakes = queries.selectAll().executeAsList().filter { it.id != fromKey && sameName(it.name, fromRow.name) }
             val operationKeys = queries.selectOperationIds(fromKey).executeAsList()
             val ruleKeys = queries.selectRecurringIds(fromKey).executeAsList()
@@ -120,10 +121,9 @@ internal class SqlPayeeRepository(
             if (movesKey) queries.setExternal(null, null, now, fromKey)
             queries.softDelete(now, now, fromKey)
             logChange(EntityType.PAYEE, fromKey, ChangeType.DELETE)
-            if (movesKey) {
-                queries.setExternal(fromRow.external_source, fromRow.external_id, now, intoKey)
-                logChange(EntityType.PAYEE, intoKey, ChangeType.UPDATE)
-            }
+            if (movesKey) queries.setExternal(fromRow.external_source, fromRow.external_id, now, intoKey)
+            if (intoRow.deleted_at != null) queries.restore(now, intoKey)
+            if (movesKey || intoRow.deleted_at != null) logChange(EntityType.PAYEE, intoKey, ChangeType.UPDATE)
             PayeeMerge(
                 from = from,
                 into = into,
@@ -131,6 +131,7 @@ internal class SqlPayeeRepository(
                 rules = ruleKeys.mapTo(mutableSetOf()) { RecurringOperationId(it.toUuid()) },
                 movedKey = if (movesKey) externalRefOf(fromRow.external_source, fromRow.external_id) else null,
                 namesakes = namesakes.mapTo(mutableSetOf()) { PayeeId(it.id.toUuid()) },
+                intoDeletedAt = intoRow.deleted_at?.let(Instant::fromEpochMilliseconds),
             )
         }
     }
@@ -151,6 +152,10 @@ internal class SqlPayeeRepository(
             val into = queries.selectByIdIncludingDeleted(intoKey).executeAsOneOrNull()
             val returnsKey = movedKey != null && into != null && from.external_id == null &&
                 externalRefOf(into.external_source, into.external_id) == movedKey
+            merge.intoDeletedAt?.takeIf { into != null && into.deleted_at == null }?.let {
+                queries.softDelete(it.toEpochMilliseconds(), now, intoKey)
+                logChange(EntityType.PAYEE, intoKey, ChangeType.DELETE)
+            }
             if (returnsKey) {
                 queries.setExternal(null, null, now, intoKey)
                 logChange(EntityType.PAYEE, intoKey, ChangeType.UPDATE)

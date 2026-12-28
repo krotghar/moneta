@@ -82,7 +82,7 @@ class AssistantOperationsTest {
         override suspend fun createAll(items: List<NewOperation>): List<OperationId> = error("unused")
         override suspend fun update(id: OperationId, input: OperationInput) = error("unused")
         override suspend fun updateAll(items: Map<OperationId, OperationInput>) = error("unused")
-        override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> =
+        override suspend fun change(ids: Set<OperationId>, putBack: Boolean, change: (Operation) -> OperationInput?): List<Operation> =
             error("unused")
 
         override suspend fun delete(id: OperationId) = error("unused")

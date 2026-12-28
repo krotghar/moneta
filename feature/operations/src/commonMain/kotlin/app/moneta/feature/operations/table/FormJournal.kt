@@ -72,15 +72,15 @@ internal class FormJournal(
             id
         }
 
-        override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput) = turns.write {
+        override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean) = turns.write {
             val before = rule(id)
-            realRecurring.update(id, input)
+            realRecurring.update(id, input, putBack)
             val written = rule(id)
             if (before == null || written == null || written == before) return@write
             turns.record("Платёж изменён") {
                 undoOnlyIf(rule(id) == written) { CHANGED }
                 checkWaiting(id)
-                realRecurring.update(id, before)
+                realRecurring.update(id, before, putBack = true)
             }
         }
 
@@ -108,7 +108,7 @@ internal class FormJournal(
             val written = rule(id)
             recordNew(posted, operation, "Проведено") {
                 // The amount «for the next ones» goes back too, unless the rule has been changed since.
-                if (before != null && written != before && rule(id) == written) realRecurring.update(id, before)
+                if (before != null && written != before && rule(id) == written) realRecurring.update(id, before, putBack = true)
             }
             posted
         }
@@ -179,7 +179,7 @@ internal class FormJournal(
             undoOnlyIf(realGoals.goalOf(id) == goals.after) { CHANGED }
             // Before the operation: a goal that is gone would leave it half taken back.
             undoOnlyIf(goal == null || realGoals.observeGoals().first().any { it.id == goal }) { "Не вернуть: цель операции удалена" }
-            val undone = realOperations.change(setOf(id)) { fresh ->
+            val undone = realOperations.change(setOf(id), putBack = true) { fresh ->
                 undoOnlyIf(fresh.sameAs(written)) { CHANGED }
                 before.toInput()
             }

@@ -41,9 +41,10 @@ interface OperationRepository {
     /**
      * Reads every live operation of [ids] and writes what [change] makes of it, all in a single transaction, so nothing
      * gets in between; `null` leaves the operation alone. An exception, from [change] too, leaves all of them as they
-     * were. Returns the written operations as they were before.
+     * were. Returns the written operations as they were before. With [putBack] — an undo — a payee deleted since comes back
+     * as in [restore].
      */
-    suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation>
+    suspend fun change(ids: Set<OperationId>, putBack: Boolean = false, change: (Operation) -> OperationInput?): List<Operation>
     suspend fun delete(id: OperationId)
 
     /**

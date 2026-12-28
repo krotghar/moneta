@@ -129,7 +129,11 @@ internal class LineJournal(
         val typed = listOf(LineDate.text(line.date, refs.today), line.payee.trim(), line.comment.trim(), line.amount.trim())
             .filter { it.isNotEmpty() }
             .joinToString(", ")
-        val reason = if (error is DomainException.NotFound) "счёт или категория были удалены" else "не удалось сохранить"
+        val reason = when (error) {
+            is DomainException.PayeeGone -> "получатель удалён или объединён с другим"
+            is DomainException.NotFound -> "счёт или категория были удалены"
+            else -> "не удалось сохранить"
+        }
         return "Не записано: $typed — $reason"
     }
 }

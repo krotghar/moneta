@@ -731,6 +731,55 @@ class RecurringViewModelsTest {
     }
 
     @Test
+    fun `WHEN the payee was merged while the form was open EXPECT it named, the rest kept and saved with another one`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val gone = payees.create("Shop")
+        val shop = payees.create("Магазин")
+        val viewModel = opened()
+        viewModel.setAmountText(AmountSlot.From, "100")
+        viewModel.applyPayee(PayeePick(gone, "Shop"))
+        payees.merge(gone, shop)
+        settle()
+        val text = "Получатель удалён или объединён с другим — выберите заново"
+        val expected = listOf(RuleOutcome.Invalid(RuleField.Payee, text), text, 0, OperationDetails.Expense(card, 10_000, null, shop))
+
+        // Do
+        val refused = submitted(viewModel)
+        viewModel.save()
+        advanceUntilIdle()
+        val message = viewModel.messages.first()
+        val written = storedRules().size
+        viewModel.applyPayee(PayeePick(shop, "Магазин"))
+        submitted(viewModel)
+        val actual = listOf(refused, message, written, storedRules().single().details)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the payee of a rule changed and the old one merged since EXPECT undo to bring it back`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val old = payees.create("Shop")
+        val other = payees.create("Other")
+        val id = rules.create(RecurringOperationInput(OperationDetails.Expense(card, 1_200_000, null, old), null, monthly))
+        val viewModel = existing(id)
+        viewModel.applyPayee(PayeePick(other, "Other"))
+        submitted(viewModel)
+        payees.merge(old, other)
+        val expected = old to setOf(old, other)
+
+        // Do
+        undo()
+        val actual = (stored(id).details as OperationDetails.Expense).payeeId to payees.observePayees().first().map { it.id }.toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a known payee typed in another case EXPECT it taken and none created`() = runTest(dispatcher) {
         // Prepare
         accounts.create(cardInput)
@@ -1082,9 +1131,9 @@ class RecurringViewModelsTest {
             return real.create(input, externalRef).also { written = true }
         }
 
-        override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput) {
+        override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean) {
             if (writes) throw Error("db")
-            real.update(id, input)
+            real.update(id, input, putBack)
             written = true
         }
 

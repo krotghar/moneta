@@ -717,7 +717,8 @@ class PayeeRepositoryTest {
         val merge = repository.merge(d.from, d.into)
         repository.delete(lonely)
         listOf(d.from, lonely).forEach { payee ->
-            operations.create(OperationInput(LocalDate(2026, 3, 2), OperationDetails.Expense(account, 5, null, payee), null, emptySet()))
+            val id = operations.create(OperationInput(LocalDate(2026, 3, 2), OperationDetails.Expense(account, 5, null, d.into), null, emptySet()))
+            database.payeeQueries.reassignOperation(payee.value.toString(), 1, id.value.toString())
         }
         val expected = listOf<Long?>(null, null)
 
@@ -849,6 +850,94 @@ class PayeeRepositoryTest {
         val listed = repository.observePayees().first().filter { it.name == "Yerevan City" }.map { it.id }
         val restored = database.payeeInsteadOf(gone.value.toString())
         val actual = listOf(found, listed, restored?.let { PayeeId(Uuid.parse(it)) })
+
+        // Check
+        assertEquals(expected, actual)
+    }
+    @Test
+    fun `WHEN operation or rule written with a payee merged or deleted meanwhile EXPECT PayeeGone and it still gone`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        repository.merge(d.from, d.into)
+        val account = accounts.observeAccounts().first().single().id
+        val details = OperationDetails.Expense(account, 5, null, d.from)
+        val day = LocalDate(2026, 3, 2)
+        val ruleInput = RecurringOperationInput(details, null, RecurrenceRule(day, null, PeriodUnit.MONTH, 1, monthDay = 1))
+        val expected = List(4) { true } to listOf(d.into)
+
+        // Do
+        val refused = listOf<suspend () -> Unit>(
+            { operations.create(OperationInput(day, details, null, emptySet())) },
+            { operations.update(d.expense, OperationInput(day, details, null, emptySet())) },
+            { recurring.create(ruleInput) },
+            { recurring.update(d.rule, ruleInput) },
+        ).map { write -> runCatching { write() }.exceptionOrNull() is DomainException.PayeeGone }
+        val actual = refused to repository.observePayees().first().map { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN payee merged into a deleted one with operations EXPECT it alive for good`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        deletedElsewhere(d.from)
+        val expected = listOf(d.from)
+
+        // Do
+        repository.merge(d.into, d.from)
+        operations.delete(d.expense)
+        operations.delete(d.debt)
+        recurring.delete(d.rule)
+        val actual = repository.observePayees().first().map { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN payee merged into a deleted one with operations and taken back EXPECT every row as it was`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates(intoRef = shopRef)
+        deletedElsewhere(d.from)
+        now += 1.hours
+        suspend fun state() = rowsPayees(d) to listOf(d.from, d.into).map {
+            database.payeeQueries.selectByIdIncludingDeleted(it.value.toString()).executeAsOne().run { Triple(name, external_id, deleted_at) }
+        }
+        val expected = state()
+
+        // Do
+        repository.unmerge(repository.merge(d.into, d.from))
+        val actual = state()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN change of payee undone after the old one was merged EXPECT it back, a new namesake instead of it`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        val account = accounts.observeAccounts().first().single().id
+        fun details(payee: PayeeId) = OperationDetails.Expense(account, 1_000, null, payee)
+        val day = LocalDate(2026, 3, 1)
+        val rule = RecurringOperationInput(details(d.from), null, RecurrenceRule(day, null, PeriodUnit.MONTH, 1, monthDay = 1))
+        operations.update(d.expense, OperationInput(day, details(d.into), null, emptySet()))
+        recurring.update(d.rule, rule.copy(details = details(d.into)))
+        repository.merge(d.from, d.into)
+        suspend fun undo(): List<String?> {
+            operations.change(setOf(d.expense), putBack = true) { OperationInput(day, details(d.from), null, emptySet()) }
+            recurring.update(d.rule, rule, putBack = true)
+            return payeeKeysOf(listOf(d.expense)) + payeeKeyOf(d.rule)
+        }
+
+        // Do
+        val same = undo()
+        repository.merge(d.from, d.into)
+        val namesake = repository.create("Yerevan City")
+        val actual = listOf(same, undo())
+        val expected = listOf(d.from, namesake).map { payee -> List(2) { payee.value.toString() } }
 
         // Check
         assertEquals(expected, actual)

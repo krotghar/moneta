@@ -971,6 +971,37 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `WHEN chosen payee was merged before saving EXPECT it named, the rest kept and saved with another one`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val gone = payees.create("Shop")
+        val shop = payees.create("Магазин")
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectCategory(food)
+        viewModel.applyPayee(PayeePick(gone, "Shop"))
+        viewModel.onKey(KeypadKey.Digit(5))
+        payees.merge(gone, shop)
+        advanceUntilIdle()
+        val expected = Triple("Получатель удалён или объединён с другим — выберите заново", 0, OperationDetails.Expense(card, 500, food, shop))
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val message = viewModel.messages.first()
+        val written = operations.observeOperations().first().size
+        viewModel.applyPayee(PayeePick(shop, "Магазин"))
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = Triple(message, written, operations.observeOperations().first().single().details)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN saved twice in a row EXPECT one operation and one closed event`() = runTest(dispatcher) {
         // Prepare
         accounts.create(cardInput)

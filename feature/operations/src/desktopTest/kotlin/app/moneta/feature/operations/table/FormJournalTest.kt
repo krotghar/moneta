@@ -8,11 +8,13 @@ import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.OneTimePlan
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.toInput
+import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.feature.operations.table.logic.FieldEdit
@@ -61,6 +63,31 @@ class FormJournalTest {
         stand.run { journal.operations.update(seed.id, OperationInput(december(18), OperationDetails.Expense(seed.card, 900, null, null), "after", emptySet())) }
         undo()
         val actual = stand.stored(seed.id).like(seed.before)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the payee before the save was merged since EXPECT undo to bring it back in an operation and a rule`() {
+        // Prepare
+        val card = seed().card
+        val payees = stand.koin.get<PayeeRepository>()
+        val (old, other) = stand.run { stand.payee("Shop") to stand.payee("Other") }
+        fun input(payee: PayeeId) = OperationInput(december(20), OperationDetails.Expense(card, 100, null, payee), null, emptySet())
+        val id = stand.run { stand.operations.create(input(old)) }
+        val rule = stand.run { rules.create(OneTimePlan.input(input(old).copy(date = december(30)))) }
+        val expected = old to old
+
+        // Do
+        stand.run {
+            journal.operations.update(id, input(other))
+            journal.recurring.update(rule, OneTimePlan.input(input(other).copy(date = december(30))))
+            payees.merge(old, other)
+        }
+        undo()
+        undo()
+        val actual = (stand.stored(id)?.details as OperationDetails.Expense).payeeId to (rule(rule)?.details as OperationDetails.Expense).payeeId
 
         // Check
         assertEquals(expected, actual)

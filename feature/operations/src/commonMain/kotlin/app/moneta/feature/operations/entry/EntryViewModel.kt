@@ -76,6 +76,7 @@ import app.moneta.feature.operations.entry.logic.postDraft
 import app.moneta.feature.operations.entry.logic.recordedText
 import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.picker.PayeePick
+import app.moneta.feature.operations.table.PAYEE_GONE
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -746,6 +747,7 @@ internal class EntryViewModel(
     }
 
     private fun saveErrorText(error: DomainException): String = when (error) {
+        is DomainException.PayeeGone -> "$PAYEE_GONE — выберите заново"
         is DomainException.NotFound ->
             if (post != null) "Правило, счёт или категория были удалены — откройте заново" else "Счёт, категория или метка были удалены — выберите заново"
         is DomainException.InvalidInput -> "Проверьте суммы перевода"
