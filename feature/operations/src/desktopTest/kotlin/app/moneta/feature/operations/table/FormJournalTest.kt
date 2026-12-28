@@ -3,6 +3,7 @@ package app.moneta.feature.operations.table
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.goal.SavingsGoalId
 import app.moneta.core.model.account.goal.SavingsGoalInput
+import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
@@ -88,6 +89,33 @@ class FormJournalTest {
         undo()
         undo()
         val actual = (stand.stored(id)?.details as OperationDetails.Expense).payeeId to (rule(rule)?.details as OperationDetails.Expense).payeeId
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a merged payee is saved EXPECT it refused and, before a posting, brought back in the rule by undo`() {
+        // Prepare
+        val seed = seed()
+        val payees = stand.koin.get<PayeeRepository>()
+        val (old, other) = stand.run { stand.payee("Shop") to stand.payee("Other") }
+        fun rent(payee: PayeeId, minor: Long) = OperationDetails.Expense(seed.card, minor, null, payee)
+        val plan = RecurringOperationInput(rent(old, 700), null, RecurrenceRule(december(5), null, PeriodUnit.MONTH, 1, monthDay = 5))
+        val rule = stand.run { rules.create(plan) }
+        stand.run {
+            val update = plan.copy(details = rent(other, 900))
+            journal.recurring.post(rule, december(5), OperationInput(december(5), rent(other, 900), null, emptySet()), update)
+            payees.merge(old, other)
+        }
+        val expected = true to rent(old, 700)
+
+        // Do
+        val refused = stand.run {
+            runCatching { journal.operations.update(seed.id, seed.before.toInput().copy(details = rent(old, 100))) }.exceptionOrNull() is DomainException.PayeeGone
+        }
+        undo()
+        val actual = refused to rule(rule)?.details
 
         // Check
         assertEquals(expected, actual)

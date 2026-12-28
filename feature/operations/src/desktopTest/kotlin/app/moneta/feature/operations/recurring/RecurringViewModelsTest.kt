@@ -46,6 +46,8 @@ import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.test.TestScope
 import androidx.lifecycle.viewModelScope
+import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.payeeId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -753,6 +755,33 @@ class RecurringViewModelsTest {
         viewModel.applyPayee(PayeePick(shop, "Магазин"))
         submitted(viewModel)
         val actual = listOf(refused, message, written, storedRules().single().details)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN payee of an open income or debt rule merged EXPECT the form of the phone saved with the one it went into`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val gone = payees.create("Shop")
+        val other = payees.create("Other")
+        val ids = listOf(
+            OperationDetails.Income(card, 1_200, null, gone), OperationDetails.Debt(card, 1_200, DebtDirection.GIVEN, gone),
+        ).map { rules.create(RecurringOperationInput(it, null, monthly)) }
+        val source = operations.create(OperationInput(today, OperationDetails.Income(card, 1_200, null, gone), null, emptySet()))
+        val forms = ids.map { existing(it) } + opened(RecurringFormRoute(fromOperationId = source.value.toString()))
+        payees.merge(gone, other)
+        settle()
+        val expected = List(3) { "typed" to other }
+
+        // Do
+        forms.forEach { form ->
+            form.setComment("typed")
+            form.save()
+            settle()
+        }
+        val actual = storedRules().map { it.comment to it.details.payeeId() }
 
         // Check
         assertEquals(expected, actual)

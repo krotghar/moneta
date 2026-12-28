@@ -80,6 +80,16 @@ internal fun OperationDetails.withAmountsOf(typed: OperationDetails): OperationD
     else -> this
 }
 
+/**
+ * With the payee of the stored record [now] where the form has no field for it: it may have been merged meanwhile, and
+ * there would be nowhere to choose another one.
+ */
+internal fun OperationDetails.withHiddenPayeeOf(now: OperationDetails?): OperationDetails = when {
+    this is OperationDetails.Income && payeeId != null && now is OperationDetails.Income -> copy(payeeId = now.payeeId)
+    this is OperationDetails.Debt && now is OperationDetails.Debt -> copy(counterpartyId = now.counterpartyId)
+    else -> this
+}
+
 internal fun payingAccount(details: OperationDetails) =
     if (details is OperationDetails.Debt) null else details.primaryAccountId()
 

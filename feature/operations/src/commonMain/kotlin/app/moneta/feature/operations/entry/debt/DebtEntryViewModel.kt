@@ -370,11 +370,12 @@ internal class DebtEntryViewModel(
     }
 
     /** The rule with the typed amount, only while the switch is on and the amount really differs from the rule's. */
-    private fun ruleUpdate(input: OperationInput): RecurringOperationInput? {
+    private suspend fun ruleUpdate(input: OperationInput): RecurringOperationInput? {
         val posted = rule?.takeUnless { it.isOneTime } ?: return null
         if (!rememberAmount.value) return null
         if (!debtAmountDiffers(posted, (input.details as OperationDetails.Debt).amountMinor)) return null
-        return posted.toInput().let { it.copy(details = it.details.withAmountsOf(input.details)) }
+        val now = recurring.observeRecurringOperation(posted.id).first() ?: return null
+        return now.toInput().let { it.copy(details = it.details.withAmountsOf(input.details)) }
     }
 
     private suspend fun resolvePerson(name: String): PayeeId = payees.findByName(name) ?: payees.create(name)

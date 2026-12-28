@@ -324,6 +324,32 @@ class DebtEntryViewModelTest {
     }
 
     @Test
+    fun `WHEN person of the rule merged and another one chosen with the switch on EXPECT operation and rule both take the amount`() = runTest(dispatcher) {
+        // Prepare
+        val (target, _) = postTarget(1_000_000)
+        val viewModel = viewModel(target)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val gone = payees.observePayees().first().single().id
+        val other = payees.create("Гор")
+        payees.merge(gone, other)
+        advanceUntilIdle()
+        val expected = (500_000L to other) to 500_000L
+
+        // Do
+        viewModel.clearAmount()
+        viewModel.type(5, 0, 0, 0)
+        viewModel.setRememberAmount(true)
+        viewModel.selectPerson(other)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single().let { it.amountMinor to it.counterpartyId } to ruleAmount(target)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN different amount posted with the switch off EXPECT the rule keeps its amount`() = runTest(dispatcher) {
         // Prepare
         val (target, _) = postTarget(1_000_000)

@@ -353,7 +353,7 @@ class SyncUsedPayeeTest {
     fun `WHEN payee merged further and revived by a merge later EXPECT devices agree and money intact`() = revivedWhileMerged(memberLater = false)
 
     @Test
-    fun `WHEN payee revived by a merge EXPECT it not deleted on the other devices`() = runBlocking {
+    fun `WHEN payee revived by a merge and the merge taken back EXPECT it live and then deleted as before on every device`() = runBlocking {
         // Prepare
         family()
         owner.advance(1)
@@ -361,16 +361,20 @@ class SyncUsedPayeeTest {
         member.advance(2)
         member.payees.merge(b, c)
         settle(ownerFirst = true)
-        val expected = List(3) { null }
-
-        // Do
-        owner.advance(3)
-        owner.payees.merge(c, b)
-        owner.engine.sync()
-        val actual = listOf(owner, member, fresh).map { device ->
+        suspend fun deletedAt() = listOf(owner, member, fresh).map { device ->
             device.engine.sync()
             device.database.payeeQueries.selectByIdIncludingDeleted(b.value.toString()).executeAsOne().deleted_at
         }
+        val before = deletedAt()
+        val expected = listOf(List(3) { null }, before) to 1
+
+        // Do
+        owner.advance(1)
+        val merge = owner.payees.merge(c, b)
+        val merged = deletedAt()
+        owner.advance(1)
+        owner.payees.unmerge(merge)
+        val actual = listOf(merged, deletedAt()) to before.filterNotNull().distinct().size
 
         // Check
         assertEquals(expected, actual)

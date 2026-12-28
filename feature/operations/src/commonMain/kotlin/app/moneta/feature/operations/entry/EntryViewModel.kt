@@ -75,6 +75,7 @@ import app.moneta.feature.operations.entry.logic.postDate
 import app.moneta.feature.operations.entry.logic.postDraft
 import app.moneta.feature.operations.entry.logic.recordedText
 import app.moneta.feature.operations.entry.logic.withAmountsOf
+import app.moneta.feature.operations.entry.logic.withHiddenPayeeOf
 import app.moneta.feature.operations.picker.PayeePick
 import app.moneta.feature.operations.table.PAYEE_GONE
 import kotlin.time.Clock
@@ -659,15 +660,16 @@ internal class EntryViewModel(
         when (val result = current.toInput(loaded.accounts, isEdit = editId != null)) {
             is EntryResult.Invalid -> viewModelScope.launch { messageChannel.send(result.error.text) }
             is EntryResult.Valid -> {
-                val input = result.input
+                val typed = result.input
                 val editingPosted = loaded.operations.firstOrNull { it.id == editId }?.recurringOperationId != null
-                val way = SaveWay.of(input.date, today(), editing = editId != null, posting = rule.takeIf { post != null }, editingPosted)
+                val way = SaveWay.of(typed.date, today(), editing = editId != null, posting = rule.takeIf { post != null }, editingPosted)
                 if (way == SaveWay.FuturePostRefused) {
                     viewModelScope.launch { messageChannel.send(SaveWay.FUTURE_POST_MESSAGE) }
                     return
                 }
                 val goal = goalView.value
                 run(failure = ::saveErrorText) {
+                    val input = typed.copy(details = typed.details.withHiddenPayeeOf(storedDetails()))
                     val saved: OperationId? = when (way) {
                         SaveWay.Create -> operations.create(input)
                         SaveWay.Plan -> recurring.create(OneTimePlan.input(input)).let { null }
@@ -709,11 +711,19 @@ internal class EntryViewModel(
     }
 
     /** The rule with the typed amounts, only while the switch is on and the amounts really differ from the rule's. */
-    private fun ruleUpdate(current: EntryDraft, loaded: EntryData): RecurringOperationInput? {
+    private suspend fun ruleUpdate(current: EntryDraft, loaded: EntryData): RecurringOperationInput? {
         val posted = rule?.takeUnless { it.isOneTime } ?: return null
         if (!rememberAmount.value || postChange(current, loaded.accounts, posted) !is PostChange.Differs) return null
         val typed = (current.toInput(loaded.accounts) as? EntryResult.Valid)?.input?.details ?: return null
-        return posted.toInput().let { it.copy(details = it.details.withAmountsOf(typed)) }
+        val now = recurring.observeRecurringOperation(posted.id).first() ?: return null
+        return now.toInput().let { it.copy(details = it.details.withAmountsOf(typed)) }
+    }
+
+    /** What the form was opened on, as it is now. */
+    private suspend fun storedDetails(): OperationDetails? = when {
+        post != null -> recurring.observeRecurringOperation(post.recurringId).first()?.details
+        editId != null -> operations.observeOperation(editId).first()?.details
+        else -> null
     }
 
     fun delete() {

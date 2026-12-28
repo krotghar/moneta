@@ -854,6 +854,7 @@ class PayeeRepositoryTest {
         // Check
         assertEquals(expected, actual)
     }
+
     @Test
     fun `WHEN operation or rule written with a payee merged or deleted meanwhile EXPECT PayeeGone and it still gone`() = runTest(dispatcher) {
         // Prepare

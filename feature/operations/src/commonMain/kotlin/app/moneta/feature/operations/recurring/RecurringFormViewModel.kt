@@ -38,6 +38,8 @@ import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.EntryError
 import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.core.model.account.DefaultAccount
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.feature.operations.entry.logic.withHiddenPayeeOf
 import app.moneta.feature.operations.picker.PayeePick
 import app.moneta.feature.operations.recurring.logic.RecurringFormState
 import app.moneta.feature.operations.recurring.logic.RecurringListMapper
@@ -571,11 +573,8 @@ internal class RecurringFormViewModel(
                     when (val outcomeOfForm = result) {
                         is RuleResult.Invalid -> RuleOutcome.Invalid(fieldOf(outcomeOfForm.error, current, loaded), outcomeOfForm.error.text)
                         is RuleResult.Valid -> {
-                            val id = if (rule == null) {
-                                recurring.create(outcomeOfForm.input)
-                            } else {
-                                rule.id.also { recurring.update(it, outcomeOfForm.input) }
-                            }
+                            val input = outcomeOfForm.input.let { it.copy(details = it.details.withHiddenPayeeOf(storedDetails(rule))) }
+                            val id = if (rule == null) recurring.create(input) else rule.id.also { recurring.update(it, input) }
                             if (rule == null) createdId = id
                             written = Written(id, before, current, texts)
                             RuleOutcome.Saved(id)
@@ -716,6 +715,13 @@ internal class RecurringFormViewModel(
                 messageChannel.send(NOT_DELETED)
             }
         }
+    }
+
+    /** What the form was opened on, as it is now. */
+    private suspend fun storedDetails(rule: RecurringOperation?): OperationDetails? = if (rule != null) {
+        recurring.observeRecurringOperation(rule.id).first()?.details
+    } else {
+        route.fromOperationId?.let(::parseUuid)?.let { operations.observeOperation(OperationId(it)).first() }?.details
     }
 
     private fun saveErrorText(error: DomainException): String = when (error) {

@@ -1950,6 +1950,64 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `WHEN payee of the rule merged and another one chosen with the switch on EXPECT posted and rule amount updated`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val gone = payees.create("Shop")
+        val shop = payees.create("Магазин")
+        val rule = recurring.create(RecurringOperationInput(OperationDetails.Expense(card, 1_200_000, null, gone), null, rentRule))
+        val viewModel = EntryViewModel(EntryTarget.Post(rule, planDate), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.clearAmount()
+        viewModel.onKey(KeypadKey.Digit(5))
+        viewModel.setRememberAmount(true)
+        payees.merge(gone, shop)
+        advanceUntilIdle()
+        val details = OperationDetails.Expense(card, 500, null, shop)
+        val expected = details to details
+
+        // Do
+        viewModel.applyPayee(PayeePick(shop, "Магазин"))
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().single().details to recurring.observeRecurringOperation(rule).first()?.details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN payee of an open income merged EXPECT the edit and the posting saved with the one it went into`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val gone = payees.create("Shop")
+        val shop = payees.create("Магазин")
+        val income = OperationDetails.Income(card, 1_200, null, gone)
+        val id = operations.create(OperationInput(planDate, income, null, emptySet()))
+        val rule = recurring.create(RecurringOperationInput(income, null, rentRule))
+        val forms = listOf(EntryTarget.Edit(id), EntryTarget.Post(rule, planDate)).map { target ->
+            EntryViewModel(target, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        }
+        forms.forEach { form -> backgroundScope.launch { form.state.collect {} } }
+        advanceUntilIdle()
+        payees.merge(gone, shop)
+        advanceUntilIdle()
+        val expected = List(2) { "typed" to shop }
+
+        // Do
+        forms.forEach { form ->
+            form.setComment("typed")
+            form.save()
+            advanceUntilIdle()
+        }
+        val actual = operations.observeOperations().first().map { it.comment to (it.details as OperationDetails.Income).payeeId }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN switch on and amount typed back to rule amount EXPECT rule not rewritten`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
