@@ -13,6 +13,8 @@ import app.moneta.core.model.money.Money
 import app.moneta.feature.accounts.logic.AccountGroup
 import app.moneta.feature.accounts.logic.AccountItem
 import app.moneta.feature.accounts.logic.AccountsSummary
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
@@ -26,6 +28,9 @@ private fun item(id: AccountId, name: String, minor: Long, neutral: Boolean = fa
     AccountItem(id, name, "", "credit_card", Money(minor, AMD), null, offBudgetLabel = false, neutralBalance = neutral)
 
 class ShellSidebarTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val summary = AccountsSummary(
         total = Money(-500, AMD),
         inBudget = AccountGroup(Money(-500, AMD), listOf(item(card, "Card", -500), item(loan, "Loan", -900, neutral = true))),

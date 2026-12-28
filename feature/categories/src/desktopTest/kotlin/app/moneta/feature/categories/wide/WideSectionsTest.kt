@@ -48,6 +48,7 @@ import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.navigation.CategoryEditorRoute
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.categories.di.categoriesModule
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import org.junit.Rule
 import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -68,6 +70,9 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalCoroutinesApi::class, InternalComposeUiApi::class)
 class WideSectionsTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val dispatcher = StandardTestDispatcher()
     private val platform = object : DatabasePlatform {
         override val dispatcher: CoroutineDispatcher = this@WideSectionsTest.dispatcher

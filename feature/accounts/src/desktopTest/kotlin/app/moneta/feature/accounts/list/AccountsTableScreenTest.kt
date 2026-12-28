@@ -2,12 +2,17 @@ package app.moneta.feature.accounts.list
 
 import app.moneta.core.model.account.AccountId
 import app.moneta.feature.accounts.WideStand
+import app.moneta.testing.SwingThreadRule
 import androidx.compose.ui.input.key.Key
+import org.junit.Rule
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class AccountsTableScreenTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val stand = WideStand()
     private var screen: AccountsStandScreen? = null
     private val ids: List<AccountId> = stand.run { listOf(stand.account("Карта"), stand.account("Наличные")) }

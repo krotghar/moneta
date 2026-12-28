@@ -73,8 +73,10 @@ import app.moneta.core.designsystem.component.keyPage
 import app.moneta.core.designsystem.component.mtLayerOpening
 import app.moneta.core.designsystem.component.platformKeyPage
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import org.junit.Rule
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -86,6 +88,8 @@ private data class Item(val id: String, val name: String, val sum: String, val g
 
 @OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class MtTableTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private var rows by mutableStateOf(List(30) { Item("r$it", "name $it", "$it", group = it == 2) })
     private var withSum by mutableStateOf(true)

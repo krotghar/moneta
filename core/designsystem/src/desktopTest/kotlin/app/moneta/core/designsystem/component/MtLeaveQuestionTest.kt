@@ -2,10 +2,14 @@ package app.moneta.core.designsystem.component
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
+import app.moneta.testing.SwingThreadRule
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MtLeaveQuestionTest {
+    @get:Rule
+    val swing = SwingThreadRule()
 
     private val log = mutableListOf<String>()
     private val guard = MtLeaveGuard()

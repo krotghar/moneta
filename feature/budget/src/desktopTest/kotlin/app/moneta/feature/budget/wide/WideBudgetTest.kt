@@ -67,6 +67,7 @@ import app.moneta.feature.budget.state.AllocateViewModel
 import app.moneta.feature.budget.state.BudgetTableViewModel
 import app.moneta.feature.budget.state.BudgetViewModel
 import app.moneta.feature.budget.ui.BudgetScreen
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -80,6 +81,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
+import org.junit.Rule
 import org.koin.dsl.koinApplication
 import java.util.Properties
 import kotlin.test.AfterTest
@@ -99,6 +101,9 @@ private val foodInput = CategoryInput(null, "Food", CategoryKind.EXPENSE, false,
 
 @OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class WideBudgetTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val dispatcher = StandardTestDispatcher()
     private val platform = object : DatabasePlatform {
         override val dispatcher: CoroutineDispatcher = this@WideBudgetTest.dispatcher

@@ -53,6 +53,7 @@ import app.moneta.sync.client.InMemorySyncTokenStore
 import app.moneta.sync.client.PlatformSync
 import app.moneta.sync.client.SyncTokenStore
 import app.moneta.sync.client.di.syncModule
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +65,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
+import org.junit.Rule
 import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -84,6 +86,9 @@ private object NoNavigator : Navigator {
 /** What the app gives «Счета» of the debts, slot to slot, with the graph of the whole app. */
 @OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class AccountsSlotsTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val dispatcher = StandardTestDispatcher()
     private val platform = object : DatabasePlatform {
         override val dispatcher: CoroutineDispatcher = this@AccountsSlotsTest.dispatcher

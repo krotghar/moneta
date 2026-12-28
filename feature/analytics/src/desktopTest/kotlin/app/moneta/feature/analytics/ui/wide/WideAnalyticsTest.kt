@@ -23,10 +23,12 @@ import app.moneta.feature.analytics.preview.PreviewHistory
 import app.moneta.feature.analytics.preview.previewKoin
 import app.moneta.feature.analytics.preview.seedPreviewData
 import app.moneta.feature.analytics.state.AnalyticsSession
+import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
+import org.junit.Rule
 import org.koin.core.KoinApplication
 import org.koin.dsl.module
 import kotlin.test.AfterTest
@@ -35,6 +37,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class WideAnalyticsTest {
+    @get:Rule
+    val swing = SwingThreadRule()
+
     private val stages = mutableListOf<AnalyticsStage>()
     private var app: KoinApplication? = null
 
