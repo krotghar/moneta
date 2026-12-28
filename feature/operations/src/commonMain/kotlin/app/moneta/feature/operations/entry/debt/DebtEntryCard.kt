@@ -366,7 +366,7 @@ private val KeyEvent.isUndo: Boolean get() = key == Key.Z && (isCtrlPressed || i
 private fun String.sameName(other: String): Boolean = trim().lowercase() == other.trim().lowercase()
 
 private fun fieldOf(message: String): String? = when (message) {
-    DebtError.NoPerson.text -> PERSON_FIELD
+    DebtError.NoPerson.text, PERSON_GONE -> PERSON_FIELD
     DebtError.NoAmount.text, DebtError.NotPositive.text, DebtError.TooLarge.text -> AMOUNT_FIELD
     DebtError.NoAccount.text -> ACCOUNT_FIELD
     else -> null

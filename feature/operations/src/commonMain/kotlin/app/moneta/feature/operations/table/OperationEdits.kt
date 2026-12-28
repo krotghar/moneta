@@ -177,6 +177,7 @@ internal class OperationEdits(
             // Throwable: a failure in the browser's database is not an Exception.
             messageChannel.send(
                 when (error) {
+                    is DomainException.PayeeGone -> PAYEE_GONE
                     is DomainException.NotFound -> notFound
                     is DomainException.Conflict -> conflict
                     else -> failed
@@ -247,7 +248,7 @@ internal class OperationEdits(
     /** Only the field of [edit], and only while it still holds what we wrote: a later edit matters more. */
     private suspend fun takeBack(id: OperationId, edit: FieldEdit, previous: Operation) {
         val references = references(id, edit)
-        val written = operations.change(setOf(id)) { fresh ->
+        val written = operations.change(setOf(id), putBack = true) { fresh ->
             if (fresh.current(edit) == edit && references.access(fresh, edit) == EditAccess.Allowed) fresh.with(previous.current(edit)) else null
         }
         if (written.isEmpty()) throw UndoRefused("Не вернуть: операцию с тех пор изменили")
@@ -312,6 +313,7 @@ internal class OperationEdits(
 }
 
 internal const val FAILED = "Не удалось сохранить"
+internal const val PAYEE_GONE = "Получатель удалён или объединён с другим"
 internal const val EDIT_NOT_FOUND = "Счёт, категория или метка были удалены"
 internal const val POST_NOT_FOUND = "Правило, счёт или категория были удалены"
 internal const val CATEGORY_UNSUITABLE = "Эта категория операции не подходит"

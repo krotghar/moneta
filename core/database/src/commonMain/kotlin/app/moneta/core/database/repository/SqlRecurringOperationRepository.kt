@@ -109,15 +109,16 @@ internal class SqlRecurringOperationRepository(
         return RecurringOperationId(id.value)
     }
 
-    override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput) {
-        writer.write { updateRule(id.value.toString(), input) }
+    override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean) {
+        writer.write { updateRule(id.value.toString(), input, putBack) }
     }
 
-    private fun WriteScope.updateRule(key: String, input: RecurringOperationInput) {
+    private fun WriteScope.updateRule(key: String, input: RecurringOperationInput, putBack: Boolean = false) {
         queries.selectById(key).executeAsOneOrNull()
             ?: throw DomainException.NotFound("RecurringOperation", key)
-        database.validateDetails(input.details)
+        database.validateDetails(input.details, putBack = putBack)
         val columns = input.details.toColumns()
+        val payeeId = (if (putBack) database.payeeInsteadOf(columns.payeeId) else null) ?: columns.payeeId
         if (columns.originalAmount != null) {
             throw DomainException.InvalidInput("Recurring operations do not keep an original amount")
         }
@@ -128,7 +129,7 @@ internal class SqlRecurringOperationRepository(
             incomeAccountId = columns.incomeAccountId,
             incomeAmount = columns.incomeAmount,
             categoryId = columns.categoryId,
-            payeeId = columns.payeeId,
+            payeeId = payeeId,
             comment = input.comment,
             startDate = input.rule.startDate.toDbDate(),
             endDate = input.rule.endDate?.toDbDate(),
@@ -160,7 +161,8 @@ internal class SqlRecurringOperationRepository(
             val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
                 ?: throw DomainException.NotFound("RecurringOperation", key)
             if (row.deleted_at == null) return@write
-            database.validateDetails(row.toDomain().details)
+            database.validateDetails(row.toDomain().details, putBack = true)
+            database.payeeInsteadOf(row.payee_id)?.let { database.payeeQueries.reassignRecurring(it, now, key) }
             queries.restore(now, key)
             logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
         }

@@ -324,6 +324,56 @@ class DebtEntryViewModelTest {
     }
 
     @Test
+    fun `WHEN the rule was moved to a dollar account while the debt is posted in drams EXPECT its amount kept`() = runTest(dispatcher) {
+        // Prepare
+        val (target, person) = postTarget(1_000_000)
+        val viewModel = viewModel(target)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val dollars = accounts.create(dollarInput)
+        recurring.update(target.recurringId, RecurringOperationInput(OperationDetails.Debt(dollars, 3_000, DebtDirection.GIVEN, person), null, monthly))
+        advanceUntilIdle()
+        val expected = 500_000L to 3_000L
+
+        // Do
+        viewModel.clearAmount()
+        viewModel.type(5, 0, 0, 0)
+        viewModel.setRememberAmount(true)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single().amountMinor to ruleAmount(target)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN person of the rule merged and another one chosen with the switch on EXPECT operation and rule both take the amount`() = runTest(dispatcher) {
+        // Prepare
+        val (target, _) = postTarget(1_000_000)
+        val viewModel = viewModel(target)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val gone = payees.observePayees().first().single().id
+        val other = payees.create("Гор")
+        payees.merge(gone, other)
+        advanceUntilIdle()
+        val expected = (500_000L to other) to 500_000L
+
+        // Do
+        viewModel.clearAmount()
+        viewModel.type(5, 0, 0, 0)
+        viewModel.setRememberAmount(true)
+        viewModel.selectPerson(other)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = debts().single().let { it.amountMinor to it.counterpartyId } to ruleAmount(target)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN different amount posted with the switch off EXPECT the rule keeps its amount`() = runTest(dispatcher) {
         // Prepare
         val (target, _) = postTarget(1_000_000)
@@ -1133,6 +1183,36 @@ class DebtEntryViewModelTest {
         val currencies = accounts.observeAccounts().first().associate { it.id to it.currency }
         val people = DebtLedger.people(operations.observeOperations().first(), currencies, payees.observePayees().first(), today)
         val actual = balances to people.single().balances.map { it.saldoMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN chosen person was merged before saving EXPECT them named, the rest kept and saved with another one`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val gone = payees.create("Арам")
+        val person = payees.create("Арам Г.")
+        val viewModel = viewModel(DebtEntryTarget.New(gone, DebtEntryKind.GIVE))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.type(2, 0)
+        payees.merge(gone, person)
+        advanceUntilIdle()
+        val expected = Triple(
+            "Человек удалён или объединён с другим — выберите заново", 0, OperationDetails.Debt(card, 2_000, DebtDirection.GIVEN, person),
+        )
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        val message = viewModel.messages.first()
+        val written = debts().size
+        viewModel.selectPerson(person)
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = Triple(message, written, debts().single())
 
         // Check
         assertEquals(expected, actual)

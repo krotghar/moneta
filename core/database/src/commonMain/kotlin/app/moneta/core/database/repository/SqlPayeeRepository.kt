@@ -20,8 +20,10 @@ import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.repository.PayeeRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlin.time.Instant
 import app.moneta.core.database.Payee as PayeeRow
 
 internal class SqlPayeeRepository(
@@ -33,7 +35,10 @@ internal class SqlPayeeRepository(
     private val queries get() = database.payeeQueries
 
     override fun observePayees(): Flow<List<Payee>> =
-        queries.selectAll().asFlow().mapToList(dispatcher).map { rows -> rows.map { it.toDomain() }.sortedByName { it.name } }
+        queries.selectAll().asFlow().mapToList(dispatcher)
+            .map { rows -> rows.map { it.toAlive() }.sortedByName { it.name } }
+            // The query depends on operations too: most of their writes leave the payees as they were.
+            .distinctUntilChanged()
 
     override suspend fun create(name: String, externalRef: ExternalRef?): PayeeId {
         requireNotBlank(name)
@@ -84,7 +89,7 @@ internal class SqlPayeeRepository(
             val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
                 ?: throw DomainException.NotFound("Payee", key)
             if (row.deleted_at == null) return@write
-            if (queries.selectAll().executeAsList().any { sameName(it.name, row.name) }) throw DomainException.NameTaken(row.name)
+            if (queries.selectAll().executeAsList().any { it.id != key && sameName(it.name, row.name) }) throw DomainException.NameTaken(row.name)
             queries.restore(now, key)
             logChange(EntityType.PAYEE, key, ChangeType.UPDATE)
         }
@@ -96,11 +101,11 @@ internal class SqlPayeeRepository(
         val intoKey = into.value.toString()
         return writer.write {
             val fromRow = queries.selectById(fromKey).executeAsOneOrNull() ?: throw DomainException.NotFound("Payee", fromKey)
-            database.requirePayee(intoKey)
+            val intoRow = queries.selectById(intoKey).executeAsOneOrNull() ?: throw DomainException.PayeeGone(intoKey)
             val namesakes = queries.selectAll().executeAsList().filter { it.id != fromKey && sameName(it.name, fromRow.name) }
             val operationKeys = queries.selectOperationIds(fromKey).executeAsList()
             val ruleKeys = queries.selectRecurringIds(fromKey).executeAsList()
-            // Deleted rows move too: «Вернуть» restores an operation only with a live payee.
+            // Deleted rows move too: «Вернуть» would bring the merged payee back with the operation.
             operationKeys.forEach { id ->
                 queries.reassignOperation(intoKey, now, id)
                 logChange(EntityType.OPERATION, id, ChangeType.UPDATE)
@@ -116,10 +121,9 @@ internal class SqlPayeeRepository(
             if (movesKey) queries.setExternal(null, null, now, fromKey)
             queries.softDelete(now, now, fromKey)
             logChange(EntityType.PAYEE, fromKey, ChangeType.DELETE)
-            if (movesKey) {
-                queries.setExternal(fromRow.external_source, fromRow.external_id, now, intoKey)
-                logChange(EntityType.PAYEE, intoKey, ChangeType.UPDATE)
-            }
+            if (movesKey) queries.setExternal(fromRow.external_source, fromRow.external_id, now, intoKey)
+            if (intoRow.deleted_at != null) queries.restore(now, intoKey)
+            if (movesKey || intoRow.deleted_at != null) logChange(EntityType.PAYEE, intoKey, ChangeType.UPDATE)
             PayeeMerge(
                 from = from,
                 into = into,
@@ -127,6 +131,7 @@ internal class SqlPayeeRepository(
                 rules = ruleKeys.mapTo(mutableSetOf()) { RecurringOperationId(it.toUuid()) },
                 movedKey = if (movesKey) externalRefOf(fromRow.external_source, fromRow.external_id) else null,
                 namesakes = namesakes.mapTo(mutableSetOf()) { PayeeId(it.id.toUuid()) },
+                intoDeletedAt = intoRow.deleted_at?.let(Instant::fromEpochMilliseconds),
             )
         }
     }
@@ -139,7 +144,7 @@ internal class SqlPayeeRepository(
                 ?: throw DomainException.NotFound("Payee", fromKey)
             if (from.deleted_at != null) {
                 val taken = queries.selectAll().executeAsList()
-                    .any { sameName(it.name, from.name) && PayeeId(it.id.toUuid()) !in merge.namesakes }
+                    .any { it.id != fromKey && sameName(it.name, from.name) && PayeeId(it.id.toUuid()) !in merge.namesakes }
                 if (taken) throw DomainException.NameTaken(from.name)
             }
             // The key is unique: `into` gives it up first.
@@ -147,6 +152,10 @@ internal class SqlPayeeRepository(
             val into = queries.selectByIdIncludingDeleted(intoKey).executeAsOneOrNull()
             val returnsKey = movedKey != null && into != null && from.external_id == null &&
                 externalRefOf(into.external_source, into.external_id) == movedKey
+            merge.intoDeletedAt?.takeIf { into != null && into.deleted_at == null }?.let {
+                queries.softDelete(it.toEpochMilliseconds(), now, intoKey)
+                logChange(EntityType.PAYEE, intoKey, ChangeType.DELETE)
+            }
             if (returnsKey) {
                 queries.setExternal(null, null, now, intoKey)
                 logChange(EntityType.PAYEE, intoKey, ChangeType.UPDATE)
@@ -186,7 +195,8 @@ internal class SqlPayeeRepository(
     }
 
     override suspend fun findByExternalRef(ref: ExternalRef): Payee? = withContext(dispatcher) {
-        queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.toDomain()
+        queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()
+            ?.let { row -> queries.selectById(row.id).executeAsOneOrNull()?.toAlive() ?: row.toDomain() }
     }
 
     override suspend fun findByName(name: String): PayeeId? = withContext(dispatcher) {
@@ -194,6 +204,8 @@ internal class SqlPayeeRepository(
             .firstOrNull { sameName(it.name, name) }
             ?.let { PayeeId(it.id.toUuid()) }
     }
+
+    private fun PayeeRow.toAlive(): Payee = copy(deleted_at = null).toDomain()
 
     private fun requireNotBlank(name: String) {
         if (name.trim().isEmpty()) throw DomainException.InvalidInput("Payee name must not be blank")

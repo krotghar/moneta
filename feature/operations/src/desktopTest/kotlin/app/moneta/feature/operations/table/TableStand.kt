@@ -124,10 +124,10 @@ internal class TableStand : AutoCloseable {
             return real.create(input, externalRef, originalPayee, recurringOperationId)
         }
 
-        override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
+        override suspend fun change(ids: Set<OperationId>, putBack: Boolean, change: (Operation) -> OperationInput?): List<Operation> {
             writeGate?.await()
             check(!failWrites) { "The disk is full" }
-            return real.change(ids, change)
+            return real.change(ids, putBack, change)
         }
     }
 

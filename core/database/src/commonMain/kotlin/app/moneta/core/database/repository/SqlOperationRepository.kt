@@ -136,7 +136,7 @@ internal class SqlOperationRepository(
         writer.write { items.forEach { (id, input) -> updateRow(id, input) } }
     }
 
-    override suspend fun change(ids: Set<OperationId>, change: (Operation) -> OperationInput?): List<Operation> {
+    override suspend fun change(ids: Set<OperationId>, putBack: Boolean, change: (Operation) -> OperationInput?): List<Operation> {
         if (ids.isEmpty()) return emptyList()
         return writer.write {
             ids.mapNotNull { id ->
@@ -144,18 +144,19 @@ internal class SqlOperationRepository(
                 val row = queries.selectById(key).executeAsOneOrNull() ?: return@mapNotNull null
                 val current = row.toDomain(queries.selectTagsFor(key).executeAsList().map { TagId(it.toUuid()) }.toSet())
                 change(current)?.let { input ->
-                    updateRow(id, input)
+                    updateRow(id, input, putBack)
                     current
                 }
             }
         }
     }
 
-    private fun WriteScope.updateRow(id: OperationId, input: OperationInput) {
+    private fun WriteScope.updateRow(id: OperationId, input: OperationInput, putBack: Boolean = false) {
         val key = id.value.toString()
         val existing = queries.selectById(key).executeAsOneOrNull() ?: throw DomainException.NotFound("Operation", key)
-        database.validateDetails(input.details, input.tagIds)
+        database.validateDetails(input.details, input.tagIds, putBack)
         val columns = input.details.toColumns()
+        val payeeId = (if (putBack) database.payeeInsteadOf(columns.payeeId) else null) ?: columns.payeeId
         val keepsReconciled = existing.reconciled == 1L && existing.date == input.date.toDbDate() &&
             existing.outcome_account_id == columns.outcomeAccountId &&
             existing.outcome_amount == columns.outcomeAmount &&
@@ -169,7 +170,7 @@ internal class SqlOperationRepository(
             incomeAccountId = columns.incomeAccountId,
             incomeAmount = columns.incomeAmount,
             categoryId = columns.categoryId,
-            payeeId = columns.payeeId,
+            payeeId = payeeId,
             comment = input.comment,
             originalAmount = columns.originalAmount,
             originalCurrency = columns.originalCurrency,
@@ -233,8 +234,8 @@ internal class SqlOperationRepository(
                 ?: throw DomainException.NotFound("Operation", key)
             if (row.deleted_at == null) return@write
             val tagIds = queries.selectTagsFor(key).executeAsList().map { TagId(it.toUuid()) }.toSet()
-            database.validateDetails(row.toDomain(tagIds).details, tagIds)
-            queries.restore(now, key)
+            database.validateDetails(row.toDomain(tagIds).details, tagIds, putBack = true)
+            bringBack(key, row.payee_id)
             logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
         }
     }
@@ -266,16 +267,21 @@ internal class SqlOperationRepository(
                 if (left.meta.deletedAt == null || stored(key) != left) return@mapNotNullTo null
                 if (occurrences.any { !postedWith.containsAll(postings[it].orEmpty()) }) return@mapNotNullTo null
                 try {
-                    database.validateDetails(left.details, left.tagIds)
+                    database.validateDetails(left.details, left.tagIds, putBack = true)
                 } catch (_: DomainException) {
                     return@mapNotNullTo null
                 }
-                queries.restore(now, key)
+                bringBack(key, queries.selectByIdIncludingDeleted(key).executeAsOne().payee_id)
                 logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
                 occurrences.forEach { postings[it] = postings[it].orEmpty() + left.id }
                 left.id
             }
         }
+    }
+
+    private fun WriteScope.bringBack(key: String, payeeId: String?) {
+        database.payeeInsteadOf(payeeId)?.let { database.payeeQueries.reassignOperation(it, now, key) }
+        queries.restore(now, key)
     }
 
     /** The row with its tags, a soft-deleted one too. */
