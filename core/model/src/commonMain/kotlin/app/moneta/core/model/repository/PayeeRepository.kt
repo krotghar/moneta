@@ -7,6 +7,10 @@ import app.moneta.core.model.payee.PayeeMerge
 import app.moneta.core.model.payee.PayeeUnmerge
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * A deleted payee that a live operation or rule refers to is alive everywhere here: another device may have deleted or
+ * merged it without knowing of them. It is gone again once nothing refers to it.
+ */
 interface PayeeRepository {
     fun observePayees(): Flow<List<Payee>>
     suspend fun create(name: String, externalRef: ExternalRef? = null): PayeeId

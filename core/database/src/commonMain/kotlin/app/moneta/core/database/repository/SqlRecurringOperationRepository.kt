@@ -161,6 +161,7 @@ internal class SqlRecurringOperationRepository(
                 ?: throw DomainException.NotFound("RecurringOperation", key)
             if (row.deleted_at == null) return@write
             database.validateDetails(row.toDomain().details)
+            database.payeeInsteadOf(row.payee_id)?.let { database.payeeQueries.reassignRecurring(it, now, key) }
             queries.restore(now, key)
             logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
         }

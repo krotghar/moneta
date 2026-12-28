@@ -394,6 +394,30 @@ class AppShellTest {
         assertEquals(expected, actual)
     }
 
+    @Test
+    fun `WHEN a person deleted by another device has a debt EXPECT him and the debt on the accounts`() {
+        // Prepare
+        seed()
+        val job = CoroutineScope(dispatcher).async {
+            val person = koin.get<PayeeRepository>().create("Арам")
+            koin.get<OperationRepository>().create(
+                OperationInput(day, OperationDetails.Debt(checkNotNull(cash), 777_00, DebtDirection.GIVEN, person), null, emptySet()),
+            )
+            koin.get<MonetaDatabase>().payeeQueries.softDelete(1, 1, person.value.toString())
+        }
+        while (!job.isCompleted) dispatcher.scheduler.runCurrent()
+        show(PHONE)
+        val expected = listOf(true, true, true)
+
+        // Do
+        click("Счета", last = true)
+        await("the accounts") { has("Наличные") }
+        val actual = listOf("Мне должны", "Арам", "777").map { has(it, part = true) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     private fun deleteOnPhone() {
         seed()
         show(PHONE)

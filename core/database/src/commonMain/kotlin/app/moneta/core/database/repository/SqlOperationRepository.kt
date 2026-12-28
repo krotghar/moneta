@@ -234,7 +234,7 @@ internal class SqlOperationRepository(
             if (row.deleted_at == null) return@write
             val tagIds = queries.selectTagsFor(key).executeAsList().map { TagId(it.toUuid()) }.toSet()
             database.validateDetails(row.toDomain(tagIds).details, tagIds)
-            queries.restore(now, key)
+            bringBack(key, row.payee_id)
             logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
         }
     }
@@ -270,12 +270,17 @@ internal class SqlOperationRepository(
                 } catch (_: DomainException) {
                     return@mapNotNullTo null
                 }
-                queries.restore(now, key)
+                bringBack(key, queries.selectByIdIncludingDeleted(key).executeAsOne().payee_id)
                 logChange(EntityType.OPERATION, key, ChangeType.UPDATE)
                 occurrences.forEach { postings[it] = postings[it].orEmpty() + left.id }
                 left.id
             }
         }
+    }
+
+    private fun WriteScope.bringBack(key: String, payeeId: String?) {
+        database.payeeInsteadOf(payeeId)?.let { database.payeeQueries.reassignOperation(it, now, key) }
+        queries.restore(now, key)
     }
 
     /** The row with its tags, a soft-deleted one too. */

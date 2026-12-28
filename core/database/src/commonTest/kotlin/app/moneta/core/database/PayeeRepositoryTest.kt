@@ -32,7 +32,9 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 
@@ -587,6 +589,240 @@ class PayeeRepositoryTest {
                 listOf(d.expense, d.debt).map { operationById(it.value.toString()).executeAsOne().updated_at } +
                 recurringOperationById(d.rule.value.toString()).executeAsOne().updated_at
         }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** As after a sync: another device deleted the payee without knowing of its operations. */
+    private fun deletedElsewhere(id: PayeeId) =
+        database.payeeQueries.softDelete(now.toEpochMilliseconds(), now.toEpochMilliseconds(), id.value.toString())
+
+    private suspend fun shown(): List<Pair<PayeeId, Instant?>> = repository.observePayees().first().map { it.id to it.meta.deletedAt }
+
+    @Test
+    fun `WHEN deleted payee has a live operation EXPECT it alive until the operation is deleted`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        operations.delete(d.debt)
+        recurring.delete(d.rule)
+        deletedElsewhere(d.from)
+        val expected = setOf(d.from to null, d.into to null) to setOf(d.into to null)
+
+        // Do
+        val before = shown().toSet()
+        operations.delete(d.expense)
+        val actual = before to shown().toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deleted payee has a live rule EXPECT it alive until the rule is deleted`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        operations.delete(d.expense)
+        operations.delete(d.debt)
+        deletedElsewhere(d.from)
+        val expected = setOf(d.from to null, d.into to null) to setOf(d.into to null)
+
+        // Do
+        val before = shown().toSet()
+        recurring.delete(d.rule)
+        val actual = before to shown().toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN payees change EXPECT every list without the merged or deleted one, and none for an operation`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        val unused = repository.create("Unused")
+        val account = accounts.observeAccounts().first().single().id
+        val seen = mutableListOf<Set<PayeeId>>()
+        backgroundScope.launch { repository.observePayees().collect { list -> seen += list.map { it.id }.toSet() } }
+        runCurrent()
+        val expected = listOf(setOf(d.from, d.into, unused), setOf(d.into, unused), setOf(d.into))
+
+        // Do
+        operations.create(OperationInput(LocalDate(2026, 3, 2), OperationDetails.Expense(account, 5, null, d.into), null, emptySet()))
+        runCurrent()
+        repository.merge(d.from, d.into)
+        runCurrent()
+        repository.delete(unused)
+        runCurrent()
+
+        // Check
+        assertEquals(expected, seen)
+    }
+
+    @Test
+    fun `WHEN deleted payee with operations renamed EXPECT the name and the change logged`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        deletedElsewhere(d.from)
+        val before = database.changeLogQueries.selectAll().executeAsList().size
+        val expected = "Yerevan City 2" to listOf("PAYEE" to d.from.value.toString())
+
+        // Do
+        repository.rename(d.from, "Yerevan City 2")
+        val actual = repository.observePayees().first().single { it.id == d.from }.name to
+            database.changeLogQueries.selectAll().executeAsList().drop(before).map { it.entity_type to it.entity_id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN deleted payee with operations deleted again EXPECT Conflict`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        deletedElsewhere(d.from)
+
+        // Do & Check
+        assertFailsWith<DomainException.Conflict> { repository.delete(d.from) }
+    }
+
+    @Test
+    fun `WHEN deleted payee with operations merged again and taken back EXPECT all rows moved and returned`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        deletedElsewhere(d.from)
+        val from = d.from.value.toString()
+        val into = d.into.value.toString()
+        val expected = listOf(listOf(into, into, into), setOf(d.into), listOf(from, from, from), setOf(d.from, d.into))
+
+        // Do
+        val merge = repository.merge(d.from, d.into)
+        val merged = listOf(rowsPayees(d), shown().map { it.first }.toSet())
+        repository.unmerge(merge)
+        val actual = merged + listOf(rowsPayees(d), shown().map { it.first }.toSet())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private fun rowsPayees(d: Duplicates) = payeeKeysOf(listOf(d.expense, d.debt)) + payeeKeyOf(d.rule)
+
+    @Test
+    fun `WHEN deletion or merge taken back after an operation came to the payee EXPECT it not taken for its own namesake`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        val account = accounts.observeAccounts().first().single().id
+        val lonely = repository.create("Lonely")
+        val merge = repository.merge(d.from, d.into)
+        repository.delete(lonely)
+        listOf(d.from, lonely).forEach { payee ->
+            operations.create(OperationInput(LocalDate(2026, 3, 2), OperationDetails.Expense(account, 5, null, payee), null, emptySet()))
+        }
+        val expected = listOf<Long?>(null, null)
+
+        // Do
+        repository.restore(lonely)
+        repository.unmerge(merge)
+        val actual = listOf(d.from, lonely).map {
+            database.payeeQueries.selectByIdIncludingDeleted(it.value.toString()).executeAsOne().deleted_at
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN name of a deleted payee with operations searched EXPECT that payee, so no second one is made`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        deletedElsewhere(d.from)
+        val expected = d.from
+
+        // Do
+        val actual = repository.findByName("yerevan city")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN imported deleted payee found by key EXPECT it alive only with operations`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates(fromRef = shopRef)
+        deletedElsewhere(d.from)
+        val expected = listOf(null, now)
+
+        // Do
+        val used = repository.findByExternalRef(shopRef)?.meta?.deletedAt
+        operations.delete(d.expense)
+        operations.delete(d.debt)
+        recurring.delete(d.rule)
+        val actual = listOf(used, repository.findByExternalRef(shopRef)?.meta?.deletedAt)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** The only operation and the only rule of a payee deleted, then the payee itself. */
+    private suspend fun allGone(): Duplicates {
+        val d = duplicates()
+        operations.delete(d.expense)
+        operations.delete(d.debt)
+        recurring.delete(d.rule)
+        repository.delete(d.from)
+        return d
+    }
+
+    @Test
+    fun `WHEN operation or rule of a payee deleted since restored EXPECT the payee back with it`() = runTest(dispatcher) {
+        // Prepare
+        val expected = listOf(true, true)
+
+        // Do
+        val withOperation = allGone().also { operations.restore(it.expense) }
+        val first = withOperation.from in shown().map { it.first }
+        operations.delete(withOperation.expense)
+        recurring.restore(withOperation.rule)
+        val actual = listOf(first, withOperation.from in shown().map { it.first })
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations deleted in bulk restored after their payee was deleted EXPECT the payee back with them`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        recurring.delete(d.rule)
+        val deleted = operations.deleteAll(setOf(d.expense, d.debt))
+        repository.delete(d.from)
+        val expected = setOf(d.expense, d.debt) to setOf(d.from, d.into)
+
+        // Do
+        val restored = operations.restoreAll(deleted)
+        val actual = restored to shown().map { it.first }.toSet()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations and rule restored after a new payee took the name EXPECT them with the new one`() = runTest(dispatcher) {
+        // Prepare
+        val d = duplicates()
+        recurring.delete(d.rule)
+        operations.delete(d.debt)
+        val deleted = operations.deleteAll(setOf(d.expense))
+        repository.delete(d.from)
+        val namesake = repository.create("yerevan city")
+        val key = namesake.value.toString()
+        val expected = listOf(key, key, key) to setOf(d.into, namesake)
+
+        // Do
+        operations.restoreAll(deleted)
+        operations.restore(d.debt)
+        recurring.restore(d.rule)
+        val actual = rowsPayees(d) to shown().map { it.first }.toSet()
 
         // Check
         assertEquals(expected, actual)

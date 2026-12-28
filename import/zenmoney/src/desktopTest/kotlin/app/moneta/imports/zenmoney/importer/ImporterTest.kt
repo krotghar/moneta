@@ -1375,6 +1375,25 @@ class ImporterTest {
     }
 
     @Test
+    fun `WHEN merchant deleted by another device still has operations EXPECT next import updates them and keeps the payee`() = runTest {
+        // Prepare
+        runImport()
+        val shop = assertNotNull(payees.findByExternalRef(zenRef("m-shop"))).id
+        koin.get<MonetaDatabase>().payeeQueries.softDelete(now.toEpochMilliseconds(), now.toEpochMilliseconds(), shop.value.toString())
+        now = importTime + 1.hours
+        mapped = baseImport.copy(operations = listOf(expenseOperation.copy(comment = "dinner", zenChanged = importTime + 30.minutes)))
+        val expected = Triple("dinner", shop, null)
+
+        // Do
+        val report = runImport()
+        val operation = assertNotNull(operations.findByExternalRef(zenRef("op-expense")))
+        val actual = Triple(operation.comment, (operation.details as OperationDetails.Expense).payeeId, report.entities[EntityKind.PAYEE]?.deletedHere?.takeIf { it > 0 })
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN merchant renamed here after Zenmoney change EXPECT local edit newer reported`() = runTest {
         // Prepare
         runImport()

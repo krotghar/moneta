@@ -48,7 +48,8 @@ interface OperationRepository {
 
     /**
      * Brings a soft-deleted operation back with the same id, creation time, import key and tags; a live one stays as it
-     * is. Throws NotFound for an unknown id and for an account, category, payee or tag deleted since.
+     * is. A payee deleted since comes back with it, or a new live one of the same name takes its place. Throws NotFound for
+     * an unknown id and for an account, category or tag deleted since.
      */
     suspend fun restore(id: OperationId)
 
@@ -60,8 +61,8 @@ interface OperationRepository {
 
     /**
      * Brings back the operations of [deleted] that are still as [deleteAll] left them, in a single transaction: one
-     * changed, deleted or restored since (by the family too) is left alone, and so is one whose account, category,
-     * payee or tag is gone and one whose occurrence has a live posting that was not there before the deletion: the money
+     * changed, deleted or restored since (by the family too) is left alone, and so is one whose account, category
+     * or tag is gone (the payee is as in [restore]) and one whose occurrence has a live posting that was not there before the deletion: the money
      * would be counted twice.
      * Returns the ids brought back.
      */

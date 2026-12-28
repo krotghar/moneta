@@ -24,7 +24,20 @@ internal fun MonetaDatabase.requireTag(id: String) {
 /** Names are the same regardless of case and spaces around. */
 internal fun sameName(a: String, b: String): Boolean = a.trim().lowercase() == b.trim().lowercase()
 
-/** Checks that everything an operation (or a recurring operation) refers to exists and is alive. */
+/**
+ * The live payee to use instead of [id] when a record that refers to it is brought back; `null` — [id] itself. A payee that
+ * is gone comes back with the record, unless there is a new one of the same name by now.
+ */
+internal fun MonetaDatabase.payeeInsteadOf(id: String?): String? {
+    if (id == null || payeeQueries.selectById(id).executeAsOneOrNull() != null) return null
+    val gone = payeeQueries.selectByIdIncludingDeleted(id).executeAsOneOrNull() ?: return null
+    return payeeQueries.selectAll().executeAsList().firstOrNull { sameName(it.name, gone.name) }?.id
+}
+
+/**
+ * Checks that everything an operation (or a recurring operation) refers to exists and is alive. The payee has only to
+ * exist: the record itself makes it alive.
+ */
 internal fun MonetaDatabase.validateDetails(details: OperationDetails, tagIds: Set<TagId> = emptySet()) {
     val columns = details.toColumns()
     val outcome = columns.outcomeAccountId?.let { requireAccount(it) }
@@ -34,7 +47,9 @@ internal fun MonetaDatabase.validateDetails(details: OperationDetails, tagIds: S
             throw DomainException.InvalidInput("Operations cannot use the system category; leave it empty")
         }
     }
-    columns.payeeId?.let { requirePayee(it) }
+    columns.payeeId?.let {
+        payeeQueries.selectByIdIncludingDeleted(it).executeAsOneOrNull() ?: throw DomainException.NotFound("Payee", it)
+    }
     tagIds.forEach { requireTag(it.value.toString()) }
     columns.originalCurrency?.let { originalCurrency ->
         if (originalCurrency == (outcome ?: income)?.currency) {

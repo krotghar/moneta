@@ -19,10 +19,10 @@ interface RecurringOperationRepository {
 
     /**
      * Brings a soft-deleted rule back with the same id, creation time, import key and handled occurrences; a live one
-     * stays as it is.
+     * stays as it is. A payee deleted since comes back with it, or a new live one of the same name takes its place.
      *
-     * @throws app.moneta.core.model.common.DomainException.NotFound for an unknown id and for an account, category or
-     * payee deleted since; nothing is written.
+     * @throws app.moneta.core.model.common.DomainException.NotFound for an unknown id and for an account or category
+     * deleted since; nothing is written.
      */
     suspend fun restore(id: RecurringOperationId)
 
