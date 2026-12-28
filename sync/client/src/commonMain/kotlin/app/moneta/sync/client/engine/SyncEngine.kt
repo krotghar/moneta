@@ -116,7 +116,7 @@ class SyncEngine(
     /** In memory only: an updated app must try again instead of staying stopped. */
     private var outdated = false
     private var running = false
-    private var serverTime = 0L
+    private var serverTime: Long? = null
     private var compactionFailed = false
 
     /** Reads the stored state; call once at start. */
@@ -474,7 +474,6 @@ class SyncEngine(
         return result.changed
     }
 
-    /** Always after a pull: [serverTime] is of this cycle. */
     private suspend fun push(url: String, token: String) {
         val records = db {
             val s = stamps()

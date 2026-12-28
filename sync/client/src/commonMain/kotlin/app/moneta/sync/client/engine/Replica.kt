@@ -191,11 +191,11 @@ internal class Replica(
 
     /**
      * Pending records to push, with whole groups (protocol §5): missing group fields keep their known stamp. [serverTime] —
-     * of the last pull.
+     * of the last pull, `null` before the first one.
      */
-    fun pushBatch(serverTime: Long): List<SyncRecord> {
-        payeeKeys.alignStamps(serverTime)
-        return payeeKeys.sendable(store.pendingOutbox()).mapNotNull(::toPush)
+    fun pushBatch(serverTime: Long?): List<SyncRecord> {
+        serverTime?.let(payeeKeys::alignStamps)
+        return payeeKeys.sendable(store.pendingOutbox(), serverTimeKnown = serverTime != null).mapNotNull(::toPush)
     }
 
     private fun toPush(out: OutboxEntry): SyncRecord? {

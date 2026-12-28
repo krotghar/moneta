@@ -99,7 +99,7 @@ class PayeeKeysTest {
         val expected = listOf(SECOND, gaveUp(Hlc(10, 0, "a-0")), null)
 
         // Do
-        receive(payee(SECOND, stamp, revision = 1), payee(FIRST, stamp, revision = 2))
+        receive(payee(FIRST, stamp, revision = 1), payee(SECOND, stamp, revision = 2))
         val actual = listOf(holder(), queued(FIRST), queued(SECOND))
 
         // Check
@@ -180,6 +180,19 @@ class PayeeKeysTest {
         // Do
         tx { replica.pushBatch(server) }
         val actual = listOf(FIRST, SECOND).map { queued(it)!!.getValue("externalId").t }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the time of the server is not known yet EXPECT the give-up sent only after it is`() = runBlocking {
+        // Prepare
+        receive(payee(FIRST, Hlc(10, 0, "a"), revision = 1), payee(SECOND, Hlc(20, 0, "b"), revision = 2))
+        val expected = listOf(emptyList(), listOf(FIRST))
+
+        // Do
+        val actual = listOf(null, T0).map { serverTime -> tx { replica.pushBatch(serverTime) }.map { it.id } }
 
         // Check
         assertEquals(expected, actual)

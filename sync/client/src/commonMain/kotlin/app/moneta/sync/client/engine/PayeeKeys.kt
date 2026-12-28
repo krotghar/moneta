@@ -84,13 +84,13 @@ internal class PayeeKeys(
 
     /**
      * What may be sent of [outbox]: a give-up stays here until the server is known to have the later claim. That claim may
-     * still be rejected, and the key would be left to nobody.
+     * still be rejected, and the key would be left to nobody. Without the time of the server ([serverTimeKnown]) none is sent.
      */
-    fun sendable(outbox: List<OutboxEntry>): List<OutboxEntry> {
+    fun sendable(outbox: List<OutboxEntry>, serverTimeKnown: Boolean): List<OutboxEntry> {
         val latest by lazy { latestConfirmed() }
         return outbox.mapNotNull { out ->
             val own = givenUp(out)
-            if (own == null || latest.getValue(own.key) > own) out else out.copy(fields = out.fields - KEY_FIELDS).takeIf { it.fields.isNotEmpty() }
+            if (own == null || (serverTimeKnown && latest.getValue(own.key) > own)) out else out.copy(fields = out.fields - KEY_FIELDS).takeIf { it.fields.isNotEmpty() }
         }
     }
 

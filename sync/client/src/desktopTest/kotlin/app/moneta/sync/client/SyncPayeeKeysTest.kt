@@ -209,6 +209,63 @@ class SyncPayeeKeysTest {
     }
 
     @Test
+    fun `WHEN the clock is far behind and the answer to a merge is lost EXPECT one holder on every device and nothing waiting`() = runBlocking {
+        // Prepare
+        val (_, payees) = family()
+        val (a, b, c) = payees
+        val expected = listOf(b, b, b, 0L)
+
+        // Do
+        member.advance(-10)
+        member.payees.merge(a, c)
+        member.spy.loseAnswer = true
+        member.engine.sync()
+        owner.advance(1)
+        owner.payees.merge(a, b)
+        repeat(3) { listOf(owner, member).forEach { it.engine.sync() } }
+        val onServer = payees.singleOrNull { serverKey(it).v == JsonPrimitive("m-1") }
+        val actual = listOf(onServer, owner.holder(), member.holder(), member.engine.changesOnlyHere())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the later holder gets another key at the same time EXPECT operations kept and devices agree on that key`() = runBlocking {
+        // Prepare
+        val second = ExternalRef(ExternalSource.ZENMONEY, "m-2")
+        val e = owner.payees.create("E", second)
+        val (account, payees) = family()
+        val (a, b, c) = payees
+        listOf(a, e).forEach { owner.pay(account, it) }
+        owner.engine.sync()
+        member.engine.sync()
+        owner.advance(1)
+        owner.payees.merge(a, b)
+        owner.engine.sync()
+        // The first key is left to nobody: a payee holds one key, and the later one replaces it.
+        val state = listOf(listOf(c, c), null, c, null)
+        val expected = List(3) { state }
+
+        // Do
+        member.advance(2)
+        member.payees.merge(a, c)
+        owner.advance(3)
+        owner.payees.merge(e, c)
+        repeat(3) { listOf(member, owner).forEach { it.engine.sync() } }
+        val actual = TestClient("fresh", start).use { fresh ->
+            fresh.engine.join(server.url, owner.engine.createInvite().code, "Third", "New phone")
+            listOf(owner, member, fresh).map { device ->
+                val shown = device.operations.observeOperations(OperationFilter()).first().map { (it.details as OperationDetails.Expense).payeeId }
+                listOf(shown, device.holder(), device.payees.findByExternalRef(second)?.id, device.problem())
+            }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the server rejects the later claim EXPECT the earlier holder keeps the key in the family`() = runBlocking {
         // Prepare
         val (_, payees) = family()
