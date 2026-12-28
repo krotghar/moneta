@@ -60,7 +60,7 @@ class DirectoryEdits(
                 icon = reverted(now.icon, before.icon, after.icon),
             )
             undoOnlyIf(back != now) { CHANGED_SINCE }
-            categories.update(id, back)
+            categories.update(id, back, putBack = true)
         }
     }
 

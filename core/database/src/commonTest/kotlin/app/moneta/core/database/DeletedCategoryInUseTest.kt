@@ -326,4 +326,14 @@ class DeletedCategoryInUseTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN category edited under a deleted parent without references EXPECT CategoryGone`() = runTest(dispatcher) {
+        // Prepare
+        val birthday = categories.create(giftsInput.copy(name = "Birthday"))
+        categories.delete(gifts)
+
+        // Do / Check
+        assertFailsWith<DomainException.CategoryGone> { categories.update(birthday, giftsInput.copy(parentId = gifts, name = "Birthday")) }
+    }
 }

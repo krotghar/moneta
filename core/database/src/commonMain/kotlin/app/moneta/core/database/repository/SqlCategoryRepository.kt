@@ -70,7 +70,7 @@ internal class SqlCategoryRepository(
         return CategoryId(id)
     }
 
-    override suspend fun update(id: CategoryId, input: CategoryInput) {
+    override suspend fun update(id: CategoryId, input: CategoryInput, putBack: Boolean) {
         val key = id.value.toString()
         writer.write {
             val current = database.requireCategory(key)
@@ -81,7 +81,7 @@ internal class SqlCategoryRepository(
                 if (queries.countLiveChildren(key).executeAsOne() > 0) {
                     throw DomainException.Conflict("Category with children cannot get a parent")
                 }
-                requireValidParent(parentKey)
+                requireValidParent(parentKey, putBack)
             }
             queries.update(
                 parentId = input.parentId?.value?.toString(),
@@ -119,7 +119,7 @@ internal class SqlCategoryRepository(
             val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
                 ?: throw DomainException.NotFound("Category", key)
             if (row.deleted_at == null) return@write
-            row.parent_id?.let { requireValidParent(it) }
+            row.parent_id?.let { requireValidParent(it, putBack = true) }
             val taken = queries.selectAll().executeAsList().any {
                 it.id != key && it.is_system == 0L && it.parent_id == row.parent_id && sameName(it.name, row.name) && commonKind(it.kind, row.kind)
             }
@@ -138,8 +138,13 @@ internal class SqlCategoryRepository(
 
     private fun commonKind(a: String, b: String) = a == b || a == CategoryKind.BOTH.name || b == CategoryKind.BOTH.name
 
-    private fun WriteScope.requireValidParent(parentKey: String) {
-        val parent = database.requireCategory(parentKey)
+    /** A deleted parent is alive again with the subcategory that is [putBack] under it. */
+    private fun WriteScope.requireValidParent(parentKey: String, putBack: Boolean = false) {
+        val parent = if (putBack) {
+            queries.selectByIdIncludingDeleted(parentKey).executeAsOneOrNull() ?: throw DomainException.CategoryGone(parentKey)
+        } else {
+            database.requireCategory(parentKey)
+        }
         if (parent.is_system.toBool()) throw DomainException.Conflict("System category cannot be a parent")
         if (parent.parent_id != null) throw DomainException.InvalidInput("Categories have only two levels")
     }
