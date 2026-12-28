@@ -248,13 +248,13 @@ class CategoryEditorViewModel(
                 icon = if (current.icon == start.icon) stored.icon else valid.icon,
             )
         }
-        if (id != null && !(stored?.archived ?: originalArchived) && input.archived && !releaseEnvelope(id)) {
-            return CategoryOutcome.Failed(CategoryMessages.RELEASE_FAILED)
-        }
-        if (id != null && categories.observeCategory(id).first() == null) {
-            // Deleted by another device, it was kept only by the money just released.
-            written = true
-            return CategoryOutcome.Saved(id)
+        if (id != null && !(stored?.archived ?: originalArchived) && input.archived && categories.observeCategory(id).first() != null) {
+            if (!releaseEnvelope(id)) return CategoryOutcome.Failed(CategoryMessages.RELEASE_FAILED)
+            if (categories.observeCategory(id).first() == null) {
+                // Deleted by another device, it was kept only by the money just released.
+                written = true
+                return CategoryOutcome.Saved(id)
+            }
         }
         val saved = when {
             id == null -> (if (onlyChanged) edits?.createCategory(input) else null) ?: categories.create(input)

@@ -1058,6 +1058,40 @@ class CategoryViewModelsTest {
         assertEquals(expected, actual)
     }
 
+    private fun savedAfterDeletion(change: CategoryEditorViewModel.() -> Unit) = runTest(dispatcher) {
+        // Prepare
+        val id = categories.create(foodInput)
+        val viewModel = CategoryEditorViewModel(categories, operations, recurring, id, null, null, release)
+        val closes = mutableListOf<Unit>()
+        val told = mutableListOf<String>()
+        backgroundScope.launch { viewModel.state.collect {} }
+        backgroundScope.launch { viewModel.closed.collect { closes.add(it) } }
+        backgroundScope.launch { viewModel.messages.collect { told.add(it) } }
+        advanceUntilIdle()
+        viewModel.change()
+        categories.delete(id)
+        advanceUntilIdle()
+        val expected = 0 to listOf("Категория уже удалена")
+
+        // Do
+        viewModel.save()
+        advanceUntilIdle()
+        runCurrent()
+        val actual = closes.size to told.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN category was deleted while its name was edited EXPECT it said and the form open`() = savedAfterDeletion { setName("Food and drinks") }
+
+    @Test
+    fun `WHEN category was deleted before it was archived with a new name EXPECT it said and the form open`() = savedAfterDeletion {
+        setName("Food and drinks")
+        setArchived(true)
+    }
+
     @Test
     fun `WHEN category kept only by its money is archived in the wide section EXPECT done`() = runTest(dispatcher) {
         // Prepare
