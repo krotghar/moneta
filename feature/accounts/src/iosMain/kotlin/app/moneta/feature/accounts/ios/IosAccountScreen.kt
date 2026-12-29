@@ -1,10 +1,10 @@
 package app.moneta.feature.accounts.ios
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -27,7 +27,6 @@ import app.moneta.core.designsystem.component.iconName
 import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
-import app.moneta.core.designsystem.ios.IosAvatar
 import app.moneta.core.designsystem.ios.IosHero
 import app.moneta.core.designsystem.ios.IosListRow
 import app.moneta.core.designsystem.ios.IosMetrics
@@ -35,6 +34,7 @@ import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.RowAction
+import app.moneta.core.designsystem.ios.RowAvatar
 import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.SwipeRow
 import app.moneta.core.designsystem.ios.SwipeState
@@ -187,7 +187,7 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
             is IosCardItem.Header -> if (item.add) GoalsHeader(item.title) else GroupHeader(item.title, item.total, item.total?.let(::spokenAmount))
             is IosCardItem.Goal -> IosListRow(
                 item.place, item.name, { navigator.openGoal(item.id.value.toString()) }, subtitle = item.line, amount = item.saved, fraction = item.fraction,
-            ) { Box(Modifier.padding(horizontal = 6.dp)) { SfSymbol("flag.fill", 18f, colors.tint) } }
+            ) { if (!IosTheme.type.huge) Box(Modifier.padding(horizontal = 6.dp)) { SfSymbol("flag.fill", 18f, colors.tint) } }
             is IosCardItem.Line -> GroupCell(item.place) {
                 ValueRow(
                     item.title,
@@ -209,7 +209,7 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
                 amountColor = if (item.income) colors.income else colors.secondary,
                 subtitleColor = if (item.late) colors.red else colors.secondary,
                 actions = occurrenceActions(item),
-            ) { IosAvatar(sfSymbolOf(item.icon), colors.category(item.color)) }
+            ) { RowAvatar(sfSymbolOf(item.icon), colors.category(item.color)) }
             is IosCardItem.Operation -> OperationRow(item, swipes)
             IosCardItem.Empty -> EmptyNote("list.bullet", "Операций пока нет")
         }
@@ -236,7 +236,7 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
                     titleColor = if (item.uncategorized) colors.orange else colors.label,
                     amountColor = if (item.income) colors.income else colors.label,
                     actions = listOfNotNull(repeat, delete),
-                ) { IosAvatar(sfSymbolOf(item.avatar.iconName), colors.category(colorOf(item.avatar))) }
+                ) { RowAvatar(sfSymbolOf(item.avatar.iconName), colors.category(colorOf(item.avatar))) }
             }
         }
     }

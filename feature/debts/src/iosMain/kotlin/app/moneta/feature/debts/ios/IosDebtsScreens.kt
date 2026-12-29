@@ -138,7 +138,7 @@ class IosPersonScreen(koin: Koin, private val personId: String, private val navi
             is IosPersonItem.Balance -> IosHero(item.title, item.amount, notes = listOfNotNull(item.converted))
             is IosPersonItem.Settled -> IosHero("Рассчитались", item.amount, notes = listOfNotNull(item.note))
             is IosPersonItem.Buttons -> Buttons(item)
-            is IosPersonItem.Header -> GroupHeader(item.title, item.end)
+            is IosPersonItem.Header -> GroupHeader(item.title, item.end.takeUnless { IosTheme.type.large })
             is IosPersonItem.Operation -> IosListRow(
                 item.place,
                 item.title,
