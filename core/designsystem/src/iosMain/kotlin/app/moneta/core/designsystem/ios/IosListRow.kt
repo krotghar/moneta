@@ -1,0 +1,154 @@
+package app.moneta.core.designsystem.ios
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.theme.CategoryColor
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+
+/**
+ * The row of a list: the sign, the name with a line under it, the amount on the right with a line of its own, and a bar
+ * over the width of the text. With a large text the amounts go under the name. [fraction] — the filled part of the bar,
+ * [chevron] — the row leads deeper; [place] is `null` when the row lies in a cell of its own already. VoiceOver reads the row
+ * as one phrase.
+ */
+@Composable
+fun IosListRow(
+    place: RowPlace?,
+    title: String,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    amount: String? = null,
+    second: String? = null,
+    fraction: Float? = null,
+    chevron: Boolean = false,
+    titleColor: Color = IosTheme.colors.label,
+    subtitleColor: Color = IosTheme.colors.secondary,
+    amountColor: Color = IosTheme.colors.label,
+    actions: List<RowAction> = emptyList(),
+    sign: (@Composable () -> Unit)? = null,
+) {
+    val type = IosTheme.type
+    val colors = IosTheme.colors
+    val spoken = listOfNotNull(title, amount?.let(::spokenAmount), second?.let(::spokenAmount), subtitle?.let(::spokenAmount)).joinToString(", ")
+    val row = @Composable {
+        PressableRow(onClick, Modifier.spokenRow(spoken, actions, onClick)) {
+            sign?.invoke()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        WordsText(title, type.body, titleColor)
+                        if (subtitle != null) WordsText(subtitle, type.subheadline.tabular(), subtitleColor)
+                        if (type.large) {
+                            if (amount != null) FittedText(amount, type.body.tabular(), amountColor)
+                            if (second != null) FittedText(second, type.subheadline.tabular(), colors.secondary)
+                        }
+                    }
+                    if (!type.large && amount != null) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            IosText(amount, type.body.tabular(), amountColor, maxLines = 1)
+                            if (second != null) IosText(second, type.subheadline.tabular(), colors.secondary, maxLines = 1)
+                        }
+                    }
+                }
+                if (fraction != null) IosBar(fraction)
+            }
+            if (chevron) SfSymbol("chevron.right", 13f, colors.tertiary, bold = true)
+        }
+    }
+    if (place == null) row() else GroupCell(place, modifier, separatorInset = if (sign != null) IosMetrics.TextInset else IosMetrics.Margin) { row() }
+}
+
+/** An amount is never cut short: it gets smaller. */
+@Composable
+fun FittedText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) = BasicText(
+    text,
+    modifier,
+    style.copy(color = color),
+    maxLines = 1,
+    softWrap = false,
+    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+)
+
+/** How much of the whole is there; the row or the block says it in words. */
+@Composable
+fun IosBar(fraction: Float, modifier: Modifier = Modifier) {
+    val colors = IosTheme.colors
+    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(colors.fill)) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(4.dp).clip(CircleShape).background(colors.tint))
+    }
+}
+
+/** The figure a screen is about, under its large title: [caption] over it, [notes] and a bar below. */
+@Composable
+fun IosHero(caption: String, amount: String, modifier: Modifier = Modifier, alarm: Boolean = false, fraction: Float? = null, notes: List<String> = emptyList()) {
+    val colors = IosTheme.colors
+    val type = IosTheme.type
+    Column(
+        modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp).clearAndSetSemantics {
+            contentDescription = (listOf(caption, spokenAmount(amount)) + notes.map(::spokenAmount)).joinToString(", ")
+        },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        WordsText(caption, type.subheadline, colors.secondary)
+        FittedText(amount, IosHeroStyle.Large, if (alarm) colors.red else colors.label)
+        if (fraction != null) IosBar(fraction, Modifier.padding(top = 6.dp, bottom = 4.dp))
+        notes.forEach { WordsText(it, type.subheadline.tabular(), colors.secondary) }
+    }
+}
+
+/** The large figures: they do not grow with the text, a larger one would not fit the screen. */
+object IosHeroStyle {
+    val Large = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp).tabular()
+    val Medium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp).tabular()
+}
+
+/** The first letter of a name in the circle of a person. */
+@Composable
+fun LetterAvatar(letter: String, color: CategoryColor) {
+    val ink = IosTheme.colors.category(color)
+    Box(Modifier.size(IosMetrics.Avatar).background(ink.copy(alpha = IosColors.CIRCLE_ALPHA), CircleShape), contentAlignment = Alignment.Center) {
+        IosText(letter, TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), ink)
+    }
+}
+
+/** A quiet line between or after the groups. */
+@Composable
+fun GroupNote(text: String, modifier: Modifier = Modifier, color: Color = IosTheme.colors.secondary) = WordsText(
+    text,
+    IosTheme.type.footnote.tabular(),
+    color,
+    modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 4.dp).clearAndSetSemantics { contentDescription = spokenAmount(text) },
+)
+
+/** «Сегодня», «Вчера», «22 декабря, вт», with a year unless it is this one. */
+fun iosDayTitle(date: LocalDate, today: LocalDate): String = when {
+    date == today -> "Сегодня"
+    date == today.minus(DatePeriod(days = 1)) -> "Вчера"
+    date.year == today.year -> RuDates.dayWithWeekday(date)
+    else -> "${RuDates.dayMonth(date)} ${date.year}, ${RuDates.weekdayShort(date.dayOfWeek)}"
+}
