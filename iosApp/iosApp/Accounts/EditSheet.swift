@@ -131,6 +131,7 @@ struct DateRequest: Identifiable {
 /// The system calendar.
 struct DayPicker: View {
     let request: DateRequest
+    @State private var chosen: Date
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -147,36 +148,40 @@ struct DayPicker: View {
         return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
-    var body: some View {
-        NavigationStack {
-            DatePicker(request.title, selection: day, in: (request.from ?? .distantPast)..., displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .environment(\.calendar, Self.calendar)
-                .padding(.horizontal)
-                .navigationTitle(request.title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Закрыть", systemImage: "xmark") { dismiss() }.tint(.primary) }
-                    if let clear = request.clearLabel {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button(clear.prefix(1).uppercased() + clear.dropFirst()) {
-                                request.pick(nil)
-                                dismiss()
-                            }
-                        }
-                    }
-                }
-        }
-        // The calendar does not scroll: with the largest text it needs the whole height.
-        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.medium])
+    init(request: DateRequest) {
+        self.request = request
+        _chosen = State(initialValue: request.day)
     }
 
-    private var day: Binding<Date> {
-        Binding { request.day } set: { chosen in
-            let day = Self.calendar.dateComponents([.year, .month, .day], from: chosen)
-            request.pick(AccountsIosDay(year: Int32(day.year!), month: Int32(day.month!), day: Int32(day.day!)))
-            dismiss()
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                DatePicker(request.title, selection: $chosen, in: (request.from ?? .distantPast)..., displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .labelsHidden()
+                    .environment(\.calendar, Self.calendar)
+                if let clear = request.clearLabel {
+                    Button(clear.prefix(1).uppercased() + clear.dropFirst()) { pick(nil) }.padding(.vertical, 8)
+                }
+            }
+            .padding(.horizontal)
+            .navigationTitle(request.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Закрыть", systemImage: "xmark") { dismiss() }.tint(.primary) }
+                // Not at the first change: the wheels of the month and the year change the date too.
+                ToolbarItem(placement: .confirmationAction) { Button("Выбрать", systemImage: "checkmark", role: .confirm) { pick(chosen) } }
+            }
         }
+        // The calendar does not scroll: with the largest text it needs the whole height.
+        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.fraction(0.6)])
+    }
+
+    private func pick(_ date: Date?) {
+        request.pick(date.map {
+            let day = Self.calendar.dateComponents([.year, .month, .day], from: $0)
+            return AccountsIosDay(year: Int32(day.year!), month: Int32(day.month!), day: Int32(day.day!))
+        })
+        dismiss()
     }
 }
