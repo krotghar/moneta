@@ -48,6 +48,10 @@ internal class SyncLocal(private val q: SyncQueries) {
     var appliedFieldsRevision: Int
         get() = get(FIELDS_REVISION)?.toIntOrNull() ?: if (familyId == null) FieldRevisions.CURRENT else 0
         set(value) = set(FIELDS_REVISION, value.toString())
+    /** Records the repair after an update has yet to reach, as they could not be written; `null` — it has not run at all. */
+    var repairLeft: Set<String>?
+        get() = get(REPAIR_LEFT)?.let { text -> text.split('\n').filter { it.isNotEmpty() }.toSet() } ?: emptySet<String>().takeIf { familyId == null }
+        set(value) = set(REPAIR_LEFT, value?.joinToString("\n"))
     var familyJson: String?
         get() = get(FAMILY_JSON)
         set(value) = set(FAMILY_JSON, value)
@@ -57,7 +61,7 @@ internal class SyncLocal(private val q: SyncQueries) {
 
     /** Forgets the family; the server address stays for the next join. */
     fun clearFamily() {
-        listOf(FAMILY_ID, DEVICE_ID, MEMBER_ID, ROLE, CURSOR, RATES_CURSOR, STATE, LAST_SYNC_AT, FAMILY_JSON, PULL_SCOPE, FIELDS_REVISION).forEach { set(it, null) }
+        listOf(FAMILY_ID, DEVICE_ID, MEMBER_ID, ROLE, CURSOR, RATES_CURSOR, STATE, LAST_SYNC_AT, FAMILY_JSON, PULL_SCOPE, FIELDS_REVISION, REPAIR_LEFT).forEach { set(it, null) }
     }
 
     companion object {
@@ -74,5 +78,6 @@ internal class SyncLocal(private val q: SyncQueries) {
         const val FAMILY_JSON = "sync.family"
         const val PULL_SCOPE = "sync.pull_scope"
         const val FIELDS_REVISION = "sync.fieldsRevision"
+        const val REPAIR_LEFT = "sync.repairLeft"
     }
 }
