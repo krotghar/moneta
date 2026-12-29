@@ -52,11 +52,13 @@ fun IosListRow(
     subtitleColor: Color = IosTheme.colors.secondary,
     amountColor: Color = IosTheme.colors.label,
     actions: List<RowAction> = emptyList(),
+    /** What VoiceOver says for [amount] that is a bare number. */
+    spokenAmount: String? = null,
     sign: (@Composable () -> Unit)? = null,
 ) {
     val type = IosTheme.type
     val colors = IosTheme.colors
-    val spoken = listOfNotNull(title, amount?.let(::spokenAmount), second?.let { listOfNotNull(secondName, spokenAmount(it)).joinToString(" ") }, subtitle?.let(::spokenAmount)).joinToString(", ")
+    val spoken = listOfNotNull(title, spokenAmount ?: amount?.let(::spokenAmount), second?.let { listOfNotNull(secondName, spokenAmount(it)).joinToString(" ") }, subtitle?.let(::spokenAmount)).joinToString(", ")
     val row = @Composable {
         PressableRow(onClick, Modifier.spokenRow(spoken, actions, onClick)) {
             sign?.invoke()

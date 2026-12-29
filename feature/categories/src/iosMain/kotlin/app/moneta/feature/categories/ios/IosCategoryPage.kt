@@ -96,14 +96,15 @@ class IosCategoryPage(koin: Koin, categoryId: String?, parentId: String?, privat
         }
     }
 
-    /** What is typed in the form is not a part of these: they work on the category as it is saved. */
-    private fun leaveBy(action: () -> Unit) {
-        action()
-        host.close()
+    /** The sheet goes when the write has ended; a refusal is said in it. */
+    private fun write(action: ((Boolean) -> Unit) -> Unit) {
+        if (saving) return
+        saving = true
+        action { done ->
+            saving = false
+            if (done) host.close()
+        }
     }
-
-    private fun archive(ready: CategoryEditorState.Ready) =
-        host.ask(archiveQuestion(ready.form.name, ready.recurringCount) { leaveBy { directory.archive(id!!) } })
 
     override val controller: UIViewController = content(sheet = true) {
         val state by model.state.collectAsState()
@@ -132,11 +133,13 @@ class IosCategoryPage(koin: Koin, categoryId: String?, parentId: String?, privat
             if (ready.isEdit && stored != null) {
                 FormGroup(
                     if (stored.archived) {
-                        ({ ActionRow("Вернуть из архива") { leaveBy { directory.unarchive(stored.id) } } })
+                        ({ ActionRow("Вернуть из архива") { leave(dirty) { write { directory.unarchive(stored.id, it) } } } })
                     } else {
-                        ({ ActionRow("В архив", destructive = true) { archive(ready) } })
+                        ({ ActionRow("В архив", destructive = true) {
+                            host.ask(archiveQuestion(stored.name, ready.recurringCount, unsaved = dirty) { write { directory.archive(stored.id, it) } })
+                        } })
                     },
-                    if (ready.canDelete) ({ ActionRow("Удалить", destructive = true) { leaveBy { directory.deleteCategory(stored.id) } } }) else null,
+                    if (ready.canDelete) ({ ActionRow("Удалить", destructive = true) { leave(dirty) { write { directory.deleteCategory(stored.id, it) } } } }) else null,
                 )
             }
         }

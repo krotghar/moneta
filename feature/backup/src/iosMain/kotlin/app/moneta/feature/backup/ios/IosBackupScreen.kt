@@ -20,12 +20,13 @@ import app.moneta.feature.backup.ui.confirmation
 import app.moneta.feature.backup.ui.format.formatBackupDate
 import app.moneta.feature.backup.ui.message
 import app.moneta.feature.backup.ui.toStatus
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.koin.core.Koin
+import platform.UIKit.UIAccessibilityAnnouncementNotification
+import platform.UIKit.UIAccessibilityPostNotification
 import platform.UIKit.UIViewController
 import kotlin.time.Clock
 
@@ -50,17 +51,19 @@ class IosBackupScreen(koin: Koin, private val navigator: IosBackupNavigator) : I
     private val today get() = clock.now().toLocalDateTime(zone).date
 
     init {
-        scope.launch { model.state.map { it.isBusy }.distinctUntilChanged().collect(navigator::showBusy) }
         scope.launch {
             model.state.collect { state ->
                 when (state) {
                     is BackupUiState.ConfirmRestore -> {
                         val question = state.info.confirmation(zone, today)
                         navigator.ask(
-                            IosPageQuestion(question.title, "Восстановить", destructive = true, text = question.text, cancel = model::cancelRestore, run = model::confirmRestore),
+                            IosPageQuestion(question.title, "Восстановить", destructive = true, text = question.text, cancel = model::cancelRestore, run = { work(model::confirmRestore) }),
                         )
                     }
-                    is BackupUiState.Exported, is BackupUiState.Restored -> Haptics.success()
+                    is BackupUiState.Exported, is BackupUiState.Restored -> {
+                        Haptics.success()
+                        UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, state.toStatus(zone, today)?.text)
+                    }
                     is BackupUiState.Failed -> {
                         navigator.showMessage(state.error.message())
                         model.dismiss()
@@ -72,10 +75,20 @@ class IosBackupScreen(koin: Koin, private val navigator: IosBackupNavigator) : I
     }
 
     /** The place chosen by [IosBackupNavigator.chooseFolder]. */
-    fun save(folder: String) = model.export(ExportTarget.Directory(folder))
+    fun save(folder: String) = work { model.export(ExportTarget.Directory(folder)) }
 
     /** The file chosen by [IosBackupNavigator.chooseFile]. */
-    fun restore(file: String) = model.selectRestoreSource(RestoreSource(file))
+    fun restore(file: String) = work { model.selectRestoreSource(RestoreSource(file)) }
+
+    /** The model is busy as soon as [start] returns: a short work is not passed over. */
+    private fun work(start: () -> Unit) {
+        navigator.showBusy(true)
+        start()
+        scope.launch {
+            model.state.first { !it.isBusy }
+            navigator.showBusy(false)
+        }
+    }
 
     override val controller: UIViewController = content {
         val state by model.state.collectAsState()

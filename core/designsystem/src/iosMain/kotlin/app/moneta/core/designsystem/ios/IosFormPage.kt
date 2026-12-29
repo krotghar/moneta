@@ -44,4 +44,8 @@ interface IosPageHost {
 abstract class IosFormPage(protected val host: IosPageHost) : IosScreen() {
     /** ✓ of the bar. */
     abstract fun save()
+
+    /** [run] closes the form without ✓: when it is [edited], the page asks first. */
+    protected fun leave(edited: Boolean, run: () -> Unit) =
+        if (edited) host.ask(IosPageQuestion("Изменения не записаны", "Не сохранять", destructive = true, run = run)) else run()
 }

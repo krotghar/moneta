@@ -95,7 +95,7 @@ class IosCategoriesScreen(koin: Koin, private val navigator: IosCategoriesNaviga
 
     private val actions = CategoryActions(
         open = { navigator.openCategory(it.text) },
-        add = { navigator.addCategory(it.text, income = false) },
+        add = { navigator.addCategory(it.text, income = model.state.value.segment == CategorySegment.Incomes) },
         archive = { category ->
             val rules = directory.state.value.recurringCounts[category.id] ?: 0
             navigator.ask(archiveQuestion(category.name, rules) { directory.archive(category.id) })
@@ -137,10 +137,14 @@ private val segments = listOf("Расходы", "Доходы", "Метки")
 
 internal val CategoryId.text: String get() = value.toString()
 
-/** [rules] — how many recurring operations of the category go on. */
-internal fun archiveQuestion(name: String, rules: Int, run: () -> Unit) = IosPageQuestion(
+/** [rules] — how many recurring operations of the category go on, [unsaved] — something typed would be lost. */
+internal fun archiveQuestion(name: String, rules: Int, unsaved: Boolean = false, run: () -> Unit) = IosPageQuestion(
     "Отправить «$name» в архив? Операции останутся.", "В архив", destructive = true,
-    text = if (rules > 0) recurringArchiveWarning(rules) else null, run = run,
+    text = listOfNotNull(
+        recurringArchiveWarning(rules).takeIf { rules > 0 },
+        "Изменения в форме не запишутся.".takeIf { unsaved },
+    ).joinToString("\n").ifEmpty { null },
+    run = run,
 )
 
 internal class CategoryActions(
@@ -228,7 +232,7 @@ private fun groupItems(state: CategoriesState, usage: DirectoryState, actions: C
     val plain = mutableListOf<CategoryGroup>()
     fun flush() {
         if (plain.isEmpty()) return
-        add(CategoryItem.Gap("gap-${plain.first().parent.id.text}", if (size == 1) 16f else 22f))
+        add(CategoryItem.Gap("gap-${plain.first().parent.id.text}", if (isEmpty()) 16f else 22f))
         addAll(rows(plain.map { it.parent to it.visual }))
         plain.clear()
     }
@@ -263,6 +267,7 @@ private fun Row(item: CategoryItem.Row) {
         amount = count?.toString(),
         amountColor = IosTheme.colors.secondary,
         titleColor = if (item.key == "archive") IosTheme.colors.tint else IosTheme.colors.label,
+        spokenAmount = count?.let(::countText),
         actions = item.actions,
         sign = if (item.visual != null && color != null) ({ RowAvatar(sfSymbolOf(item.visual.icon), color) }) else null,
     )

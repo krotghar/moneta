@@ -23,21 +23,19 @@ import kotlinx.cinterop.value
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import platform.Foundation.NSData
 import platform.Foundation.NSError
-import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUTF8StringEncoding
-import platform.Foundation.closeFile
 import platform.Foundation.create
-import platform.Foundation.fileHandleForReadingAtPath
-import platform.Foundation.readDataOfLength
 import platform.Foundation.stringWithContentsOfFile
 import platform.Foundation.writeToFile
-import platform.posix.memcpy
+import platform.posix.fclose
+import platform.posix.ferror
+import platform.posix.fopen
+import platform.posix.fread
 import kotlin.uuid.Uuid
 
 /**
@@ -50,7 +48,8 @@ internal class IosBackupPlatform(private val directory: String, override val dis
 
     override val workDirectory: String
         get() = directory.also {
-            makeDirectory(it)
+            // As on the other platforms, a folder that cannot be made shows in the first write.
+            files.createDirectoryAtPath(it, withIntermediateDirectories = true, attributes = null, error = null)
             NSURL.fileURLWithPath(it, isDirectory = true).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
         }
 
@@ -80,12 +79,16 @@ internal class IosBackupPlatform(private val directory: String, override val dis
         extendedConfig = DatabaseConfiguration.Extended(foreignKeyConstraints = false, basePath = parentOf(path)),
     )
 
+    // NSFileHandle throws an Objective-C exception, which Kotlin cannot catch, when a file cannot be read.
     override fun readPrefix(path: String, byteCount: Int): ByteArray {
-        val file = NSFileHandle.fileHandleForReadingAtPath(path) ?: error("Not readable")
-        return try {
-            file.readDataOfLength(byteCount.toULong()).toBytes()
+        val file = fopen(path, "rb") ?: error("Not readable")
+        try {
+            val bytes = ByteArray(byteCount)
+            val read = bytes.usePinned { fread(it.addressOf(0), 1u, byteCount.toULong(), file) }.toInt()
+            check(ferror(file) == 0) { "Not readable" }
+            return bytes.copyOf(read)
         } finally {
-            file.closeFile()
+            fclose(file)
         }
     }
 
@@ -96,15 +99,12 @@ internal class IosBackupPlatform(private val directory: String, override val dis
     }
 
     override fun writeDocument(target: ExportTarget, suggestedName: String, fromPath: String): String {
-        val place = when (target) {
-            is ExportTarget.Document -> target.location
-            is ExportTarget.Directory -> freeName(target.path.trimEnd('/'), suggestedName)
-        }
+        check(target is ExportTarget.Directory) { "The app asks for a folder" }
+        val place = freeName(target.path.trimEnd('/'), suggestedName)
         // Beside the target first: a copy cut short must not look like a whole one.
         val temporary = "${parentOf(place)}/.${place.substringAfterLast('/')}.tmp-${Uuid.random()}"
         try {
             checked { files.copyItemAtPath(fromPath, temporary, it) }
-            if (target is ExportTarget.Document && exists(place)) checked { files.removeItemAtPath(place, it) }
             checked { files.moveItemAtPath(temporary, place, it) }
         } finally {
             files.removeItemAtPath(temporary, error = null)
@@ -132,7 +132,7 @@ internal class IosBackupPlatform(private val directory: String, override val dis
         files.contentsOfDirectoryAtPath(directory, error = null).orEmpty().map { it as String }
 
     override fun readText(path: String): String? =
-        if (exists(path)) NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null) as String? else null
+        if (exists(path)) NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null) else null
 
     override fun writeText(path: String, text: String) {
         makeDirectory(parentOf(path))
@@ -147,9 +147,4 @@ internal class IosBackupPlatform(private val directory: String, override val dis
     }
 
     private fun parentOf(path: String): String = path.substringBeforeLast('/')
-}
-
-@OptIn(ExperimentalForeignApi::class)
-private fun NSData.toBytes(): ByteArray = ByteArray(length.toInt()).also { array ->
-    if (array.isNotEmpty()) array.usePinned { memcpy(it.addressOf(0), bytes, length) }
 }

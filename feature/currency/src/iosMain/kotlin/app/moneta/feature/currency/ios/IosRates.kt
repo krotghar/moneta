@@ -14,7 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -149,6 +151,9 @@ internal fun historyItems(state: CurrencyCardState): List<RateItem> = buildList 
     add(RateItem.End)
 }
 
+/** The rates and the day come together, after the first frame. */
+private val CurrencyCardState.loaded: Boolean get() = today.year >= 2000
+
 /** «Курсы валют»: the current rates to the dram. [onRefreshing] — a refresh has started or ended. */
 class IosRatesScreen(koin: Koin, private val openRate: (String) -> Unit) : IosScreen() {
     private val model: CurrencyRatesViewModel = keep("rates", koin.get())
@@ -174,8 +179,7 @@ class IosRateScreen(koin: Koin, code: String, private val openForm: (String?) ->
 
     override val controller: UIViewController = content {
         val state by model.state.collectAsState()
-        // The rates and the day come together.
-        if (state.date == null || state.today.year < 2000) return@content
+        if (!state.loaded) return@content
         val items = remember(state) { historyItems(state) }
         LinkedList(link, items) { items(items, key = { it.key }, contentType = { it::class }) { Item(it, {}, { day -> openForm(day) }) } }
     }
@@ -226,14 +230,13 @@ private const val SIGN_COLOR = 6
 class IosRatePage(koin: Koin, code: String, day: String?, host: IosPageHost) : IosFormPage(host) {
     private val currency = CurrencyCode(code)
     private val model: CurrencyCardViewModel = keep("card", koin.get { parametersOf(currency) })
-    private var saving = false
+    private var saving by mutableStateOf(false)
 
     init {
         day?.let { model.pick(LocalDate.parse(it)) }
-        scope.launch {
-            model.state.map { it.notice }.distinctUntilChanged().collect { notice -> notice?.let { host.showMessage(historyNoticeText(it)) } }
-        }
     }
+
+    private fun tellNotice() = model.state.value.notice?.let { host.showMessage(historyNoticeText(it)) }
 
     override fun save() {
         if (saving) return
@@ -246,16 +249,17 @@ class IosRatePage(koin: Koin, code: String, day: String?, host: IosPageHost) : I
             onFailed = {
                 saving = false
                 val state = model.state.value
-                (state.rateError?.let(::manualRateErrorText) ?: state.dateError)?.let(host::showMessage)
+                val wrong = state.rateError?.let(::manualRateErrorText) ?: state.dateError
+                if (wrong != null) host.showMessage(wrong) else tellNotice()
             },
         )
     }
 
     override val controller: UIViewController = content(sheet = true) {
         val state by model.state.collectAsState()
-        val bar = IosPageBar("Курс ${currency.value}", canSave = state.dirty && state.input.isNotBlank(), edited = state.dirty)
+        val bar = IosPageBar("Курс ${currency.value}", canSave = state.dirty && state.input.isNotBlank(), edited = state.dirty, saving = saving)
         LaunchedEffect(bar) { host.showPageBar(bar) }
-        val date = state.date ?: return@content
+        val date = state.date?.takeIf { state.loaded } ?: return@content
         FormColumn(link) {
             FormGroup(
                 {
@@ -272,7 +276,7 @@ class IosRatePage(koin: Koin, code: String, day: String?, host: IosPageHost) : I
                     )
                 },
             )
-            if (state.existing?.source == RateSource.MANUAL) FormGroup({ ActionRow("Вернуть официальный курс", onClick = model::clear) })
+            if (state.existing?.source == RateSource.MANUAL) FormGroup({ ActionRow("Вернуть официальный курс", onClick = { model.clear(::tellNotice) }) })
         }
     }
 }

@@ -34,6 +34,8 @@ private final class BackupModel {
         didSet { oldValue?.stopAccessingSecurityScopedResource() }
     }
     @ObservationIgnored private weak var shell: Shell?
+    @ObservationIgnored private var working: BackupModel?
+    @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
 
     init(shell: Shell) {
         self.shell = shell
@@ -50,12 +52,31 @@ private final class BackupModel {
     func chosen(_ result: Result<URL, any Error>) {
         guard case .success(let url) = result else { return }
         place = url.startAccessingSecurityScopedResource() ? url : nil
-        if saves { host.screen.save(folder: url.path) } else { host.screen.restore(file: url.path) }
+        let saves = saves
+        Task { @MainActor in
+            // A question asked while the system window is still closing would not be shown.
+            try? await Task.sleep(for: .milliseconds(600))
+            if saves { host.screen.save(folder: url.path) } else { host.screen.restore(file: url.path) }
+        }
     }
 
+    /// The work goes on when the screen or the app is left in the middle of it.
     private func show(busy: Bool) {
         self.busy = busy
-        if !busy { place = nil }
+        endBackground()
+        if busy {
+            working = self
+            background = UIApplication.shared.beginBackgroundTask(withName: "backup") { [weak self] in self?.endBackground() }
+        } else {
+            place = nil
+            working = nil
+        }
+    }
+
+    private func endBackground() {
+        guard background != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
     }
 
     private final class Navigator: BackupIosBackupNavigator {

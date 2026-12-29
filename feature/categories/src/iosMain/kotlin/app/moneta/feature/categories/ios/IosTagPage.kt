@@ -55,6 +55,15 @@ class IosTagPage(koin: Koin, tagId: String?, host: IosPageHost) : IosFormPage(ho
         }
     }
 
+    private fun write(action: ((Boolean) -> Unit) -> Unit) {
+        if (saving) return
+        saving = true
+        action { done ->
+            saving = false
+            if (done) host.close()
+        }
+    }
+
     override val controller: UIViewController = content(sheet = true) {
         val state by model.state.collectAsState()
         val dirty by model.dirty.collectAsState()
@@ -76,15 +85,13 @@ class IosTagPage(koin: Koin, tagId: String?, host: IosPageHost) : IosFormPage(ho
                 FormGroup(
                     {
                         ActionRow(if (hidden) "Показать метку" else "Скрыть метку") {
-                            directory.setTagHidden(stored.tag.id, !hidden)
-                            host.close()
+                            leave(dirty) { write { directory.setTagHidden(stored.tag.id, !hidden, it) } }
                         }
                     },
                     if (stored.operationCount == 0) {
                         ({
                             ActionRow("Удалить", destructive = true) {
-                                directory.deleteTag(stored.tag.id)
-                                host.close()
+                                leave(dirty) { write { directory.deleteTag(stored.tag.id, it) } }
                             }
                         })
                     } else {

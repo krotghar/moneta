@@ -1,6 +1,9 @@
 package app.moneta.feature.backup
 
+import app.cash.sqldelight.db.AfterVersion
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlSchema
 import app.moneta.core.database.IosDatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
@@ -30,6 +33,23 @@ import kotlin.uuid.Uuid
 
 private val now = Instant.fromEpochMilliseconds(1_700_000_000_000)
 private fun category(name: String) = CategoryInput(null, name, CategoryKind.EXPENSE, false, null, null)
+
+/** The database of the next version of the app. */
+private val nextSchema = object : SqlSchema<QueryResult.Value<Unit>> {
+    override val version: Long = MonetaDatabase.Schema.version + 1
+
+    override fun create(driver: SqlDriver): QueryResult.Value<Unit> {
+        MonetaDatabase.Schema.create(driver)
+        driver.execute(null, "CREATE TABLE migration_probe (value TEXT NOT NULL)", 0)
+        return QueryResult.Unit
+    }
+
+    override fun migrate(driver: SqlDriver, oldVersion: Long, newVersion: Long, vararg callbacks: AfterVersion): QueryResult.Value<Unit> {
+        driver.execute(null, "CREATE TABLE migration_probe (value TEXT NOT NULL)", 0)
+        driver.execute(null, "INSERT INTO migration_probe VALUES ('migrated')", 0)
+        return QueryResult.Unit
+    }
+}
 
 /** The backup over real files and the database of the app, as the phone has them. */
 @OptIn(ExperimentalForeignApi::class)
@@ -126,6 +146,25 @@ class IosBackupTest {
 
         // Check
         assertEquals<Any>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN copy of an older app restored EXPECT it brought to the current version`() = runBlocking {
+        // Prepare
+        chooseDirectory()
+        categories.create(category("Еда"))
+        val exported = service.export(ExportTarget.Directory(chosen))
+        val next = platform.createDatabase("$directory/next.sqlite", nextSchema)
+        val nextService = BackupService(next, IosBackupPlatform("$directory/next-work"), nextSchema, object : Clock { override fun now() = now }, { TimeZone.UTC })
+        val expected = listOf("Еда") to listOf("migrated")
+
+        // Do
+        nextService.restore(nextService.prepareRestore(RestoreSource("$chosen/${exported.fileName}")))
+        val actual = queryStrings(next, "SELECT name FROM category WHERE is_system = 0") to queryStrings(next, "SELECT value FROM migration_probe")
+        next.close()
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test

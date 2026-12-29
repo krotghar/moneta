@@ -86,7 +86,7 @@ class IosPayeesScreen(koin: Koin, private val navigator: IosPayeesNavigator) : I
 
     private fun menu(row: PayeeRowUi): List<RowAction> = listOfNotNull(
         RowAction("Изменить", "pencil") { navigator.openPayee(row.id.value.toString()) },
-        RowAction("Объединить с…", "arrow.triangle.merge") { navigator.mergePayee(row.id.value.toString()) },
+        RowAction("Объединить с…", "arrow.triangle.merge") { navigator.mergePayee(row.id.value.toString()) }.takeIf { model.state.value.all.size > 1 },
         RowAction("Удалить", "trash", destructive = true) { model.delete(row.id) }.takeIf { row.deletable },
     )
 
@@ -110,6 +110,7 @@ private fun PayeeList(link: ScrollLink, rows: List<PayeeRowUi>, empty: PayeeItem
                     { onClick(item.row) },
                     amount = item.row.operationCount.takeIf { it > 0 }?.toString(),
                     amountColor = IosTheme.colors.secondary,
+                    spokenAmount = item.row.operationCount.takeIf { it > 0 }?.let(::countText),
                     actions = menu(item.row),
                     sign = {
                         val visual = item.row.visual
@@ -131,7 +132,17 @@ class IosPayeePage(koin: Koin, payeeId: String, host: IosPageHost, private val o
     private var saving by mutableStateOf(false)
 
     init {
-        scope.launch { table.messages.collect(host::showMessage) }
+        scope.launch {
+            table.messages.collect {
+                saving = false
+                host.showMessage(it)
+            }
+        }
+    }
+
+    private fun delete() {
+        saving = true
+        table.delete(id, host::close)
     }
 
     private val stored: PayeeRowUi? get() = table.state.value.all.firstOrNull { it.id == id }
@@ -170,8 +181,8 @@ class IosPayeePage(koin: Koin, payeeId: String, host: IosPageHost, private val o
                 row.category?.let { category -> ({ ValueRow("Обычно", category) }) },
             )
             FormGroup(
-                if (state.all.size > 1) ({ ActionRow("Объединить с…", onClick = onMerge) }) else null,
-                if (row.deletable) ({ ActionRow("Удалить", destructive = true) { table.delete(id, host::close) } }) else null,
+                if (state.all.size > 1) ({ ActionRow("Объединить с…") { leave(bar.edited, onMerge) } }) else null,
+                if (row.deletable) ({ ActionRow("Удалить", destructive = true) { leave(bar.edited, ::delete) } }) else null,
             )
         }
     }
@@ -183,9 +194,16 @@ class IosMergePage(koin: Koin, payeeId: String, host: IosPageHost) : IosFormPage
     private val table: PayeeTableViewModel = keep("payees", koin.get())
 
     init {
-        host.showPageBar(IosPageBar("Объединить с…", readOnly = true))
-        scope.launch { table.messages.collect(host::showMessage) }
+        show(saving = false)
+        scope.launch {
+            table.messages.collect {
+                show(saving = false)
+                host.showMessage(it)
+            }
+        }
     }
+
+    private fun show(saving: Boolean) = host.showPageBar(IosPageBar("Объединить с…", readOnly = true, saving = saving))
 
     override fun save() = Unit
 
@@ -195,6 +213,7 @@ class IosMergePage(koin: Koin, payeeId: String, host: IosPageHost) : IosFormPage
         val from = table.state.value.all.firstOrNull { it.id == id } ?: return host.close()
         host.ask(
             IosPageQuestion(mergeQuestion(from, into), "Объединить", destructive = false, run = {
+                show(saving = true)
                 table.merge(listOf(id), into.id) {
                     Haptics.success()
                     host.close()
