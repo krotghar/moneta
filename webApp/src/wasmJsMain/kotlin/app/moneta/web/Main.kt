@@ -11,6 +11,7 @@ import app.moneta.app.startAppKoin
 import app.moneta.core.database.SqlJsDriver
 import app.moneta.core.database.WebDatabasePlatform
 import app.moneta.core.designsystem.theme.rememberFontsLoaded
+import app.moneta.core.model.common.AppVersion
 import app.moneta.core.model.common.loadTimeZones
 import app.moneta.sync.client.web.NavigatorWebTabLock
 import app.moneta.sync.client.web.WebSignInFlow
@@ -20,6 +21,7 @@ import kotlinx.browser.document
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import org.koin.dsl.module
 import org.koin.mp.KoinPlatform
 
 /** The page: sql.js, the app graph, then the app once its fonts are here; until then the page's loading screen. */
@@ -29,7 +31,7 @@ fun main() {
     MainScope().launch {
         try {
             val driver = SqlJsDriver.open()
-            startAppKoin(WebDatabasePlatform(driver))
+            startAppKoin(WebDatabasePlatform(driver), listOf(module { single<AppVersion> { AppVersion { WEB_VERSION } } }))
             val koin = KoinPlatform.getKoin()
             val flow = if (seedDemo(koin)) {
                 null

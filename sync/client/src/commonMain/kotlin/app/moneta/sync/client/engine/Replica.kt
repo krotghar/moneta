@@ -24,6 +24,16 @@ import kotlin.coroutines.cancellation.CancellationException
 /** A record of the inbox that could not be written locally (UNIQUE/FK/broken value): skipped, the sync goes on. */
 internal data class SkippedRecord(val type: EntityType, val id: String, val reason: String)
 
+/** See [ServerStamps.repair]: [node] — of this device, [only] — records left from the load, `null` — the load itself. */
+internal class Repair(val node: String, private val only: Set<String>?) {
+    fun concerns(record: SyncRecord): Boolean = only == null || key(record.type, record.id) in only
+
+    /** What is still to be repaired after an apply that [skipped] some records. */
+    fun left(skipped: List<SkippedRecord>): Set<String> = skipped.map { key(it.type, it.id) }.filter { only == null || it in only }.toSet()
+
+    private fun key(type: EntityType, id: String) = "$type|$id"
+}
+
 /** Outcome of [Replica.applyInbox]: records that could not be written, and how many actually changed a local row. */
 internal data class InboxResult(val skipped: List<SkippedRecord>, val changed: Int)
 
@@ -127,7 +137,7 @@ internal class Replica(
     }
 
     /** Applies the inbox in dependency order; records that cannot be written stay there and are retried next time. */
-    fun applyInbox(fallbackAuthor: String, now: Long): InboxResult {
+    fun applyInbox(fallbackAuthor: String, now: Long, repair: Repair? = null): InboxResult {
         capture()
         val order = Codecs.all.withIndex().associate { it.value.type to it.index }
         val records = store.inbox().sortedWith(
@@ -141,6 +151,7 @@ internal class Replica(
         for (record in records) {
             driver.execute(null, "SAVEPOINT sync_record", 0)
             try {
+                if (repair?.concerns(record) == true) serverStamps.repair(record, repair.node)
                 if (apply(record, fallbackAuthor, now, record.type == EntityType.PAYEE && record.id in released)) changed++
                 driver.execute(null, "RELEASE sync_record", 0)
                 record.revision?.let(store::removeInbox)

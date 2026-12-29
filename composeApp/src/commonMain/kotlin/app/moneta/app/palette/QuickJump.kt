@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -30,6 +31,7 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.navigation.EnvelopeDetailsRoute
+import app.moneta.feature.backup.settings.ReportForm
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -58,7 +60,9 @@ internal fun QuickJump(actions: ShellActions, onDismiss: () -> Unit, onPick: (Pa
     val accounts = sidebarAccounts(selected = null, onAccount = actions.account).flatMap { it.accounts }.map {
         PaletteAccount(it.name, it.amount, it.negative, it.onClick)
     }
-    val groups = paletteGroups(uncategorized, accounts, envelopes)
+    val reportForm = koinInject<ReportForm>()
+    val report by produceState(false) { value = reportForm.isAvailable() }
+    val groups = paletteGroups(uncategorized, accounts, envelopes, report)
 
     val entries = groups.flatMap { group ->
         listOf(MtMenuEntry.Header(group.title)) + group.items.map { item ->

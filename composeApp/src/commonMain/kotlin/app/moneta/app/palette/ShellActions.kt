@@ -11,4 +11,5 @@ internal class ShellActions(
     val account: (AccountId) -> Unit,
     val open: (section: Int, route: Route) -> Unit,
     val more: (MoreTab) -> Unit,
+    val report: () -> Unit,
 )

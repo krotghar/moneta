@@ -62,4 +62,33 @@ class PaletteItemsTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN there is a report form EXPECT its line found by any of the words for a problem`() {
+        // Prepare
+        val words = listOf("проблема", "ошибка", "сообщить")
+        val expected = words.associateWith { listOf(PaletteTarget.Report) }
+
+        // Do
+        val items = paletteGroups(0, emptyList(), emptyList(), report = true).flatMap { it.items }
+        val actual = words.associateWith { word ->
+            items.filter { "${it.title} ${it.keywords}".contains(word, ignoreCase = true) }.map { it.target }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there is no report form EXPECT no line for it`() {
+        // Prepare
+        val expected = emptyList<PaletteItem>()
+
+        // Do
+        val actual = paletteGroups(0, emptyList(), emptyList(), report = false).flatMap { it.items }
+            .filter { it.target == PaletteTarget.Report }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
