@@ -227,6 +227,50 @@ class EntryLineScreenTest {
     }
 
     @Test
+    fun `WHEN an operation to sort out is added under «Разнести» EXPECT its row in view`() {
+        // Prepare
+        stand.run { stand.startBudget() }
+        showScrolled()
+        screen.click("Разнести 61")
+        screen.frames()
+        val top = screen.firstRow(long)
+        screen.wheel(12f)
+        val scrolled = screen.firstRow(long) != top
+        typed()
+        val expected = true to true
+
+        // Do
+        screen.press(Key.Enter)
+        val actual = scrolled to (screen.row("Чай") != null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the filter that hides an added operation is taken off EXPECT the table at its start`() {
+        // Prepare
+        showScrolled()
+        val requests = stand.koin.get<FeedRequests>()
+        val card = stand.all().first().details.let { (it as OperationDetails.Expense).accountId }
+        val input = OperationInput(december(1), OperationDetails.Expense(card, 5_000, null, null), "hidden", emptySet())
+        requests.selectAccount(stand.run { stand.account("Другой") })
+        screen.frames()
+        val expected = Triple(false, true, false)
+
+        // Do
+        stand.run { stand.koin.get<OperationEdits>().forms.operations.create(input) }
+        screen.frames()
+        val hidden = screen.row("hidden") != null
+        requests.selectAccount(null)
+        screen.frames()
+        val actual = Triple(hidden, screen.firstRow(long) != null, screen.row("hidden") != null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN an added operation is of another month EXPECT the table where it was`() {
         // Prepare
         val scrolled = showScrolled()

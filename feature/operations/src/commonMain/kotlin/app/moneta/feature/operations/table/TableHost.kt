@@ -44,8 +44,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -224,9 +227,14 @@ internal class TableHost(
      * stay where they are, and the next line is typed on.
      */
     suspend fun showAdded(added: Added) {
-        val content = model.state.mapNotNull { it as? TableUiState.Content }.first { it.base.keyOf(added) != null }
-        val key = content.base.keyOf(added) ?: return
-        if (content.rows.none { it.key == key }) return
+        val asked = filter ?: return
+        // «Разнести» lists it once the budget has named it. Later than that, or under another filter, the table is left alone.
+        val key = withTimeoutOrNull(ADDED_WAIT) {
+            model.state.mapNotNull { it as? TableUiState.Content }
+                .takeWhile { it.filter == asked }
+                .mapNotNull { content -> content.base.keyOf(added)?.takeIf { key -> content.rows.any { it.key == key } } }
+                .firstOrNull()
+        } ?: return
         // The table gets the rows with the next composition.
         repeat(FOLLOW_FRAMES) {
             withFrameNanos {}
@@ -542,6 +550,8 @@ internal class TableHost(
 private val REPEAT_GAP = 1.seconds
 
 private const val FOLLOW_FRAMES = 5
+
+private val ADDED_WAIT = 2.seconds
 
 private val commandKeys = setOf(Key.MetaLeft, Key.MetaRight, Key.CtrlLeft, Key.CtrlRight)
 
