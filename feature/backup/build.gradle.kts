@@ -14,6 +14,9 @@ kotlin {
             implementation(libs.sqldelight.android.driver)
             implementation(libs.androidx.activity.compose)
         }
+        iosMain.dependencies {
+            implementation(libs.sqldelight.native.driver)
+        }
         getByName("desktopMain").dependencies {
             implementation(libs.sqldelight.sqlite.driver)
             implementation(compose.desktop.currentOs)
