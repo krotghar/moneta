@@ -487,7 +487,7 @@ class DebtEntryViewModelTest {
     }
 
     @Test
-    fun `WHEN debt posted from a rule moved after today EXPECT it stays an operation and the occurrence stays posted`() = runTest(dispatcher) {
+    fun `WHEN debt posted from a rule moved after today EXPECT refusal and it stays as it was`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         val person = payees.create("Арам")
@@ -497,14 +497,14 @@ class DebtEntryViewModelTest {
         val viewModel = viewModel(DebtEntryTarget.Edit(id))
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
-        val expected = Triple(listOf(rule), futureDate, setOf(OccurrenceKey(rule, planDate)))
+        val expected = Triple(SaveWay.FUTURE_MOVE_MESSAGE, planDate, setOf(OccurrenceKey(rule, planDate)))
 
         // Do
         viewModel.setDate(futureDate)
         viewModel.save()
         advanceUntilIdle()
         val actual = Triple(
-            recurring.observeRecurringOperations().first().map { it.id },
+            viewModel.messages.first(),
             operations.observeOperation(id).first()?.date,
             recurring.observeHandled().first(),
         )

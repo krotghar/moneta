@@ -28,6 +28,7 @@ import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.debtAmountDiffers
 import app.moneta.feature.operations.entry.logic.debtPostDraft
 import app.moneta.feature.operations.entry.logic.postDate
+import app.moneta.feature.operations.entry.logic.postedOn
 import app.moneta.feature.operations.entry.logic.recordedText
 import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.deletion.OperationDeletion
@@ -378,10 +379,10 @@ internal class DebtEntryViewModel(
             viewModelScope.launch { messageChannel.send(error.text) }
             return
         }
-        val editingPosted = loaded.operations.firstOrNull { it.id == editId }?.recurringOperationId != null
-        val way = SaveWay.of(current.date, day, editing = editId != null, posting = rule.takeIf { post != null }, editingPosted)
-        if (way == SaveWay.FuturePostRefused) {
-            viewModelScope.launch { messageChannel.send(SaveWay.FUTURE_POST_MESSAGE) }
+        val postedOn = loaded.operations.firstOrNull { it.id == editId }?.postedOn
+        val way = SaveWay.of(current.date, day, editing = editId != null, posting = rule.takeIf { post != null }, postedOn)
+        way.refusal?.let { text ->
+            viewModelScope.launch { messageChannel.send(text) }
             return
         }
         busy = true
@@ -398,7 +399,7 @@ internal class DebtEntryViewModel(
                         recurring.post(it.recurringId, it.occurrenceDate, input, ruleUpdate(input))
                     }
                     SaveWay.Reschedule -> recurring.update(requireNotNull(post).recurringId, OneTimePlan.input(input))
-                    SaveWay.FuturePostRefused -> Unit
+                    SaveWay.FuturePostRefused, SaveWay.FutureMoveRefused -> Unit
                 }
                 closedChannel.send(Unit)
             } catch (error: CancellationException) {

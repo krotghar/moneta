@@ -278,7 +278,7 @@ private fun ColumnScope.DebtEntryContent(
             )
         }
     }
-    if (datePicker) RuDatePickerDialog(state.date, onPick = viewModel::setDate, onDismiss = { datePicker = false })
+    if (datePicker) RuDatePickerDialog(state.date, onPick = viewModel::setDate, onDismiss = { datePicker = false }, maxDate = state.lastDay)
     if (personDialog) {
         NewPersonDialog(
             onConfirm = {

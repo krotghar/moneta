@@ -460,7 +460,7 @@ private fun ColumnScope.ReadyContent(
             }
         }
     }
-    if (datePicker) RuDatePickerDialog(state.date, onPick = viewModel::setDate, onDismiss = { datePicker = false })
+    if (datePicker) RuDatePickerDialog(state.date, onPick = viewModel::setDate, onDismiss = { datePicker = false }, maxDate = state.lastDay)
 }
 
 @Composable

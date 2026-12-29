@@ -34,6 +34,7 @@ import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.SaveWay
+import app.moneta.feature.operations.entry.logic.postedOn
 import app.moneta.feature.operations.entry.logic.debtAmountDiffers
 import kotlinx.datetime.LocalDate
 
@@ -117,10 +118,12 @@ internal object DebtEntryMapper {
         }
         val budget = account?.inBudget == true
         val (chips, more) = accountChips(draft, data, accountsExpanded)
+        val postedOn = data.operations.firstOrNull { it.id == editId }?.postedOn
         return DebtEntryUiState.Ready(
             isEdit = isEdit,
             date = draft.date,
             dateChip = RuDates.dateChip(draft.date, today),
+            lastDay = today.takeIf { postedOn != null },
             segments = listOf("Дал", "Взял", DebtEntryTexts.returnSegment(iOwe)),
             segmentIndex = draft.kind.ordinal,
             people = personChips(draft, data, firstPerson, today).let { chips -> if (post != null) chips.filter { it.selected } else chips },
@@ -133,10 +136,7 @@ internal object DebtEntryMapper {
             envelope = if (budget && direction == DebtDirection.GIVEN) envelope(draft, data) else null,
             freeNote = if (budget && direction == DebtDirection.RECEIVED) FREE_NOTE else null,
             keypadVisible = keypadVisible,
-            futureNote = SaveWay.FUTURE_NOTE_DEBT.takeIf {
-                val editingPosted = data.operations.firstOrNull { it.id == editId }?.recurringOperationId != null
-                SaveWay.of(draft.date, today, isEdit, post?.rule, editingPosted).waits
-            },
+            futureNote = SaveWay.FUTURE_NOTE_DEBT.takeIf { SaveWay.of(draft.date, today, isEdit, post?.rule, postedOn).waits },
             post = post?.let { postUi(it, typed, currency) },
         )
     }

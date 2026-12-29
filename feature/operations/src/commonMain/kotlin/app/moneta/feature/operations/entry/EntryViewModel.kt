@@ -80,6 +80,7 @@ import app.moneta.feature.operations.entry.logic.postChange
 import app.moneta.feature.operations.entry.logic.postDate
 import app.moneta.feature.operations.entry.logic.postDraft
 import app.moneta.feature.operations.entry.logic.carriedTo
+import app.moneta.feature.operations.entry.logic.postedOn
 import app.moneta.feature.operations.entry.logic.recordedText
 import app.moneta.feature.operations.entry.logic.recounted
 import app.moneta.feature.operations.entry.logic.withAmountsOf
@@ -723,10 +724,10 @@ internal class EntryViewModel(
             is EntryResult.Invalid -> viewModelScope.launch { messageChannel.send(result.error.text) }
             is EntryResult.Valid -> {
                 val typed = result.input
-                val editingPosted = loaded.operations.firstOrNull { it.id == editId }?.recurringOperationId != null
-                val way = SaveWay.of(typed.date, today(), editing = editId != null, posting = rule.takeIf { post != null }, editingPosted)
-                if (way == SaveWay.FuturePostRefused) {
-                    viewModelScope.launch { messageChannel.send(SaveWay.FUTURE_POST_MESSAGE) }
+                val postedOn = loaded.operations.firstOrNull { it.id == editId }?.postedOn
+                val way = SaveWay.of(typed.date, today(), editing = editId != null, posting = rule.takeIf { post != null }, postedOn)
+                way.refusal?.let { text ->
+                    viewModelScope.launch { messageChannel.send(text) }
                     return
                 }
                 val goal = goalView.value
@@ -741,7 +742,7 @@ internal class EntryViewModel(
                             recurring.post(it.recurringId, it.occurrenceDate, input, ruleUpdate(current, loaded))
                         }
                         SaveWay.Reschedule -> recurring.update(requireNotNull(post).recurringId, OneTimePlan.input(input)).let { null }
-                        SaveWay.FuturePostRefused -> null
+                        SaveWay.FuturePostRefused, SaveWay.FutureMoveRefused -> null
                     }
                     if (saved != null && goal != null && goal.write) linkGoal(saved, input.date, goal.selected)
                 }
