@@ -2,6 +2,7 @@ package app.moneta.ios
 
 import app.moneta.core.designsystem.ios.IosPlanned
 import app.moneta.feature.operations.ios.IosCategoryPickScreen
+import app.moneta.feature.operations.ios.IosDebtKind
 import app.moneta.feature.operations.ios.IosEntryKind
 import app.moneta.feature.operations.ios.IosEntryNavigator
 import app.moneta.feature.operations.ios.IosEntryScreen
@@ -36,6 +37,9 @@ class OperationsIos(moneta: MonetaIos) {
     /** The target of a new operation; the ids are UUID strings. */
     fun newOperation(kind: IosEntryKind?, accountId: String?, toAccountId: String?, categoryId: String?): IosEntryTarget =
         IosEntryTarget.New(kind, accountId, toAccountId, categoryId)
+
+    /** The target of a new debt; [personId] is a UUID string. */
+    fun newDebt(personId: String?, kind: IosDebtKind?): IosEntryTarget = IosEntryTarget.Debt(personId, kind)
 
     fun editOperation(id: String): IosEntryTarget = IosEntryTarget.Edit(id)
 }

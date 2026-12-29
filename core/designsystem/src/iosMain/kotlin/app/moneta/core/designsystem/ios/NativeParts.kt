@@ -40,6 +40,7 @@ import androidx.compose.ui.viewinterop.UIKitView
 import platform.UIKit.UIAction
 import platform.UIKit.UIButton
 import platform.UIKit.UIButtonTypeCustom
+import platform.UIKit.UIColor
 import platform.UIKit.UIControlEventValueChanged
 import platform.UIKit.UIImage
 import platform.UIKit.UIMenu
@@ -47,6 +48,7 @@ import platform.UIKit.UIMenuElement
 import platform.UIKit.UIMenuElementState.UIMenuElementStateOff
 import platform.UIKit.UIMenuElementState.UIMenuElementStateOn
 import platform.UIKit.UISegmentedControl
+import platform.UIKit.UISwitch
 import platform.UIKit.setAccessibilityLabel
 
 /** A line of a system menu; with [children] — a submenu, and [run] is not used. */
@@ -118,10 +120,39 @@ fun NativeSegments(titles: List<String>, selected: Int, onSelect: (Int) -> Unit,
             UISegmentedControl(items = titles).apply { addAction(action, forControlEvents = UIControlEventValueChanged) }
         },
         modifier = modifier.fillMaxWidth().height(36.dp),
-        update = { control -> if (control.selectedSegmentIndex.toInt() != selected) control.selectedSegmentIndex = selected.toLong() },
+        update = { control ->
+            titles.forEachIndexed { index, title ->
+                if (control.titleForSegmentAtIndex(index.toULong()) != title) control.setTitle(title, forSegmentAtIndex = index.toULong())
+            }
+            if (control.selectedSegmentIndex.toInt() != selected) control.selectedSegmentIndex = selected.toLong()
+        },
         properties = overlay,
     )
 }
+
+/** A row with the system switch; a touch anywhere in it turns the switch. */
+@Composable
+fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val change by rememberUpdatedState(onChange)
+    val action = remember { UIAction.actionWithHandler { action -> (action?.sender as? UISwitch)?.let { change(it.on) } } }
+    val tint = IosTheme.colors.tint
+    PressableRow({ onChange(!checked) }) {
+        IosText(title, IosTheme.type.body, IosTheme.colors.label, Modifier.weight(1f).clearAndSetSemantics {})
+        UIKitView(
+            factory = { UISwitch().apply { addAction(action, forControlEvents = UIControlEventValueChanged) } },
+            modifier = Modifier.size(SwitchWidth, SwitchHeight),
+            update = { switch ->
+                switch.setAccessibilityLabel(title)
+                switch.onTintColor = UIColor(red = tint.red.toDouble(), green = tint.green.toDouble(), blue = tint.blue.toDouble(), alpha = 1.0)
+                if (switch.on != checked) switch.setOn(checked, animated = true)
+            },
+            properties = overlay,
+        )
+    }
+}
+
+private val SwitchWidth = 63.dp
+private val SwitchHeight = 28.dp
 
 /** Text input with the caret, the selection and the menus of iOS. */
 @OptIn(ExperimentalComposeUiApi::class)

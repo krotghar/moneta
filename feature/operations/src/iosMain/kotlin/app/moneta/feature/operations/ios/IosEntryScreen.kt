@@ -14,33 +14,40 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.operation.OperationKind
+import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.feature.operations.entry.EntryTarget
 import app.moneta.feature.operations.entry.EntryUiState
 import app.moneta.feature.operations.entry.EntryViewModel
+import app.moneta.feature.operations.entry.debt.DebtEntryKind
+import app.moneta.feature.operations.entry.debt.DebtEntryTarget
+import app.moneta.feature.operations.entry.debt.DebtEntryUiState
+import app.moneta.feature.operations.entry.debt.DebtEntryViewModel
 import app.moneta.feature.operations.entry.logic.AmountExpression
-import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.picker.CategoryAllViewModel
-import app.moneta.feature.operations.picker.CategoryPickMode
 import app.moneta.feature.operations.picker.PayeePickerArgs
 import app.moneta.feature.operations.picker.PayeePickerViewModel
 import app.moneta.feature.operations.picker.TagPickerViewModel
 import app.moneta.feature.operations.table.OperationEdits
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
 import platform.UIKit.UIViewController
-import kotlin.uuid.Uuid
 
 /** What the entry sheet opens on, by the ids the native shell can keep. */
 sealed interface IosEntryTarget {
@@ -51,6 +58,9 @@ sealed interface IosEntryTarget {
         val toAccountId: String? = null,
         val categoryId: String? = null,
     ) : IosEntryTarget
+
+    /** A new debt; [kind] — with a known side, from the card of a person. */
+    data class Debt(val personId: String?, val kind: IosDebtKind?) : IosEntryTarget
     data class Edit(val operationId: String) : IosEntryTarget
     data class Repeat(val operationId: String) : IosEntryTarget
 
@@ -60,13 +70,20 @@ sealed interface IosEntryTarget {
 
 enum class IosEntryKind { Expense, Income, Transfer }
 
+enum class IosDebtKind { Give, Take, Return }
+
+/** A day for the native calendar. */
+class IosDay(val year: Int, val month: Int, val day: Int) {
+    internal constructor(date: LocalDate) : this(date.year, date.month.ordinal + 1, date.day)
+}
+
 /** The state of the native bar of the sheet. */
 class IosEntryBar(
     val title: String,
     val dateLabel: String,
-    val year: Int,
-    val month: Int,
-    val day: Int,
+    val day: IosDay,
+    /** The last day the calendar offers; `null` — any. */
+    val lastDay: IosDay?,
     val isEdit: Boolean,
     val canSave: Boolean,
     val keypadVisible: Boolean,
@@ -74,6 +91,8 @@ class IosEntryBar(
     val edited: Boolean,
     /** A write is under way: the sheet must stay until it ends. */
     val saving: Boolean,
+    /** What the key of the keypad does. */
+    val doneLabel: String,
 )
 
 /** What the entry asks of the native shell. */
@@ -83,6 +102,9 @@ interface IosEntryNavigator {
     fun openCategories()
     fun openPayee()
     fun openTags()
+
+    /** Asks the name of a person who is not in the list. */
+    fun askPerson()
     fun showMessage(text: String)
 
     /** Saved or deleted, or there is nothing to show. */
@@ -90,8 +112,9 @@ interface IosEntryNavigator {
 }
 
 /** The entry sheet for the native shell: the form, the keypad under it and the lists it opens, over one model. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget, private val navigator: IosEntryNavigator) : IosScreen() {
-    private val model = MutableStateFlow<EntryViewModel?>(null)
+    private val form = MutableStateFlow<SheetForm?>(null)
     private val edits: OperationEdits = koin.get()
 
     /** The last save was answered with a message. */
@@ -102,29 +125,58 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
 
     init {
         scope.launch {
-            val opened = entryTarget() ?: return@launch navigator.close()
-            val entry = keep("entry", koin.get<EntryViewModel> { parametersOf(opened, edits.forms) })
-            model.value = entry
+            if (target is IosEntryTarget.Debt) return@launch show(debtForm(target.toDebt()))
+            val opened = entryTarget() ?: return@launch gone()
+            val operation = OperationForm(keep("entry", koin.get<EntryViewModel> { parametersOf(opened, edits.forms) }))
+            // A debt of the feed is known as one only when it is read.
+            when (val state = operation.model.state.first { it !is EntryUiState.Loading }) {
+                is EntryUiState.Debt -> show(debtForm(state.target))
+                is EntryUiState.NotFound -> gone()
+                else -> show(operation)
+            }
+        }
+    }
+
+    private fun gone() {
+        navigator.showMessage("Операция не найдена")
+        navigator.close()
+    }
+
+    private suspend fun debtForm(target: DebtEntryTarget): SheetForm? {
+        val model = keep("debt", koin.get<DebtEntryViewModel> { parametersOf(target, edits.forms) })
+        val known = model.state.first { it !is DebtEntryUiState.Loading } is DebtEntryUiState.Ready
+        return if (known) DebtSheetForm(model, envelopesLeft(koin)) else null
+    }
+
+    private suspend fun show(opened: SheetForm?) {
+        if (opened == null) return gone()
+        form.value = opened
+        coroutineScope {
             launch {
-                entry.messages.collect {
+                opened.messages.collect {
                     refused = true
                     navigator.showMessage(it)
                 }
             }
             launch {
-                entry.closed.collect {
+                opened.closed.collect {
                     if (!refused) Haptics.success()
                     navigator.close()
                 }
             }
-            launch {
-                val gone = entry.state.first { it is EntryUiState.NotFound || it is EntryUiState.Debt }
-                navigator.showMessage(if (gone is EntryUiState.Debt) "Долги в пробе не открываются" else "Операция не найдена")
-                navigator.close()
-            }
-            combine(entry.state, entry.edited, entry.saving, ::bar).collect { bar -> bar?.let(navigator::showBar) }
+            opened.bar.collect { bar -> bar?.let(navigator::showBar) }
         }
     }
+
+    private fun IosEntryTarget.Debt.toDebt() = DebtEntryTarget.New(
+        payeeId = personId?.let { PayeeId(Uuid.parse(it)) },
+        kind = when (kind) {
+            IosDebtKind.Give -> DebtEntryKind.GIVE
+            IosDebtKind.Take -> DebtEntryKind.TAKE
+            IosDebtKind.Return -> DebtEntryKind.RETURN
+            null -> null
+        },
+    )
 
     private suspend fun entryTarget(): EntryTarget? = when (target) {
         is IosEntryTarget.New -> EntryTarget.NewOfKind(
@@ -137,6 +189,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
             toAccountId = target.toAccountId?.let { AccountId(Uuid.parse(it)) },
             categoryId = target.categoryId?.let { CategoryId(Uuid.parse(it)) },
         )
+        is IosEntryTarget.Debt -> null
         is IosEntryTarget.Edit -> EntryTarget.Edit(operationId(target.operationId))
         is IosEntryTarget.Post -> EntryTarget.Post(RecurringOperationId(Uuid.parse(target.ruleId)), LocalDate.parse(target.date), target.planned)
         is IosEntryTarget.Repeat -> {
@@ -147,34 +200,18 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
         }
     }
 
-    private fun bar(state: EntryUiState, edited: Boolean, saving: Boolean): IosEntryBar? {
-        val ready = state as? EntryUiState.Ready ?: return null
-        return IosEntryBar(
-            title = ready.title,
-            dateLabel = ready.dateChip,
-            year = ready.date.year,
-            month = ready.date.month.ordinal + 1,
-            day = ready.date.day,
-            isEdit = ready.isEdit,
-            canSave = ready.canSave,
-            keypadVisible = ready.keypadVisible,
-            edited = edited,
-            saving = saving,
-        )
-    }
-
     fun save() {
         refused = false
-        model.value?.save()
+        form.value?.save()
     }
 
     /** «Сегодня» of the calendar: the day of the family, not of the phone. */
     fun setToday() {
-        scope.launch { model.value?.setDate(koin.get<TodaySource>().observeToday().first()) }
+        scope.launch { form.value?.setDate(koin.get<TodaySource>().observeToday().first()) }
     }
 
     fun setDate(year: Int, month: Int, day: Int) {
-        model.value?.setDate(LocalDate(year, month, day))
+        form.value?.setDate(LocalDate(year, month, day))
     }
 
     private fun step(step: EntryStep) = when (step) {
@@ -182,52 +219,50 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
         EntryStep.Categories -> navigator.openCategories()
         EntryStep.Payee -> navigator.openPayee()
         EntryStep.Tags -> navigator.openTags()
+        EntryStep.NewPerson -> navigator.askPerson()
     }
 
     override val controller: UIViewController = content(sheet = true) {
-        val entry by model.collectAsState()
-        val shown = entry ?: return@content
-        val state by shown.state.collectAsState()
-        (state as? EntryUiState.Ready)?.let { EntryForm(link, it, shown, ::step, shown::delete) }
+        val shown by form.collectAsState()
+        shown?.Content(link, ::step)
     }
 
     val keypad: UIViewController = content(sheet = true) {
-        val entry by model.collectAsState()
-        val shown = entry
-        val state = shown?.state?.collectAsState()?.value as? EntryUiState.Ready
+        val shown by form.collectAsState()
+        val bar by remember { form.flatMapLatest { it?.bar ?: flowOf(null) } }.collectAsState(null)
         IosKeypad(
             onKey = { shown?.onKey(it) },
             onDone = ::save,
             onClear = { shown?.clearAmount() },
-            doneEnabled = state?.canSave == true,
-            doneLabel = if (state?.post != null) "Провести" else "Записать",
+            doneEnabled = bar?.canSave == true,
+            doneLabel = bar?.doneLabel ?: "Записать",
         )
     }
 
+    private val operation: OperationForm? get() = form.value as? OperationForm
+
+    fun addPerson(name: String) {
+        if (name.isNotBlank()) (form.value as? DebtSheetForm)?.model?.addPerson(name)
+    }
+
     fun categories(): IosPickScreen {
-        val ready = model.value?.state?.value as? EntryUiState.Ready
-        val mode = when (ready?.categoryMode) {
-            CategoryMode.Income -> CategoryPickMode.Income
-            CategoryMode.TransferOptional -> CategoryPickMode.TransferOptional
-            else -> CategoryPickMode.Expense
-        }
-        val all = keep("categories", koin.get<CategoryAllViewModel> { parametersOf(mode) })
-        val rows = combine(all.state, requireNotNull(model.value).state) { list, entry ->
-            val now = entry as? EntryUiState.Ready
-            list.items(now?.envelopes.orEmpty(), now?.selectedCategoryId) { id -> pick { it.selectCategory(id) } }
+        val shown = requireNotNull(form.value)
+        val all = keep("categories", koin.get<CategoryAllViewModel> { parametersOf(shown.categoryMode) })
+        val rows = combine(all.state, shown.left) { list, left ->
+            list.items(left, shown.categoryId) { id -> picked { shown.selectCategory(id) } }
         }
         return IosPickScreen(rows, all::setQuery)
     }
 
     fun payees(): IosPickScreen {
-        val ready = model.value?.state?.value as? EntryUiState.Ready
+        val ready = operation?.ready
         val kind = if (ready?.kind == EntryKind.Income) OperationKind.INCOME else OperationKind.EXPENSE
         val payees = keep("payees", koin.get<PayeePickerViewModel> { parametersOf(PayeePickerArgs(kind, ready?.selectedCategoryId)) })
         val rows = payees.state.map { list ->
             val create = list.createName?.let { name ->
                 listOf(
                     PickItem.Row("create", "Добавить «$name»", RowPlace.Single, accent = true) {
-                        scope.launch { payees.create(name)?.let { made -> pick { it.applyPayee(made) } } }
+                        scope.launch { payees.create(name)?.let { made -> picked { operation?.model?.applyPayee(made) } } }
                     },
                     PickItem.Gap("gap"),
                 )
@@ -240,16 +275,16 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
                     place = RowPlace.of(index, list.items.size),
                     symbol = visual?.let { sfSymbolOf(it.icon) } ?: "storefront.fill",
                     color = visual?.color ?: app.moneta.core.designsystem.theme.CategoryColor.Graphite,
-                ) { pick { it.applyPayee(payees.pickOf(item)) } }
+                ) { picked { operation?.model?.applyPayee(payees.pickOf(item)) } }
             }
         }
         return IosPickScreen(rows, payees::setQuery)
     }
 
     fun tags(): IosPickScreen {
-        val ready = model.value?.state?.value as? EntryUiState.Ready
+        val ready = operation?.ready
         val tags = keep("tags", koin.get<TagPickerViewModel> { parametersOf(ready?.tagIds.orEmpty()) })
-        tags.onChange = { model.value?.setTags(it) }
+        tags.onChange = { operation?.model?.setTags(it) }
         val rows = tags.state.map { list ->
             list.items.mapIndexed { index, tag ->
                 PickItem.Row(tag.id.value.toString(), "#${tag.name}", RowPlace.of(index, list.items.size), checked = tag.id in list.selectedIds) {
@@ -264,8 +299,8 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
     /** Set by the native side while a list is open: a choice goes back to the form. */
     var onPicked: () -> Unit = {}
 
-    private fun pick(choice: (EntryViewModel) -> Unit) {
-        model.value?.let(choice)
+    private fun picked(choice: () -> Unit) {
+        choice()
         Haptics.selection()
         onPicked()
     }
@@ -277,12 +312,6 @@ internal fun EntryDraft.repeated(today: LocalDate, accounts: List<Account>): Ent
     val draft = copy(date = today, accountId = live, pristine = false, caret = null)
     return if (currency == null) draft else draft.copy(accountAmountManual = false, conversionSource = null, toAmount = AmountExpression())
 }
-
-private val EntryUiState.Ready.canSave: Boolean
-    get() {
-        val first = foreign?.original ?: from
-        return fromAccounts.any { it.selected } && typedAmount(first.value, first.code).ready
-    }
 
 /** A list pushed over the form: its rows and the search of the native bar. */
 class IosPickScreen internal constructor(rows: Flow<List<PickItem>>, private val onSearch: (String) -> Unit) : IosScreen() {

@@ -61,7 +61,7 @@ private fun CategoryNode.row(category: Category, place: RowPlace, left: Money?, 
 /** The category of one written operation, chosen from the list without opening its form. */
 class IosCategoryPickScreen(koin: Koin, operationId: String, onPicked: () -> Unit) : IosScreen() {
     private val all: CategoryAllViewModel = keep("categories", koin.get { parametersOf(CategoryPickMode.Expense) })
-    private val rows = combine(all.state, left(koin)) { list, left ->
+    private val rows = combine(all.state, envelopesLeft(koin)) { list, left ->
         if (list.isLoading) return@combine null
         list.items(left, selected = null) { id ->
             koin.get<OperationEdits>().apply(operationId(operationId), FieldEdit.SetCategory(id))
@@ -76,12 +76,13 @@ class IosCategoryPickScreen(koin: Koin, operationId: String, onPicked: () -> Uni
         val items by remember { rows }.collectAsState(null)
         items?.let { PickList(link, it, "Ничего не найдено") }
     }
+}
 
-    private fun left(koin: Koin): Flow<Map<String, Money>> = flow {
-        emit(emptyMap())
-        val today = koin.get<TodaySource>().observeToday().first()
-        emitAll(koin.get<BudgetService>().observeMonth(YearMonth(today.year, today.month)).map(::envelopesLeft).catch { emit(emptyMap()) })
-    }
+/** What is left this month in every envelope, by the text of its id; empty while the budget is counted. */
+internal fun envelopesLeft(koin: Koin): Flow<Map<String, Money>> = flow {
+    emit(emptyMap())
+    val today = koin.get<TodaySource>().observeToday().first()
+    emitAll(koin.get<BudgetService>().observeMonth(YearMonth(today.year, today.month)).map(::envelopesLeft).catch { emit(emptyMap()) })
 }
 
 private fun envelopesLeft(budget: BudgetSnapshot): Map<String, Money> =

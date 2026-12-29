@@ -19,6 +19,11 @@ struct EntryView: View {
         .interactiveDismissDisabled(model.bar.map { $0.edited || $0.saving } ?? false)
         .sheet(isPresented: $model.choosingDate) { DateSheet(model: model) }
         .alert(model.message ?? "", isPresented: Binding { model.message != nil && !model.closed } set: { if !$0 { model.message = nil } }) {}
+        .alert("Новый человек", isPresented: $model.askingPerson) {
+            TextField("Имя", text: $model.person)
+            Button("Отмена", role: .cancel) {}
+            Button("Добавить") { model.screen.addPerson(name: model.person) }
+        }
         .onChange(of: model.closed) { dismiss() }
     }
 
@@ -83,6 +88,8 @@ final class EntryModel {
     var bar: OperationsIosEntryBar?
     var choosingDate = false
     var leaving = false
+    var askingPerson = false
+    var person = ""
     var message: String?
     var closed = false
 
@@ -123,6 +130,10 @@ private final class EntryNavigator: OperationsIosEntryNavigator {
     func openCategories() { model?.open(.categories) }
     func openPayee() { model?.open(.payee) }
     func openTags() { model?.open(.tags) }
+    func askPerson() {
+        model?.person = ""
+        model?.askingPerson = true
+    }
     func showMessage(text: String) { model?.message = text }
     func close() { model?.closed = true }
 }
@@ -134,7 +145,7 @@ private struct DateSheet: View {
 
     var body: some View {
         NavigationStack {
-            DatePicker("Дата", selection: date, displayedComponents: .date)
+            DatePicker("Дата", selection: date, in: .distantPast ... (model.bar?.lastDay.map(Self.start) ?? .distantFuture), displayedComponents: .date)
                 .datePickerStyle(.graphical)
                 .labelsHidden()
                 .environment(\.calendar, Self.calendar)
@@ -159,10 +170,13 @@ private struct DateSheet: View {
         return calendar
     }()
 
+    private static func start(_ day: OperationsIosDay) -> Date {
+        calendar.date(from: DateComponents(year: Int(day.year), month: Int(day.month), day: Int(day.day))) ?? .now
+    }
+
     private var date: Binding<Date> {
         Binding {
-            guard let bar = model.bar else { return .now }
-            return Self.calendar.date(from: DateComponents(year: Int(bar.year), month: Int(bar.month), day: Int(bar.day))) ?? .now
+            model.bar.map { Self.start($0.day) } ?? .now
         } set: { chosen in
             let day = Self.calendar.dateComponents([.year, .month, .day], from: chosen)
             model.screen.setDate(year: Int32(day.year!), month: Int32(day.month!), day: Int32(day.day!))

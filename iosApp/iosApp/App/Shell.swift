@@ -65,6 +65,9 @@ final class Shell {
         open(operations.doNewOperation(kind: kind, accountId: account, toAccountId: to, categoryId: category))
     }
 
+    /// A new debt; `person` — a UUID string.
+    func newDebt(person: String? = nil, kind: OperationsIosDebtKind? = nil) { open(operations.doNewDebt(personId: person, kind: kind)) }
+
     func editOperation(_ id: String) { open(operations.editOperation(id: id)) }
 
     func open(_ target: any OperationsIosEntryTarget) {
@@ -99,6 +102,7 @@ final class Shell {
             .init(title: "Расход", symbol: "arrow.up.circle") { self.newOperation(.expense) },
             .init(title: "Доход", symbol: "arrow.down.circle") { self.newOperation(.income) },
             .init(title: "Перевод", symbol: "arrow.left.arrow.right") { self.newOperation(.transfer) },
+            .init(title: "Долг", symbol: "person.2") { self.newDebt() },
         ]
     }
 }
