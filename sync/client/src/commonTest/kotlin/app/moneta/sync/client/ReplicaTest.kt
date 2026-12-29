@@ -29,7 +29,7 @@ import app.moneta.sync.protocol.merge.EntityType
 import app.moneta.sync.protocol.merge.FieldValue
 import app.moneta.sync.protocol.merge.SyncRecord
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -85,7 +85,7 @@ class ReplicaTest {
     private fun outboxFields(type: EntityType, id: String) = tx { store.outbox(type, id)?.fields }
 
     @Test
-    fun `WHEN one field edited after sync EXPECT only that field queued with the edit time`() = runBlocking {
+    fun `WHEN one field edited after sync EXPECT only that field queued with the edit time`() = runTest {
         // Prepare
         val (_, operation) = syncedOperation("lunch")
         client.advance(10)
@@ -101,7 +101,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN two operations edited at once after sync EXPECT only the edited field of each queued with the edit time`() = runBlocking {
+    fun `WHEN two operations edited at once after sync EXPECT only the edited field of each queued with the edit time`() = runTest {
         // Prepare
         val (_, first) = syncedOperation("lunch")
         val (_, second) = syncedOperation("taxi")
@@ -124,7 +124,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN changes are captured EXPECT processed log rows removed and unsynced ones kept`() = runBlocking {
+    fun `WHEN changes are captured EXPECT processed log rows removed and unsynced ones kept`() = runTest {
         // Prepare
         val good = client.accounts.create(AccountInput("Good", AccountType.CARD, AMD, true, false, 0, day, null))
         val brokenId = "00000000-0000-0000-0000-00000000bad0"
@@ -152,7 +152,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN a stuck log row is captured again EXPECT no change_log notification`() = runBlocking {
+    fun `WHEN a stuck log row is captured again EXPECT no change_log notification`() = runTest {
         // Prepare
         val brokenId = "00000000-0000-0000-0000-00000000bad0"
         client.get<SqlDriver>().execute(
@@ -198,7 +198,7 @@ class ReplicaTest {
     private fun scaled(value: String) = FixedDecimal.parse(value).scaled.toString()
 
     @Test
-    fun `WHEN manual rates are set and one deleted EXPECT both pushed with their content`() = runBlocking {
+    fun `WHEN manual rates are set and one deleted EXPECT both pushed with their content`() = runTest {
         // Prepare
         rate(RateSource.MANUAL, "400")
         val deleted = rate(RateSource.MANUAL, "430", currency = "EUR")
@@ -216,7 +216,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN only official and market rates are logged EXPECT nothing pushed and the log emptied`() = runBlocking {
+    fun `WHEN only official and market rates are logged EXPECT nothing pushed and the log emptied`() = runTest {
         // Prepare
         rate(RateSource.CBA, "390")
         rate(RateSource.MARKET, "420", currency = "EUR")
@@ -230,7 +230,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN rates and other records share the log EXPECT all the others and manual rates pushed in order and the log emptied`() = runBlocking {
+    fun `WHEN rates and other records share the log EXPECT all the others and manual rates pushed in order and the log emptied`() = runTest {
         // Prepare
         rate(RateSource.CBA, "390")
         val account = client.accounts.create(AccountInput("Card", AccountType.CARD, AMD, true, false, 0, day, null))
@@ -263,7 +263,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN a manual rate is set over a downloaded one EXPECT the manual rate pushed`() = runBlocking {
+    fun `WHEN a manual rate is set over a downloaded one EXPECT the manual rate pushed`() = runTest {
         // Prepare
         rate(RateSource.CBA, "390")
         rate(RateSource.MANUAL, "400")
@@ -276,7 +276,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN a downloaded rate arrives over a manual one EXPECT the manual rate pushed`() = runBlocking {
+    fun `WHEN a downloaded rate arrives over a manual one EXPECT the manual rate pushed`() = runTest {
         // Prepare
         client.koin.loadModules(listOf(ratesModule))
         rate(RateSource.MANUAL, "400")
@@ -290,7 +290,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN a downloaded rate is made manual after a capture EXPECT it pushed by the next one`() = runBlocking {
+    fun `WHEN a downloaded rate is made manual after a capture EXPECT it pushed by the next one`() = runTest {
         // Prepare
         rate(RateSource.CBA, "390")
         captureAndPush()
@@ -304,7 +304,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN a downloaded rate takes the date of a deleted manual one EXPECT the deletion still pushed and the log emptied`() = runBlocking {
+    fun `WHEN a downloaded rate takes the date of a deleted manual one EXPECT the deletion still pushed and the log emptied`() = runTest {
         // Prepare
         rates.delete(rate(RateSource.MANUAL, "400"))
         rate(RateSource.CBA, "390")
@@ -318,7 +318,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN downloaded rates are marked in bulk EXPECT manual rates and rows without a rate left unsynced`() = runBlocking {
+    fun `WHEN downloaded rates are marked in bulk EXPECT manual rates and rows without a rate left unsynced`() = runTest {
         // Prepare
         rate(RateSource.CBA, "390")
         val manual = rate(RateSource.MANUAL, "430", currency = "EUR")
@@ -350,7 +350,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN amount edited EXPECT push carries the whole shape group with known stamps`() = runBlocking {
+    fun `WHEN amount edited EXPECT push carries the whole shape group with known stamps`() = runTest {
         // Prepare
         val (account, operation) = syncedOperation("lunch")
         client.advance(10)
@@ -374,7 +374,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN server brings older value of a pending field EXPECT local edit kept and still queued`() = runBlocking {
+    fun `WHEN server brings older value of a pending field EXPECT local edit kept and still queued`() = runTest {
         // Prepare
         val (_, operation) = syncedOperation("lunch")
         client.advance(10)
@@ -398,7 +398,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN server brings newer value of a pending field EXPECT server value written and queue emptied`() = runBlocking {
+    fun `WHEN server brings newer value of a pending field EXPECT server value written and queue emptied`() = runTest {
         // Prepare
         val (_, operation) = syncedOperation("lunch")
         client.advance(10)
@@ -422,7 +422,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN server record has no reconciled field EXPECT operation applied as not reconciled`() = runBlocking {
+    fun `WHEN server record has no reconciled field EXPECT operation applied as not reconciled`() = runTest {
         // Prepare
         val (_, operation) = syncedOperation("lunch")
         val id = operation.value.toString()
@@ -442,7 +442,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN record applied from server EXPECT no local change captured afterwards`() = runBlocking {
+    fun `WHEN record applied from server EXPECT no local change captured afterwards`() = runTest {
         // Prepare
         val (_, operation) = syncedOperation("lunch")
         val id = operation.value.toString()
@@ -464,7 +464,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN server rejected a record EXPECT it is not pushed again until edited`() = runBlocking {
+    fun `WHEN server rejected a record EXPECT it is not pushed again until edited`() = runTest {
         // Prepare
         val (_, operation) = syncedOperation("lunch")
         client.advance(1)
@@ -495,7 +495,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN everything staged EXPECT official rates and the import cursor left out`() = runBlocking {
+    fun `WHEN everything staged EXPECT official rates and the import cursor left out`() = runTest {
         // Prepare
         client.get<ExchangeRateRepository>().upsert(ExchangeRateInput(day, CurrencyCode("USD"), AMD, FixedDecimal.parse("390"), RateSource.CBA))
         client.get<SettingsRepository>().setLastImportAt(Instant.fromEpochMilliseconds(1))
@@ -513,7 +513,7 @@ class ReplicaTest {
         assertEquals(expected, actual)
     }
     @Test
-    fun `WHEN local amount beats server amount and currency EXPECT whole local group kept and pushed`() = runBlocking {
+    fun `WHEN local amount beats server amount and currency EXPECT whole local group kept and pushed`() = runTest {
         // Prepare
         val food = client.categories.create(
             app.moneta.core.model.category.CategoryInput(null, "Food", app.moneta.core.model.category.CategoryKind.EXPENSE, false, null, null),
@@ -547,7 +547,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN account renamed before the goal is pulled EXPECT only the name queued`() = runBlocking {
+    fun `WHEN account renamed before the goal is pulled EXPECT only the name queued`() = runTest {
         // Prepare
         val id = syncedCardWithGoal()
         val expected = setOf("name")
@@ -561,7 +561,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN account renamed after the goal is pulled EXPECT the emptied goal queued too`() = runBlocking {
+    fun `WHEN account renamed after the goal is pulled EXPECT the emptied goal queued too`() = runTest {
         // Prepare
         val id = syncedCardWithGoal()
         val expected = setOf("name", "goalAmount")
@@ -575,7 +575,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN loan amount queued before the plan is pulled EXPECT push does not complete the plan group`() = runBlocking {
+    fun `WHEN loan amount queued before the plan is pulled EXPECT push does not complete the plan group`() = runTest {
         // Prepare
         val card = AccountInput("Card", AccountType.CARD, AMD, true, false, 0, day, null)
         val id = client.accounts.create(card)
@@ -596,7 +596,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN loan amount queued after the plan is pulled EXPECT push completes the plan group`() = runBlocking {
+    fun `WHEN loan amount queued after the plan is pulled EXPECT push completes the plan group`() = runTest {
         // Prepare
         val card = AccountInput("Card", AccountType.CARD, AMD, true, false, 0, day, null)
         val id = client.accounts.create(card)
@@ -625,7 +625,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN the device clock is moved back or restarts EXPECT every new stamp above the queued and the known one`() = runBlocking {
+    fun `WHEN the device clock is moved back or restarts EXPECT every new stamp above the queued and the known one`() = runTest {
         // Prepare
         val (_, operation) = syncedOperation("lunch")
         val seen = mutableListOf<Hlc>()
@@ -652,7 +652,7 @@ class ReplicaTest {
     }
 
     @Test
-    fun `WHEN a rejected record is stamped far ahead EXPECT its stamp brought to the time of the server`() = runBlocking {
+    fun `WHEN a rejected record is stamped far ahead EXPECT its stamp brought to the time of the server`() = runTest {
         // Prepare
         val (_, operation) = syncedOperation("lunch")
         val id = operation.value.toString()

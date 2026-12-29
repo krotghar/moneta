@@ -1,10 +1,9 @@
 package app.moneta.core.budget
 
 import app.cash.sqldelight.db.SqlDriver
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
-import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.database.newTestDriver
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.CategoryId
@@ -28,7 +27,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import org.koin.dsl.koinApplication
-import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,11 +54,7 @@ class PlannerExpectedRecurringTest {
     private val dispatcher = StandardTestDispatcher()
     private val platform = object : DatabasePlatform {
         override val dispatcher: CoroutineDispatcher = StandardTestDispatcher(this@PlannerExpectedRecurringTest.dispatcher.scheduler)
-        override fun createDriver(): SqlDriver = JdbcSqliteDriver(
-            JdbcSqliteDriver.IN_MEMORY,
-            Properties().apply { put("foreign_keys", "true") },
-            MonetaDatabase.Schema,
-        )
+        override fun createDriver(): SqlDriver = newTestDriver()
     }
     private val application = koinApplication { modules(databaseModule(platform)) }
     private val accounts = application.koin.get<AccountRepository>()

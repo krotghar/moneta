@@ -1,10 +1,10 @@
 package app.moneta.core.budget
 
 import app.cash.sqldelight.db.SqlDriver
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
 import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
+import app.moneta.core.database.newTestDriver
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.budget.AllocationChange
@@ -46,7 +46,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import app.moneta.core.model.category.CategoryId
 import org.koin.dsl.koinApplication
-import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -78,11 +77,7 @@ class BudgetServiceTest {
     private val platform = object : DatabasePlatform {
         // A separate dispatcher on the same scheduler makes every database call a real suspension point.
         override val dispatcher: CoroutineDispatcher = StandardTestDispatcher(this@BudgetServiceTest.dispatcher.scheduler)
-        override fun createDriver(): SqlDriver = JdbcSqliteDriver(
-            JdbcSqliteDriver.IN_MEMORY,
-            Properties().apply { put("foreign_keys", "true") },
-            MonetaDatabase.Schema,
-        )
+        override fun createDriver(): SqlDriver = newTestDriver()
     }
     private val application = koinApplication { modules(databaseModule(platform)) }
     private val settings = application.koin.get<SettingsRepository>()
@@ -1183,7 +1178,7 @@ class BudgetServiceTest {
     }
 
     @Test
-    fun `WHEN month observed EXPECT the three months before it as observed on their own, before the start too`() = runTest(dispatcher) {
+    fun `WHEN month observed EXPECT the three months before it as observed on their own before the start too`() = runTest(dispatcher) {
         // Prepare
         settings.setMainCurrency(AMD)
         settings.setBudgetStartMonth(october)

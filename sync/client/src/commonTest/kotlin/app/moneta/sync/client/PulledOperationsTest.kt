@@ -25,7 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonArray
@@ -93,7 +92,7 @@ class PulledOperationsTest {
     }
 
     @Test
-    fun `WHEN pulled batches come between local edits EXPECT the observed list equal to a direct reading`() = runBlocking {
+    fun `WHEN pulled batches come between local edits EXPECT the observed list equal to a direct reading`() = runInRealTime {
         // Prepare
         val account = client.accounts.create(AccountInput("Card", AccountType.CARD, CurrencyCode("AMD"), true, false, 0, day, null))
         val tags = List(3) { client.tags.create(TagInput("tag $it", false)) }
@@ -125,7 +124,7 @@ class PulledOperationsTest {
     }
 
     @Test
-    fun `WHEN device leaves the family EXPECT the observed list empty`() = runBlocking {
+    fun `WHEN device leaves the family EXPECT the observed list empty`() = runInRealTime {
         // Prepare
         val account = client.accounts.create(AccountInput("Card", AccountType.CARD, CurrencyCode("AMD"), true, false, 0, day, null))
         client.operations.create(expense(account, "local", emptySet(), Random(0)))

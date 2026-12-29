@@ -14,7 +14,7 @@ import app.moneta.sync.protocol.merge.EntityType
 import app.moneta.sync.protocol.merge.FieldValue
 import app.moneta.sync.protocol.merge.RecordMerge
 import app.moneta.sync.protocol.merge.SyncRecord
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.AfterTest
@@ -65,7 +65,7 @@ class PayeeKeysTest {
     private fun gaveUp(stamp: Hlc) = mapOf("externalSource" to FieldValue(JsonNull, stamp), "externalId" to FieldValue(JsonNull, stamp))
 
     @Test
-    fun `WHEN three payees claim a key EXPECT the latest holds it and the others give it up right after their own stamps`() = runBlocking {
+    fun `WHEN three payees claim a key EXPECT the latest holds it and the others give it up right after their own stamps`() = runTest {
         // Prepare
         val expected = listOf(THIRD, gaveUp(Hlc(10, 3, "a-0")), gaveUp(Hlc(20, 0, "b-0")), null)
 
@@ -78,7 +78,7 @@ class PayeeKeysTest {
     }
 
     @Test
-    fun `WHEN claims come one by one in the opposite order EXPECT the same holder and the same edits`() = runBlocking {
+    fun `WHEN claims come one by one in the opposite order EXPECT the same holder and the same edits`() = runTest {
         // Prepare
         val expected = listOf(THIRD, gaveUp(Hlc(10, 3, "a-0")), gaveUp(Hlc(20, 0, "b-0")), null)
 
@@ -93,7 +93,7 @@ class PayeeKeysTest {
     }
 
     @Test
-    fun `WHEN stamps of the claims are equal EXPECT the bigger id holds the key`() = runBlocking {
+    fun `WHEN stamps of the claims are equal EXPECT the bigger id holds the key`() = runTest {
         // Prepare
         val stamp = Hlc(10, 0, "a")
         val expected = listOf(SECOND, gaveUp(Hlc(10, 0, "a-0")), null)
@@ -107,7 +107,7 @@ class PayeeKeysTest {
     }
 
     @Test
-    fun `WHEN fields of a claim carry different stamps EXPECT the later of them decides and is given up`() = runBlocking {
+    fun `WHEN fields of a claim carry different stamps EXPECT the later of them decides and is given up`() = runTest {
         // Prepare
         val expected = listOf(FIRST, null, gaveUp(Hlc(30, 0, "b-0")))
 
@@ -123,7 +123,7 @@ class PayeeKeysTest {
     }
 
     @Test
-    fun `WHEN the payee that lost the key is renamed EXPECT only the name edited with the time of the edit`() = runBlocking {
+    fun `WHEN the payee that lost the key is renamed EXPECT only the name edited with the time of the edit`() = runTest {
         // Prepare
         receive(payee(FIRST, Hlc(10, 0, "a"), revision = 1), payee(SECOND, Hlc(20, 0, "b"), revision = 2))
         client.advance(10)
@@ -139,7 +139,7 @@ class PayeeKeysTest {
     }
 
     @Test
-    fun `WHEN a key handed over comes with its give-up EXPECT nothing queued`() = runBlocking {
+    fun `WHEN a key handed over comes with its give-up EXPECT nothing queued`() = runTest {
         // Prepare
         receive(payee(FIRST, Hlc(10, 0, "a"), revision = 1), payee(SECOND, Hlc(5, 0, "a"), revision = 2, value = null))
         val expected = listOf(SECOND, null, null, emptyList<Any>())
@@ -153,7 +153,7 @@ class PayeeKeysTest {
     }
 
     @Test
-    fun `WHEN the claim a payee lost to turns out older EXPECT the key returned and nothing queued for it`() = runBlocking {
+    fun `WHEN the claim a payee lost to turns out older EXPECT the key returned and nothing queued for it`() = runTest {
         // Prepare
         receive(payee(FIRST, Hlc(10, 0, "a"), revision = 1), payee(SECOND, Hlc(20, 0, "b"), revision = 2))
         val expected = listOf(FIRST, null, gaveUp(Hlc(5, 0, "b-0")))
@@ -168,7 +168,7 @@ class PayeeKeysTest {
     }
 
     @Test
-    fun `WHEN a queued key is stamped far ahead of the server EXPECT its stamp pulled back but above the known one`() = runBlocking {
+    fun `WHEN a queued key is stamped far ahead of the server EXPECT its stamp pulled back but above the known one`() = runTest {
         // Prepare
         val server = T0 - 600_000
         receive(payee(FIRST, Hlc(10, 0, "a"), revision = 1), payee(SECOND, Hlc(server + 1_000, 7, "b"), revision = 2, value = null))
@@ -186,7 +186,7 @@ class PayeeKeysTest {
     }
 
     @Test
-    fun `WHEN the time of the server is not known yet EXPECT the give-up sent only after it is`() = runBlocking {
+    fun `WHEN the time of the server is not known yet EXPECT the give-up sent only after it is`() = runTest {
         // Prepare
         receive(payee(FIRST, Hlc(10, 0, "a"), revision = 1), payee(SECOND, Hlc(20, 0, "b"), revision = 2))
         val expected = listOf(emptyList(), listOf(FIRST))

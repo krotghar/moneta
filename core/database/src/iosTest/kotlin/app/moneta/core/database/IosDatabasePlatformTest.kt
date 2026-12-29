@@ -10,10 +10,11 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.toKString
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUUID
 import platform.posix.getenv
 import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -58,11 +59,6 @@ class IosDatabasePlatformTest {
         driver.close()
     }
 
-    @BeforeTest
-    fun setUp() {
-        files.createDirectoryAtPath(directory, withIntermediateDirectories = true, attributes = null, error = null)
-    }
-
     @AfterTest
     fun tearDown() {
         opened.forEach { it.close() }
@@ -83,12 +79,27 @@ class IosDatabasePlatformTest {
     }
 
     @Test
-    fun `WHEN database opened EXPECT write ahead log`() {
+    fun `WHEN new database opened EXPECT its directory left out of backups`() {
         // Prepare
-        val expected = listOf<String?>("wal")
+        val expected = true
 
         // Do
-        val actual = open().strings("PRAGMA journal_mode")
+        open()
+        val actual = NSURL.fileURLWithPath(directory).resourceValuesForKeys(listOf(NSURLIsExcludedFromBackupKey), error = null)
+            ?.get(NSURLIsExcludedFromBackupKey)
+
+        // Check
+        assertEquals<Any?>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN database opened EXPECT write ahead log synced on every commit`() {
+        // Prepare
+        val expected = listOf<String?>("wal", "2")
+
+        // Do
+        val driver = open()
+        val actual = driver.strings("PRAGMA journal_mode") + driver.strings("PRAGMA synchronous")
 
         // Check
         assertEquals(expected, actual)

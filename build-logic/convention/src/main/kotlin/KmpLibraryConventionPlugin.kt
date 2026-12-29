@@ -38,8 +38,8 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
             }
 
             if (path in forIos) {
-                iosArm64()
-                iosSimulatorArm64()
+                // The SQLDelight plugin links SQLite only where it is applied, the tests of the other modules open a database too.
+                listOf(iosArm64(), iosSimulatorArm64()).forEach { it.binaries.all { linkerOpts("-lsqlite3") } }
             }
 
             sourceSets.getByName("commonTest").dependencies {

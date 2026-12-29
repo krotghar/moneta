@@ -33,6 +33,11 @@ kotlin {
         getByName("wasmJsMain").dependencies {
             implementation(npm("sql.js", "1.13.0"))
         }
+        // The in-memory database is shared with the tests of core:budget and core:analytics.
+        val testDriver = rootProject.file("core/database/src/testDriver")
+        commonTest { kotlin.srcDir(testDriver.resolve("commonTest")) }
+        iosTest { kotlin.srcDir(testDriver.resolve("iosTest")) }
+        getByName("desktopTest").kotlin.srcDir(testDriver.resolve("desktopTest"))
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
         }
