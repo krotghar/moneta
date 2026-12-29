@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.SwipeToDismissBoxDefaults
 import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -645,6 +646,7 @@ private fun FeedList(
     val listState = remember(state.filter) { LazyListState(firstVisibleItemIndex = if (start.atTop) 0 else state.timeline.anchorIndex) }
     val hasMore by rememberUpdatedState(state.hasMore)
     val anchorIndex by rememberUpdatedState(state.timeline.anchorIndex)
+    FollowAnchor(listState, anchorIndex, items.getOrNull(anchorIndex)?.key)
     val scope = rememberCoroutineScope()
     var openedKey by remember {
         mutableStateOf(
@@ -781,6 +783,20 @@ private fun FeedList(
                 onEdit = { openedKey = null; onEdit(opened.row.key) },
             )
         }
+    }
+}
+
+/** A lazy list keeps the item it stood at: a new day above it would stay out of sight. A feed scrolled away is left alone. */
+@Composable
+private fun FollowAnchor(listState: LazyListState, index: Int, key: String?) {
+    var followed by remember(listState) { mutableStateOf(index to key) }
+    // Before the new items are laid out.
+    SideEffect {
+        val (oldIndex, oldKey) = followed
+        if (key != oldKey && listState.firstVisibleItemIndex == oldIndex && listState.firstVisibleItemScrollOffset == 0) {
+            listState.requestScrollToItem(index)
+        }
+        if (followed != index to key) followed = index to key
     }
 }
 

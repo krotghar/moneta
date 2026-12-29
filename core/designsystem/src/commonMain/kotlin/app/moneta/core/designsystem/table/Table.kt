@@ -202,6 +202,8 @@ fun <T : Any, K : Any> MtTable(
         val painter = rememberCellPainter(total)
         SideEffect {
             val view = state.view
+            // A lazy list keeps the row it stood at: whatever comes above the first one would stay out of sight.
+            if (view.rows.keyAt(0) != keys.keyAt(0) && state.scrollPx() == 0f) state.list.requestScrollToItem(0)
             view.rows = keys
             view.columns = columns.map { it.key }
             view.editable = columns.indices.filter { columns[it].edit != null }

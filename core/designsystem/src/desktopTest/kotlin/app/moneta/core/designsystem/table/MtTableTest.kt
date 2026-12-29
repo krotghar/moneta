@@ -3585,4 +3585,36 @@ class MtTableTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN a row comes above the first one with the list at its start EXPECT the new row in view`() {
+        // Prepare
+        show()
+        val expected = 0f
+
+        // Do
+        rows = listOf(Item("new", "new", "1")) + rows
+        frames()
+        val actual = table.scrollPx()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a row comes above the first one with the list scrolled EXPECT the rows in view not to move`() {
+        // Prepare
+        show()
+        table.list.requestScrollToItem(5, 10)
+        frames()
+        val expected = 6 * 36f + 10f
+
+        // Do
+        rows = listOf(Item("new", "new", "1")) + rows
+        frames()
+        val actual = table.scrollPx()
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
