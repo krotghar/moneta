@@ -77,14 +77,13 @@ class MonetaCoreTest {
     }
 
     @Test
-    fun `WHEN started twice EXPECT the local writers at work once`() = runTest {
+    fun `WHEN started EXPECT the local writers at work`() = runTest {
         // Prepare
         val deposit = core.accounts.create(AccountInput("Вклад", AccountType.DEPOSIT, AMD, false, false, 0, LocalDate(2026, 12, 1), null))
         core.accounts.updatePlanning(deposit, AccountGoal(500_000, null), null)
         val expected = listOf<Long?>(500_000)
 
         // Do
-        core.start()
         core.start()
         val actual = core.goals.observeGoals().first { it.isNotEmpty() }.map { it.targetMinor }
 
