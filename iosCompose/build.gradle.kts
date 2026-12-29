@@ -1,7 +1,5 @@
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
-    alias(libs.plugins.compose.multiplatform)
-    alias(libs.plugins.compose.compiler)
 }
 
 kotlin {
@@ -15,9 +13,14 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation(libs.compose.runtime)
-            implementation(libs.compose.foundation)
-            implementation(libs.compose.ui)
+            implementation(projects.core.model)
+            implementation(projects.core.database)
+            implementation(projects.core.rates)
+            implementation(projects.core.budget)
+            api(projects.core.designsystem)
+            api(projects.feature.operations)
+            implementation(project.dependencies.platform(libs.koin.bom))
+            implementation(libs.koin.core)
         }
     }
 }

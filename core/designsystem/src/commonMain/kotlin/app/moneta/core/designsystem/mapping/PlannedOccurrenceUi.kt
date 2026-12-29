@@ -36,6 +36,8 @@ data class PlannedRowUi(
     val actionable: Boolean,
     /** The date has passed and the occurrence still waits: the badge is drawn as late. */
     val overdue: Boolean = false,
+    /** The colour of the sign, for the rows that show it as a category avatar. */
+    val color: CategoryColor = CategoryColor.Graphite,
 )
 
 /** A line of the planned sheet: icon, [label] with an optional small [caption] and the [value] on the right. */
@@ -98,6 +100,7 @@ object PlannedOccurrenceUi {
             },
             actionable = due,
             overdue = due && occurrence.date < today,
+            color = (shape.avatar as? OperationAvatar.Category)?.color ?: CategoryColor.Blue,
         )
     }
 
