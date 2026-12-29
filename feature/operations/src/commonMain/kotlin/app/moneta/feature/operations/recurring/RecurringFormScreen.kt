@@ -1,5 +1,7 @@
 package app.moneta.feature.operations.recurring
 
+import app.moneta.core.designsystem.component.rememberMtDone
+import app.moneta.core.designsystem.component.MtLeaveEditor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -130,12 +132,14 @@ internal fun RecurringFormRoute(navigator: Navigator, route: RecurringFormDestin
     }
     val viewModel = koinViewModel<RecurringFormViewModel> { parametersOf(route) }
     val state by viewModel.state.collectAsState()
+    MtLeaveEditor((state as? RecurringFormUiState.Ready)?.dirty == true, viewModel::discard, navigator::navigateBack, viewModel.saving)
+    val done = rememberMtDone(navigator::navigateBack)
     var page by rememberSaveable { mutableStateOf(FormPage.Main) }
     var menuExpanded by rememberSaveable { mutableStateOf(menuInitiallyExpanded) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-        launch { viewModel.closed.collect { navigator.navigateBack() } }
+        launch { viewModel.closed.collect { done() } }
     }
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),

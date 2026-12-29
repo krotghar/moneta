@@ -23,6 +23,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -41,6 +42,9 @@ import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.category.CategoryInput
+import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.core.model.common.PeriodUnit
@@ -97,6 +101,7 @@ private const val AWAIT_MILLIS = 20_000L
 private const val QUESTION = "Есть несохранённые правки"
 private const val NO_MATCHES = "Ничего не нашлось"
 private const val RULE = "аренда"
+private const val TYPED = "проверка"
 private const val RULE_TEXT = "5-го"
 private val AMD = CurrencyCode("AMD")
 private val day = LocalDate(2026, 12, 1)
@@ -120,6 +125,7 @@ class AppShellTest {
     private var scene: ImageComposeScene? = null
     private val stores = mutableListOf<ViewModelStore>()
     private var time = 0L
+    private var back = DirectNavigationEventInput()
 
     @BeforeTest
     fun setUp() {
@@ -200,6 +206,7 @@ class AppShellTest {
     }
 
     private fun show(width: Int) {
+        back = DirectNavigationEventInput()
         val models = object : ViewModelStoreOwner {
             override val viewModelStore = ViewModelStore().also(stores::add)
         }
@@ -209,7 +216,7 @@ class AppShellTest {
         }
         life.registry.currentState = Lifecycle.State.RESUMED
         val navigation = object : NavigationEventDispatcherOwner {
-            override val navigationEventDispatcher = NavigationEventDispatcher()
+            override val navigationEventDispatcher = NavigationEventDispatcher().also { it.addInput(back) }
         }
         scene = ImageComposeScene(width, 900, Density(1f), coroutineContext = dispatcher) {
             CompositionLocalProvider(
@@ -1043,5 +1050,265 @@ class AppShellTest {
 
         // Check
         assertEquals(expected, shown)
+    }
+
+    /** A form of the phone: how it is opened, its title and something to type into it. */
+    private enum class PhoneForm(val title: String, val header: String) {
+        Operation("Новая операция", "Закрыть"),
+        Debt("Долг", "Закрыть"),
+        Rule("Повтор", "Закрыть"),
+        Account("Изменить счёт", "Назад"),
+        NewAccount("Новый счёт", "Назад"),
+        Category("Категория", "Назад"),
+        Goal("Новая цель", ""),
+    }
+
+    private fun seedForms() {
+        seed()
+        seedRule()
+        onDatabase {
+            koin.get<AccountRepository>().create(AccountInput("Вклад", AccountType.DEPOSIT, AMD, false, false, 900_000_00, day, null))
+            koin.get<CategoryRepository>().create(CategoryInput(null, "Продукты", CategoryKind.EXPENSE, false, null, null))
+        }
+    }
+
+    private fun open(form: PhoneForm) {
+        when (form) {
+            PhoneForm.Operation -> click("Новая операция")
+            PhoneForm.Debt -> {
+                click("Счета", last = true)
+                click("Добавить")
+                click("Долг", last = true)
+            }
+            PhoneForm.Rule -> {
+                click("Ещё", last = true)
+                click("Регулярные платежи")
+                click(RULE, part = true)
+            }
+            PhoneForm.Account -> {
+                click("Счета", last = true)
+                click("Наличные")
+                click("Ещё действия")
+                click("Изменить счёт")
+            }
+            PhoneForm.NewAccount -> {
+                click("Счета", last = true)
+                click("Добавить")
+                click("Счёт", last = true)
+            }
+            PhoneForm.Category -> {
+                click("Ещё", last = true)
+                click("Категории и группы")
+                click("Продукты", part = true)
+            }
+            PhoneForm.Goal -> {
+                click("Счета", last = true)
+                click("Вклад")
+                click("Цель")
+            }
+        }
+        frames(60)
+    }
+
+    private fun typeInto(form: PhoneForm) {
+        when (form) {
+            PhoneForm.Operation, PhoneForm.Debt -> click("7", last = true)
+            PhoneForm.Rule -> type(RULE, TYPED)
+            PhoneForm.Account -> type("Наличные", TYPED)
+            PhoneForm.Category -> type("Продукты", TYPED)
+            PhoneForm.NewAccount, PhoneForm.Goal -> type("", TYPED)
+        }
+    }
+
+    private fun goBack() {
+        back.backCompleted()
+        frames(60)
+    }
+
+    /** Every form, with something typed or not, left by [leave]: which of them asked. */
+    private fun asking(typed: Boolean, forms: List<PhoneForm> = PhoneForm.entries, leave: (PhoneForm) -> Unit): List<PhoneForm> = forms.filter { form ->
+        scene?.close()
+        quickEntries.consume()
+        joinLinks.consume()
+        show(PHONE)
+        open(form)
+        check(has(form.title)) { "$form is not open: ${texts()}" }
+        if (typed) typeInto(form)
+        leave(form)
+        frames(60)
+        has(QUESTION)
+    }
+
+    @Test
+    fun `WHEN a phone form with something typed is left by back EXPECT the question`() {
+        // Prepare
+        seedForms()
+        val expected = PhoneForm.entries.toList()
+
+        // Do
+        val actual = asking(typed = true) { goBack() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a phone form nobody touched is left by back EXPECT it closed without a question`() {
+        // Prepare
+        seedForms()
+        val expected = emptyList<PhoneForm>() to emptyList<PhoneForm>()
+
+        // Do
+        val stayed = mutableListOf<PhoneForm>()
+        val asked = asking(typed = false) { form ->
+            goBack()
+            // A new operation closes to the feed, whose FAB has the same name.
+            if (form != PhoneForm.Operation && form != PhoneForm.Category && has(form.title)) stayed += form
+            if (form == PhoneForm.Operation && has("Комментарий")) stayed += form
+        }
+        val actual = asked to stayed
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a phone form with something typed is left by its header EXPECT the question`() {
+        // Prepare
+        seedForms()
+        val forms = PhoneForm.entries - PhoneForm.Goal
+        val expected = forms
+
+        // Do
+        val asked = asking(typed = true, forms) { click(it.header) }
+        val actual = asked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a tab is pressed over a phone form with something typed EXPECT the question`() {
+        // Prepare
+        seedForms()
+        val forms = listOf(PhoneForm.Account, PhoneForm.NewAccount, PhoneForm.Category)
+        val expected = forms
+
+        // Do
+        val asked = asking(typed = true, forms) { click("Бюджет", last = true) }
+        val actual = asked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a shortcut comes over a phone form with something typed EXPECT the question`() {
+        // Prepare
+        seedForms()
+        val expected = PhoneForm.entries.toList()
+
+        // Do
+        val asked = asking(typed = true) { quickEntries.offer(QuickEntry(QuickEntryKind.EXPENSE)) }
+        val actual = asked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an invitation link comes over a phone form with something typed EXPECT the question`() {
+        // Prepare
+        seedForms()
+        val expected = PhoneForm.entries.toList()
+
+        // Do
+        val asked = asking(typed = true) { joinLinks.offer(JoinLink("https://moneta.test", "code")) }
+        val actual = asked
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the question over a phone form is answered to stay EXPECT the typed text kept`() {
+        // Prepare
+        seedForms()
+        val forms = PhoneForm.entries - PhoneForm.Operation - PhoneForm.Debt
+        val expected = forms
+
+        // Do
+        val kept = mutableListOf<PhoneForm>()
+        asking(typed = true, forms) { form ->
+            goBack()
+            click("Остаться")
+            frames(60)
+            if (TYPED in fields()) kept += form
+        }
+        val actual = kept.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the question over a phone form is answered not to save EXPECT it closed and nothing typed in it again`() {
+        // Prepare
+        seedForms()
+        val forms = PhoneForm.entries - PhoneForm.Operation - PhoneForm.Debt
+        val expected = emptyList<PhoneForm>()
+
+        // Do
+        val kept = mutableListOf<PhoneForm>()
+        asking(typed = true, forms) { form ->
+            goBack()
+            click("Не сохранять")
+            frames(60)
+            if (TYPED in fields()) kept += form
+        }
+        val actual = kept.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a phone form is saved EXPECT it closed without a question`() {
+        // Prepare
+        seedForms()
+        val forms = listOf(PhoneForm.Rule, PhoneForm.Account, PhoneForm.NewAccount, PhoneForm.Category)
+        val expected = emptyList<PhoneForm>() to emptyList<PhoneForm>()
+
+        // Do
+        val open = mutableListOf<PhoneForm>()
+        val asked = asking(typed = true, forms) { form ->
+            click("Сохранить", last = true)
+            frames(120)
+            if (TYPED in fields()) open += form
+        }
+        val actual = asked to open
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the shortcut is let through by the answer EXPECT the new operation of its kind`() {
+        // Prepare
+        seedForms()
+        show(PHONE)
+        open(PhoneForm.Rule)
+        typeInto(PhoneForm.Rule)
+        quickEntries.offer(QuickEntry(QuickEntryKind.INCOME))
+        frames(60)
+        val expected = true
+
+        // Do
+        click("Не сохранять")
+        frames(60)
+        val actual = has("Сумма дохода") || has("Доход") && has("Комментарий")
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

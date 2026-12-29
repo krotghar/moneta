@@ -1,17 +1,15 @@
 package app.moneta.feature.operations.entry.debt
 
+import app.moneta.core.designsystem.component.rememberMtDone
+import app.moneta.core.designsystem.component.MtLeaveEditor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -72,8 +70,6 @@ import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.feature.operations.entry.EntryMessage
 import app.moneta.feature.operations.entry.EntryUiMapper
 import app.moneta.feature.operations.entry.FutureNote
-import app.moneta.feature.operations.entry.LeaveEditor
-import app.moneta.feature.operations.entry.rememberDone
 import app.moneta.feature.operations.entry.RecordedLine
 import app.moneta.feature.operations.picker.CategoryAllPage
 import app.moneta.feature.operations.picker.CategoryPickMode
@@ -114,8 +110,8 @@ internal fun DebtEntryScreen(navigator: Navigator, target: DebtEntryTarget, onCl
     val close = onClose ?: navigator::navigateBack
     val state by viewModel.state.collectAsState()
     val edited by viewModel.edited.collectAsState()
-    LeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null }, viewModel.saving)
-    val done = rememberDone(close)
+    MtLeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null }, viewModel.saving)
+    val done = rememberMtDone(close)
     var page by rememberSaveable { mutableStateOf(DebtPage.Main) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {

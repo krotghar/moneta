@@ -1,5 +1,6 @@
 package app.moneta.feature.categories.ui
 
+import app.moneta.core.designsystem.component.MtFormSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,17 +16,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import app.moneta.core.designsystem.component.DialogSystemBars
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.FabMenuItem
@@ -56,12 +53,10 @@ import app.moneta.core.designsystem.component.MtTagChip
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.mapping.tagColorOf
 import app.moneta.core.designsystem.theme.MonetaTheme
-import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryKind
-import app.moneta.core.model.tag.TagId
 import app.moneta.feature.categories.logic.CategoriesTree
 import app.moneta.feature.categories.logic.CategoryChild
 import app.moneta.feature.categories.logic.CategoryGroup
@@ -274,14 +269,7 @@ private fun CategorySheet(request: SheetRequest, onDismiss: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(viewModel) { viewModel.closed.collect { onDismiss() } }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        scrimColor = MonetaTheme.colors.scrim,
-        containerColor = MonetaTheme.colors.surfaceContainerLow,
-        shape = MtShapes.sheet,
-    ) {
-        DialogSystemBars()
+    MtFormSheet(dirty = { viewModel.dirty.value && !viewModel.isSaving.value }, onDismissRequest = onDismiss) {
         Text(
             if (request.parent == null) "Новая категория" else "Новая подкатегория",
             style = MonetaTheme.typography.titleLarge,
@@ -289,11 +277,9 @@ private fun CategorySheet(request: SheetRequest, onDismiss: () -> Unit) {
         )
         val current = state
         if (current is CategoryEditorState.Ready) {
-            MtFieldEscape { escape ->
-                Column(escape.verticalScroll(rememberScrollState())) {
-                    CategoryFormContent(current, viewModel)
-                    Box(Modifier.height(24.dp))
-                }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                CategoryFormContent(current, viewModel)
+                Box(Modifier.height(24.dp))
             }
         }
         SnackbarHost(snackbar)

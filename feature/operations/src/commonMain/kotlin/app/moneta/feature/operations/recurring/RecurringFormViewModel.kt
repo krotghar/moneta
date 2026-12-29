@@ -172,7 +172,16 @@ internal class RecurringFormViewModel(
     private val keypad = MutableStateFlow(false)
     private val typed = MutableStateFlow<Map<RuleField, TypedText>>(emptyMap())
     private var original: RecurringOperation? = null
-    private var busy = false
+    private val writing = MutableStateFlow(false)
+
+    /** A save or a deletion is under way, or done: the screen is about to close. */
+    val saving: StateFlow<Boolean> = writing
+
+    private var busy: Boolean
+        get() = writing.value
+        set(value) {
+            writing.value = value
+        }
 
     /** The amounts came with the form: on an account of another currency they are counted anew. */
     private var readyMoney = false
@@ -530,6 +539,12 @@ internal class RecurringFormViewModel(
         val number = text.trim().toIntOrNull()?.takeIf { it in range }
         typed.update { it + (field to TypedText(text, number != null)) }
         if (number != null) change { old, _ -> apply(old, number) }
+    }
+
+    /** «Не сохранять»: back to what was opened. */
+    fun discard() {
+        typed.value = emptyMap()
+        form.value = (load.value as? Load.Ready)?.initial ?: return
     }
 
     private fun forget(field: RuleField) {

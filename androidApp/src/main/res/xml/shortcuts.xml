@@ -9,7 +9,7 @@
         android:shortcutLongLabel="@string/shortcut_expense_long">
         <intent
             android:action="app.moneta.action.NEW_OPERATION"
-            android:targetClass="app.moneta.android.MainActivity"
+            android:targetClass="app.moneta.android.ShortcutActivity"
             android:targetPackage="app.moneta">
             <extra
                 android:name="kind"
@@ -24,7 +24,7 @@
         android:shortcutLongLabel="@string/shortcut_income_long">
         <intent
             android:action="app.moneta.action.NEW_OPERATION"
-            android:targetClass="app.moneta.android.MainActivity"
+            android:targetClass="app.moneta.android.ShortcutActivity"
             android:targetPackage="app.moneta">
             <extra
                 android:name="kind"
@@ -39,7 +39,7 @@
         android:shortcutLongLabel="@string/shortcut_transfer_long">
         <intent
             android:action="app.moneta.action.NEW_OPERATION"
-            android:targetClass="app.moneta.android.MainActivity"
+            android:targetClass="app.moneta.android.ShortcutActivity"
             android:targetPackage="app.moneta">
             <extra
                 android:name="kind"

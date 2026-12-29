@@ -1,5 +1,6 @@
 package app.moneta.feature.accounts.editor
 
+import app.moneta.core.designsystem.component.MtLeaveEditor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -206,6 +207,7 @@ internal fun AccountFormContent(
         }
     }
 
+    if (!wide) MtLeaveEditor(draft.dirty(initial), draft::clear, onBack)
     if (wide) {
         // Without a column of its own the screen of a wide window would stretch the fields across it.
         Box(modifier.fillMaxSize().background(colors.surfaceContainerLow)) {
