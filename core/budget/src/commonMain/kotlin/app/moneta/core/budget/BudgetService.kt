@@ -1,6 +1,8 @@
 package app.moneta.core.budget
 
 import app.moneta.core.model.budget.AllocationChange
+import app.moneta.core.model.budget.BudgetAllocation
+import app.moneta.core.model.budget.BudgetAllocationId
 import app.moneta.core.model.budget.BudgetSettings
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.AuthorId
@@ -99,6 +101,34 @@ class BudgetService(
                 observeConfigured(mainCurrency, startMonth, month)
             }
         }
+
+    /**
+     * [month] as it would be with [typed] in place of its allocations, by the same calculator: amounts typed and not saved
+     * yet move the free money, the envelopes and the group coverage the way they will once written.
+     */
+    fun observeTyped(month: YearMonth, typed: Flow<Map<CategoryId, Money>>): Flow<TypedBudget> =
+        settings.observeBudgetSettings().distinctUntilChanged().flatMapLatest { budgetSettings ->
+            val mainCurrency = budgetSettings.mainCurrency
+            val startMonth = budgetSettings.startMonth
+            if (mainCurrency == null || startMonth == null) {
+                flowOf(TypedBudget(emptyMap(), BudgetSnapshot.NotConfigured(mainCurrency == null, startMonth == null)))
+            } else {
+                combine(observeInput(mainCurrency, startMonth), today.observeToday(), typed.distinctUntilChanged()) { input, day, amounts ->
+                    input(day) to amounts
+                }.conflate().map { (input, amounts) ->
+                    val ledger = BudgetCalculator.calculate(input.with(month, amounts), month)
+                    TypedBudget(amounts, BudgetSnapshot.Ready(ledger.month(month)))
+                }
+            }
+        }.flowOn(computeDispatcher)
+
+    private fun BudgetInput.with(month: YearMonth, amounts: Map<CategoryId, Money>): BudgetInput {
+        if (amounts.isEmpty()) return this
+        val known = allocations.filter { it.month == month }.map { it.categoryId }.toSet()
+        val replaced = allocations.map { record -> amounts[record.categoryId]?.takeIf { record.month == month }?.let { record.copy(amount = it) } ?: record }
+        val added = amounts.filterKeys { it !in known }.map { (categoryId, amount) -> BudgetAllocation(TYPED_ID, categoryId, month, amount, null, DRAFT_META) }
+        return copy(allocations = replaced + added)
+    }
 
     /** Health of the current calendar month; follows the day change, every edit and sync. One-shot read: `.first()`. */
     fun observeHealth(): Flow<BudgetHealth> =
@@ -374,6 +404,7 @@ class BudgetService(
         val ALLOCATIONS_FROM = YearMonth(1900, 1)
         val ALLOCATIONS_TO = YearMonth(2999, 12)
         val DRAFT_ID = OperationId(Uuid.NIL)
+        val TYPED_ID = BudgetAllocationId(Uuid.NIL)
         val DRAFT_META = RecordMeta(Instant.DISTANT_PAST, Instant.DISTANT_PAST, null, AuthorId(Uuid.NIL))
     }
 }

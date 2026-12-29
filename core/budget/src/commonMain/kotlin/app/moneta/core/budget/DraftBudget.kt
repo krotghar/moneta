@@ -36,3 +36,6 @@ data class DraftBudget(val before: BudgetMonth, val after: BudgetMonth, val draf
         return maxOf(0L, -available)
     }
 }
+
+/** A month counted with [typed] amounts that are not saved yet: tells which of them [snapshot] already shows. */
+data class TypedBudget(val typed: Map<CategoryId, Money>, val snapshot: BudgetSnapshot)
