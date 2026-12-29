@@ -10,6 +10,7 @@ import app.moneta.core.database.IosDatabasePlatform
 import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.ios.IosTrace
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.common.TodaySource
@@ -49,6 +50,11 @@ class MonetaIos {
         modules(databaseModule(IosDatabasePlatform()), ratesModule, operationsModule, shellModule)
     }.koin
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** For the measurements: called with every mark of the Compose screens. */
+    fun trace(sink: (String) -> Unit) {
+        IosTrace.sink = sink
+    }
 
     val newOperation: IosEntryTarget = IosEntryTarget.New
 

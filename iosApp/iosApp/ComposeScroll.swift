@@ -78,8 +78,6 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         }
         addChild(content)
         content.view.backgroundColor = .clear
-        // The caret and the handles of the native text input inside.
-        content.view.tintColor = UIColor(named: "AccentColor")
         scroll.addSubview(content.view)
         content.didMove(toParent: self)
         setContentScrollView(scroll)
@@ -97,6 +95,12 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         link.onHold = { [weak self] hold in
             self?.scroll.panGestureRecognizer.isEnabled = !hold.boolValue
         }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // The caret of the native text input: Compose puts its view beside the content, where the tint of SwiftUI does not reach.
+        view.window?.tintColor = UIColor(named: "AccentColor")
     }
 
     override func viewDidLayoutSubviews() {

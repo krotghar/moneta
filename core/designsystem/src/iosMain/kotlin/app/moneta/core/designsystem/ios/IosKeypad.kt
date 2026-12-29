@@ -95,7 +95,10 @@ private fun RowScope.Key(
             .height(KeyHeight)
             .clip(RoundedCornerShape(9.dp))
             .background(face)
-            .combinedClickable(touches, indication = null, enabled = enabled, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
+            .combinedClickable(touches, indication = null, enabled = enabled, role = Role.Button, onLongClick = onLongClick) {
+                IosTrace.mark("key $label")
+                onClick()
+            }
             .semantics {
                 contentDescription = label
                 testTag = "key-$label"

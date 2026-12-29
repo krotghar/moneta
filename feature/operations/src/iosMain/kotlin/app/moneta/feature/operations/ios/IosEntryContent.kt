@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -38,6 +41,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -54,6 +58,7 @@ import app.moneta.core.designsystem.ios.IosAvatar
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
+import app.moneta.core.designsystem.ios.IosTrace
 import app.moneta.core.designsystem.ios.LinkedColumn
 import app.moneta.core.designsystem.ios.MenuAnchor
 import app.moneta.core.designsystem.ios.MenuChoice
@@ -178,6 +183,7 @@ private fun AmountLine(field: AmountFieldUi, focused: Boolean, size: Float, modi
         quiet -> colors.secondary
         else -> colors.label
     }
+    SideEffect { IosTrace.mark("amount $value") }
     val style = TextStyle(fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp, lineHeight = (size * 1.13f).sp, textAlign = TextAlign.Center).tabular()
     Row(
         modifier
@@ -360,30 +366,35 @@ private fun Fields(link: ScrollLink, state: EntryUiState.Ready, model: EntryView
         }
         GroupCell(RowPlace(first = rows.isEmpty(), last = true)) {
             val focus = LocalFocusManager.current
-            val style = IosTheme.type.body.copy(color = IosTheme.colors.label)
-            BasicTextField(
-                state.comment,
-                model::setComment,
+            val requester = remember { FocusRequester() }
+            Row(
                 Modifier
                     .fillMaxWidth()
+                    .clickable(interactionSource = null, indication = null) { requester.requestFocus() }
                     .heightIn(min = IosMetrics.RowHeight)
-                    .padding(horizontal = IosMetrics.Margin)
-                    .onFocusChanged {
-                        link.revealsEnd = it.hasFocus
-                        model.onCommentFocus(it.hasFocus)
-                    },
-                textStyle = style,
-                singleLine = true,
-                cursorBrush = SolidColor(IosTheme.colors.tint),
-                keyboardOptions = nativeKeyboard(ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                decorationBox = { field ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (state.comment.isEmpty()) IosText("Комментарий", style, IosTheme.colors.tertiary)
-                        field()
-                    }
-                },
-            )
+                    .padding(horizontal = IosMetrics.Margin),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IosText("Комментарий", IosTheme.type.body, IosTheme.colors.label, Modifier.clearAndSetSemantics {})
+                BasicTextField(
+                    state.comment,
+                    model::setComment,
+                    Modifier
+                        .weight(1f)
+                        .focusRequester(requester)
+                        .semantics { contentDescription = "Комментарий" }
+                        .onFocusChanged {
+                            link.revealsEnd = it.hasFocus
+                            model.onCommentFocus(it.hasFocus)
+                        },
+                    textStyle = IosTheme.type.body.copy(color = IosTheme.colors.secondary, textAlign = TextAlign.End),
+                    singleLine = true,
+                    cursorBrush = SolidColor(IosTheme.colors.tint),
+                    keyboardOptions = nativeKeyboard(ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                )
+            }
         }
     }
 }
