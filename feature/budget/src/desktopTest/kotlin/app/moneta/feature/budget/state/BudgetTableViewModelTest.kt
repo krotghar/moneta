@@ -492,4 +492,47 @@ class BudgetTableViewModelTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN a form assigned EXPECT it written in one step and taken back whole`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput)
+        budget.setAllocations(listOf(AllocationChange(food, november, Money(100, AMD))))
+        val viewModel = BudgetTableViewModel(service, categories, undo)
+        val expected = listOf(setOf(700L, 300L), setOf(100L, 0L)) to listOf(true)
+        val answers = mutableListOf<Boolean>()
+
+        // Do
+        viewModel.assign(november, mapOf(food to Money(700, AMD), cafe to Money(300, AMD)), answers::add)
+        advanceUntilIdle()
+        val written = budget.observeAllocations(november, november).first().map { it.amount.amountMinor }.toSet()
+        undo.undoLast()
+        advanceUntilIdle()
+        val back = budget.observeAllocations(november, november).first().map { it.amount.amountMinor }.toSet()
+        val actual = listOf(written, back) to answers.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a write is refused EXPECT the form told so`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val viewModel = BudgetTableViewModel(service, categories, undo)
+        val expected = listOf(false)
+        val actual = mutableListOf<Boolean>()
+
+        // Do
+        viewModel.move(food, food, november, Money(100, AMD), "Food → Food", actual::add)
+        advanceUntilIdle()
+
+        // Check
+        assertEquals<List<Boolean>>(expected, actual)
+    }
 }

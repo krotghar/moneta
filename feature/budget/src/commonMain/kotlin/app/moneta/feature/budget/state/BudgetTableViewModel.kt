@@ -56,8 +56,18 @@ class BudgetTableViewModel(
         }
     }
 
-    /** [shown] — the amount an addition was offered for: over another one nothing is written. */
-    internal fun write(categoryId: CategoryId, name: String, month: YearMonth, input: AllocationInput, shown: Money? = null) = act {
+    /**
+     * [shown] — the amount an addition was offered for: over another one nothing is written. [done] tells whether it went
+     * through: a form stays open when it did not.
+     */
+    internal fun write(
+        categoryId: CategoryId,
+        name: String,
+        month: YearMonth,
+        input: AllocationInput,
+        shown: Money? = null,
+        done: (Boolean) -> Unit = {},
+    ) = act(done = done) {
         val currency = (service.observeMonth(month).first() as? BudgetSnapshot.Ready)?.month?.mainCurrency
             ?: throw DomainException.InvalidInput("Бюджет не настроен")
         val edit = service.edit(month) { now ->
@@ -72,7 +82,7 @@ class BudgetTableViewModel(
         }
     }
 
-    fun move(from: CategoryId?, to: CategoryId?, month: YearMonth, amount: Money, text: String) = act {
+    fun move(from: CategoryId?, to: CategoryId?, month: YearMonth, amount: Money, text: String, done: (Boolean) -> Unit = {}) = act(done = done) {
         val edit = service.move(from, to, month, amount)
         record(edit, whole = true) { text }
     }
@@ -95,6 +105,12 @@ class BudgetTableViewModel(
             return@act
         }
         record(apply(month, budget.mainCurrency, plan)) { AllocateBulk.doneText(plan) }
+    }
+
+    /** Writes a whole form of [amounts] in one step. */
+    fun assign(month: YearMonth, amounts: Map<CategoryId, Money>, done: (Boolean) -> Unit) = act(done = done) {
+        val edit = service.edit(month) { amounts }
+        record(edit) { "Распределено, конвертов: ${edit.changes.size}" }
     }
 
     fun release(categoryId: CategoryId, name: String) = act {
@@ -142,7 +158,7 @@ class BudgetTableViewModel(
         }
     }
 
-    private fun act(write: Boolean = true, action: suspend () -> Unit) {
+    private fun act(write: Boolean = true, done: (Boolean) -> Unit = {}, action: suspend () -> Unit) {
         pending++
         if (write) pendingWrites++
         viewModelScope.launch {
@@ -152,11 +168,13 @@ class BudgetTableViewModel(
                     turn.withLock {
                         try {
                             action()
+                            done(true)
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: Throwable) {
                             // Throwable: a failure in the browser's database is not an Exception.
                             messageChannel.send("Не получилось: ${error.message}")
+                            done(false)
                         }
                     }
                 }

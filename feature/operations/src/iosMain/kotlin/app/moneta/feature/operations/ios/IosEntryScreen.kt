@@ -66,7 +66,7 @@ sealed interface IosEntryTarget {
     data class Repeat(val operationId: String) : IosEntryTarget
 
     /** «Провести» with the form; [planned] — a payment planned once keeps its day, and a day to come moves it. */
-    data class Post(val ruleId: String, val date: String, val planned: Boolean) : IosEntryTarget
+    data class Post(val ruleId: String, val date: String, val planned: Boolean = false) : IosEntryTarget
 }
 
 enum class IosEntryKind { Expense, Income, Transfer }
