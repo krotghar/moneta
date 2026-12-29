@@ -1,5 +1,6 @@
 package app.moneta.feature.budget.state
 
+import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
 import app.moneta.feature.budget.ui.RuDates
@@ -75,6 +76,9 @@ internal data class EditChip(val kind: EditChipKind, val label: String, val valu
 
 /** Rules of the envelope amount edit sheet (2.18), apart from the UI. */
 internal object EnvelopeEditor {
+
+    /** Closing the sheet would lose [text]: it says another amount than the envelope [was] given. */
+    fun typed(text: String, was: Money): Boolean = AllocateEditor.valueToSave(text, CurrencyMinorUnits.of(was.currency)) != was.amountMinor
 
     fun freeEffect(figures: EnvelopeEditFigures, newMinor: Long): FreeEffect {
         val delta = Money(newMinor, figures.was.currency) - figures.was

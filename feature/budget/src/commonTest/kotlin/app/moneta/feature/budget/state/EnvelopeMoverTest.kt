@@ -194,7 +194,7 @@ class EnvelopeMoverTest {
     @Test
     fun `WHEN opened to cover overspending EXPECT envelope is receiver with the amount and source is chosen first`() {
         // Prepare
-        val expected = EnvelopeMove(december, from = null, to = MoveEnd.Envelope(cafe), text = "5000", picking = MoveSide.From)
+        val expected = EnvelopeMove(december, from = null, to = MoveEnd.Envelope(cafe), text = "5000", picking = MoveSide.From, seed = "5000")
 
         // Do
         val actual = EnvelopeMover.open(state, cafe, amd(5_000))
