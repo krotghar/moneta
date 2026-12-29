@@ -160,7 +160,7 @@ internal fun GoalCard(accountId: String, goalId: String, onShow: (AccountsDetail
 }
 
 /** What the goal form shows: [this] typed over [opened], the rest as the goal is now. */
-private fun GoalForm.over(opened: GoalForm, current: GoalForm) = GoalForm(
+internal fun GoalForm.over(opened: GoalForm, current: GoalForm) = GoalForm(
     name = if (name != opened.name) name else current.name,
     amount = if (amount != opened.amount) amount else current.amount,
     date = if (date != opened.date) date else current.date,
@@ -279,17 +279,17 @@ internal fun GoalFormCard(accountId: String, goalId: String?, onClose: () -> Uni
 
 private fun fieldName(id: SavingsGoalId?) = "split:${id?.value ?: "free"}"
 
-private fun parseAll(texts: Map<SavingsGoalId?, String>, currency: CurrencyCode): Map<SavingsGoalId?, Long> =
+internal fun parseAll(texts: Map<SavingsGoalId?, String>, currency: CurrencyCode): Map<SavingsGoalId?, Long> =
     texts.mapNotNull { (key, text) -> GoalForm.parseMinor(text, currency)?.let { key to it } }.toMap()
 
 private fun parseTakeBack(texts: Map<SavingsGoalId, String>, currency: CurrencyCode): Map<SavingsGoalId, Long> =
     texts.mapNotNull { (key, text) -> GoalForm.parseMinor(text, currency)?.let { key to it } }.toMap()
 
 /** The first field whose text is not an amount: such a text must not be left out of a write. */
-private fun unreadKey(texts: Map<SavingsGoalId?, String>, currency: CurrencyCode): Map.Entry<SavingsGoalId?, String>? =
+internal fun unreadKey(texts: Map<SavingsGoalId?, String>, currency: CurrencyCode): Map.Entry<SavingsGoalId?, String>? =
     texts.entries.firstOrNull { it.value.isNotBlank() && GoalForm.parseMinor(it.value, currency) == null }
 
-private fun decimalText(minor: Long, currency: CurrencyCode): String =
+internal fun goalAmountText(minor: Long, currency: CurrencyCode): String =
     Money(minor, currency).toDecimalString().replace('.', ',').removeSuffix(",00")
 
 /** An amount of one goal in «Разложить», «Переложить» and «Убрать из целей». */
@@ -415,7 +415,7 @@ internal fun GoalSplitCard(accountId: String, source: String?, onClose: () -> Un
                     refused?.takeIf { it.first == fieldName(key) }?.second,
                     Modifier.formField(formState, fieldName(key), first = index == 0),
                     "Всё сюда",
-                    if (rest > 0) ({ put(key, decimalText(rest, currency)) }) else null,
+                    if (rest > 0) ({ put(key, goalAmountText(rest, currency)) }) else null,
                 )
             }
             FormError(GoalSplit.error(goals, from, typed, currency) ?: refused?.takeIf { it.first == "" }?.second)
@@ -488,7 +488,7 @@ internal fun GoalTakeBackCard(accountId: String, onClose: () -> Unit) {
                     refused?.takeIf { it.first == fieldName(key) }?.second,
                     Modifier.formField(formState, fieldName(key), first = index == 0),
                     "Убрать отсюда",
-                    if (take > 0) ({ put(key, decimalText(take, currency)) }) else null,
+                    if (take > 0) ({ put(key, goalAmountText(take, currency)) }) else null,
                 )
             }
             FormError(GoalSplit.takeBackError(goals, typed, currency) ?: refused?.takeIf { it.first == "" }?.second)

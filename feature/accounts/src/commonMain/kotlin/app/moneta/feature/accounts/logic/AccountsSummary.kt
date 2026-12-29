@@ -89,6 +89,8 @@ data class BudgetEquation(
     val gap: Money?,
     /** What is available in «Без категории»; it is a part of [inEnvelopes]. */
     val uncategorized: Money = Money.zero(inEnvelopes.currency),
+    /** What is already allocated to later months; it is a part of [inEnvelopes]. */
+    val later: Money = Money.zero(inEnvelopes.currency),
 )
 
 internal object BudgetEquationBuilder {
@@ -103,7 +105,7 @@ internal object BudgetEquationBuilder {
         val gap = budgetAccounts - inEnvelopes - free
         val unit = 10.0.pow(CurrencyMinorUnits.of(main)).toLong()
         val uncategorized = month.envelopes.firstOrNull { it.categoryId == CategoryId.UNCATEGORIZED }?.available?.total
-        return BudgetEquation(inEnvelopes, free, gap.takeIf { abs(it.amountMinor) >= unit }, uncategorized ?: Money.zero(main))
+        return BudgetEquation(inEnvelopes, free, gap.takeIf { abs(it.amountMinor) >= unit }, uncategorized ?: Money.zero(main), Money(later, main))
     }
 }
 
