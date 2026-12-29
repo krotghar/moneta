@@ -20,6 +20,7 @@ import app.moneta.feature.sync.SyncViewModel
 import app.moneta.feature.sync.defaultDeviceName
 import app.moneta.feature.sync.formatInviteCode
 import app.moneta.feature.sync.inviteExpiryText
+import app.moneta.feature.sync.inviteLink
 import app.moneta.feature.sync.inviteShareText
 import app.moneta.feature.sync.leaveDialogTexts
 import app.moneta.feature.sync.normalizeInviteCode
@@ -172,17 +173,17 @@ class IosFamily(private val koin: Koin) {
             received = state.received ?: 0,
             error = state.error.takeIf { state.form == null },
             problem = problem(status),
-            invite = state.invite?.let(::invite),
+            invite = state.invite?.let { invite(it, state.savedServerUrl) },
         )
     }
 
-    private fun invite(invite: InviteUi): IosInvite {
+    private fun invite(invite: InviteUi, server: String?): IosInvite {
         val now = Clock.System.now()
         val zone = TimeZone.currentSystemDefault()
         return IosInvite(
             code = formatInviteCode(invite.code),
             expires = inviteExpiryText(invite.expiresAt, now, zone),
-            shareText = inviteShareText(invite.code, invite.link, invite.expiresAt, now, zone),
+            shareText = inviteShareText(invite.code, sharedLink(invite, server), invite.expiresAt, now, zone),
         )
     }
 
@@ -254,6 +255,12 @@ class IosFamily(private val koin: Koin) {
 private class FamilyScreen(sheet: Boolean, content: @Composable (ScrollLink) -> Unit) : IosScreen() {
     override val controller: UIViewController = content(sheet) { content(link) }
 }
+
+/**
+ * This app knows no server but that of the family. One at `sync.<domain>` has the site with the page of invitations beside it: its link
+ * is seen by messengers as a link, `moneta://` is not.
+ */
+internal fun sharedLink(invite: InviteUi, server: String?): String = if (server == null) invite.link else inviteLink(server, invite.code, ourServer = server)
 
 /** What the red cloud says; `null` — no cloud. */
 internal fun problem(status: SyncStatus): String? = when (status) {

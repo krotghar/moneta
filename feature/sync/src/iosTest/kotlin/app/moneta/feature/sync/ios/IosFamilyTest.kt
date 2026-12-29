@@ -1,5 +1,6 @@
 package app.moneta.feature.sync.ios
 
+import app.moneta.feature.sync.InviteUi
 import app.moneta.feature.sync.SyncForm
 import app.moneta.sync.client.engine.SyncProblem
 import app.moneta.sync.client.engine.SyncStatus
@@ -50,6 +51,20 @@ class IosFamilyTest {
 
         // Do
         val actual = statuses.map(::problem)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an invitation is shared EXPECT the page of the site beside the server and the link of the app without one`() {
+        // Prepare
+        val invite = InviteUi("K7QM2XVD", 0, "moneta://join?server=https://sync.example.org&code=K7QM2XVD")
+        val servers = listOf("https://sync.example.org", "https://money.example.org", null)
+        val expected = listOf("https://example.org/join?c=K7QM2XVD", "moneta://join?server=https://money.example.org&code=K7QM2XVD", invite.link)
+
+        // Do
+        val actual = servers.map { sharedLink(invite, it) }
 
         // Check
         assertEquals(expected, actual)
