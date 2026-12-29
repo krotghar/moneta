@@ -70,10 +70,11 @@ private final class AccountsModel {
 
 private struct ScheduleView: View {
     @StateObject private var host: ScreenHost<AccountsIosScheduleScreen>
+    @Environment(\.dynamicTypeSize) private var textSize
 
     init(shell: Shell, account: String) {
         _host = StateObject(wrappedValue: ScreenHost { AccountsIos(moneta: shell.moneta).schedule(accountId: account) })
     }
 
-    var body: some View { ComposeScreen("График платежей", host.screen).plus { nil } }
+    var body: some View { ComposeScreen(textSize.isAccessibilitySize ? "График" : "График платежей", host.screen).plus { nil } }
 }
