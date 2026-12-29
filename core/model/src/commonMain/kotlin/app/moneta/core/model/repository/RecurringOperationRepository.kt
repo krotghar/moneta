@@ -15,8 +15,17 @@ interface RecurringOperationRepository {
     fun observeRecurringOperation(id: RecurringOperationId): Flow<RecurringOperation?>
     suspend fun create(input: RecurringOperationInput, externalRef: ExternalRef? = null): RecurringOperationId
 
-    /** With [putBack] — an undo — what was deleted since comes back as in [restore]. */
-    suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean = false)
+    /**
+     * With [putBack] — an undo — what was deleted since comes back as in [restore]. The payments of [keepWaiting] become
+     * one-time rules (`ScheduleChange`) with what the rule says before the update, in the same transaction; a date posted
+     * or skipped meanwhile is left out.
+     */
+    suspend fun update(
+        id: RecurringOperationId,
+        input: RecurringOperationInput,
+        putBack: Boolean = false,
+        keepWaiting: List<LocalDate> = emptyList(),
+    )
     suspend fun delete(id: RecurringOperationId)
 
     /**

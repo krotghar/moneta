@@ -76,7 +76,7 @@ class RecurringFormStateTest {
         val expected = RecurrenceRule(today, null, PeriodUnit.DAY, 30)
 
         // Do
-        val actual = valid(newForm.withCalendarMonth(false).toInput(accounts, null, false, today)).rule
+        val actual = valid(newForm.withCalendarMonth(false).toInput(accounts, null, today)).rule
 
         // Check
         assertEquals(expected, actual)
@@ -102,7 +102,7 @@ class RecurringFormStateTest {
         val expected = 31
 
         // Do
-        val actual = valid(newForm.withMonthDay(31).toInput(accounts, null, false, today)).rule.monthDay
+        val actual = valid(newForm.withMonthDay(31).toInput(accounts, null, today)).rule.monthDay
 
         // Check
         assertEquals(expected, actual)
@@ -126,7 +126,7 @@ class RecurringFormStateTest {
         val expected = null to 12
 
         // Do
-        val rule = valid(newForm.withEnding(RuleEnding.Count).toInput(accounts, null, false, today)).rule
+        val rule = valid(newForm.withEnding(RuleEnding.Count).toInput(accounts, null, today)).rule
         val actual = rule.endDate to rule.count
 
         // Check
@@ -151,7 +151,7 @@ class RecurringFormStateTest {
         val expected = LocalDate(2027, 6, 1) to null
 
         // Do
-        val rule = valid(newForm.withEnding(RuleEnding.Date).toInput(accounts, null, false, today)).rule
+        val rule = valid(newForm.withEnding(RuleEnding.Date).toInput(accounts, null, today)).rule
         val actual = rule.endDate to rule.count
 
         // Check
@@ -159,26 +159,13 @@ class RecurringFormStateTest {
     }
 
     @Test
-    fun `WHEN schedule changed and rule has handled occurrences EXPECT track from tomorrow`() {
+    fun `WHEN schedule changed and rule tracks from a past date EXPECT track from tomorrow`() {
         // Prepare
         val expected = tomorrow
 
         // Do
         val form = RecurringFormState.fromRule(existing, accounts).withStepChange(1)
-        val actual = valid(form.toInput(accounts, existing, true, today)).trackFrom
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN schedule changed and rule tracks from a past date without handled EXPECT track from tomorrow`() {
-        // Prepare
-        val expected = tomorrow
-
-        // Do
-        val form = RecurringFormState.fromRule(existing, accounts).withStepChange(1)
-        val actual = valid(form.toInput(accounts, existing, false, today)).trackFrom
+        val actual = valid(form.toInput(accounts, existing, today)).trackFrom
 
         // Check
         assertEquals(expected, actual)
@@ -193,21 +180,21 @@ class RecurringFormStateTest {
 
         // Do
         val form = RecurringFormState.fromRule(tracking, accounts).withStepChange(1)
-        val actual = valid(form.toInput(accounts, tracking, true, today)).trackFrom
+        val actual = valid(form.toInput(accounts, tracking, today)).trackFrom
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN schedule changed and rule has nothing handled and no track from EXPECT track from stays empty`() {
+    fun `WHEN schedule changed and rule awaits from its start EXPECT track from tomorrow`() {
         // Prepare
         val fresh = existing.copy(trackFrom = null)
-        val expected = null
+        val expected = tomorrow
 
         // Do
         val form = RecurringFormState.fromRule(fresh, accounts).withStepChange(1)
-        val actual = valid(form.toInput(accounts, fresh, false, today)).trackFrom
+        val actual = valid(form.toInput(accounts, fresh, today)).trackFrom
 
         // Check
         assertEquals(expected, actual)
@@ -222,7 +209,7 @@ class RecurringFormStateTest {
         val expected = incomeRule.toInput()
 
         // Do
-        val actual = valid(RecurringFormState.fromRule(incomeRule, accounts).toInput(accounts, incomeRule, true, today))
+        val actual = valid(RecurringFormState.fromRule(incomeRule, accounts).toInput(accounts, incomeRule, today))
 
         // Check
         assertEquals(expected, actual)
@@ -235,7 +222,7 @@ class RecurringFormStateTest {
 
         // Do
         val form = RecurringFormState.fromRule(existing, accounts).copy(amount = AmountExpression.ofMinor(1_300_000, 2))
-        val actual = valid(form.toInput(accounts, existing, true, today)).trackFrom
+        val actual = valid(form.toInput(accounts, existing, today)).trackFrom
 
         // Check
         assertEquals(expected, actual)
@@ -247,7 +234,7 @@ class RecurringFormStateTest {
         val expected = existing.toInput()
 
         // Do
-        val actual = valid(RecurringFormState.fromRule(existing, accounts).toInput(accounts, existing, true, today))
+        val actual = valid(RecurringFormState.fromRule(existing, accounts).toInput(accounts, existing, today))
 
         // Check
         assertEquals(expected, actual)
@@ -359,7 +346,7 @@ class RecurringFormStateTest {
         val expected = RuleResult.Invalid(EntryError.NoAmount)
 
         // Do
-        val actual = newForm.copy(amount = AmountExpression()).toInput(accounts, null, false, today)
+        val actual = newForm.copy(amount = AmountExpression()).toInput(accounts, null, today)
 
         // Check
         assertEquals(expected, actual)
@@ -372,7 +359,7 @@ class RecurringFormStateTest {
 
         // Do
         val form = newForm.copy(kind = RuleKind.Transfer, toAccountId = cardId)
-        val actual = form.toInput(accounts, null, false, today)
+        val actual = form.toInput(accounts, null, today)
 
         // Check
         assertEquals(expected, actual)

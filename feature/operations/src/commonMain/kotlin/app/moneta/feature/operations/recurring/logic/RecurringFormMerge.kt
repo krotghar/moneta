@@ -22,7 +22,6 @@ internal fun mergedInput(
     opened: RecurringFormState,
     current: RecurringOperation,
     accounts: List<Account>,
-    hasHandled: Boolean,
     today: LocalDate,
 ): RuleResult {
     val theirs = RecurringFormState.fromRule(current, accounts)
@@ -100,7 +99,7 @@ internal fun mergedInput(
         count = ofEnding { count },
     )
     if (scheduleChanged && merged.rule() == null) conflict()
-    val result = merged.toInput(accounts, current, hasHandled, today)
+    val result = merged.toInput(accounts, current, today)
     if (result !is RuleResult.Valid) return result
     // A group that was not touched is written as it is stored, with what the form does not show.
     val input = result.input

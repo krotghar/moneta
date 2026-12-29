@@ -24,6 +24,7 @@ import app.moneta.core.model.recurring.OneTimePlan
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.ScheduleChange
 import app.moneta.core.model.repository.RecurringOperationRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -96,13 +97,7 @@ internal class SqlRecurringOperationRepository(
         writer.write {
             val operation = database.operationQueries.selectById(key).executeAsOneOrNull() ?: throw DomainException.NotFound("Operation", key)
             if (operation.recurring_operation_id != null) throw DomainException.Conflict("Operation $key was posted from a rule")
-            val existing = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
-            if (existing == null) {
-                insertRule(key, rule, null)
-            } else {
-                if (existing.deleted_at != null) queries.restore(now, key)
-                updateRule(key, rule)
-            }
+            writeRule(key, rule)
             leaves(operation.outcome_account_id, operation.income_account_id)
             database.operationQueries.softDelete(now, now, key)
             logChange(EntityType.OPERATION, key, ChangeType.DELETE)
@@ -110,8 +105,41 @@ internal class SqlRecurringOperationRepository(
         return RecurringOperationId(id.value)
     }
 
-    override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean) {
-        writer.write { updateRule(id.value.toString(), input, putBack) }
+    /** A record with an id known beforehand: another device may have written it, or it was deleted here. */
+    private fun WriteScope.writeRule(key: String, input: RecurringOperationInput) {
+        val existing = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+        if (existing == null) {
+            insertRule(key, input, null)
+        } else {
+            if (existing.deleted_at != null) queries.restore(now, key)
+            updateRule(key, input)
+        }
+    }
+
+    override suspend fun update(
+        id: RecurringOperationId,
+        input: RecurringOperationInput,
+        putBack: Boolean,
+        keepWaiting: List<LocalDate>,
+    ) {
+        writer.write {
+            keepWaiting.forEach { keepPayment(id, it) }
+            updateRule(id.value.toString(), input, putBack)
+        }
+    }
+
+    private fun WriteScope.keepPayment(id: RecurringOperationId, date: LocalDate) {
+        val key = id.value.toString()
+        val rule = queries.selectById(key).executeAsOneOrNull()?.toDomain() ?: throw DomainException.NotFound("RecurringOperation", key)
+        if (isHandled(key, date)) return
+        writeRule(ScheduleChange.keptId(id, date).value.toString(), RecurringOperationInput(rule.details, rule.comment, OneTimePlan.rule(date)))
+    }
+
+    private fun isHandled(ruleKey: String, date: LocalDate): Boolean = try {
+        checkNotHandled(ruleKey, date, skipConflicts = true)
+        false
+    } catch (_: DomainException.Conflict) {
+        true
     }
 
     private fun WriteScope.updateRule(key: String, input: RecurringOperationInput, putBack: Boolean = false) {

@@ -74,9 +74,14 @@ internal class FormJournal(
             id
         }
 
-        override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean) = turns.write {
+        override suspend fun update(
+            id: RecurringOperationId,
+            input: RecurringOperationInput,
+            putBack: Boolean,
+            keepWaiting: List<LocalDate>,
+        ) = turns.write {
             val before = rule(id)
-            realRecurring.update(id, input, putBack)
+            realRecurring.update(id, input, putBack, keepWaiting)
             val written = rule(id)
             if (before == null || written == null || written == before) return@write
             turns.record("Платёж изменён") {

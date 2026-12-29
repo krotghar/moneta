@@ -1,5 +1,8 @@
 package app.moneta.feature.operations.recurring
 
+import app.moneta.core.model.recurring.toInput
+import app.moneta.core.model.recurring.ScheduleChange
+import app.moneta.core.model.recurring.RecurringPlan
 import app.moneta.core.rates.PrefillResult
 import app.moneta.core.rates.PrefillDirection
 import app.moneta.core.rates.AmountPrefill
@@ -1198,9 +1201,9 @@ class RecurringViewModelsTest {
             return real.create(input, externalRef).also { written = true }
         }
 
-        override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean) {
+        override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean, keepWaiting: List<LocalDate>) {
             if (writes) throw Error("db")
-            real.update(id, input, putBack)
+            real.update(id, input, putBack, keepWaiting)
             written = true
         }
 
@@ -1502,6 +1505,148 @@ class RecurringViewModelsTest {
         val deleted = storedRules().map { it.id }
         undo()
         val actual = deleted to storedRules().map { it.id }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    /** What waits by today: the dates and the amounts. */
+    private suspend fun waiting(): List<Pair<LocalDate, Long>> =
+        RecurringPlan.expected(storedRules(), rules.observeHandled().first(), today).map { it.date to (it.rule.details as OperationDetails.Expense).amountMinor }
+
+    @Test
+    fun `WHEN the phone changes the schedule and the amount EXPECT the waiting payment as it was and the new ones from tomorrow`() = runTest(dispatcher) {
+        // Prepare
+        val rent = RecurrenceRule(LocalDate(2026, 11, 28), null, PeriodUnit.MONTH, 1)
+        val id = rule(accounts.create(cardInput), rent)
+        val viewModel = formViewModel(RecurringFormRoute(recurringId = id.value.toString()))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = Triple(listOf(LocalDate(2026, 11, 28) to 1_200_000L), LocalDate(2026, 12, 2), 500L)
+
+        // Do
+        viewModel.setMonthDay(5)
+        viewModel.clearAmount()
+        viewModel.onKey(KeypadKey.Digit(5))
+        advanceUntilIdle()
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = Triple(waiting(), stored(id).trackFrom, amountOf(id))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the schedule of a rule posted before changes EXPECT only the payments not posted kept`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = rule(card, RecurrenceRule(LocalDate(2026, 10, 28), null, PeriodUnit.MONTH, 1))
+        rules.post(id, LocalDate(2026, 10, 28), OperationInput(LocalDate(2026, 10, 28), OperationDetails.Expense(card, 1_200_000, null, null), null, emptySet()))
+        val viewModel = existing(id)
+        val expected = listOf(LocalDate(2026, 11, 28) to 1_200_000L)
+
+        // Do
+        viewModel.setMonthDay(5)
+        submitted(viewModel)
+        val actual = waiting()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a change of the schedule is taken back EXPECT the rule alone and its payment waiting once`() = runTest(dispatcher) {
+        // Prepare
+        val rent = RecurrenceRule(LocalDate(2026, 11, 28), null, PeriodUnit.MONTH, 1)
+        val id = rule(accounts.create(cardInput), rent)
+        val before = storedRules()
+        val viewModel = existing(id)
+        viewModel.setMonthDay(5)
+        submitted(viewModel)
+        val expected = before.map { it.id to it.toInput() } to listOf(LocalDate(2026, 11, 28) to 1_200_000L)
+
+        // Do
+        undo()
+        val actual = storedRules().map { it.id to it.toInput() } to waiting()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the kept payment was posted before the change is taken back EXPECT it not awaited again`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = rule(card, RecurrenceRule(LocalDate(2026, 11, 28), null, PeriodUnit.MONTH, 1))
+        val viewModel = existing(id)
+        viewModel.setMonthDay(5)
+        submitted(viewModel)
+        val date = LocalDate(2026, 11, 28)
+        rules.post(ScheduleChange.keptId(id, date), date, OperationInput(date, OperationDetails.Expense(card, 1_200_000, null, null), null, emptySet()))
+        val expected = emptyList<Pair<LocalDate, Long>>()
+
+        // Do
+        undo()
+        val actual = waiting()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the amount of the kept payment was changed before the change is taken back EXPECT it waiting once with that amount`() = runTest(dispatcher) {
+        // Prepare
+        val rent = RecurrenceRule(LocalDate(2026, 11, 28), null, PeriodUnit.MONTH, 1)
+        val id = rule(accounts.create(cardInput), rent)
+        val viewModel = existing(id)
+        viewModel.setMonthDay(5)
+        submitted(viewModel)
+        val kept = ScheduleChange.keptId(id, LocalDate(2026, 11, 28))
+        rules.update(kept, stored(kept).amount(900_000))
+        val expected = listOf(LocalDate(2026, 11, 28) to 900_000L)
+
+        // Do
+        undo()
+        val actual = waiting()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only the amount of a rule changes EXPECT its waiting payment with the new amount`() = runTest(dispatcher) {
+        // Prepare
+        val rent = RecurrenceRule(LocalDate(2026, 11, 28), null, PeriodUnit.MONTH, 1)
+        val id = rule(accounts.create(cardInput), rent)
+        val viewModel = existing(id)
+        val expected = listOf(LocalDate(2026, 11, 28) to 50_000L)
+
+        // Do
+        viewModel.setAmountText(AmountSlot.From, "500")
+        submitted(viewModel)
+        val actual = waiting()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a form opened before the family changed the schedule is saved EXPECT the payment waiting once`() = runTest(dispatcher) {
+        // Prepare
+        val rent = RecurrenceRule(LocalDate(2026, 11, 28), null, PeriodUnit.MONTH, 1)
+        val id = rule(accounts.create(cardInput), rent)
+        val viewModel = formViewModel(RecurringFormRoute(recurringId = id.value.toString()))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        rules.update(id, stored(id).copy(rule = rent.copy(monthDay = 5), trackFrom = LocalDate(2026, 12, 2)), keepWaiting = listOf(LocalDate(2026, 11, 28)))
+        val expected = listOf(LocalDate(2026, 11, 28) to 1_200_000L)
+
+        // Do
+        viewModel.setComment("аренда")
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = waiting()
 
         // Check
         assertEquals(expected, actual)

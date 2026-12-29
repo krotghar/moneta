@@ -24,6 +24,7 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.core.model.recurring.ScheduleChange
 import app.moneta.core.model.recurring.firstDates
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
@@ -591,6 +592,7 @@ internal class RecurringFormViewModel(
         val before: RecurringOperation?,
         val form: RecurringFormState,
         val texts: Map<RuleField, TypedText>,
+        val kept: List<LocalDate>,
     )
 
     /** `false` — there is nothing to write yet, or another write is under way. */
@@ -604,11 +606,11 @@ internal class RecurringFormViewModel(
         viewModelScope.launch {
             var written: Written? = null
             val outcome = try {
-                val rule = original ?: createdId?.let { recurring.observeRecurringOperation(it).first() }
-                val hasHandled = rule != null && recurring.observeHandled().first().any { it.recurringOperationId == rule.id }
+                // As it is now: a schedule the family changed meanwhile keeps its waiting payments.
+                val rule = (original?.id ?: createdId)?.let { recurring.observeRecurringOperation(it).first() } ?: original
                 // The card stays open for days: it writes with the day of the write.
                 val day = if (checkDates) todaySource.observeToday().first() else ready.today
-                var result = current.toInput(loaded.accounts, rule, hasHandled, day)
+                var result = current.toInput(loaded.accounts, rule, day)
                 check(current, loaded, texts, result, checkDates) ?: run {
                     // The card lays the edit over the rule as it is now; the phone writes its form whole.
                     val merging = checkDates && rule != null
@@ -617,7 +619,7 @@ internal class RecurringFormViewModel(
                     // Asked before the payee is created: a refused save leaves nothing behind.
                     if (merging) {
                         if (before == null || before.meta.deletedAt != null) throw Refused(DELETED_ELSEWHERE)
-                        mergedInput(current, ready.initial, before, loaded.accounts, hasHandled, day)
+                        mergedInput(current, ready.initial, before, loaded.accounts, day)
                     }
                     if (name != null) {
                         val id = payees.findByName(name) ?: payees.create(name)
@@ -625,17 +627,19 @@ internal class RecurringFormViewModel(
                         form.update { it?.copy(payeeId = id) }
                     }
                     if (merging) {
-                        result = mergedInput(current, ready.initial, requireNotNull(before), loaded.accounts, hasHandled, day)
+                        result = mergedInput(current, ready.initial, requireNotNull(before), loaded.accounts, day)
                     } else if (name != null) {
-                        result = current.toInput(loaded.accounts, rule, hasHandled, day)
+                        result = current.toInput(loaded.accounts, rule, day)
                     }
                     when (val outcomeOfForm = result) {
                         is RuleResult.Invalid -> RuleOutcome.Invalid(fieldOf(outcomeOfForm.error, current, loaded), outcomeOfForm.error.text)
                         is RuleResult.Valid -> {
                             val input = outcomeOfForm.input.let { it.copy(details = it.details.withHiddenPayeeOf(storedDetails(rule))) }
-                            val id = if (rule == null) recurring.create(input) else rule.id.also { recurring.update(it, input) }
+                            val now = before ?: rule
+                            val kept = now?.let { ScheduleChange.waiting(it, input.rule, recurring.observeHandled().first(), day) }.orEmpty()
+                            val id = if (rule == null) recurring.create(input) else rule.id.also { recurring.update(it, input, keepWaiting = kept) }
                             if (rule == null) createdId = id
-                            written = Written(id, before, current, texts)
+                            written = Written(id, before, current, texts, kept)
                             RuleOutcome.Saved(id)
                         }
                     }
@@ -715,7 +719,7 @@ internal class RecurringFormViewModel(
         if (before == null) {
             edits.created(written.id)
         } else {
-            recurring.observeRecurringOperation(written.id).first()?.let { edits.changed(before, it) }
+            recurring.observeRecurringOperation(written.id).first()?.let { edits.changed(before, it, written.kept) }
         }
     }
 
