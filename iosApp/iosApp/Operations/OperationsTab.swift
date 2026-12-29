@@ -10,6 +10,7 @@ struct OperationsTab: View {
 
 private struct FeedView: View {
     let shell: Shell
+    @Environment(Family.self) private var family
     @StateObject private var host: ScreenHost<OperationsIosFeedScreen>
 
     init(shell: Shell) {
@@ -20,6 +21,7 @@ private struct FeedView: View {
     var body: some View {
         ComposeScreen("Операции", host.screen)
             .toolbar {
+                SyncProblemItem(family: family, shell: shell)
                 UndoItem(shell: shell)
                 ToolbarItem {
                     Button("Поиск", systemImage: "magnifyingglass", action: host.screen.toggleSearch).tint(.primary)

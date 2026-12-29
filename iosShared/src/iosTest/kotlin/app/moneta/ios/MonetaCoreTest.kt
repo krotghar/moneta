@@ -13,6 +13,7 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
@@ -89,6 +90,28 @@ class MonetaCoreTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parked and started again EXPECT the local writers at work and every parking over`() = runTest {
+        // Prepare
+        val ends = List(2) { CompletableDeferred<Unit>() }
+        core.start()
+        core.park { ends[0].complete(Unit) }
+        core.start()
+        core.park { ends[1].complete(Unit) }
+        ends.awaitAll()
+        val deposit = core.accounts.create(AccountInput("Вклад", AccountType.DEPOSIT, AMD, false, false, 0, LocalDate(2026, 12, 1), null))
+        core.accounts.updatePlanning(deposit, AccountGoal(500_000, null), null)
+        val expected = emptyList<Long>() to listOf<Long?>(500_000)
+
+        // Do
+        val parked = core.goals.observeGoals().first().map { it.targetMinor }
+        core.start()
+        val actual = parked to core.goals.observeGoals().first { it.isNotEmpty() }.map { it.targetMinor }
+
+        // Check
+        assertEquals<Any?>(expected, actual)
     }
 
     @Test

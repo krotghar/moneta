@@ -62,3 +62,7 @@ server/updates/
 
 # Каталог файлов отчётов при локальном запуске сервера (gradle run)
 server/report-files/
+
+# iOS: идентификатор приложения и команда Apple этого Мака
+iosApp/Local.xcconfig
+xcuserdata/

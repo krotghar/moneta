@@ -169,9 +169,9 @@ class SyncEngine(
 
     /**
      * Member path (decision 5a): joins by invite code and replaces the local data with the family's.
-     * The caller has warned the user that the local database is wiped.
+     * The caller has warned the user that the local database is wiped. [onPulled] gets the number of records received so far.
      */
-    suspend fun join(server: String, code: String, memberName: String, deviceName: String) {
+    suspend fun join(server: String, code: String, memberName: String, deviceName: String, onPulled: (Int) -> Unit = {}) {
         lock.withLock {
             val url = normalize(server)
             val session = api.join(url, JoinRequest(code, memberName, deviceName))
@@ -185,7 +185,7 @@ class SyncEngine(
             problem = null
             publish()
         }
-        sync()
+        syncOnce(onPulled)
     }
 
     /**

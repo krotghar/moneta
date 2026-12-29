@@ -5,7 +5,13 @@ struct MoreTab: View {
     @Environment(Shell.self) private var shell
 
     var body: some View {
-        SectionStub(title: "Ещё")
-            .navigationDestination(for: Place.self) { _ in SectionStub(title: "Ещё") }
+        List { NavigationLink(value: Place.sync) { Label("Синхронизация", systemImage: "person.2.fill") } }
+            .navigationTitle("Ещё")
+            .navigationDestination(for: Place.self) { place in
+                switch place {
+                case .sync: SyncScreen()
+                default: SectionStub(title: "Ещё")
+                }
+            }
     }
 }
