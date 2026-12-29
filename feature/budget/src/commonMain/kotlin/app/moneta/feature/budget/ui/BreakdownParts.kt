@@ -151,11 +151,23 @@ internal fun titleOf(
     }
 }
 
-/** Operation lines of «Свободно»: what came in and what transfers without an envelope took away. */
-internal fun splitFreeOperations(
-    lines: List<BreakdownLine>,
-): Pair<List<BreakdownLine.OperationLine>, List<BreakdownLine.OperationLine>> =
-    lines.filterIsInstance<BreakdownLine.OperationLine>().partition { it.amount.amountMinor >= 0 }
+/**
+ * Operation lines of «Свободно»: the incomes as the report «Доходы и расходы» counts them, what came back from savings
+ * and what transfers without an envelope took away.
+ */
+internal data class FreeOperations(
+    val incomes: List<BreakdownLine.OperationLine>,
+    val fromSavings: List<BreakdownLine.OperationLine>,
+    val transfersOut: List<BreakdownLine.OperationLine>,
+)
+
+internal fun splitFreeOperations(lines: List<BreakdownLine>): FreeOperations {
+    val (received, transfersOut) = lines.filterIsInstance<BreakdownLine.OperationLine>().partition { it.amount.amountMinor >= 0 }
+    val (fromSavings, incomes) = received.partition { it.fromSavings }
+    return FreeOperations(incomes, fromSavings, transfersOut)
+}
+
+internal const val FROM_SAVINGS_TITLE = "Переводы из накоплений"
 
 /** «29 ноя · Карта» and, for another currency, its own amount: «· 24,80 $». */
 internal fun operationCaption(line: BreakdownLine.OperationLine, names: BudgetNames): String {

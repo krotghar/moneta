@@ -26,11 +26,12 @@ import app.moneta.feature.budget.state.FreeKind
 import app.moneta.feature.budget.state.FreePart
 import app.moneta.feature.budget.state.freeSummary
 import app.moneta.feature.budget.ui.RuDates
+import app.moneta.feature.budget.ui.FROM_SAVINGS_TITLE
 import app.moneta.feature.budget.ui.operationCaption
 import app.moneta.feature.budget.ui.operationTitle
 import kotlinx.datetime.minusMonth
 
-private val EXPANDABLE = setOf(FreeKind.Opening, FreeKind.Income, FreeKind.TransfersOut, FreeKind.Overspending, FreeKind.Other)
+private val EXPANDABLE = setOf(FreeKind.Opening, FreeKind.Income, FreeKind.FromSavings, FreeKind.TransfersOut, FreeKind.Overspending, FreeKind.Other)
 
 /** What «Свободно» is made of. [onClose] is `null` where the card is shown because nothing is chosen. */
 @Composable
@@ -84,6 +85,7 @@ private fun partTitle(state: BudgetUiState.Ready, part: FreePart): String {
         FreeKind.Previous -> "Осталось с ${RuDates.genitive(previous)}"
         FreeKind.Opening -> "Начальные остатки"
         FreeKind.Income -> "Доходы ${RuDates.genitive(state.month)}"
+        FreeKind.FromSavings -> FROM_SAVINGS_TITLE
         FreeKind.TransfersOut -> "Переводы вне бюджета"
         FreeKind.Overspending -> "Перерасход ${RuDates.genitive(previous)}"
         FreeKind.Allocated -> "Распределено"

@@ -61,7 +61,7 @@ internal fun FreeSheet(state: BudgetUiState.Ready) {
             }
         }
 
-        val (incomes, transfersOut) = splitFreeOperations(lines)
+        val (incomes, fromSavings, transfersOut) = splitFreeOperations(lines)
         if (incomes.isNotEmpty()) {
             BreakdownGroup("Доходы ${RuDates.genitive(state.month)}", incomes.map { it.amount }.sum(main))
             incomes.forEach { line ->
@@ -75,6 +75,18 @@ internal fun FreeSheet(state: BudgetUiState.Ready) {
                     amount = line.amount,
                     caption = operationCaption(line, names),
                     amountColor = MonetaTheme.extendedColors.amountIncome,
+                )
+            }
+        }
+
+        if (fromSavings.isNotEmpty()) {
+            BreakdownGroup(FROM_SAVINGS_TITLE, fromSavings.map { it.amount }.sum(main))
+            fromSavings.forEach { line ->
+                BreakdownRow(
+                    icon = MtIcons.TRANSFER,
+                    title = operationTitle(line, names, incoming = true),
+                    amount = line.amount,
+                    caption = operationCaption(line, names),
                 )
             }
         }
