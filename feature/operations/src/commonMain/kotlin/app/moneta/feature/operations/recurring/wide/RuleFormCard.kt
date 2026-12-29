@@ -256,7 +256,7 @@ private fun Fields(
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            "Ближайшие: ${rule.nextDates(state.today, NEXT_DATES)}",
+            "Ближайшие: ${rule.nextDates(state.datesFrom, NEXT_DATES)}",
             style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = MonetaTheme.extendedColors.planned,
         )

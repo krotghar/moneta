@@ -6,19 +6,20 @@ import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
 import app.moneta.feature.budget.ui.splitFreeOperations
 
-internal enum class FreeKind { Previous, Opening, Income, TransfersOut, Overspending, Allocated, SetAside, Other }
+internal enum class FreeKind { Previous, Opening, Income, FromSavings, TransfersOut, Overspending, Allocated, SetAside, Other }
 
 internal data class FreePart(val kind: FreeKind, val amount: Money, val lines: List<BreakdownLine>)
 
 /** «Свободно» by what it is made of: every line of [free] is in exactly one part, so they add up to its total. */
 internal fun freeSummary(free: Figure): List<FreePart> {
-    val (incomes, transfersOut) = splitFreeOperations(free.lines)
+    val (incomes, fromSavings, transfersOut) = splitFreeOperations(free.lines)
     val kinds: Map<FreeKind, List<BreakdownLine>> = free.lines.groupBy { line ->
         when (line) {
             is BreakdownLine.PreviousFreeLine -> FreeKind.Previous
             is BreakdownLine.OpeningBalanceLine, is BreakdownLine.AccountStartBalanceLine -> FreeKind.Opening
             is BreakdownLine.OperationLine -> when (line) {
                 in incomes -> FreeKind.Income
+                in fromSavings -> FreeKind.FromSavings
                 in transfersOut -> FreeKind.TransfersOut
                 else -> FreeKind.Other
             }

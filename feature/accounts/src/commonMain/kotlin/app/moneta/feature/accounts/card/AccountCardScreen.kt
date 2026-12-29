@@ -1,5 +1,7 @@
 package app.moneta.feature.accounts.card
 
+import app.moneta.core.designsystem.component.rememberMtDone
+import app.moneta.core.designsystem.component.LocalLeaveGuard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
@@ -168,24 +170,27 @@ fun AccountCardScreen(navigator: Navigator, accountId: String, onClose: (() -> U
     fun post(key: OccurrenceKey) = navigator.navigateTo(
         OperationEditorRoute(recurringId = key.recurringOperationId.value.toString(), occurrenceDate = key.date.toString()),
     )
-    LaunchedEffect(viewModel) { viewModel.closed.collect { onClose?.invoke() ?: navigator.navigateBack() } }
+    val done = rememberMtDone(navigator::navigateBack)
+    LaunchedEffect(viewModel) { viewModel.closed.collect { onClose?.invoke() ?: done() } }
     Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
         when (val current = state) {
             AccountCardUiState.Loading -> Unit
             AccountCardUiState.NotFound -> NotFoundContent(back)
             is AccountCardUiState.Content -> if (current.editing) {
+                val guard = LocalLeaveGuard.current
+                val leave = { if (wide || guard == null) viewModel.cancelEdit() else guard.leave(viewModel::cancelEdit) }
                 NavigationBackHandler(
                     state = rememberNavigationEventState(NavigationEventInfo.None),
                     // The wide form has its own, which asks about what was typed.
                     isBackEnabled = !wide,
-                    onBackCompleted = viewModel::cancelEdit,
+                    onBackCompleted = leave,
                 )
                 AccountFormContent(
                     title = "Изменить счёт",
                     initial = current.form,
                     today = current.today,
                     onSave = viewModel::save,
-                    onBack = viewModel::cancelEdit,
+                    onBack = leave,
                     inPane = onClose != null,
                     contentMaxWidth = if (onClose != null) DETAIL_CONTENT_MAX_WIDTH else Dp.Unspecified,
                     onArchiveToggle = if (current.account.archived) viewModel::unarchive else viewModel::archive,

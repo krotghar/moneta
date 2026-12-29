@@ -1,5 +1,7 @@
 package app.moneta.feature.accounts.goals
 
+import app.moneta.core.designsystem.component.MtLeaveQuestion
+import app.moneta.core.designsystem.component.MtFormSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +32,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.LinkField
-import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.RuDatePickerDialog
 import app.moneta.core.designsystem.component.TextInputField
@@ -139,7 +140,9 @@ internal fun GoalsSheetHost(
     actions: GoalsActions,
 ) {
     val existing = ui.goalOf((sheet as? GoalsSheet.Form)?.id)
-    MtAdaptiveSheet(onDismissRequest = onDismiss) {
+    // A move from outside the app takes the card with its sheet away.
+    MtLeaveQuestion(input.typed, onDiscard = onDismiss)
+    MtFormSheet(dirty = { input.typed }, onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space6),

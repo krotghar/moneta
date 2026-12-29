@@ -109,7 +109,13 @@ class CategoryEditorViewModel(
     }
 
     /** Set while [save] or [archive] runs and left set by a successful archiving, so a repeat meanwhile is ignored. */
-    private var saving = false
+    private val busy = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = busy
+    private var saving: Boolean
+        get() = busy.value
+        set(value) {
+            busy.value = value
+        }
     private val writing = Mutex()
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     private val closedChannel = Channel<Unit>(Channel.BUFFERED)
@@ -166,6 +172,11 @@ class CategoryEditorViewModel(
 
     val messages: Flow<String> = messageChannel.receiveAsFlow()
     val closed: Flow<Unit> = closedChannel.receiveAsFlow()
+
+    /** «Не сохранять»: back to what was opened. */
+    fun discard() {
+        form.value = initial.value
+    }
 
     fun setName(value: String) = change { it.copy(name = value) }
     fun setKind(value: CategoryKind) {

@@ -1,5 +1,7 @@
 package app.moneta.feature.categories.ui
 
+import app.moneta.core.designsystem.component.rememberMtDone
+import app.moneta.core.designsystem.component.MtLeaveEditor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,7 +46,10 @@ internal fun CategoryEditorScreen(categoryId: CategoryId?, onBack: () -> Unit) {
     val state by viewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-    LaunchedEffect(viewModel) { viewModel.closed.collect { onBack() } }
+    val dirty by viewModel.dirty.collectAsState()
+    MtLeaveEditor(dirty, viewModel::discard, onBack, viewModel.isSaving)
+    val done = rememberMtDone(onBack)
+    LaunchedEffect(viewModel) { viewModel.closed.collect { done() } }
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     NavigationBackHandler(

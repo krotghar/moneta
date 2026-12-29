@@ -27,6 +27,8 @@ internal data class EnvelopeMove(
     val picking: MoveSide? = null,
     /** ✓ was pressed without an amount: the field shows the error until one is typed. */
     val attempted: Boolean = false,
+    /** The amount the sheet was opened with. */
+    val seed: String = "",
 )
 
 /**
@@ -62,7 +64,7 @@ internal object EnvelopeMover {
         val envelope = MoveEnd.Envelope(categoryId)
         return if (cover != null) {
             val text = if (cover.amountMinor > 0) AllocateEditor.seed(cover, CurrencyMinorUnits.of(cover.currency)) else ""
-            EnvelopeMove(state.month, from = null, to = envelope, text = text, picking = MoveSide.From)
+            EnvelopeMove(state.month, from = null, to = envelope, text = text, picking = MoveSide.From, seed = text)
         } else {
             EnvelopeMove(state.month, from = envelope, to = null, text = "", picking = MoveSide.To)
         }
@@ -112,6 +114,9 @@ internal object EnvelopeMover {
             add(MoveChip(MoveChipKind.All, "всё · ${AllocateEditor.plain(from.available)}", from.available))
         }
     }
+
+    /** Closing the sheet would lose an amount typed or chosen in it. */
+    fun typed(move: EnvelopeMove, currency: CurrencyCode): Boolean = move.text != move.seed && amountOf(move.text, currency) != null
 
     /** Positive amount typed, or null. */
     fun amountOf(text: String, currency: CurrencyCode): Money? {

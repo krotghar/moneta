@@ -21,7 +21,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -59,7 +58,6 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 
-private const val QUESTION = "Есть несохранённые правки"
 
 @OptIn(ExperimentalFoundationApi::class)
 internal class FormFieldHandle {
@@ -281,7 +279,7 @@ private fun Question(focus: FocusRequester, guard: MtLeaveGuard) {
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(QUESTION, style = MonetaTheme.typography.labelLarge.copy(fontSize = 13.sp), color = colors.onSurface)
+        Text(UNSAVED_QUESTION, style = MonetaTheme.typography.labelLarge.copy(fontSize = 13.sp), color = colors.onSurface)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // Narrower than elsewhere: three of them in a row of a 324 card.
             WideButton("Сохранить", guard::save, padding = 11.dp)
@@ -312,13 +310,7 @@ fun MtLeaveQuestion(dirty: Boolean, writing: () -> Boolean = { false }, onDiscar
         onDispose { guard.detach(form) }
     }
     if (!guard.asksAbout(form)) return
-    MtOrdinaryKeys()
-    AlertDialog(
-        onDismissRequest = guard::stay,
-        title = { Text(QUESTION, style = MonetaTheme.typography.titleMedium) },
-        confirmButton = { WideButton("Остаться", guard::stay) },
-        dismissButton = { WideButton("Не сохранять", guard::discard, style = WideButtonStyle.Text) },
-    )
+    MtUnsavedDialog(onStay = guard::stay, onDiscard = guard::discard)
 }
 
 private class OutsideForm : MtGuardedForm {

@@ -83,6 +83,10 @@ internal class GoalsSheetInput {
     /** The field the last save of a card was refused for, and why. */
     val refused = mutableStateOf<Pair<String, String>?>(null)
 
+    /** Closing the sheet would lose something typed in it. */
+    val typed: Boolean
+        get() = form.value != opened.value || (splitTexts.values + takeBackTexts.values).any { it.isNotBlank() }
+
     /** Opens [next] (`null` closes) with a fresh input: [initialForm] for the goal form. */
     fun open(next: GoalsSheet?, initialForm: GoalForm) {
         if (next == sheet) return

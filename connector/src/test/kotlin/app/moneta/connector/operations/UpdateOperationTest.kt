@@ -414,15 +414,15 @@ class UpdateOperationTest {
     }
 
     @Test
-    fun `WHEN an operation posted from a rule moves to the future EXPECT it to stay an operation`() = runBlocking {
+    fun `WHEN an operation posted from a rule moves to the future EXPECT an error and the date kept`() = runBlocking {
         // Prepare
         val planned = family.expense("date" to "2030-03-18")
         val id = family.update(planned, "date" to "2030-03-17").id
-        val expected = listOf<Any?>("planned", listOf("До этой даты операция не входит в остатки"), TOMORROW)
+        val expected = "Это проведённый платёж: его дата — не позже сегодняшней" to TODAY
 
         // Do
         val reply = family.update(id, "date" to "2030-03-18")
-        val actual = listOf<Any?>(reply.text("status"), reply.notes(), family.operation(id)?.date)
+        val actual = reply.text to family.operation(id)?.date
 
         // Check
         assertEquals(expected, actual)

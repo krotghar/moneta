@@ -13,6 +13,8 @@ import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.model.recurring.ScheduleChange
 import app.moneta.core.model.recurring.firstDates
 import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
@@ -23,6 +25,7 @@ import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryError
+import app.moneta.feature.operations.entry.logic.MoneyCarry
 import app.moneta.feature.operations.entry.logic.noAccount
 import app.moneta.feature.operations.entry.logic.EntryKind
 import kotlinx.datetime.DateTimeUnit
@@ -72,6 +75,8 @@ internal data class RecurringFormState(
     val count: Int,
     /** `null` — the keypad types at the end of the amount. */
     val caret: AmountCaret? = null,
+    /** Of a rule whose account changed for one in another currency. */
+    val carry: MoneyCarry = MoneyCarry(),
 ) {
     fun amountOf(slot: AmountSlot): AmountExpression = if (slot == AmountSlot.From) amount else toAmount
 
@@ -189,14 +194,12 @@ internal data class RecurringFormState(
     }
 
     /**
-     * [original] is the rule being edited; [hasHandled] — it already has posted or skipped occurrences. A changed
-     * schedule of such a rule (or of one that already tracks from a date, e.g. an imported one) counts only from
-     * tomorrow, or from its later `trackFrom`: the occurrences handled before keep their meaning.
+     * [original] is the rule being edited: from what day another schedule of it counts, see [ScheduleChange].
      */
     fun toInput(
         accounts: List<Account>,
         original: RecurringOperation?,
-        hasHandled: Boolean,
+        handled: Set<OccurrenceKey>,
         today: LocalDate,
     ): RuleResult {
         val from = accounts.firstOrNull { it.id == accountId } ?: return RuleResult.Invalid(noAccount(accountId))
@@ -228,12 +231,7 @@ internal data class RecurringFormState(
             }
         }
         val schedule = rule() ?: return RuleResult.Invalid(EntryError.NotPositive)
-        val trackFrom = when {
-            original == null -> null
-            (hasHandled || original.trackFrom != null) && scheduleChanged(original.rule, schedule) ->
-                maxOf(original.trackFrom ?: today.plus(1, DateTimeUnit.DAY), today.plus(1, DateTimeUnit.DAY))
-            else -> original.trackFrom
-        }
+        val trackFrom = original?.let { ScheduleChange.trackFrom(it, schedule, handled, today) }
         return RuleResult.Valid(RecurringOperationInput(details, comment.trim().ifEmpty { null }, schedule, trackFrom))
     }
 
@@ -426,23 +424,5 @@ internal data class RecurringFormState(
             PeriodUnit.MONTH -> DateTimeUnit.MONTH
             PeriodUnit.YEAR -> DateTimeUnit.YEAR
         }
-
-        private data class ScheduleKey(
-            val unit: PeriodUnit,
-            val step: Int,
-            val weekdays: Set<DayOfWeek>?,
-            val monthDay: Int?,
-            val startDate: LocalDate,
-        )
-
-        private fun key(rule: RecurrenceRule) = ScheduleKey(
-            unit = rule.unit,
-            step = rule.step,
-            weekdays = rule.effectiveWeekdays.takeIf { rule.unit == PeriodUnit.WEEK },
-            monthDay = rule.effectiveMonthDay.takeIf { rule.unit == PeriodUnit.MONTH },
-            startDate = rule.startDate,
-        )
-
-        private fun scheduleChanged(old: RecurrenceRule, new: RecurrenceRule): Boolean = key(old) != key(new)
     }
 }

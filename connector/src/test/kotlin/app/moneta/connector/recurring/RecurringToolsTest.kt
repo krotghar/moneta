@@ -1,5 +1,6 @@
 package app.moneta.connector.recurring
 
+import app.moneta.core.model.recurring.isOneTime
 import app.moneta.connector.DELETED_BEFORE_NOTE
 import app.moneta.connector.Harness
 import app.moneta.connector.Reply
@@ -114,7 +115,7 @@ class RecurringToolsTest {
         var next: LocalDate? = null
         harness.seed(alice) { koin ->
             val rules = koin.get<RecurringOperationRepository>()
-            next = RecurringPlan.nextDue(rules.observeRecurringOperations().first().single(), rules.observeHandled().first(), TODAY)
+            next = RecurringPlan.nextDue(rules.observeRecurringOperations().first().let { all -> all.singleOrNull() ?: all.single { !it.isOneTime } }, rules.observeHandled().first(), TODAY)
         }
         return next
     }
@@ -314,8 +315,22 @@ class RecurringToolsTest {
         val reply = call(update, "id" to id, "month_day" to 5)
         val after = reply.rule("after")
         val actual = listOf(
-            onPhone().single().trackFrom, nextOnPhone(), reply.rule("before").dates("awaiting"), after.dates("awaiting"), after.text("next_date"),
+            onPhone().single { it.id.value.toString() == id }.trackFrom, nextOnPhone(), reply.rule("before").dates("awaiting"), after.dates("awaiting"), after.text("next_date"),
         )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the start of a payment that has not begun moves to today EXPECT it awaited today`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val id = seedRule(RecurrenceRule(LocalDate(2030, 3, 20), null, PeriodUnit.MONTH, 1))
+        val expected = listOf("2030-03-17")
+
+        // Do
+        val actual = call(update, "id" to id, "start_date" to "2030-03-17").rule("after").dates("awaiting")
 
         // Check
         assertEquals(expected, actual)
@@ -566,14 +581,30 @@ class RecurringToolsTest {
     }
 
     @Test
-    fun `WHEN a new schedule drops awaited dates EXPECT them named in the answer`() = runBlocking {
+    fun `WHEN the schedule changes EXPECT the awaited dates named as kept`() = runBlocking {
         // Prepare
         seedRecords()
         val id = seedRule(RecurrenceRule(LocalDate(2030, 1, 10), null, PeriodUnit.MONTH, 1), posted = listOf(LocalDate(2030, 1, 10)))
         val expected = listOf("2030-02-10", "2030-03-10")
 
         // Do
-        val actual = call(update, "id" to id, "month_day" to 5).json.dates("dropped_awaiting")
+        val actual = call(update, "id" to id, "month_day" to 5).json.dates("kept_awaiting")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the schedule and the amount change EXPECT the awaited payment kept with its amount as a planned operation`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val id = seedRule(RecurrenceRule(LocalDate(2030, 3, 10), null, PeriodUnit.MONTH, 1))
+        val before = onPhone().single().toInput()
+        val expected = listOf(OneTimePlan.input(OperationInput(LocalDate(2030, 3, 10), before.details, before.comment, emptySet())))
+
+        // Do
+        call(update, "id" to id, "month_day" to 5, "amount" to 500)
+        val actual = onPhone().filter { it.isOneTime }.map { it.toInput() }
 
         // Check
         assertEquals(expected, actual)

@@ -139,8 +139,8 @@ private val ownFabRoutes = listOf(DebtsRoute::class, DebtPersonRoute::class)
 /**
  * Navigation of the five sections, each with its own back stack. A narrow window: the bottom bar, the «new operation»
  * FAB on the «Операции» root and the «Операция удалена» snackbar with «Вернуть». A wide one: the side panel with the
- * accounts and sync, the keyboard shortcuts, the message of the undo history, and the question before a move that would
- * lose what was typed.
+ * accounts and sync, the keyboard shortcuts and the message of the undo history. On both, a move that would lose what was
+ * typed asks first.
  */
 @Composable
 internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntryInbox? = null, openWork: OpenWork? = null) {
@@ -219,7 +219,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val familyScope = koinInject<FamilyScope>()
     LaunchedEffect(syncEngine) { syncEngine?.status?.collect(familyScope::onSync) }
     // An app shortcut or the «Счёт» widget opens a new operation of its kind over the «Операции» feed, whatever was open
-    // before. The inbox belongs to the activity: a shortcut clears the task, and the finishing activity must not take the new one's entry.
+    // before.
     val pendingEntry by (quickEntries?.pending ?: remember { MutableStateFlow<QuickEntry?>(null) }).collectAsState()
     // A home-screen widget opens «Темп месяца» in «Аналитика» or the budget of the current month, as a shortcut does.
     val pendingScreen by (screenEntries?.pending ?: remember { MutableStateFlow<ScreenEntry?>(null) }).collectAsState()
@@ -295,7 +295,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
         if (openWork != null) {
             SideEffect {
                 openWork.section = stacks.selected
-                // A narrow window has no guard: whatever is open over a section may be a form.
+                // On a narrow window whatever is open over a section may be a form without a guard.
                 openWork.isFormTyped = { guard.formTyped || !wide && screens.size > 1 }
                 openWork.isFieldTyped = { guard.fieldTyped }
             }
@@ -366,7 +366,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                 }
             }
         }
-        CompositionLocalProvider(LocalLeaveGuard provides guard.takeIf { wide }) {
+        CompositionLocalProvider(LocalLeaveGuard provides guard) {
             MtShortcutRoot(enabled = wide) {
                 MtShortcuts(enabled = wide) { shortcut ->
                     when (val key = shellKey(shortcut, sidebar)) {
@@ -400,7 +400,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                         ),
                         bottomBar = {
                             if (!wide && showsNavigation) {
-                                MtNavigationBar(items = navItems, selectedIndex = stacks.selected, onSelect = stacks::onTabTap)
+                                MtNavigationBar(items = navItems, selectedIndex = stacks.selected, onSelect = ::openSection)
                             }
                         },
                         containerColor = MonetaTheme.colors.surface,

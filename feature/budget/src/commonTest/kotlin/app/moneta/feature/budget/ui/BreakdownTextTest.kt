@@ -206,12 +206,13 @@ class BreakdownTextTest {
     }
 
     @Test
-    fun `WHEN free money has a transfer without envelope EXPECT it apart from incomes`() {
+    fun `WHEN free money has transfers from savings and without envelope EXPECT both apart from incomes`() {
         // Prepare
-        val expected = listOf(income) to listOf(transferOut)
+        val fromDeposit = transferIn.copy(fromSavings = true)
+        val expected = FreeOperations(listOf(income), listOf(fromDeposit), listOf(transferOut))
 
         // Do
-        val actual = splitFreeOperations(listOf(income, transferOut))
+        val actual = splitFreeOperations(listOf(income, fromDeposit, transferOut))
 
         // Check
         assertEquals(expected, actual)
