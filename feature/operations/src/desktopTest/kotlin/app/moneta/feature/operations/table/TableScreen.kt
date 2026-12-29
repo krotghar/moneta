@@ -185,7 +185,7 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
     }
 
     fun wheel(ticks: Float) {
-        scene.sendPointerEvent(PointerEventType.Scroll, Offset(600f, 400f), scrollDelta = Offset(0f, ticks), timeMillis = time / 1_000_000)
+        scene.sendPointerEvent(PointerEventType.Scroll, Offset(minOf(600f, window / 2f), 400f), scrollDelta = Offset(0f, ticks), timeMillis = time / 1_000_000)
         frames(60)
     }
 

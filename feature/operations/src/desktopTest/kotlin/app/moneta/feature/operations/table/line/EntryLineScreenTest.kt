@@ -87,6 +87,26 @@ class EntryLineScreenTest {
     }
 
     @Test
+    fun `WHEN an operation is added over a long month EXPECT its row the first one in view`() {
+        // Prepare
+        val before = List(40) { "row $it" }
+        stand.run {
+            val card = stand.account("Карта")
+            before.forEach { stand.add(december(20), OperationDetails.Expense(card, 100_000, null, null), it) }
+        }
+        show()
+        val expected = "Чай"
+
+        // Do
+        typed()
+        screen.press(Key.Enter)
+        val actual = screen.firstRow(before + "Чай")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN Enter is pressed twice with no frame EXPECT one operation and the cursor in the amount`() {
         // Prepare
         seed()

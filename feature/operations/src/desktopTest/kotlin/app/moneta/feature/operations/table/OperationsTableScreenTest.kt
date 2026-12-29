@@ -249,11 +249,49 @@ class OperationsTableScreenTest {
 
     private val comments = List(60) { "row%02d".format(it) }
 
+    private fun shownComments(screen: TableScreen): List<String> = comments.filter(screen::hasPart)
+
     /** Sixty operations of December, more than the window shows, and one of November. */
     private fun seedLong(): OperationId = stand.run {
         val card = stand.account("Карта")
         stand.add(LocalDate(2026, 11, 5), OperationDetails.Expense(card, 100, null, null), "november")
         comments.asReversed().map { stand.add(december(20), OperationDetails.Expense(card, 100_000, null, null), it) }.last()
+    }
+
+    @Test
+    fun `WHEN the first operation of the day comes over the phone feed at its start EXPECT the day in view`() {
+        // Prepare
+        seedLong()
+        val screen = show(400)
+        val expected = false to true
+
+        // Do
+        val before = screen.hasPart("Сегодня")
+        stand.run { stand.add(standToday, OperationDetails.Expense(stand.account("Наличные"), 777, null, null), "new") }
+        screen.frames()
+        val actual = before to screen.hasPart("Сегодня")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the first operation of the day comes over the scrolled phone feed EXPECT it where it was`() {
+        // Prepare
+        seedLong()
+        val screen = show(400)
+        val atStart = shownComments(screen)
+        screen.wheel(12f)
+        val before = shownComments(screen)
+        val expected = false to before
+
+        // Do
+        stand.run { stand.add(standToday, OperationDetails.Expense(stand.account("Наличные"), 777, null, null), "new") }
+        screen.frames()
+        val actual = (before == atStart) to shownComments(screen)
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test
