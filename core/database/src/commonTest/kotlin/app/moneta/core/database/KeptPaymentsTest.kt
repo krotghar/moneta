@@ -21,10 +21,12 @@ import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.RecurringPlan
 import app.moneta.core.model.recurring.ScheduleChange
 import app.moneta.core.model.recurring.toInput
+import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.model.account.AccountId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -159,6 +161,70 @@ class KeptPaymentsTest {
         // Do
         recurring.update(id, recurring.observeRecurringOperation(id).first()!!.toInput().copy(rule = first, trackFrom = null))
         runCurrent()
+        val actual = waiting()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the posting on the rule itself is deleted EXPECT the dropped payment waiting again`() = runTest(dispatcher) {
+        // Prepare
+        val account = accounts.create(card)
+        val id = rent(account)
+        id.moved()
+        backgroundScope.launch { keeper.run() }
+        val posted = recurring.post(id, past, OperationInput(past, OperationDetails.Expense(account, 1_000, null, null), null, emptySet()))
+        runCurrent()
+        val expected = listOf(OccurrenceKey(ScheduleChange.keptId(id, past), past))
+
+        // Do
+        operations.delete(posted)
+        runCurrent()
+        val actual = waiting()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the rules come before the skip written with them EXPECT the changed payment left waiting`() = runTest(dispatcher) {
+        // Prepare
+        val id = rent(accounts.create(card))
+        id.moved()
+        val kept = ScheduleChange.keptId(id, past)
+        val stored = recurring.observeRecurringOperation(kept).first()!!.toInput()
+        recurring.update(kept, stored.copy(details = (stored.details as OperationDetails.Expense).copy(amountMinor = 9)))
+        recurring.skip(id, past)
+        recurring.update(id, recurring.observeRecurringOperation(id).first()!!.toInput().copy(rule = first, trackFrom = null))
+        val late = object : RecurringOperationRepository by recurring {
+            override fun observeHandled() = flowOf(emptySet<OccurrenceKey>())
+        }
+        val expected = listOf(OccurrenceKey(kept, past))
+
+        // Do
+        backgroundScope.launch { KeptPayments(late, TodaySource { day }).run() }
+        runCurrent()
+        val actual = waiting()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the rule leaves out a payment without a change of the schedule kept EXPECT nothing brought back`() = runTest(dispatcher) {
+        // Prepare
+        val account = accounts.create(card)
+        val id = rent(account)
+        id.moved()
+        recurring.delete(ScheduleChange.keptId(id, past))
+        recurring.update(id, recurring.observeRecurringOperation(id).first()!!.toInput().copy(rule = first, trackFrom = null))
+        operations.delete(recurring.post(id, past, OperationInput(past, OperationDetails.Expense(account, 1_000, null, null), null, emptySet())))
+        recurring.update(id, recurring.observeRecurringOperation(id).first()!!.toInput().copy(rule = first.copy(startDate = tomorrow)))
+        val expected = emptyList<OccurrenceKey>()
+
+        // Do
+        recurring.settleKept(today)
         val actual = waiting()
 
         // Check

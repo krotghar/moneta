@@ -58,6 +58,9 @@ UPDATE recurring_operation SET deleted_at = :deletedAt, updated_at = :updatedAt 
 selectAll:
 SELECT * FROM recurring_operation WHERE deleted_at IS NULL ORDER BY start_date, created_at;
 
+selectAllIncludingDeleted:
+SELECT * FROM recurring_operation;
+
 selectById:
 SELECT * FROM recurring_operation WHERE id = :id AND deleted_at IS NULL;
 

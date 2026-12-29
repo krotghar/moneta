@@ -128,7 +128,7 @@ private val updateRecurring = writeTool(
     name = "update_recurring",
     title = "Изменить регулярный платёж",
     description = "Изменить регулярный платёж по id из list_recurring. Передавай только то, что меняется. Уже проведённые операции не " +
-        "меняются; ждущие «Провести» и будущие пойдут с новыми значениями. Новое расписание действует с завтрашнего дня, а то, что уже " +
+        "меняются; ждущие «Провести» и будущие пойдут с новыми значениями. Новое расписание действует с завтрашнего дня (а если ждать ещё было нечего — с сегодняшнего), а то, что уже " +
         "ждёт «Провести», остаётся ждать на своих датах с прежними суммой, счётом и категорией: каждая такая дата становится " +
         "отдельной one_time, даты — в kept_awaiting. Лишнюю отменяет disable_recurring. " +
         "dropped_awaiting — даты, которых больше не ждут (что ждут теперь — after.awaiting): скажи о них человеку. Вид (расход, доход, перевод) не меняется: отключи этот и создай новый. " +
@@ -227,7 +227,7 @@ private fun RecurringOperation.endingOn(end: LocalDate): RecurringOperationInput
 private fun trackFrom(old: RecurringOperation, new: RecurrenceRule, handled: Set<OccurrenceKey>, today: LocalDate): LocalDate? {
     val start = old.rule.startDate
     val neverBegan = OccurrenceKey(old.id, start) !in handled && old.rule.endDate == start && old.trackFrom == start.plus(1, DateTimeUnit.DAY)
-    return ScheduleChange.trackFrom(if (neverBegan && new.endDate != old.rule.endDate) old.copy(trackFrom = null) else old, new, today)
+    return ScheduleChange.trackFrom(if (neverBegan && new.endDate != old.rule.endDate) old.copy(trackFrom = null) else old, new, handled, today)
 }
 
 private fun Args.changes(): List<String> = CHANGEABLE.filter(::has)

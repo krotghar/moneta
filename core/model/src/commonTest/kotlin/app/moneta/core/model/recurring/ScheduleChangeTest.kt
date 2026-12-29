@@ -46,7 +46,7 @@ class ScheduleChangeTest {
 
         // Do
         val kept = ScheduleChange.waiting(rent, new, emptySet(), today)
-        val actual = kept to ScheduleChange.trackFrom(rent, new, today)
+        val actual = kept to ScheduleChange.trackFrom(rent, new, emptySet(), today)
 
         // Check
         assertEquals(expected, actual)
@@ -60,7 +60,7 @@ class ScheduleChangeTest {
         val expected = List(5) { tomorrow }
 
         // Do
-        val days = changes.map { (old, new) -> ScheduleChange.trackFrom(old, new, today) }
+        val days = changes.map { (old, new) -> ScheduleChange.trackFrom(old, new, emptySet(), today) }
         val actual = days
 
         // Check
@@ -75,7 +75,75 @@ class ScheduleChangeTest {
 
         // Do
         val new = monthly.copy(monthDay = 5)
-        val actual = ScheduleChange.trackFrom(tracking, new, today)
+        val actual = ScheduleChange.trackFrom(tracking, new, emptySet(), today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing of the rule could wait yet EXPECT its new schedule from its start but not before today`() {
+        // Prepare
+        val ahead = rent.copy(rule = monthly.copy(startDate = LocalDate(2027, 1, 5)))
+        val expected = listOf(null, today)
+
+        // Do
+        val actual = listOf(today, october).map { ScheduleChange.trackFrom(ahead, monthly.copy(startDate = it), emptySet(), today) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a payment was posted ahead of the start EXPECT the new schedule from tomorrow`() {
+        // Prepare
+        val start = LocalDate(2027, 1, 5)
+        val ahead = rent.copy(rule = monthly.copy(startDate = start))
+        val expected = tomorrow
+
+        // Do
+        val actual = ScheduleChange.trackFrom(ahead, monthly.copy(startDate = today), setOf(OccurrenceKey(rent.id, start)), today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the schedule changed on an earlier day and has had no date since EXPECT tomorrow`() {
+        // Prepare
+        val moved = rent.copy(rule = monthly.copy(startDate = november, monthDay = 5), trackFrom = LocalDate(2026, 11, 29))
+        val expected = tomorrow
+
+        // Do
+        val actual = ScheduleChange.trackFrom(moved, moved.rule.copy(monthDay = 30), emptySet(), today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the first date of the rule is today EXPECT tomorrow as the first day of its new schedule`() {
+        // Prepare
+        val begun = rent.copy(rule = monthly.copy(startDate = today))
+        val expected = tomorrow
+
+        // Do
+        val actual = ScheduleChange.trackFrom(begun, monthly.copy(startDate = today, monthDay = 5), emptySet(), today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the start goes ahead and back to today EXPECT the payment kept today not awaited by the rule too`() {
+        // Prepare
+        val begun = rent.copy(rule = monthly.copy(startDate = today))
+        val ahead = monthly.copy(startDate = LocalDate(2027, 1, 5))
+        val moved = begun.copy(rule = ahead, trackFrom = ScheduleChange.trackFrom(begun, ahead, emptySet(), today))
+        val expected = tomorrow
+
+        // Do
+        val actual = ScheduleChange.trackFrom(moved, begun.rule, emptySet(), today)
 
         // Check
         assertEquals(expected, actual)

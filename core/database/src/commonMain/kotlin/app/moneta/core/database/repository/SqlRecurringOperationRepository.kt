@@ -4,6 +4,7 @@ import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOneOrNull
 import app.moneta.core.database.MonetaDatabase
+import app.moneta.core.database.SelectWithLiveOperation
 import app.moneta.core.database.internal.ChangeType
 import app.moneta.core.database.internal.EntityType
 import app.moneta.core.database.internal.RecordWriter
@@ -18,6 +19,7 @@ import app.moneta.core.model.common.IdGenerator
 import app.moneta.core.model.operation.NewOperation
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.KeptPayments
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.OccurrenceState
 import app.moneta.core.model.recurring.OneTimePlan
@@ -180,48 +182,60 @@ internal class SqlRecurringOperationRepository(
     }
 
     override suspend fun delete(id: RecurringOperationId) {
-        val key = id.value.toString()
-        writer.write {
-            val row = queries.selectById(key).executeAsOneOrNull()
-                ?: throw DomainException.NotFound("RecurringOperation", key)
-            leaves(row.outcome_account_id, row.income_account_id)
-            queries.softDelete(now, now, key)
-            logChange(EntityType.RECURRING_OPERATION, key, ChangeType.DELETE)
-        }
+        writer.write { deleteRule(id.value.toString()) }
+    }
+
+    private fun WriteScope.deleteRule(key: String) {
+        val row = queries.selectById(key).executeAsOneOrNull()
+            ?: throw DomainException.NotFound("RecurringOperation", key)
+        leaves(row.outcome_account_id, row.income_account_id)
+        queries.softDelete(now, now, key)
+        logChange(EntityType.RECURRING_OPERATION, key, ChangeType.DELETE)
     }
 
     override suspend fun restore(id: RecurringOperationId) {
-        val key = id.value.toString()
-        writer.write {
-            val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
-                ?: throw DomainException.NotFound("RecurringOperation", key)
-            if (row.deleted_at == null) return@write
-            database.validateDetails(row.toDomain().details, putBack = true)
-            database.payeeInsteadOf(row.payee_id)?.let { database.payeeQueries.reassignRecurring(it, now, key) }
-            returnsTo(row.outcome_account_id, row.income_account_id)
-            queries.restore(now, key)
-            logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
-        }
+        writer.write { restoreRule(id.value.toString()) }
+    }
+
+    private fun WriteScope.restoreRule(key: String) {
+        val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+            ?: throw DomainException.NotFound("RecurringOperation", key)
+        if (row.deleted_at == null) return
+        database.validateDetails(row.toDomain().details, putBack = true)
+        database.payeeInsteadOf(row.payee_id)?.let { database.payeeQueries.reassignRecurring(it, now, key) }
+        returnsTo(row.outcome_account_id, row.income_account_id)
+        queries.restore(now, key)
+        logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
     }
 
     override suspend fun findByExternalRef(ref: ExternalRef): RecurringOperation? = withContext(dispatcher) {
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.toDomain()
     }
 
-    override fun observeHandled(): Flow<Set<OccurrenceKey>> = observeOccurrences(withSkipped = true)
-
-    override fun observePosted(): Flow<Set<OccurrenceKey>> = observeOccurrences(withSkipped = false)
-
-    private fun observeOccurrences(withSkipped: Boolean): Flow<Set<OccurrenceKey>> =
+    override fun observeHandled(): Flow<Set<OccurrenceKey>> =
         occurrenceQueries.selectWithLiveOperation().asFlow().map { query ->
             withContext(dispatcher) {
                 val rows = query.executeAsList()
                 val posted = database.postedOperations(rows)
-                rows.filter { withSkipped && it.isSkipped || it.id in posted }.mapTo(mutableSetOf()) {
-                    OccurrenceKey(RecurringOperationId(it.recurring_operation_id.toUuid()), it.date.toLocalDate())
-                }
+                rows.filter { it.isSkipped || it.id in posted }.mapTo(mutableSetOf()) { it.occurrenceKey() }
             }
         }
+
+    private fun SelectWithLiveOperation.occurrenceKey() =
+        OccurrenceKey(RecurringOperationId(recurring_operation_id.toUuid()), date.toLocalDate())
+
+    override suspend fun settleKept(today: LocalDate) = writer.write {
+        val rows = occurrenceQueries.selectWithLiveOperation().executeAsList()
+        val live = database.postedOperations(rows)
+        val posted = rows.filter { it.id in live }.mapTo(mutableSetOf()) { it.occurrenceKey() }
+        val skipped = rows.filter { it.isSkipped }.map { it.occurrenceKey() }
+        val reopened = rows.filter { it.deleted_at == null && !it.isSkipped && it.id !in live }.mapTo(mutableSetOf()) { it.occurrenceKey() }
+        val rules = queries.selectAllIncludingDeleted().executeAsList().map { it.toDomain() }
+        val doubles = KeptPayments.doubles(rules, posted + skipped, posted, reopened, today)
+        doubles.drop.forEach { deleteRule(it.value.toString()) }
+        doubles.skip.forEach { writeOccurrence(it.recurringOperationId.value.toString(), it.date, OccurrenceState.SKIPPED, null) }
+        doubles.restore.forEach { restoreRule(it.value.toString()) }
+    }
 
     override suspend fun post(
         id: RecurringOperationId,

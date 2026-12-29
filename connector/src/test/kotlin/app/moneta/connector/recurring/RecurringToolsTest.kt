@@ -323,6 +323,20 @@ class RecurringToolsTest {
     }
 
     @Test
+    fun `WHEN the start of a payment that has not begun moves to today EXPECT it awaited today`() = runBlocking {
+        // Prepare
+        seedRecords()
+        val id = seedRule(RecurrenceRule(LocalDate(2030, 3, 20), null, PeriodUnit.MONTH, 1))
+        val expected = listOf("2030-03-17")
+
+        // Do
+        val actual = call(update, "id" to id, "start_date" to "2030-03-17").rule("after").dates("awaiting")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the start moves EXPECT the day taken from the old start to follow it`() = runBlocking {
         // Prepare
         seedRecords()

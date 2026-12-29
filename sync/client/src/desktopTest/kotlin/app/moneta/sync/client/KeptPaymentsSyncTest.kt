@@ -7,13 +7,13 @@ import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
-import app.moneta.core.model.recurring.KeptPayments
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.recurring.RecurringPlan
 import app.moneta.core.model.recurring.ScheduleChange
 import app.moneta.core.model.recurring.toInput
+import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -58,7 +58,7 @@ class KeptPaymentsSyncTest {
         val old = rules.observeRecurringOperation(id).first()!!
         val new = old.rule.copy(monthDay = monthDay)
         val kept = ScheduleChange.waiting(old, new, rules.observeHandled().first(), today)
-        rules.update(id, old.toInput().copy(rule = new, trackFrom = ScheduleChange.trackFrom(old, new, today)), keepWaiting = kept)
+        rules.update(id, old.toInput().copy(rule = new, trackFrom = ScheduleChange.trackFrom(old, new, rules.observeHandled().first(), today)), keepWaiting = kept)
     }
 
     /** As 1.3.2 writes it while nothing of the rule was posted. */
@@ -67,17 +67,11 @@ class KeptPaymentsSyncTest {
         rules.update(id, old.toInput().copy(rule = old.rule.copy(monthDay = monthDay)))
     }
 
-    private suspend fun TestClient.dropDoubled() =
-        KeptPayments.doubles(rules.observeRecurringOperations().first(), rules.observeHandled().first(), rules.observePosted().first(), today).let { found ->
-            found.kept.forEach { rules.delete(it) }
-            found.ofRules.forEach { rules.skip(it.recurringOperationId, it.date) }
-        }
-
     private suspend fun settle() {
         owner.engine.sync()
         member.engine.sync()
         owner.engine.sync()
-        owner.dropDoubled()
+        owner.rules.settleKept(today)
         owner.engine.sync()
         member.engine.sync()
     }
@@ -191,6 +185,54 @@ class KeptPaymentsSyncTest {
         owner.rules.delete(ScheduleChange.keptId(id, due))
         member.advance(3)
         member.rules.post(ScheduleChange.keptId(id, due), due, OperationInput(today, details(account), null, emptySet()))
+        settle()
+        val actual = listOf(owner.waiting(), member.waiting())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN both phones settle one doubled payment offline EXPECT it waiting once`() = runBlocking {
+        // Prepare
+        val id = rent()
+        owner.advance(1)
+        owner.moveTo(id, 5)
+        member.advance(2)
+        member.moveAsBefore(id, 10)
+        listOf(owner, member, owner).forEach { it.engine.sync() }
+        val expected = listOf(listOf(due), listOf(due))
+
+        // Do
+        owner.rules.settleKept(today)
+        member.rules.settleKept(today)
+        listOf(owner, member, owner).forEach { it.engine.sync() }
+        val actual = listOf(owner.waiting(), member.waiting())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the posting of a payment settled after a sync is deleted EXPECT it waiting once on both`() = runBlocking {
+        // Prepare
+        val id = rent()
+        val account = owner.accounts.observeAccounts().first().single().id
+        val before = owner.rules.observeRecurringOperation(id).first()!!.toInput()
+        owner.advance(1)
+        owner.moveTo(id, 5)
+        settle()
+        owner.advance(2)
+        owner.rules.update(id, before)
+        owner.rules.delete(ScheduleChange.keptId(id, due))
+        member.advance(3)
+        val posted = member.rules.post(ScheduleChange.keptId(id, due), due, OperationInput(today, details(account), null, emptySet()))
+        settle()
+        val expected = listOf(listOf(due), listOf(due))
+
+        // Do
+        member.advance(4)
+        member.get<OperationRepository>().delete(posted)
         settle()
         val actual = listOf(owner.waiting(), member.waiting())
 

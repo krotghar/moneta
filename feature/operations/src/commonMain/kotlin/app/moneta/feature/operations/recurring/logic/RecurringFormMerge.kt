@@ -4,6 +4,7 @@ import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.CurrencyMinorUnits
+import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.feature.operations.entry.logic.AmountExpression
@@ -22,6 +23,7 @@ internal fun mergedInput(
     opened: RecurringFormState,
     current: RecurringOperation,
     accounts: List<Account>,
+    handled: Set<OccurrenceKey>,
     today: LocalDate,
 ): RuleResult {
     val theirs = RecurringFormState.fromRule(current, accounts)
@@ -99,7 +101,7 @@ internal fun mergedInput(
         count = ofEnding { count },
     )
     if (scheduleChanged && merged.rule() == null) conflict()
-    val result = merged.toInput(accounts, current, today)
+    val result = merged.toInput(accounts, current, handled, today)
     if (result !is RuleResult.Valid) return result
     // A group that was not touched is written as it is stored, with what the form does not show.
     val input = result.input

@@ -13,6 +13,7 @@ import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.ScheduleChange
 import app.moneta.core.model.recurring.firstDates
 import app.moneta.feature.operations.entry.logic.AmountCaret
@@ -193,11 +194,12 @@ internal data class RecurringFormState(
     }
 
     /**
-     * [original] is the rule being edited: another schedule of it counts from tomorrow, see [ScheduleChange].
+     * [original] is the rule being edited: from what day another schedule of it counts, see [ScheduleChange].
      */
     fun toInput(
         accounts: List<Account>,
         original: RecurringOperation?,
+        handled: Set<OccurrenceKey>,
         today: LocalDate,
     ): RuleResult {
         val from = accounts.firstOrNull { it.id == accountId } ?: return RuleResult.Invalid(noAccount(accountId))
@@ -229,7 +231,7 @@ internal data class RecurringFormState(
             }
         }
         val schedule = rule() ?: return RuleResult.Invalid(EntryError.NotPositive)
-        val trackFrom = original?.let { ScheduleChange.trackFrom(it, schedule, today) }
+        val trackFrom = original?.let { ScheduleChange.trackFrom(it, schedule, handled, today) }
         return RuleResult.Valid(RecurringOperationInput(details, comment.trim().ifEmpty { null }, schedule, trackFrom))
     }
 

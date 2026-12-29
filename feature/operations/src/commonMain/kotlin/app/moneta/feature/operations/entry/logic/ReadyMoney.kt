@@ -88,6 +88,8 @@ internal data class PurchaseMoney(
     val pristine: Boolean,
 )
 
+internal data class AccountPaid(val accountCurrency: CurrencyCode, val amount: AmountExpression)
+
 internal data class RecountRequest(val recount: Recount, val accountId: AccountId, val date: LocalDate, val direction: PrefillDirection)
 
 /** The amount [request] waits for; empty without a rate. */

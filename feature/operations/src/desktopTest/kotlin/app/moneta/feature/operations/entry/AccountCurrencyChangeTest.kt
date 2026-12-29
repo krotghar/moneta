@@ -841,6 +841,91 @@ class AccountCurrencyChangeTest {
     }
 
     @Test
+    fun `WHEN dollars are chosen for a ready dram expense and drams again EXPECT the amount as it was`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = add(OperationDetails.Expense(card, 640_000, null, null))
+        val viewModel = form(EntryTarget.Edit(id))
+        val expected = listOf(640_000L)
+
+        // Do
+        viewModel.selectCurrency(USD)
+        advanceUntilIdle()
+        viewModel.selectCurrency(AMD)
+        save(viewModel)
+        val actual = moneyOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the day changes between dollars chosen and drams again EXPECT the amount as it was`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = add(OperationDetails.Expense(card, 640_000, null, null))
+        val viewModel = form(EntryTarget.Edit(id))
+        val expected = listOf(640_000L)
+
+        // Do
+        viewModel.selectCurrency(USD)
+        advanceUntilIdle()
+        viewModel.setDate(LocalDate(2026, 11, 29))
+        advanceUntilIdle()
+        viewModel.selectCurrency(AMD)
+        save(viewModel)
+        val actual = moneyOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN dollars are chosen, the account goes to dollars and back and drams are chosen EXPECT the amount as it was`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = dollars()
+        val id = add(OperationDetails.Expense(card, 640_000, null, null))
+        val viewModel = form(EntryTarget.Edit(id))
+        val expected = listOf(640_000L)
+
+        // Do
+        viewModel.selectCurrency(USD)
+        advanceUntilIdle()
+        viewModel.selectAccount(dollars)
+        advanceUntilIdle()
+        viewModel.selectAccount(card)
+        advanceUntilIdle()
+        viewModel.selectCurrency(AMD)
+        save(viewModel)
+        val actual = moneyOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN dollars are chosen and typed over and drams chosen again EXPECT drams of the typed dollars`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = add(OperationDetails.Expense(card, 640_000, null, null))
+        val viewModel = form(EntryTarget.Edit(id))
+        val expected = listOf(195_000L)
+
+        // Do
+        viewModel.selectCurrency(USD)
+        viewModel.clearAmount()
+        viewModel.onKey(KeypadKey.Digit(5))
+        advanceUntilIdle()
+        viewModel.selectCurrency(AMD)
+        save(viewModel)
+        val actual = moneyOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN another dollar account is chosen before the rate comes EXPECT dollars by the rate`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)

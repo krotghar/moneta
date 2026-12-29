@@ -8,7 +8,8 @@ import kotlin.uuid.Uuid
 
 /**
  * Another schedule of a rule counts from tomorrow. The payments that wait by today stay on their dates, each as a rule of
- * its own that happens once ([OneTimePlan]): the rule itself no longer awaits them.
+ * its own that happens once ([OneTimePlan]): the rule itself no longer awaits them. A rule nothing of which could
+ * wait yet has nothing to keep: its new schedule counts from today.
  */
 object ScheduleChange {
     /** The dates move. Another ending alone is not a change of the schedule. */
@@ -17,8 +18,12 @@ object ScheduleChange {
             new.unit == PeriodUnit.WEEK && old.effectiveWeekdays != new.effectiveWeekdays ||
             new.unit == PeriodUnit.MONTH && old.effectiveMonthDay != new.effectiveMonthDay
 
-    fun trackFrom(old: RecurringOperation, new: RecurrenceRule, today: LocalDate): LocalDate? {
+    fun trackFrom(old: RecurringOperation, new: RecurrenceRule, handled: Set<OccurrenceKey>, today: LocalDate): LocalDate? {
         if (!changes(old.rule, new)) return old.trackFrom
+        // A day set earlier means that an earlier schedule had begun.
+        val began = old.trackFrom != null || handled.any { it.recurringOperationId == old.id } ||
+            old.rule.dates(old.rule.startDate, today).isNotEmpty()
+        if (!began) return today.takeIf { new.startDate < today }
         val tomorrow = today.plus(1, DateTimeUnit.DAY)
         return maxOf(old.trackFrom ?: tomorrow, tomorrow)
     }

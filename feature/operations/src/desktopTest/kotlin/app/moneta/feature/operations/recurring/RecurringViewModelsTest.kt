@@ -1682,6 +1682,61 @@ class RecurringViewModelsTest {
     }
 
     @Test
+    fun `WHEN the start of a rule that has not begun moves to today EXPECT the payment of today shown and waiting`() = runTest(dispatcher) {
+        // Prepare
+        val id = rule(accounts.create(cardInput), monthly)
+        val viewModel = existing(id)
+        val expected = today to listOf(today to 1_200_000L)
+
+        // Do
+        viewModel.setStartDate(today)
+        settle()
+        val shown = viewModel.ready().datesFrom
+        submitted(viewModel)
+        val actual = shown to waiting()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the new schedule of a begun rule is saved EXPECT the nearest dates still from tomorrow`() = runTest(dispatcher) {
+        // Prepare
+        val id = rule(accounts.create(cardInput), RecurrenceRule(LocalDate(2026, 11, 28), null, PeriodUnit.MONTH, 1))
+        val viewModel = existing(id)
+        val tomorrow = LocalDate(2026, 12, 2)
+        val expected = tomorrow to tomorrow
+
+        // Do
+        viewModel.setMonthDay(1)
+        settle()
+        val before = viewModel.ready().datesFrom
+        submitted(viewModel)
+        val actual = before to viewModel.ready().datesFrom
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the payment was posted ahead and the start moves to today EXPECT nothing waiting today`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = rule(card, monthly)
+        rules.post(id, monthly.startDate, OperationInput(today, OperationDetails.Expense(card, 1_200_000, null, null), null, emptySet()))
+        val viewModel = existing(id)
+        val expected = emptyList<Pair<LocalDate, Long>>()
+
+        // Do
+        viewModel.setStartDate(today)
+        submitted(viewModel)
+        val actual = waiting()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a form is saved the day after it was opened EXPECT the payment of that day kept`() = runTest(dispatcher) {
         // Prepare
         val id = rule(accounts.create(cardInput), RecurrenceRule(LocalDate(2026, 12, 2), null, PeriodUnit.MONTH, 1))

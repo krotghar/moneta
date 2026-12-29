@@ -1,17 +1,16 @@
 package app.moneta.core.model.recurring
 
-import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.repository.RecurringOperationRepository
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.datetime.LocalDate
 
 /**
- * A payment kept by a [ScheduleChange] and the rule it came from must not both wait for it after a sync: it is dropped
- * when the rule has it posted or awaits it again, and the rule skips it when the kept one is dealt with. One skipped by
- * the rule alone stays: that is how an undo leaves a kept payment that was changed.
+ * A payment kept by a [ScheduleChange] and the rule it came from must not both wait for it after a sync, nor lose it
+ * between them: the kept one is dropped when the rule has it posted or awaits it again, the rule skips it when the kept
+ * one is dealt with, and a dropped one comes back once its posting is deleted. One skipped by the rule alone stays: that
+ * is how an undo leaves a kept payment that was changed.
  */
 class KeptPayments(
     private val recurring: RecurringOperationRepository,
@@ -19,34 +18,26 @@ class KeptPayments(
 ) {
     /** Until cancelled. */
     suspend fun run() {
-        combine(
-            today.observeToday(),
-            recurring.observeRecurringOperations(),
-            recurring.observeHandled(),
-            recurring.observePosted(),
-        ) { day, rules, handled, posted -> doubles(rules, handled, posted, day) }
-            .distinctUntilChanged().conflate().collect { settle(it) }
+        // The flows only say when: together they may show the rules of now with the occurrences of before.
+        combine(today.observeToday(), recurring.observeRecurringOperations(), recurring.observeHandled()) { day, _, _ -> day }
+            .conflate().collect { recurring.settleKept(it) }
     }
 
-    private suspend fun settle(doubles: Doubles) {
-        doubles.kept.forEach { quietly { recurring.delete(it) } }
-        doubles.ofRules.forEach { quietly { recurring.skip(it.recurringOperationId, it.date) } }
-    }
-
-    private suspend fun quietly(write: suspend () -> Unit) {
-        try {
-            write()
-        } catch (_: DomainException) {
-            // Gone or posted meanwhile.
-        }
-    }
-
-    /** [kept] — one-time rules to drop, [ofRules] — dates their rules are to skip. */
-    data class Doubles(val kept: List<RecurringOperationId>, val ofRules: List<OccurrenceKey>)
+    /** One-time rules to [drop] and to [restore], and the dates their rules are to [skip]. */
+    data class Doubles(val drop: List<RecurringOperationId>, val skip: List<OccurrenceKey>, val restore: List<RecurringOperationId>)
 
     companion object {
-        fun doubles(rules: List<RecurringOperation>, handled: Set<OccurrenceKey>, posted: Set<OccurrenceKey>, today: LocalDate): Doubles {
-            val live = rules.filter { it.meta.deletedAt == null }.associateBy { it.id }
+        /** [rules] with the deleted ones; [reopened] — occurrences posted once whose operation is deleted. */
+        fun doubles(
+            rules: List<RecurringOperation>,
+            handled: Set<OccurrenceKey>,
+            posted: Set<OccurrenceKey>,
+            reopened: Set<OccurrenceKey>,
+            today: LocalDate,
+        ): Doubles {
+            val (deleted, alive) = rules.partition { it.meta.deletedAt != null }
+            val live = alive.associateBy { it.id }
+            val gone = deleted.filter { it.isOneTime }.mapTo(mutableSetOf()) { it.id }
 
             fun awaited(key: OccurrenceKey): Boolean {
                 val rule = live[key.recurringOperationId] ?: return false
@@ -55,11 +46,19 @@ class KeptPayments(
 
             fun twin(key: OccurrenceKey) = OccurrenceKey(ScheduleChange.keptId(key.recurringOperationId, key.date), key.date)
 
-            val kept = live.values.filter { rule ->
+            /** The schedule changed after [key]: the rule itself will not await it again. */
+            fun left(key: OccurrenceKey): Boolean {
+                val rule = live[key.recurringOperationId] ?: return false
+                return !rule.isOneTime && rule.trackFrom?.let { it > key.date } == true
+            }
+
+            val drop = alive.filter { rule ->
                 val key = OccurrenceKey(rule.id, rule.rule.startDate)
                 rule.isOneTime && key !in handled && twin(key).let { it in posted || awaited(it) }
             }
-            return Doubles(kept.map { it.id }, handled.map(::twin).filter { live[it.recurringOperationId]?.isOneTime == false && awaited(it) })
+            val skip = handled.map(::twin).filter { live[it.recurringOperationId]?.isOneTime == false && awaited(it) }
+            val restore = (skip + reopened.filter(::left)).map { twin(it).recurringOperationId }.filter { it in gone }
+            return Doubles(drop.map { it.id }, skip, restore.distinct())
         }
     }
 }

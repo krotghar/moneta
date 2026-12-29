@@ -58,8 +58,8 @@ interface RecurringOperationRepository {
      */
     fun observeHandled(): Flow<Set<OccurrenceKey>>
 
-    /** Of [observeHandled], those posted. */
-    fun observePosted(): Flow<Set<OccurrenceKey>>
+    /** Settles what `KeptPayments` finds by [today], read and written in one transaction. */
+    suspend fun settleKept(today: LocalDate)
 
     /**
      * Posts the occurrence planned for [occurrenceDate] in one transaction: creates [operation] linked to the rule,
