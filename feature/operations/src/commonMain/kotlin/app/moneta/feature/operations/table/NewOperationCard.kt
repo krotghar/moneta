@@ -1,7 +1,9 @@
 package app.moneta.feature.operations.table
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -10,19 +12,17 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
-import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.navigation.Navigator
 import app.moneta.feature.operations.entry.EntryScreen
 import app.moneta.feature.operations.entry.EntryTarget
 import app.moneta.feature.operations.entry.EntryViewModel
 import app.moneta.feature.operations.entry.debt.DebtEntryCard
 import app.moneta.feature.operations.entry.debt.DebtPrefill
-import app.moneta.feature.operations.entry.debt.DebtTyped
-import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
+import app.moneta.feature.operations.table.line.LineHost
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -30,46 +30,96 @@ import org.koin.core.parameter.parametersOf
 internal class NewOperationState : ViewModel() {
     /** What the debt form has gone on with; `null` — the other kinds are open. */
     var debt by mutableStateOf<DebtPrefill?>(null)
+        private set
 
-    var debtSeen = false
+    /** The debt form that is out of sight has something typed. */
+    var debtEdited by mutableStateOf(false)
+        private set
+
+    /** Of the debt draft: a dropped one is never opened again. */
+    var draft by mutableIntStateOf(0)
+        private set
+
+    private var turn = 0
+    private var last: DebtPrefill? = null
+
+    /** The person and the envelope go to the debt only when they were changed since the last time: it may have its own by now. */
+    fun toDebt(entry: EntryDraft, base: TableBase?, accountChosen: Boolean) {
+        val person = entry.payeeId?.let { base?.refs?.names?.payees?.get(it)?.name }.orEmpty()
+        val category = entry.categoryId?.takeIf { entry.kind == EntryKind.Expense && base?.fitsDebt(it, entry.accountId) == true }?.value?.toString()
+        val before = last
+        fun prefill(person: String, category: String?) = DebtPrefill(
+            // The debt is in the currency of the account: of a purchase in another one it takes what the account pays.
+            amount = (if (entry.currency == null) entry.amount else entry.toAmount).raw.trimEnd('+', '−', ','),
+            date = entry.date,
+            accountId = entry.accountId?.takeIf { before != null || accountChosen }?.value?.toString(),
+            person = person,
+            comment = entry.comment.trim(),
+            categoryId = category,
+            turn = turn,
+        )
+        turn++
+        last = prefill(person, category)
+        debt = prefill(person.takeIf { it != before?.person }.orEmpty(), category.takeIf { it != before?.categoryId })
+    }
+
+    fun toEntry(edited: Boolean) {
+        debtEdited = edited
+        debt = null
+    }
+
+    fun drop() {
+        debt = null
+        debtEdited = false
+        last = null
+        draft++
+    }
 }
 
 /** «Новая операция»: one form for every kind. A debt has a form of its own under the same switch, and both keep what is typed. */
 @Composable
-internal fun NewOperationCard(host: TableHost, navigator: Navigator, onClose: () -> Unit) {
+internal fun NewOperationCard(host: TableHost, lines: LineHost, navigator: Navigator, onClose: () -> Unit) {
     val state = viewModel<NewOperationState>(factory = viewModelFactory { initializer { NewOperationState() } })
     val entry = koinViewModel<EntryViewModel> { parametersOf(EntryTarget.New, host.edits.forms) }
+    val entryEdited by entry.edited.collectAsState()
     val debt = state.debt
     if (debt == null) {
-        EntryScreen(navigator, EntryTarget.New, journal = host.edits.forms, onClose = onClose, asked = host.formAsked, onDebt = {
-            entry.typed?.let {
-                state.debt = it.toDebt(host.base, withAccount = state.debtSeen || entry.accountChosen)
-                state.debtSeen = true
-            }
-        })
+        EntryScreen(
+            navigator, EntryTarget.New,
+            onClose = onClose,
+            journal = host.edits.forms,
+            asked = host.formAsked,
+            alsoEdited = state.debtEdited,
+            onDropped = state::drop,
+            onDebt = {
+                val typed = entry.typed
+                if (typed != null && !entry.saving.value) {
+                    lines.changingForm()
+                    state.toDebt(typed, host.base, entry.accountChosen)
+                }
+            },
+        )
     } else {
-        DebtEntryCard(payeeId = null, kind = null, onClose = onClose, onSaved = { host.card.replace(null) }, prefill = debt, asked = host.formAsked) { kind, typed ->
-            entry.goOn(kind, typed, debt)
-            state.debt = null
+        DebtEntryCard(
+            payeeId = null,
+            kind = null,
+            onClose = {
+                entry.discard()
+                state.drop()
+                onClose()
+            },
+            onSaved = { host.card.replace(null) },
+            prefill = debt,
+            key = "debt-${state.draft}",
+            alsoEdited = entryEdited,
+            asked = host.formAsked,
+        ) { kind, typed ->
+            lines.changingForm()
+            entry.goOn(kind, typed.date, typed.accountId, typed.amount.takeIf { it?.raw != debt.amount })
+            state.toEntry(typed.edited)
         }
     }
 }
-
-private fun EntryViewModel.goOn(kind: EntryKind, typed: DebtTyped, before: DebtPrefill) {
-    val amount = typed.currency?.takeIf { typed.amount != before.amount }
-        ?.let { AmountExpression.parse(typed.amount, CurrencyMinorUnits.of(it), it) }
-    goOn(kind, typed.date, typed.accountId, amount)
-}
-
-/** The debt is in the currency of the account: of a purchase in another one it takes what the account pays. */
-private fun EntryDraft.toDebt(base: TableBase?, withAccount: Boolean) = DebtPrefill(
-    amount = (if (currency == null) amount else toAmount).raw,
-    date = date,
-    accountId = accountId?.takeIf { withAccount }?.value?.toString(),
-    person = payeeId?.let { base?.refs?.names?.payees?.get(it)?.name }.orEmpty(),
-    comment = comment.trim(),
-    categoryId = categoryId?.takeIf { kind == EntryKind.Expense && base?.fitsDebt(it, accountId) == true }?.value?.toString(),
-)
 
 /** A given debt on a budget account is taken from an envelope. */
 internal fun TableBase.fitsDebt(id: CategoryId, accountId: AccountId?): Boolean {

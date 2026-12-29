@@ -1,5 +1,7 @@
 package app.moneta.feature.operations.table
 
+import kotlinx.coroutines.CompletableDeferred
+import app.moneta.core.designsystem.component.MtShortcut
 import androidx.compose.ui.input.key.Key
 import app.moneta.core.model.common.AppCalendar
 import app.moneta.core.model.operation.OperationDetails
@@ -114,10 +116,10 @@ class NewOperationCardTest {
         ask()
         screen.press(Key.Seven)
         choose("Долг")
-        val expected = listOf<Any?>("7", true, 1, 700L, false)
+        val expected = listOf<Any?>(true, true, 1, 700L, false)
 
         // Do
-        val typed = screen.texts().firstOrNull { it == "7" }
+        val typed = screen.has("7")
         val switch = kinds.all(screen::has)
         screen.click("Как зовут")
         screen.frames()
@@ -179,11 +181,12 @@ class NewOperationCardTest {
         show()
         ask()
         screen.press(Key.Seven)
+        screen.press(Key.Seven)
         val expected = Triple(false, true, 0)
 
         // Do
         ask()
-        val actual = Triple(screen.guard.asking, screen.has("7"), added().size)
+        val actual = Triple(screen.guard.asking, screen.has("77"), added().size)
 
         // Check
         assertEquals(expected, actual)
@@ -212,6 +215,7 @@ class NewOperationCardTest {
         show()
         ask()
         screen.press(Key.Seven)
+        screen.press(Key.Seven)
         val expected = Triple(true, true, true)
 
         // Do
@@ -220,7 +224,7 @@ class NewOperationCardTest {
         val asked = screen.guard.asking
         screen.click("Остаться")
         screen.frames()
-        val actual = Triple(asked, screen.has(FORM), screen.has("7"))
+        val actual = Triple(asked, screen.has(FORM), screen.has("77"))
 
         // Check
         assertEquals(expected, actual)
@@ -277,5 +281,213 @@ class NewOperationCardTest {
 
         // Check
         assertEquals<Pair<Boolean, String?>>(expected, actual)
+    }
+
+    private fun name(text: String) {
+        screen.click(if (screen.has("Как зовут")) "Как зовут" else "Имя")
+        screen.frames()
+        screen.type(text)
+    }
+
+    /** «Долг…» of the entry line with 1500, and another amount typed in the form. */
+    private fun debtFromLine() {
+        screen.press(Key.N)
+        screen.press(Key.Enter)
+        screen.type("1500")
+        screen.click("Тип операции: Расход")
+        screen.frames()
+        screen.clickInMenu("Долг…")
+        screen.frames(60)
+        screen.click("1500")
+        screen.frames()
+        screen.type("700")
+    }
+
+    @Test
+    fun `WHEN the window narrows over a debt from the line EXPECT what was typed over it kept`() {
+        // Prepare
+        show()
+        debtFromLine()
+        val expected = true to false
+
+        // Do
+        screen.resize(700)
+        screen.frames(60)
+        screen.resize(1440)
+        screen.frames(60)
+        val actual = screen.has("700") to screen.has("1500")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the window narrows over the debt EXPECT the debt with its amount kept`() {
+        // Prepare
+        show()
+        ask()
+        choose("Долг")
+        screen.type("1500")
+        val expected = true to true
+
+        // Do
+        screen.resize(700)
+        screen.frames(60)
+        screen.resize(1440)
+        screen.frames(60)
+        val actual = screen.has("Что происходит") to screen.has("1500")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the amount is stopped at a sign EXPECT what is before it on the way back`() {
+        // Prepare
+        show()
+        ask()
+        screen.press(Key.Seven)
+        choose("Долг")
+        screen.type("1500+")
+        val expected = listOf<OperationDetails>(OperationDetails.Expense(card, 150_000, null, null))
+
+        // Do
+        choose("Расход")
+        screen.press(Key.Enter)
+        val actual = added()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the amount cannot be read EXPECT the debt stays with it`() {
+        // Prepare
+        show()
+        ask()
+        choose("Долг")
+        screen.type("12..5")
+        val expected = true to true
+
+        // Do
+        choose("Расход")
+        val actual = screen.has("Что происходит") to screen.has("12..5")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only a name is typed in the debt EXPECT the question over the expense and an empty debt after it`() {
+        // Prepare
+        show()
+        ask()
+        choose("Долг")
+        name("Ашот")
+        choose("Расход")
+        val expected = Triple(true, false, false)
+
+        // Do
+        screen.click("Закрыть")
+        screen.frames()
+        val asked = screen.guard.asking
+        screen.guard.discard()
+        screen.frames(60)
+        val closed = screen.has(FORM)
+        ask()
+        choose("Долг")
+        val actual = Triple(asked, closed, screen.has("Ашот"))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the section is left without saving EXPECT nothing of the debt in the next operation`() {
+        // Prepare
+        show()
+        ask()
+        choose("Долг")
+        screen.type("1500")
+        name("Ашот")
+        val expected = Triple(true, false, false)
+
+        // Do
+        screen.guard.leave { screen.leave() }
+        screen.guard.discard()
+        screen.comeBack()
+        ask()
+        val expense = screen.has("Сумма расхода")
+        choose("Долг")
+        val actual = Triple(expense, screen.has("Ашот"), screen.has("1500"))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the debt is chosen while the expense is being written EXPECT one operation`() {
+        // Prepare
+        show()
+        ask()
+        screen.press(Key.Seven)
+        val gate = CompletableDeferred<Unit>()
+        stand.writeGate = gate
+        val expected = Triple(false, 1, false)
+
+        // Do
+        screen.press(Key.Enter)
+        choose("Долг")
+        val debt = screen.has("Что происходит")
+        gate.complete(Unit)
+        screen.frames(60)
+        val actual = Triple(debt, added().size, screen.has(FORM))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new operation is asked while one is being written EXPECT an empty form after it`() {
+        // Prepare
+        show()
+        ask()
+        screen.press(Key.Seven)
+        val gate = CompletableDeferred<Unit>()
+        stand.writeGate = gate
+        val expected = listOf(700L, 7_700L)
+
+        // Do
+        screen.press(Key.Enter)
+        ask()
+        gate.complete(Unit)
+        screen.frames(60)
+        screen.press(Key.Seven)
+        screen.press(Key.Seven)
+        screen.press(Key.Enter)
+        screen.frames(60)
+        val actual = added().map { (it as OperationDetails.Expense).amountMinor }.sorted()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN digits follow the choice of the debt at once EXPECT none of them passed to the shell`() {
+        // Prepare
+        show()
+        ask()
+        val expected = emptyList<MtShortcut>()
+
+        // Do
+        screen.clickAtOnce(screen.bounds("Долг").center)
+        screen.down(Key.Five)
+        screen.frames(1)
+        screen.down(Key.Five)
+        screen.frames(60)
+        val actual = screen.passed.toList()
+
+        // Check
+        assertEquals(expected, actual)
     }
 }

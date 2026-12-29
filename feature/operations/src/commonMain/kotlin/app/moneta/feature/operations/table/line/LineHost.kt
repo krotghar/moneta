@@ -144,14 +144,15 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
 
     /**
      * «Новая операция»: the form of the card. The one already open stays with what is typed. What is typed in the line
-     * waits for N.
+     * waits for N. [again] — asks once more: the form being written closes first, and the next one is a new form.
      */
-    fun openForm() {
+    fun openForm(again: () -> Unit) {
         host.cancelOpening()
         host.focusAsked = false
         host.leaveField()
         val card = host.card
         val form = FeedDetail.New.encode()
+        if (card.shown == form && guard?.isWriting == true) return guard.leave(again)
         if (card.shown == form) {
             card.show(form)
             host.formAsked++
@@ -185,6 +186,11 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
     /** The card a key has just opened from the line, until it has the focus: the keys of the table are not for the table. */
     private var opening: String? = null
     private val isOpening: Boolean get() = opening != null && opening == host.card.shown
+
+    /** One form of the card gives way to another. Under a finger the next one does not take the focus by itself. */
+    fun changingForm() {
+        if (!touch) opening = host.card.shown
+    }
 
     fun opened() {
         opening = null

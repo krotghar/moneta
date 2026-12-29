@@ -145,7 +145,8 @@ internal fun EntryRoute(
  * the right column of the feed on a wide window (W3.1): closing, saving and deleting call it instead of going back.
  * [journal] — takes a save into the undo history of the wide window. [onSaved] comes before [onClose] once the operation
  * is written or deleted. [onDebt] — the kinds have «Долг» too, and it is chosen.
- * Another [asked] brings the cursor back to the amount.
+ * Another [asked] brings the cursor back to the amount. [alsoEdited] — the debt has something typed, which goes with this
+ * form; [onDropped] — both are dropped.
  */
 @Composable
 internal fun EntryScreen(
@@ -155,6 +156,8 @@ internal fun EntryScreen(
     journal: FormJournal? = null,
     onSaved: () -> Unit = {},
     asked: Int = 0,
+    alsoEdited: Boolean = false,
+    onDropped: () -> Unit = {},
     onDebt: (() -> Unit)? = null,
 ) {
     val viewModel = koinViewModel<EntryViewModel> { parametersOf(target, journal) }
@@ -165,7 +168,11 @@ internal fun EntryScreen(
         return
     }
     val edited by viewModel.edited.collectAsState()
-    MtLeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null }, viewModel.saving)
+    val drop = {
+        viewModel.discard()
+        onDropped()
+    }
+    MtLeaveEditor(edited || alsoEdited, drop, close.takeIf { onClose == null }, viewModel.saving)
     val done = rememberMtDone(close)
     var page by rememberSaveable { mutableStateOf(EntryPage.Main) }
     val snackbar = remember { SnackbarHostState() }

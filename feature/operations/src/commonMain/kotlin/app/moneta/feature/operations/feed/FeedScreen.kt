@@ -183,7 +183,7 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
         val way = requests.takeNewOperation() ?: return@LaunchedEffect
         when {
             lines == null -> navigator.navigateTo(OperationEditorRoute())
-            touch || way == NewOperation.Form -> lines.openForm()
+            touch || way == NewOperation.Form -> lines.openForm(again = requests::newOperation)
             else -> lines.ask()
         }
     }

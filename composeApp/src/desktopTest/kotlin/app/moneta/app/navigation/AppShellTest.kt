@@ -607,14 +607,15 @@ class AppShellTest {
         seed()
         show(WIDE)
         typedNewOperation()
+        press(Key.Five, '5')
         val expected = listOf(false, true, true)
 
         // Do
         click("Новая операция", atStart = true)
         frames(60)
-        val kept = has("5")
+        val kept = has("55")
         press(Key.Six, '6')
-        val actual = listOf(has(QUESTION), kept, has("56"))
+        val actual = listOf(has(QUESTION), kept, has("556"))
 
         // Check
         assertEquals(expected, actual)
@@ -669,7 +670,8 @@ class AppShellTest {
         click("Не сохранять")
         await("the new entry") { !has("Удалить операцию") && has("Сумма расхода") }
         press(Key.Five, '5')
-        val actual = listOf(asked, has(QUESTION), has("5"))
+        press(Key.Five, '5')
+        val actual = listOf(asked, has(QUESTION), has("55"))
 
         // Check
         assertEquals(expected, actual)
@@ -693,7 +695,8 @@ class AppShellTest {
         click("Не сохранять")
         await("the new entry") { !has("Изменить операцию") && has("Сумма расхода") }
         press(Key.Five, '5')
-        val actual = listOf(asked, has(QUESTION), has("5"))
+        press(Key.Five, '5')
+        val actual = listOf(asked, has(QUESTION), has("55"))
 
         // Check
         assertEquals(expected, actual)
