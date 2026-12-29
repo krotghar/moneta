@@ -97,10 +97,7 @@ private fun RowScope.Key(
             .height(KeyHeight)
             .clip(RoundedCornerShape(9.dp))
             .background(face)
-            .combinedClickable(touches, indication = null, enabled = enabled, role = Role.Button, onLongClick = onLongClick) {
-                IosTrace.mark("key $label")
-                onClick()
-            }
+            .combinedClickable(touches, indication = null, enabled = enabled, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
             // The sign on the key would be read after its name.
             .clearAndSetSemantics {
                 contentDescription = label

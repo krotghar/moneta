@@ -19,6 +19,10 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
         }
+        iosMain.dependencies {
+            // `IosScreen` keeps the view models of the sections.
+            api(libs.androidx.lifecycle.viewmodel.compose)
+        }
         getByName("desktopMain").dependencies {
             implementation(compose.desktop.currentOs)
         }

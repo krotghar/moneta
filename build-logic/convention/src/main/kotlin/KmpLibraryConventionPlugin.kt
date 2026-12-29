@@ -69,10 +69,12 @@ private fun Project.configureSimulator() {
     }
 }
 
-/** The shared code of the iOS app, and the Compose screens of its operations. */
+/** The shared code of the iOS app, and the sections whose Compose screens it shows. */
 private val forIos = setOf(
     ":core:model", ":core:budget", ":core:database", ":core:rates", ":core:analytics", ":sync:protocol", ":sync:client",
-    ":core:navigation", ":core:designsystem", ":feature:operations", ":feature:accounts", ":feature:debts",
+    ":core:navigation", ":core:designsystem",
+    ":feature:operations", ":feature:accounts", ":feature:debts", ":feature:categories", ":feature:currency", ":feature:budget",
+    ":feature:analytics", ":feature:sync",
 )
 
 /** Not built for the browser: Zen-money import is out of web v1, widgets are Android-only. */

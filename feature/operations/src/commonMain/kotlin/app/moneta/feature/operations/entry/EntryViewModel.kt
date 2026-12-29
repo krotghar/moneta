@@ -441,6 +441,7 @@ internal class EntryViewModel(
             (target as? EntryTarget.NewOfKind)?.toAccountId
                 ?.takeIf { wanted -> loaded.accounts.any { it.id == wanted && !it.archived } }
                 ?.let { selectToAccount(it) }
+            (target as? EntryTarget.NewOfKind)?.categoryId?.let { selectCategory(it) }
             markReady()
             return
         }
