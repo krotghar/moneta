@@ -74,9 +74,10 @@ struct PlannedView: View {
             }
             .controlSize(.large)
             .buttonBorderShape(.capsule)
-            Button { act { shell.open(shell.operations.planned(planned: payment)) } } label: { wide(payment.movable ? "Изменить" : "Изменить и провести") }
-                .buttonStyle(.borderless)
-                .frame(minHeight: 44)
+            Button { act { shell.open(shell.operations.planned(planned: payment)) } } label: {
+                wide(payment.movable ? "Изменить" : "Изменить и провести").frame(minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
         }
     }
 

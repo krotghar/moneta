@@ -100,6 +100,8 @@ internal fun AmountLine(field: AmountFieldUi, focused: Boolean, size: Float, mod
     val expression = value.any { it == '+' || it == '\u2212' } && !value.startsWith("+")
     val text = if (expression || symbol.isEmpty()) value else "$value\u00A0$symbol"
     val caret = blinking(focused, value)
+    // Never smaller than the text around it, whatever its size.
+    val size = maxOf(size, IosTheme.type.body.fontSize.value * 1.1f)
     val color = when {
         empty -> colors.tertiary
         field.kind == AmountFieldKind.Income -> colors.income
@@ -191,6 +193,7 @@ internal fun Chip(name: String, symbol: String, selected: Boolean, onClick: () -
 
 @Composable
 internal fun Tiles(items: List<CategoryPickerItem>, selectedKey: String?, left: Map<String, Money>, onPick: (CategoryId?) -> Unit, onAll: () -> Unit) {
+    if (IosTheme.type.huge) return TileRows(items, selectedKey, left, onPick, onAll)
     val columns = if (IosTheme.type.large) 3 else 4
     val shown: List<CategoryPickerItem?> = items + null
     Column(Modifier.padding(horizontal = IosMetrics.Margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -239,8 +242,38 @@ private fun Tile(modifier: Modifier, name: String, symbol: String, item: Categor
             type.copy(textAlign = TextAlign.Center, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
             colors.label,
             maxLines = if (IosTheme.type.large || ' ' in name) 2 else 1,
+            keepsWords = true,
         )
         if (amount != null) IosText(amount, IosTheme.type.caption.tabular(), if (negative) colors.red else colors.secondary, maxLines = 1)
+    }
+}
+
+/** At the accessibility sizes the tiles are rows. */
+@Composable
+private fun TileRows(items: List<CategoryPickerItem>, selectedKey: String?, left: Map<String, Money>, onPick: (CategoryId?) -> Unit, onAll: () -> Unit) {
+    items.forEachIndexed { index, item ->
+        val amount = left[item.key]
+        val text = amount?.let { formatAmount(it, AmountSign.Auto) }
+        val on = item.key == selectedKey
+        val pick = { onPick(if (item.key == EntryUiMapper.NO_CATEGORY_KEY) null else CategoryId(Uuid.parse(item.key))) }
+        GroupCell(RowPlace(first = index == 0, last = false)) {
+            val spoken = listOfNotNull(item.name, text?.let { "осталось ${spokenAmount(it)}" }, "выбрано".takeIf { on }).joinToString(", ")
+            PressableRow(pick, Modifier.spokenRow(spoken, onClick = pick)) {
+                Column(Modifier.weight(1f)) {
+                    IosText(item.name, IosTheme.type.body, IosTheme.colors.label)
+                    if (text != null) {
+                        IosText(text, IosTheme.type.subheadline.tabular(), if (amount.amountMinor < 0) IosTheme.colors.red else IosTheme.colors.secondary, maxLines = 1)
+                    }
+                }
+                SfSymbol("checkmark", 18f, if (on) IosTheme.colors.tint else Color.Transparent, bold = true)
+            }
+        }
+    }
+    GroupCell(RowPlace(first = items.isEmpty(), last = true)) {
+        PressableRow(onAll, Modifier.spokenRow("Все", onClick = onAll)) {
+            IosText("Все", IosTheme.type.body, IosTheme.colors.label, Modifier.weight(1f))
+            SfSymbol("chevron.right", 15f, IosTheme.colors.tertiary, bold = true)
+        }
     }
 }
 
@@ -268,29 +301,26 @@ internal fun Fields(link: ScrollLink, fields: List<FormField>, comment: CommentF
         GroupCell(RowPlace(first = fields.isEmpty(), last = true)) {
             val focus = LocalFocusManager.current
             val requester = remember { FocusRequester() }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    // A touch anywhere in the row; VoiceOver goes to the field itself.
-                    .pointerInput(requester) { detectTapGestures { requester.requestFocus() } }
-                    .heightIn(min = IosMetrics.RowHeight)
-                    .padding(horizontal = IosMetrics.Margin),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IosText("Комментарий", IosTheme.type.body, IosTheme.colors.label, Modifier.clearAndSetSemantics {})
+            val stacked = IosTheme.type.large
+            val place = Modifier
+                .fillMaxWidth()
+                // A touch anywhere in the row; VoiceOver goes to the field itself.
+                .pointerInput(requester) { detectTapGestures { requester.requestFocus() } }
+                .heightIn(min = IosMetrics.RowHeight)
+                .padding(horizontal = IosMetrics.Margin, vertical = if (stacked) 8.dp else 0.dp)
+            val title = @Composable { IosText("Комментарий", IosTheme.type.body, IosTheme.colors.label, Modifier.clearAndSetSemantics {}) }
+            val field = @Composable { width: Modifier ->
                 BasicTextField(
                     comment.text,
                     comment.onText,
-                    Modifier
-                        .weight(1f)
+                    width
                         .focusRequester(requester)
                         .semantics { contentDescription = "Комментарий" }
                         .onFocusChanged {
                             link.revealsEnd = it.hasFocus
                             comment.onFocus(it.hasFocus)
                         },
-                    textStyle = IosTheme.type.body.copy(color = IosTheme.colors.secondary, textAlign = TextAlign.End),
+                    textStyle = IosTheme.type.body.copy(color = IosTheme.colors.secondary, textAlign = if (stacked) TextAlign.Start else TextAlign.End),
                     singleLine = true,
                     cursorBrush = SolidColor(IosTheme.colors.tint),
                     keyboardOptions = nativeKeyboard(ImeAction.Done),
@@ -299,6 +329,17 @@ internal fun Fields(link: ScrollLink, fields: List<FormField>, comment: CommentF
                         comment.onDone()
                     }),
                 )
+            }
+            if (stacked) {
+                Column(place) {
+                    title()
+                    field(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(place, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    title()
+                    field(Modifier.weight(1f))
+                }
             }
         }
     }
@@ -323,8 +364,15 @@ internal fun RememberAmount(on: Boolean, onChange: (Boolean) -> Unit) =
 @Composable
 private fun LinkRow(title: String, value: String, onClick: () -> Unit) {
     PressableRow(onClick, Modifier.spokenRow(listOf(title, value).filter { it.isNotEmpty() }.joinToString(", "), onClick = onClick)) {
-        IosText(title, IosTheme.type.body, IosTheme.colors.label)
-        IosText(value, IosTheme.type.body.copy(textAlign = TextAlign.End), IosTheme.colors.secondary, Modifier.weight(1f), maxLines = 1)
+        if (IosTheme.type.large) {
+            Column(Modifier.weight(1f)) {
+                IosText(title, IosTheme.type.body, IosTheme.colors.label)
+                if (value.isNotEmpty()) IosText(value, IosTheme.type.subheadline, IosTheme.colors.secondary)
+            }
+        } else {
+            IosText(title, IosTheme.type.body, IosTheme.colors.label)
+            IosText(value, IosTheme.type.body.copy(textAlign = TextAlign.End), IosTheme.colors.secondary, Modifier.weight(1f), maxLines = 1)
+        }
         SfSymbol("chevron.right", 13f, IosTheme.colors.tertiary, bold = true)
     }
 }

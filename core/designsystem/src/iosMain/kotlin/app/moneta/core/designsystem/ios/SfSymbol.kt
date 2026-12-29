@@ -69,6 +69,12 @@ fun IosAvatar(symbol: String, color: Color, size: Dp = 32.dp, modifier: Modifier
     }
 }
 
+/** The sign at the start of a row; none at the accessibility sizes, where the text needs the whole width. */
+@Composable
+fun RowAvatar(symbol: String, color: Color) {
+    if (!IosTheme.type.huge) IosAvatar(symbol, color)
+}
+
 /** The categories keep a name of Material Symbols; on iOS they are shown with a system symbol of the same meaning. */
 fun sfSymbolOf(material: String): String = symbols[material] ?: "square.grid.2x2.fill"
 

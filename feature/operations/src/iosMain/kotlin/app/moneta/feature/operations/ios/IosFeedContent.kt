@@ -37,7 +37,6 @@ import app.moneta.core.designsystem.ios.CapsuleButton
 import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
-import app.moneta.core.designsystem.ios.IosAvatar
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
@@ -46,6 +45,7 @@ import app.moneta.core.designsystem.ios.MenuAnchor
 import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowAction
+import app.moneta.core.designsystem.ios.RowAvatar
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.SearchField
@@ -157,7 +157,7 @@ private fun UncategorizedRow(item: IosFeedItem.Uncategorized, onClick: () -> Uni
     val title = "Без категории:\u00A0${item.count}"
     GroupCell(RowPlace.Single, Modifier.padding(bottom = 12.dp)) {
         PressableRow(onClick, Modifier.spokenRow("$title, ${spokenAmount(item.total)}", onClick = onClick)) {
-            Row(Modifier.padding(horizontal = 5.dp)) { SfSymbol("questionmark.circle.fill", 19f, IosTheme.colors.orange) }
+            if (!IosTheme.type.huge) Row(Modifier.padding(horizontal = 5.dp)) { SfSymbol("questionmark.circle.fill", 19f, IosTheme.colors.orange) }
             Amounts(Modifier.weight(1f), title, null, item.total, amountColor = IosTheme.colors.secondary)
             SfSymbol("chevron.right", 13f, IosTheme.colors.tertiary, bold = true)
         }
@@ -264,7 +264,7 @@ private fun FeedRow.spoken(): String =
 @Composable
 private fun Sign(avatar: OperationAvatar) {
     val color = if (avatar is OperationAvatar.Category) avatar.color else CategoryColor.Blue
-    IosAvatar(sfSymbolOf(avatar.iconName), IosTheme.colors.category(color))
+    RowAvatar(sfSymbolOf(avatar.iconName), IosTheme.colors.category(color))
 }
 
 /** The gap of «27 дек»: the two stay in one line. */
@@ -288,7 +288,7 @@ private fun AwaitingRow(row: PlannedRowUi, place: RowPlace, actions: FeedActions
                     open,
                 ),
             ) {
-                IosAvatar(sfSymbolOf(row.icon), colors.category(row.color))
+                RowAvatar(sfSymbolOf(row.icon), colors.category(row.color))
                 Column(Modifier.weight(1f)) {
                     IosText(shortTitle(row.title), IosTheme.type.body, colors.label)
                     IosText(subtitle, IosTheme.type.subheadline.tabular(), if (row.overdue) colors.red else colors.secondary)
@@ -326,7 +326,7 @@ private fun PlannedRow(
     val colors = IosTheme.colors
     GroupCell(place, separatorInset = IosMetrics.TextInset) {
         PressableRow(onClick, Modifier.spokenRow(listOf(shortTitle(title), spokenAmount(amount), subtitle).joinToString(", "), onClick = onClick)) {
-            IosAvatar(sfSymbolOf(icon), colors.category(color))
+            RowAvatar(sfSymbolOf(icon), colors.category(color))
             Amounts(Modifier.weight(1f), shortTitle(title), subtitle, amount, amountColor = if (kind.isIncome) colors.income else colors.secondary)
         }
     }

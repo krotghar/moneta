@@ -82,6 +82,9 @@ class IosType internal constructor() {
     /** Up to xxxLarge a text of 17 grows by a third: from there on the rows change their layout. */
     val large: Boolean = body.fontSize.value > LARGE_FROM
 
+    /** The accessibility sizes: a sign beside a text takes too much of the width. */
+    val huge: Boolean = body.fontSize.value >= HUGE_FROM
+
     private fun style(name: UIFontTextStyle?, tracking: Float): TextStyle {
         val font = UIFont.preferredFontForTextStyle(name)
         return TextStyle(
@@ -95,6 +98,7 @@ class IosType internal constructor() {
 
     private companion object {
         const val LARGE_FROM = 21f
+        const val HUGE_FROM = 28f
         const val LINE = 1.08
     }
 }

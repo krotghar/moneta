@@ -114,7 +114,7 @@ private fun FilterChip(name: String, value: String, on: Boolean, choices: List<M
     val colors = IosTheme.colors
     MenuAnchor("$name, $value", choices, scrolled = true) {
         Row(
-            Modifier.clip(CircleShape).background(if (on) colors.tint else colors.fill).heightIn(min = chipHeight()).widthIn(max = ChipWidth).padding(horizontal = 12.dp),
+            Modifier.clip(CircleShape).background(if (on) colors.tint else colors.fill).heightIn(min = chipHeight()).widthIn(max = if (IosTheme.type.large) LargeChipWidth else ChipWidth).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -140,6 +140,7 @@ private fun ResetFilters(onReset: () -> Unit, modifier: Modifier) {
 }
 
 private val ChipWidth = 230.dp
+private val LargeChipWidth = 320.dp
 
 @Composable
 private fun chipHeight() = if (IosTheme.type.large) 44.dp else 34.dp

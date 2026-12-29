@@ -8,7 +8,6 @@ import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
-import app.moneta.core.designsystem.ios.IosAvatar
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
@@ -16,6 +15,7 @@ import app.moneta.core.designsystem.ios.LinkedItem
 import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowAction
+import app.moneta.core.designsystem.ios.RowAvatar
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.SfSymbol
@@ -74,16 +74,25 @@ internal fun PickList(link: ScrollLink, items: List<PickItem>, emptyTitle: Strin
 @Composable
 private fun PickRow(item: PickItem.Row) {
     val colors = IosTheme.colors
+    val large = IosTheme.type.large
     GroupCell(item.place, separatorInset = if (item.symbol != null) IosMetrics.TextInset else IosMetrics.Margin) {
         val spoken = listOf(item.title, item.subtitle, spokenAmount(item.value), if (item.checked) "выбрано" else "").filter { it.isNotEmpty() }.joinToString(", ")
         PressableRow(item.onPick, Modifier.spokenRow(spoken, item.menu, onClick = item.onPick)) {
-            item.symbol?.let { IosAvatar(it, colors.category(item.color)) }
+            item.symbol?.let { RowAvatar(it, colors.category(item.color)) }
             Column(Modifier.weight(1f)) {
                 IosText(item.title, IosTheme.type.body, if (item.accent) colors.tint else colors.label)
                 if (item.subtitle.isNotEmpty()) IosText(item.subtitle, IosTheme.type.subheadline, colors.secondary)
+                if (large) PickValue(item)
             }
-            if (item.value.isNotEmpty()) IosText(item.value, IosTheme.type.body.tabular(), if (item.negative) colors.red else colors.secondary, maxLines = 1)
+            if (!large) PickValue(item)
             if (item.checkable) SfSymbol("checkmark", 15f, if (item.checked) colors.tint else Color.Transparent, bold = true)
         }
+    }
+}
+
+@Composable
+private fun PickValue(item: PickItem.Row) {
+    if (item.value.isNotEmpty()) {
+        IosText(item.value, IosTheme.type.body.tabular(), if (item.negative) IosTheme.colors.red else IosTheme.colors.secondary, maxLines = 1)
     }
 }

@@ -254,7 +254,7 @@ internal class EntryViewModel(
 
     /** The month of the draft and what saving it changes; a draft without a valid amount changes nothing yet. */
     private val budgetRequest: StateFlow<BudgetRequest?> = combine(draft, data) { current, loaded ->
-        if (current == null || loaded == null || post != null) {
+        if (current == null || loaded == null) {
             null
         } else {
             val input = (current.toInput(loaded.accounts, editId != null) as? EntryResult.Valid)?.input
