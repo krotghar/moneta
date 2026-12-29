@@ -175,9 +175,12 @@ data class ReportLinkResponse(val token: String, val expiresAt: Long)
 @Serializable
 data class ReportLoginApproveRequest(val code: String)
 
-/** Начало входа в веб-версию: имя, под которым браузер появится среди устройств семьи. */
+/**
+ * Начало входа в веб-версию: имя, под которым браузер появится среди устройств семьи. [remember] — браузер держит вход
+ * в cookie: токен в ответ не попадает, вместо него [WebCookieToken]. Веб до 1.3.3 поля не шлёт и получает токен.
+ */
 @Serializable
-data class WebLoginStartRequest(val deviceName: String)
+data class WebLoginStartRequest(val deviceName: String, val remember: Boolean = false)
 
 /** [id] — для опроса (держит только браузер), [code] — показывается человеку и вводится на телефоне. */
 @Serializable
@@ -190,6 +193,19 @@ data class WebLoginStatusResponse(val status: String, val session: SessionRespon
         const val PENDING = "pending"
         const val APPROVED = "approved"
     }
+}
+
+/**
+ * То, что вкладка шлёт вместо токена: сам токен в cookie, недоступной странице. Id устройства не даёт вкладке с данными
+ * одного входа говорить от имени другого, если cookie тем временем сменилась.
+ */
+object WebCookieToken {
+    private const val PREFIX = "web:"
+
+    fun of(deviceId: String): String = PREFIX + deviceId
+
+    /** Id устройства; `null` — это обычный токен. */
+    fun deviceIdOf(token: String): String? = if (token.startsWith(PREFIX)) token.removePrefix(PREFIX) else null
 }
 
 /** Код веб-входа, набранный на телефоне: для показа «что подтверждаете» и для подтверждения. */
@@ -258,6 +274,9 @@ object SyncPaths {
 
     /** `GET` без токена — [WebLoginStatusResponse]; 404 — запроса нет или он истёк. */
     const val WEB_LOGIN_STATUS = "/v1/web/login/{id}"
+
+    /** `GET` с cookie входа — [SessionResponse] этого браузера и новый срок cookie; 401 — входа нет. */
+    const val WEB_SESSION = "/v1/web/session"
 
     /** `POST` под токеном устройства, тело [WebLoginCodeRequest] — [WebLoginInspectResponse]; 404 — запроса нет. */
     const val WEB_LOGIN_INSPECT = "/v1/web/login/inspect"

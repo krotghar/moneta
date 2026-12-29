@@ -23,11 +23,16 @@ import app.moneta.sync.client.api.KtorSyncApi
 import app.moneta.sync.client.api.syncHttpClient
 import app.moneta.sync.client.api.SyncApi
 import app.moneta.sync.client.engine.SyncEngine
+import app.moneta.sync.client.web.BrowserTabs
+import io.ktor.client.plugins.cookies.CookiesStorage
+import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import org.koin.core.Koin
@@ -94,6 +99,8 @@ class TestClient(
     updateGate: UpdateGate = UpdateGate.None,
     val tokens: SyncTokenStore = InMemorySyncTokenStore(),
     lock: Mutex = SyncEngine.processLock,
+    /** The cookies of the browser this client is a tab of. */
+    cookies: CookiesStorage? = null,
     wrapApi: (SyncApi) -> SyncApi = { it },
 ) : AutoCloseable {
     private val dir: File = Files.createTempDirectory("moneta-sync-$name").toFile()
@@ -101,7 +108,9 @@ class TestClient(
     val koin: Koin = koinApplication {
         modules(databaseModule(DesktopDatabasePlatform(File(dir, "moneta.db"))), module { single<Clock> { clock } })
     }.koin
-    private val http = syncHttpClient()
+    private val http = syncHttpClient().let { http ->
+        if (cookies == null) http else http.config { install(HttpCookies) { storage = cookies } }
+    }
     val database: MonetaDatabase = koin.get()
     val accounts: AccountRepository = koin.get()
     val categories: CategoryRepository = koin.get()
@@ -128,3 +137,10 @@ internal fun TestClient.syncedState(): List<app.moneta.sync.client.codec.LocalRe
     database.transactionWithResult {
         app.moneta.sync.client.codec.Codecs.all.flatMap { it.readAll(database.syncQueries) }.sortedBy { "${it.type}|${it.id}" }
     }
+
+/** A browser with one page open. */
+internal object OnlyTab : BrowserTabs {
+    override val changes: Flow<Unit> = emptyFlow()
+    override fun announce() = Unit
+    override suspend fun unsentElsewhere(): Long = 0
+}

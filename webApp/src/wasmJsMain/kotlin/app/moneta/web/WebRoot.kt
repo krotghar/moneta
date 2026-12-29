@@ -1,8 +1,10 @@
 package app.moneta.web
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,15 +23,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -48,19 +50,16 @@ import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
+import app.moneta.sync.client.web.QrCode
 import app.moneta.sync.client.web.WebSignInNote
 import app.moneta.sync.client.web.WebSignInProblem
 import app.moneta.sync.client.web.WebTabState
 import app.moneta.sync.client.web.formatWebCode
-import kotlin.time.Clock
-import kotlinx.coroutines.delay
 
 private const val SKELETON_ROWS = 18
 
-// How long the server keeps a code (`CodeLogins.TTL_MILLIS`), and how far a browser clock may lag for the countdown to
-// be shown still: with more left than that the clock is wrong.
-private const val CODE_LIFETIME_MILLIS = 10 * 60_000L
-private const val CLOCK_SLACK_MILLIS = 30_000L
+// Phones are narrower: a QR on the screen of the phone itself has nothing to be read with.
+private val QR_MIN_WIDTH = 480.dp
 
 private val loadingSections = listOf(
     "receipt_long" to "Операции",
@@ -72,21 +71,21 @@ private val loadingSections = listOf(
 
 /** Everything the tab shows before (and instead of) the app. */
 @Composable
-internal fun WebGate(state: WebTabState, onRetry: () -> Unit) {
+internal fun WebGate(state: WebTabState, loginLink: ((String) -> String)?, onRetry: () -> Unit) {
     MonetaTheme {
         MtWindowLayout(Modifier.fillMaxSize()) {
             val wide = isWideLayout()
             when {
-                wide && state is WebTabState.SignIn -> WideSignIn(state, onRetry)
+                wide && state is WebTabState.SignIn -> WideSignIn(state, loginLink, onRetry)
                 wide && state is WebTabState.Loading -> WideLoading(state, onRetry)
-                else -> CenteredGate(state, onRetry)
+                else -> CenteredGate(state, loginLink, onRetry)
             }
         }
     }
 }
 
 @Composable
-private fun CenteredGate(state: WebTabState, onRetry: () -> Unit) {
+private fun CenteredGate(state: WebTabState, loginLink: ((String) -> String)?, onRetry: () -> Unit) {
     val colors = MonetaTheme.colors
     Box(Modifier.fillMaxSize().background(colors.surface).padding(Spacing.space6), contentAlignment = Alignment.Center) {
         Column(
@@ -96,7 +95,7 @@ private fun CenteredGate(state: WebTabState, onRetry: () -> Unit) {
         ) {
             when (state) {
                 WebTabState.Starting, WebTabState.Ready -> CircularProgressIndicator(color = colors.primary)
-                is WebTabState.SignIn -> SignIn(state, onRetry)
+                is WebTabState.SignIn -> SignIn(state, loginLink, onRetry)
                 is WebTabState.Loading -> Loading(state, onRetry)
                 WebTabState.Outdated -> Outdated()
                 WebTabState.Failed -> Failed()
@@ -106,12 +105,12 @@ private fun CenteredGate(state: WebTabState, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun SignIn(state: WebTabState.SignIn, onRetry: () -> Unit) {
-    val colors = MonetaTheme.colors
+private fun SignIn(state: WebTabState.SignIn, loginLink: ((String) -> String)?, onRetry: () -> Unit) {
     Title("Вход в moneta")
     SignInNote(state.note)
     val code = state.code
     if (code != null) {
+        BoxWithConstraints { if (maxWidth >= QR_MIN_WIDTH - Spacing.space6 * 2) LoginQr(loginLink, code) }
         Code(code)
         Body("Откройте moneta на телефоне → Ещё → Войти в веб-версию и введите код")
         CodeProblem(state.problem)
@@ -121,7 +120,7 @@ private fun SignIn(state: WebTabState.SignIn, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun WideSignIn(state: WebTabState.SignIn, onRetry: () -> Unit) {
+private fun WideSignIn(state: WebTabState.SignIn, loginLink: ((String) -> String)?, onRetry: () -> Unit) {
     val colors = MonetaTheme.colors
     Box(Modifier.fillMaxSize().background(colors.surface).verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
         Column(
@@ -133,16 +132,22 @@ private fun WideSignIn(state: WebTabState.SignIn, onRetry: () -> Unit) {
             SignInNote(state.note)
             val code = state.code
             if (code != null) {
-                Code(code)
-                Column {
-                    Step("1. Откройте moneta на телефоне")
-                    Step("2. «Ещё» → «Войти в веб-версию»")
-                    Step("3. Введите этот код")
+                Row(horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LoginQr(loginLink, code)
+                        Body("Наведите камеру телефона")
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Code(code)
+                        Column {
+                            Step("1. Откройте moneta на телефоне")
+                            Step("2. «Ещё» → «Войти в веб-версию»")
+                            Step("3. Введите этот код")
+                        }
+                    }
                 }
                 CodeProblem(state.problem)
-                Box(Modifier.widthIn(max = 360.dp)) {
-                    ForeignComputerNote(state.expiresAt)
-                }
+                Body("На чужом компьютере после работы нажмите «Выйти».")
             } else {
                 NoCode(state.problem, onRetry)
             }
@@ -154,8 +159,23 @@ private fun WideSignIn(state: WebTabState.SignIn, onRetry: () -> Unit) {
 private fun SignInNote(note: WebSignInNote?) {
     when (note) {
         WebSignInNote.Revoked -> Body("Вход отозван с телефона", color = MonetaTheme.colors.error)
-        WebSignInNote.Duplicate -> Body("moneta уже открыта в другой вкладке. Чтобы работать и здесь, войдите заново")
         null -> Unit
+    }
+}
+
+/** Dark on white in both themes, with the margin cameras need. */
+@Composable
+private fun LoginQr(link: ((String) -> String)?, code: String) {
+    val qr = remember(link, code) { link?.let { QrCode.of(it(code)) } } ?: return
+    Canvas(
+        Modifier.size(212.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(20.dp)
+            .semantics { contentDescription = "QR-код для входа" },
+    ) {
+        val module = size.width / qr.size
+        for (y in 0 until qr.size) for (x in 0 until qr.size) {
+            // A little over the edge: no light lines between the modules.
+            if (qr.isDark(x, y)) drawRect(Color.Black, Offset(x * module, y * module), Size(module + 0.5f, module + 0.5f))
+        }
     }
 }
 
@@ -167,33 +187,6 @@ private fun Code(code: String) {
         fontWeight = FontWeight.Medium,
         color = MonetaTheme.colors.onSurface,
     )
-}
-
-/**
- * How long the code works, while it does, and what to do on someone else's computer. The clock is read here, so only
- * this line is redrawn every second.
- */
-@Composable
-private fun ForeignComputerNote(expiresAt: Long?) {
-    var left by remember(expiresAt) { mutableLongStateOf(millisLeft(expiresAt)) }
-    LaunchedEffect(expiresAt) {
-        while (left > 0) {
-            // Up to the next whole second of what is left.
-            delay((left - 1) % 1000 + 1)
-            left = millisLeft(expiresAt)
-        }
-    }
-    val countdown = if (left in 1..CODE_LIFETIME_MILLIS + CLOCK_SLACK_MILLIS) "Код действует ещё ${countdownText(left)}. " else ""
-    Body("${countdown}На чужом компьютере после работы нажмите «Выйти».")
-}
-
-// [expiresAt] is by the server clock; a browser clock that is off shifts the countdown, the sign-in does not depend on it.
-private fun millisLeft(expiresAt: Long?): Long = if (expiresAt == null) 0 else expiresAt - Clock.System.now().toEpochMilliseconds()
-
-/** `4:32`; a started second counts. */
-private fun countdownText(millis: Long): String {
-    val seconds = (millis + 999) / 1000
-    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
 @Composable
@@ -219,16 +212,11 @@ private fun NoCode(problem: WebSignInProblem?, onRetry: () -> Unit) {
         CircularProgressIndicator(color = colors.primary)
         return
     }
-    val expired = problem == WebSignInProblem.Expired
     Body(
-        when (problem) {
-            WebSignInProblem.Expired -> "Код устарел"
-            WebSignInProblem.Offline -> "Нет связи с сервером"
-            else -> "Сервер не отвечает"
-        },
-        color = if (expired) colors.onSurfaceVariant else colors.error,
+        if (problem == WebSignInProblem.Offline) "Нет связи с сервером, пробуем снова…" else "Сервер не отвечает, пробуем снова…",
+        color = colors.error,
     )
-    MtButton(if (expired) "Новый код" else "Повторить", onRetry)
+    MtButton("Повторить", onRetry)
 }
 
 @Composable

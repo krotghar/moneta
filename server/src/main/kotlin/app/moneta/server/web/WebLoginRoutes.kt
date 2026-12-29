@@ -2,21 +2,32 @@ package app.moneta.server.web
 
 import app.moneta.server.ApiException
 import app.moneta.server.ServerDeps
+import app.moneta.server.clientNetwork
 import app.moneta.server.auth.AUTH_RATE_LIMIT
 import app.moneta.server.auth.CodeLogins
 import app.moneta.server.auth.DeviceAuth
+import app.moneta.server.auth.TokenHasher
 import app.moneta.server.auth.insertDevice
+import app.moneta.server.auth.rememberWebToken
+import app.moneta.server.auth.webCookie
 import app.moneta.server.db.query
+import app.moneta.server.db.update
+import app.moneta.server.millis
+import app.moneta.server.ts
 import app.moneta.sync.protocol.api.ApiErrors
 import app.moneta.sync.protocol.api.DeviceKinds
 import app.moneta.sync.protocol.api.Role
+import app.moneta.sync.protocol.api.SessionResponse
+import app.moneta.sync.protocol.api.SyncHeaders
 import app.moneta.sync.protocol.api.SyncPaths
+import app.moneta.sync.protocol.api.WebCookieToken
 import app.moneta.sync.protocol.api.WebLoginCodeRequest
 import app.moneta.sync.protocol.api.WebLoginInspectResponse
 import app.moneta.sync.protocol.api.WebLoginStartRequest
 import app.moneta.sync.protocol.api.WebLoginStartResponse
 import app.moneta.sync.protocol.api.WebLoginStatusResponse
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
@@ -27,15 +38,16 @@ import java.util.UUID
 
 /**
  * Вход в веб-версию: браузер заводит запрос и показывает код, телефон семьи по коду видит имя браузера и подтверждает,
- * браузер опросом получает новое устройство `web` того же участника с токеном синка.
+ * браузер опросом получает новое устройство `web` того же участника. Его токен уходит в cookie ([WebLogin.remember]) или,
+ * вебу до 1.3.3, в ответ.
  */
-fun Route.webLoginRoutes(deps: ServerDeps, auth: DeviceAuth, logins: CodeLogins<String>) {
+fun Route.webLoginRoutes(deps: ServerDeps, auth: DeviceAuth, logins: CodeLogins<WebLogin>) {
     fun notFound(): Nothing = throw ApiException(HttpStatusCode.NotFound, ApiErrors.NOT_FOUND)
 
     rateLimit(AUTH_RATE_LIMIT) {
         post(SyncPaths.WEB_LOGIN) {
             val request = call.receive<WebLoginStartRequest>()
-            val start = logins.start(cleanWebDeviceName(request.deviceName))
+            val start = logins.start(WebLogin(cleanWebDeviceName(request.deviceName), request.remember), call.clientNetwork())
                 ?: throw ApiException(HttpStatusCode.ServiceUnavailable, ApiErrors.RATE_LIMITED)
             call.respond(HttpStatusCode.Created, WebLoginStartResponse(start.id, start.code, start.expiresAt))
         }
@@ -43,7 +55,7 @@ fun Route.webLoginRoutes(deps: ServerDeps, auth: DeviceAuth, logins: CodeLogins<
         post(SyncPaths.WEB_LOGIN_INSPECT) {
             auth.authenticateApp(call)
             val pending = logins.inspect(call.receive<WebLoginCodeRequest>().code) ?: notFound()
-            call.respond(WebLoginInspectResponse(pending.payload, pending.expiresAt))
+            call.respond(WebLoginInspectResponse(pending.payload.deviceName, pending.expiresAt))
         }
 
         post(SyncPaths.WEB_LOGIN_APPROVE) {
@@ -53,8 +65,22 @@ fun Route.webLoginRoutes(deps: ServerDeps, auth: DeviceAuth, logins: CodeLogins<
         }
     }
 
+    get(SyncPaths.WEB_SESSION) {
+        call.requireOwnPage()
+        val principal = auth.authenticateBrowser(call)
+        call.rememberWebToken(call.webCookie().orEmpty())
+        call.respond(
+            SessionResponse(
+                principal.familyId.toString(), principal.memberId.toString(), principal.deviceId.toString(), principal.role,
+                WebCookieToken.of(principal.deviceId.toString()), deps.clock.millis(),
+            ),
+        )
+    }
+
     get(SyncPaths.WEB_LOGIN_STATUS) {
-        val response = when (val poll = logins.poll(call.parameters["id"].orEmpty())) {
+        val id = call.parameters["id"].orEmpty()
+        if (logins.peek(id)?.remember == true) call.requireOwnPage()
+        val response = when (val poll = logins.poll(id)) {
             CodeLogins.Poll.Waiting -> WebLoginStatusResponse(WebLoginStatusResponse.PENDING)
             CodeLogins.Poll.Unknown -> notFound()
             is CodeLogins.Poll.Approved -> {
@@ -67,13 +93,45 @@ fun Route.webLoginRoutes(deps: ServerDeps, auth: DeviceAuth, logins: CodeLogins<
                         poll.approverDeviceId,
                     ) { Triple(it.getObject(1, UUID::class.java), it.getObject(2, UUID::class.java), Role.valueOf(it.getString(3))) }
                         .firstOrNull() ?: return@inTx null
-                    insertDevice(c, deps, approver.first, approver.second, approver.third, poll.payload, DeviceKinds.WEB)
+                    // Новый вход занимает место прежнего в этом браузере: иначе тот остался бы в списке навсегда.
+                    if (poll.payload.remember) {
+                        call.webCookie()?.let { old ->
+                            c.update(
+                                "update device set revoked_at = ? where token_hash = ? and kind = 'web' and revoked_at is null",
+                                ts(deps.clock.millis()), TokenHasher.hash(old),
+                            )
+                        }
+                    }
+                    insertDevice(
+                        c, deps, approver.first, approver.second, approver.third, poll.payload.deviceName, DeviceKinds.WEB, poll.payload.remember,
+                    )
                 } ?: notFound()
-                WebLoginStatusResponse(WebLoginStatusResponse.APPROVED, session)
+                WebLoginStatusResponse(
+                    WebLoginStatusResponse.APPROVED,
+                    if (poll.payload.remember) {
+                        call.rememberWebToken(session.token)
+                        session.copy(token = WebCookieToken.of(session.deviceId))
+                    } else {
+                        session
+                    },
+                )
             }
         }
         call.respond(response)
     }
+}
+
+class WebLogin(val deviceName: String, val remember: Boolean)
+
+/** Код живёт час (решение пользователя 30.12.2026): запас против подбора посчитан в `server/README.md`. */
+const val WEB_CODE_TTL_MILLIS = 60 * 60_000L
+
+/**
+ * Запрос от своей страницы: чужая не может добавить заголовок без CORS, которого у сервера нет. Иначе переход по чужой
+ * ссылке на опрос подменил бы вход в браузере.
+ */
+private fun ApplicationCall.requireOwnPage() {
+    if (request.headers[SyncHeaders.PROTOCOL_VERSION] == null) throw ApiException(HttpStatusCode.BadRequest, ApiErrors.BAD_REQUEST)
 }
 
 private const val MAX_DEVICE_NAME = 60
