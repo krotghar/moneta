@@ -59,8 +59,6 @@ if (!providers.gradleProperty("moneta.ios.simulator").isPresent) {
     tasks.withType<KotlinNativeSimulatorTest>().configureEach { filter.excludeTestsMatching("*.KeychainSyncTokenStoreTest") }
 }
 
-tasks.withType<Test>().configureEach {
-    listOf("moneta.live.url", "moneta.live.secret").forEach { key ->
-        providers.gradleProperty(key).orNull?.let { systemProperty(key, it) }
-    }
-}
+val liveServer = listOf("moneta.live.url", "moneta.live.secret").mapNotNull { key -> providers.gradleProperty(key).orNull?.let { key to it } }
+tasks.withType<Test>().configureEach { liveServer.forEach { (key, value) -> systemProperty(key, value) } }
+tasks.withType<KotlinNativeSimulatorTest>().configureEach { liveServer.forEach { (key, value) -> environment("SIMCTL_CHILD_$key", value) } }

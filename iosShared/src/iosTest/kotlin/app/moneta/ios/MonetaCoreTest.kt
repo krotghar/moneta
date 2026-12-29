@@ -2,6 +2,8 @@ package app.moneta.ios
 
 import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.budget.BudgetSnapshot
+import app.moneta.core.database.IosDatabasePlatform
+import app.moneta.core.model.account.AccountGoal
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.CategoryInput
@@ -9,8 +11,8 @@ import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
-import app.moneta.sync.client.engine.SyncStatus
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
@@ -21,6 +23,7 @@ import platform.Foundation.NSUUID
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 private val AMD = CurrencyCode("AMD")
 
@@ -30,9 +33,10 @@ class MonetaCoreTest {
     private val core = MonetaCore(directory, appVersion = "1.0")
 
     @AfterTest
-    fun tearDown() {
+    fun tearDown() = runTest {
         core.close()
         NSFileManager.defaultManager.removeItemAtPath(directory, error = null)
+        Unit
     }
 
     @Test
@@ -73,15 +77,49 @@ class MonetaCoreTest {
     }
 
     @Test
-    fun `WHEN the background syncs outside of a family EXPECT not connected`() = runTest {
+    fun `WHEN started twice EXPECT the local writers at work once`() = runTest {
         // Prepare
-        val expected = SyncStatus.NotConnected
+        val deposit = core.accounts.create(AccountInput("Вклад", AccountType.DEPOSIT, AMD, false, false, 0, LocalDate(2026, 12, 1), null))
+        core.accounts.updatePlanning(deposit, AccountGoal(500_000, null), null)
+        val expected = listOf<Long?>(500_000)
 
         // Do
-        core.syncInBackground()
-        val actual = core.sync.status.value
+        core.start()
+        core.start()
+        val actual = core.goals.observeGoals().first { it.isNotEmpty() }.map { it.targetMinor }
 
         // Check
-        assertEquals<Any?>(expected, actual)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the background syncs outside of a family EXPECT the end reported`() = runTest {
+        // Prepare
+        val ended = CompletableDeferred<Boolean>()
+        val expected = true
+
+        // Do
+        core.syncInBackground { ended.complete(it) }
+        val actual = ended.await()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the database is of a newer app EXPECT opening reports it`() = runTest {
+        // Prepare
+        val newer = "$directory-newer"
+        val driver = IosDatabasePlatform(newer).createDriver()
+        driver.execute(null, "PRAGMA user_version = 1000", 0)
+        driver.close()
+        val other = MonetaCore(newer, appVersion = "1.0")
+
+        // Do
+        val actual = assertFailsWith<IllegalStateException> { other.open() }
+        NSFileManager.defaultManager.removeItemAtPath(newer, error = null)
+
+        // Check
+        assertEquals(true, actual.message?.contains("newer"), actual.message)
     }
 }

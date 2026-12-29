@@ -10,7 +10,7 @@ import org.koin.dsl.module
 import java.io.File
 
 /** The token lies next to the database (`moneta.db` → `moneta.sync.token`): instances with `--db=` keep their own. */
-internal actual val syncPlatformModule: Module = module {
+internal actual fun syncPlatformModule(): Module = module {
     single<SyncTokenStore> {
         val database = (get<DatabasePlatform>() as DesktopDatabasePlatform).databaseFile.absoluteFile
         DesktopSyncTokenStore(File(database.parentFile, database.nameWithoutExtension + ".sync.token").toPath())
