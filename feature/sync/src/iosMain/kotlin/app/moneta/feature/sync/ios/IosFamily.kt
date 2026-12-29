@@ -37,7 +37,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -203,11 +202,6 @@ class IosFamily(private val koin: Koin) {
     fun startAlone() {
         defaults.setBool(true, STARTED_ALONE)
         startedAlone.value = true
-    }
-
-    /** Until joining, leaving or another action of the user is over. */
-    suspend fun awaitIdle() {
-        model.state.first { !it.busy }
     }
 
     /** [create] — the form the user sees and agreed to: a link may have changed it a moment ago, and joining replaces the data. */

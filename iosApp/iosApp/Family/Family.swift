@@ -13,11 +13,23 @@ final class Family {
 
     @ObservationIgnored let moneta: MonetaIos
     @ObservationIgnored let screens: SyncIosFamily
+    @ObservationIgnored private var joining: BackgroundTime?
 
     init(moneta: MonetaIos) {
         self.moneta = moneta
         screens = moneta.family
-        screens.observe { [weak self] in self?.state = $0 }
+        screens.observe { [weak self] in self?.show($0) }
+    }
+
+    /// Joining goes on when the app is left in the middle of it: it holds its own time, whenever it was started.
+    private func show(_ state: SyncIosFamilyState) {
+        // An app the server calls too old writes nothing by itself; the next return to the screen asks the server again.
+        if state.place == .outdated, self.state?.place != .outdated { _ = moneta.park {} }
+        self.state = state
+        if state.busy, joining == nil { joining = BackgroundTime(named: "family") } else if !state.busy {
+            joining?.end()
+            joining = nil
+        }
     }
 
     /// The work of the app runs while the app is on the screen; behind it the waiting edits go out and the file of the shared database is let go.
@@ -31,8 +43,7 @@ final class Family {
 
     private func park() {
         // Every leaving has a time of its own: the one before may not be over yet.
-        let time = BackgroundTime()
-        time.id = UIApplication.shared.beginBackgroundTask(withName: "sync") { time.parking?.cancel() }
+        let time = BackgroundTime(named: "sync")
         time.parking = moneta.park { DispatchQueue.main.async { time.end() } }
         Refresh.ask()
     }
@@ -40,10 +51,18 @@ final class Family {
 
 /// The time iOS gives the app after it has left the screen.
 private final class BackgroundTime {
-    var id = UIBackgroundTaskIdentifier.invalid
+    private var id = UIBackgroundTaskIdentifier.invalid
     var parking: IosSharedParking?
 
+    init(named name: String) {
+        // The end comes from the parking; what cannot be cancelled gives the time back at once, or iOS ends the app.
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            if let parking = self?.parking { parking.cancel() } else { self?.end() }
+        }
+    }
+
     func end() {
+        guard id != .invalid else { return }
         UIApplication.shared.endBackgroundTask(id)
         id = .invalid
     }

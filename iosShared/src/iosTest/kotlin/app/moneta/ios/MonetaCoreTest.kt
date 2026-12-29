@@ -138,26 +138,6 @@ class MonetaCoreTest {
     }
 
     @Test
-    fun `WHEN parked while the user is joining EXPECT the end only after that`() = runTest {
-        // Prepare
-        val joining = CompletableDeferred<Unit>()
-        val end = CompletableDeferred<Unit>()
-        val expected = listOf(false, true)
-
-        // Do
-        core.start()
-        core.park(joining::await) { end.complete(Unit) }
-        withContext(Dispatchers.Default) { delay(500) }
-        val before = end.isCompleted
-        joining.complete(Unit)
-        end.await()
-        val actual = listOf(before, end.isCompleted)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
     fun `WHEN the background is cancelled at once EXPECT the end reported`() = runTest {
         // Prepare
         val ended = CompletableDeferred<Boolean>()

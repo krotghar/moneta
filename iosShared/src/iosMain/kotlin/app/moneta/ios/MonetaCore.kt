@@ -143,15 +143,14 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?, screens: List<
     }
 
     /**
-     * The app leaves the screen: stops the work, waits for [busy] — what the user has started, such as joining a family — and sends the
-     * edits that wait. iOS ends a process it suspends while the file of the shared database is locked, so the app asks for time until
-     * [onEnd]. [onEnd] is always called once, also when [start] or [Parking.cancel] cuts this short; it may come on any thread.
+     * The app leaves the screen: stops the work and sends the edits that wait. iOS ends a process it suspends while the file of the shared
+     * database is locked, so the app asks for time until [onEnd]. [onEnd] is always called once, also when [start] or [Parking.cancel] cuts
+     * this short; it may come on any thread.
      */
-    fun park(busy: suspend () -> Unit = {}, onEnd: () -> Unit): Parking {
+    fun park(onEnd: () -> Unit): Parking {
         working = false
         val job = follow {
             try {
-                busy()
                 if (sync.hasUnsentChanges()) sync.sync()
             } catch (e: CancellationException) {
                 throw e

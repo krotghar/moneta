@@ -32,11 +32,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.ios.CapsuleButton
-import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.LinkedColumn
+import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.nativeKeyboard
 import app.moneta.core.designsystem.mapping.SIGN_IN_CODE_LENGTH
 import app.moneta.core.designsystem.mapping.SignInCheck
@@ -141,7 +141,7 @@ internal class SignInScreen(kind: IosSignInKind, web: WebSignIn, connector: Conn
             Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 when (val stage = model.stage) {
                     SignInStage.Code -> CodeStage(model, kind.texts)
-                    is SignInStage.Confirm -> ConfirmStage(stage.found, kind.texts, model)
+                    is SignInStage.Confirm -> ConfirmStage(stage.found, kind.texts, model, onClose)
                     SignInStage.Done -> DoneStage(kind.texts, onClose)
                 }
             }
@@ -188,16 +188,18 @@ private fun CodeCell(letter: Char?, current: Boolean, modifier: Modifier) {
 }
 
 @Composable
-private fun ConfirmStage(found: SignInCheck.Found, texts: SignInDialogTexts, model: SignInModel) {
+private fun ConfirmStage(found: SignInCheck.Found, texts: SignInDialogTexts, model: SignInModel, onClose: () -> Unit) {
     IosText(texts.confirmTitle, IosTheme.type.title3, IosTheme.colors.label)
     found.warning?.let { IosText(it, IosTheme.type.body, IosTheme.colors.red, Modifier.fillMaxWidth()) }
     IosText(found.confirmText, IosTheme.type.body, IosTheme.colors.label, Modifier.fillMaxWidth())
     CapsuleButton(if (model.busy) "Подтверждаю…" else texts.confirmButton, model::allow, prominent = true, wide = true)
+    CapsuleButton("Отмена", onClose, wide = true)
 }
 
 @Composable
 private fun DoneStage(texts: SignInDialogTexts, onClose: () -> Unit) {
-    EmptyNote("checkmark.circle.fill", texts.doneTitle)
+    SfSymbol("checkmark.circle.fill", 48f, IosTheme.colors.tint, Modifier.padding(top = 40.dp))
+    IosText(texts.doneTitle, IosTheme.type.title3, IosTheme.colors.label)
     IosText(texts.doneText, IosTheme.type.body.copy(textAlign = TextAlign.Center), IosTheme.colors.secondary)
     CapsuleButton("Готово", onClose, prominent = true, wide = true)
 }
