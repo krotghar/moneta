@@ -11,7 +11,7 @@ struct AccountFormSheet: View {
     var body: some View {
         @Bindable var model = kept.value
         let screen = model.host.screen
-        FormSheet(model: model, screen: screen, save: screen.save)
+        EditSheet(model: model, screen: screen, save: screen.save)
             .confirmationDialog("Пересчитать бюджет прошлых месяцев?", isPresented: $model.asksRecount, titleVisibility: .visible) {
                 Button("Пересчитать", action: screen.saveRecounting)
                 Button("Отмена", role: .cancel) {}
@@ -25,7 +25,7 @@ struct AccountFormSheet: View {
 }
 
 @Observable
-final class AccountFormModel: FormModel {
+final class AccountFormModel: EditModel {
     var asksRecount = false
     var asksHide = false
     var deletion: AccountDeletion?
@@ -36,7 +36,7 @@ final class AccountFormModel: FormModel {
         host = ScreenHost { AccountsIos(moneta: shell.moneta).accountForm(accountId: account, navigator: Navigator(self)) }
     }
 
-    private final class Navigator: FormNavigator, AccountsIosAccountFormNavigator {
+    private final class Navigator: EditNavigator, AccountsIosAccountFormNavigator {
         private var model: AccountFormModel? { form as? AccountFormModel }
 
         func askRecount() { model?.asksRecount = true }
@@ -73,11 +73,11 @@ struct GoalSheet: View {
         _kept = StateObject(wrappedValue: Kept(GoalModel(shell: shell, account: account, goal: goal, next: next)))
     }
 
-    var body: some View { FormSheet(model: kept.value, screen: kept.value.host.screen, save: kept.value.host.screen.save) }
+    var body: some View { EditSheet(model: kept.value, screen: kept.value.host.screen, save: kept.value.host.screen.save) }
 }
 
 @Observable
-final class GoalModel: FormModel {
+final class GoalModel: EditModel {
     enum Next { case topUp(String), moveOut(String) }
 
     @ObservationIgnored private(set) var host: ScreenHost<AccountsIosGoalScreen>!
@@ -89,7 +89,7 @@ final class GoalModel: FormModel {
         host = ScreenHost { AccountsIos(moneta: shell.moneta).goal(accountId: account, goalId: goal, navigator: Navigator(self)) }
     }
 
-    private final class Navigator: FormNavigator, AccountsIosGoalNavigator {
+    private final class Navigator: EditNavigator, AccountsIosGoalNavigator {
         func topUp(goalId: String) { leave(for: .topUp(goalId)) }
         func moveOut(goalId: String) { leave(for: .moveOut(goalId)) }
 
@@ -108,15 +108,15 @@ struct SplitSheet: View {
         _kept = StateObject(wrappedValue: Kept(SplitModel(shell: shell, account: account, source: source, takeBack: takeBack)))
     }
 
-    var body: some View { FormSheet(model: kept.value, screen: kept.value.host.screen, save: kept.value.host.screen.save) }
+    var body: some View { EditSheet(model: kept.value, screen: kept.value.host.screen, save: kept.value.host.screen.save) }
 }
 
 @Observable
-final class SplitModel: FormModel {
+final class SplitModel: EditModel {
     @ObservationIgnored private(set) var host: ScreenHost<AccountsIosSplitScreen>!
 
     init(shell: Shell, account: String, source: String?, takeBack: Bool) {
         super.init()
-        host = ScreenHost { AccountsIos(moneta: shell.moneta).split(accountId: account, source: source, takeBack: takeBack, navigator: FormNavigator(self)) }
+        host = ScreenHost { AccountsIos(moneta: shell.moneta).split(accountId: account, source: source, takeBack: takeBack, navigator: EditNavigator(self)) }
     }
 }

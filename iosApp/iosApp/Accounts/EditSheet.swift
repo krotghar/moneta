@@ -11,7 +11,7 @@ final class Kept<Value>: ObservableObject {
 
 /// What the native part of a sheet with a form knows of it.
 @Observable
-class FormModel {
+class EditModel {
     var bar: AccountsIosFormBar?
     var date: DateRequest?
     var message: String?
@@ -34,10 +34,10 @@ class FormModel {
 }
 
 /// Kotlin keeps the navigator and the model keeps the screen, so the model is held weakly here.
-class FormNavigator: AccountsIosFormNavigator {
-    private(set) weak var form: FormModel?
+class EditNavigator: AccountsIosFormNavigator {
+    private(set) weak var form: EditModel?
 
-    init(_ form: FormModel) { self.form = form }
+    init(_ form: EditModel) { self.form = form }
 
     func showForm(form bar: AccountsIosFormBar) { form?.bar = bar }
     func openDate(request: AccountsIosDateRequest) { form?.date = DateRequest(request) }
@@ -46,8 +46,8 @@ class FormNavigator: AccountsIosFormNavigator {
 }
 
 /// A sheet with a form: ✕ on the left, ✓ on the right, a question before typed text is lost.
-struct FormSheet: View {
-    @Bindable var model: FormModel
+struct EditSheet: View {
+    @Bindable var model: EditModel
     let screen: IosScreen
     let save: () -> Void
     @Environment(\.dismiss) private var dismiss
