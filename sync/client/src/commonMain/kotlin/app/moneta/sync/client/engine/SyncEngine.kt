@@ -119,16 +119,17 @@ class SyncEngine(
     private var serverTime: Long? = null
     private var compactionFailed = false
 
-    /** Why the store did not give the token last time: it may well be there, so the device stays in its family. */
-    private var tokenFailure: String? = null
+    /** What the store answered. With a [failure] the token may well be there, so the device stays in its family. */
+    private class StoredToken(val value: String?, val failure: String? = null) {
+        val mayExist: Boolean get() = value != null || failure != null
+    }
 
-    private suspend fun readToken(): String? = try {
-        tokens.read().also { tokenFailure = null }
+    private suspend fun readToken(): StoredToken = try {
+        StoredToken(tokens.read())
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        tokenFailure = e.message ?: e::class.simpleName ?: "Token"
-        null
+        StoredToken(null, e.message ?: e::class.simpleName ?: "Token")
     }
 
     /** Reads the stored state; call once at start. */
@@ -142,7 +143,7 @@ class SyncEngine(
 
     suspend fun serverUrl(): String? = db { local.serverUrl }
 
-    suspend fun isActive(): Boolean = db { local.familyId != null && local.state == null } && readToken() != null
+    suspend fun isActive(): Boolean = db { local.familyId != null && local.state == null } && readToken().mayExist
 
     /** Owner path (S2, S6): creates the family on the server and stages the whole local database for upload. */
     suspend fun createFamily(server: String, bootstrapSecret: String, familyName: String, memberName: String, deviceName: String) {
@@ -341,7 +342,7 @@ class SyncEngine(
 
     private suspend fun nothingNew(): Boolean {
         val url = db { local.serverUrl }
-        val token = readToken()
+        val token = readToken().value
         val calm = db { local.familyId != null && local.state == null && local.pullScope == PULL_SCOPE && !hasUnsentChanges() }
         if (url == null || token == null || !calm || problem != null || outdated || updateGate.blocksSync()) return false
         val page = try {
@@ -360,9 +361,10 @@ class SyncEngine(
 
     private suspend fun cycle(onPulled: (Int) -> Unit = {}): SyncResult {
         val url = db { local.serverUrl }
-        val token = readToken()
+        val stored = readToken()
+        val token = stored.value
         if (url == null || token == null || !db { local.familyId != null && local.state == null } || updateGate.blocksSync()) {
-            tokenFailure?.let { problem = SyncProblem.Failure(it) }
+            stored.failure?.let { problem = SyncProblem.Failure(it) }
             publish()
             return SyncResult(ok = false, received = 0)
         }
@@ -421,7 +423,7 @@ class SyncEngine(
     /** Server rates (S7) into [sink]; `false` — not in a family or the server is unreachable. */
     suspend fun syncRates(sink: ServerRatesSink): Boolean = lock.withLock {
         val url = db { local.serverUrl }
-        val token = readToken()
+        val token = readToken().value
         if (url == null || token == null || !db { local.familyId != null && local.state == null }) return@withLock false
         try {
             var after = db { local.ratesCursor }
@@ -649,7 +651,7 @@ class SyncEngine(
                 q.countOutboxPending().executeAsOne() + if (local.familyId != null) q.countUnsyncedChanges().executeAsOne() else 0,
                 q.countOutboxRejected().executeAsOne())
         }
-        val hasToken = readToken() != null || tokenFailure != null
+        val hasToken = readToken().mayExist
         _status.update {
             when {
                 outdated -> SyncStatus.Outdated

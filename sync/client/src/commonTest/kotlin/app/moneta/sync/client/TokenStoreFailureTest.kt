@@ -67,11 +67,11 @@ class TokenStoreFailureTest {
         // Prepare
         joinFamily()
         tokens.broken = true
-        val expected = SyncResult(ok = false, received = 0) to SyncProblem.Failure("The store is locked")
+        val expected = Triple(SyncResult(ok = false, received = 0), SyncProblem.Failure("The store is locked"), true)
 
         // Do
         val result = client.engine.syncOnce()
-        val actual = result to (client.engine.status.value as? SyncStatus.Connected)?.problem
+        val actual = Triple(result, (client.engine.status.value as? SyncStatus.Connected)?.problem, client.engine.isActive())
 
         // Check
         assertEquals<Any?>(expected, actual)
