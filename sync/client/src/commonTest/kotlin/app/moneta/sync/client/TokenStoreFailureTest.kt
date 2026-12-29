@@ -1,14 +1,18 @@
 package app.moneta.sync.client
 
+import app.cash.sqldelight.db.SqlDriver
 import app.moneta.sync.client.api.SyncApi
 import app.moneta.sync.client.api.SyncApiException
+import app.moneta.sync.client.engine.SyncEngine
 import app.moneta.sync.client.engine.SyncProblem
 import app.moneta.sync.client.engine.SyncResult
 import app.moneta.sync.client.engine.SyncStatus
 import app.moneta.sync.client.store.SyncLocal
 import app.moneta.sync.protocol.api.PullResponse
+import app.moneta.sync.protocol.api.RatesResponse
 import app.moneta.sync.protocol.api.Role
 import app.moneta.sync.protocol.api.SessionResponse
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -36,6 +40,11 @@ private class BrokenTokenStore : SyncTokenStore {
 
 private class RefusingApi(real: SyncApi, private val onPull: () -> Unit) : SyncApi by real {
     override suspend fun pull(server: String, token: String, after: Long, limit: Int): PullResponse {
+        onPull()
+        throw SyncApiException(401, "unauthorized")
+    }
+
+    override suspend fun rates(server: String, token: String, after: Long, limit: Int): RatesResponse {
         onPull()
         throw SyncApiException(401, "unauthorized")
     }
@@ -87,6 +96,29 @@ class TokenStoreFailureTest {
         // Do
         client.engine.syncOnce()
         val actual = client.engine.status.value
+
+        // Check
+        assertEquals<Any?>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the token of a revoked device survives and the app starts again EXPECT it never sent`() = runTest {
+        // Prepare
+        joinFamily()
+        onPull = { tokens.broken = true }
+        client.engine.syncOnce()
+        tokens.broken = false
+        var requests = 0
+        val counting = RefusingApi(client.api) { requests++ }
+        val restarted = SyncEngine(client.database, client.get<SqlDriver>(), counting, tokens, client.clock, Dispatchers.Default)
+        val expected = Triple(session.token, SyncStatus.Revoked, 0)
+
+        // Do
+        restarted.load()
+        restarted.syncOnce()
+        restarted.poll()
+        restarted.syncRates { }
+        val actual = Triple(tokens.token, restarted.status.value, requests)
 
         // Check
         assertEquals<Any?>(expected, actual)
