@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PlatformImeOptions
 import androidx.compose.ui.text.input.VisualTransformation
@@ -77,6 +78,9 @@ private class FieldInView {
 private val LocalFieldInView = staticCompositionLocalOf<FieldInView?> { null }
 
 private const val FIELD_GAP = 16f
+
+/** What a number is typed with besides digits; spaces come with a pasted one. */
+private const val NUMBER_SIGNS = ",.-\u2212"
 
 /** A long value leaves room for the name of its line. */
 private val VALUE_WIDTH = 210.dp
@@ -198,7 +202,7 @@ enum class FieldKeyboard { Text, Number, Decimal, Signed }
 
 @OptIn(ExperimentalComposeUiApi::class)
 private fun options(keyboard: FieldKeyboard): KeyboardOptions = when (keyboard) {
-    FieldKeyboard.Text -> nativeKeyboard(ImeAction.Done)
+    FieldKeyboard.Text -> nativeKeyboard(ImeAction.Done).copy(capitalization = KeyboardCapitalization.Sentences)
     // The native caret does not know of the spaces between the thousands and stands one digit off.
     FieldKeyboard.Number -> KeyboardOptions(imeAction = ImeAction.Done, keyboardType = KeyboardType.Number)
     FieldKeyboard.Decimal -> KeyboardOptions(imeAction = ImeAction.Done, keyboardType = KeyboardType.Decimal)
@@ -239,7 +243,7 @@ fun FieldRow(
         val align = if (type.large) TextAlign.Start else TextAlign.End
         BasicTextField(
             text,
-            onText,
+            { typed -> onText(if (keyboard == FieldKeyboard.Text) typed else typed.filter { it.isDigit() || it in NUMBER_SIGNS }) },
             modifier
                 .focusRequester(requester)
                 .semantics { contentDescription = listOfNotNull(title, subtitle?.let(::spokenAmount)).joinToString(", ") }
