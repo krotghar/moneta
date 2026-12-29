@@ -73,7 +73,7 @@ class MonetaIos(directory: String, version: String?) {
     fun observeUndo(onChange: (String?) -> Unit, onRefused: (String) -> Unit) {
         undo.notice.onEach { notice ->
             // What was taken back is seen on the screen itself; a refusal has to be said.
-            if (notice != null && (notice.isRetry || !notice.canUndo && DONE.none(notice.text::startsWith))) onRefused(notice.text)
+            if (notice != null && (notice.isRetry || !notice.canUndo && !notice.done)) onRefused(notice.text)
             onChange(notice?.takeIf { it.canUndo && !it.isRetry }?.text)
         }.launchIn(scope)
     }
@@ -106,10 +106,5 @@ class MonetaIos(directory: String, version: String?) {
                 overText?.let { "перерасход ${spokenAmount(it)}" },
             ).joinToString(", "),
         )
-    }
-
-    private companion object {
-        /** How the texts of a done undo begin. */
-        val DONE = listOf("Вернули", "Отменено")
     }
 }

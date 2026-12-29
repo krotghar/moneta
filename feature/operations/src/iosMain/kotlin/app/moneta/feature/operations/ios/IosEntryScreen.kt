@@ -1,10 +1,13 @@
 package app.moneta.feature.operations.ios
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import app.moneta.core.designsystem.ios.Haptics
-import app.moneta.core.designsystem.ios.IOS_KEYPAD_HEIGHT
 import app.moneta.core.designsystem.ios.IosKeypad
 import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.RowPlace
@@ -119,9 +122,6 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
     /** The last save was answered with a message. */
     private var refused = false
 
-    /** In points, without the home indicator. */
-    val keypadHeight: Double = IOS_KEYPAD_HEIGHT
-
     init {
         scope.launch {
             if (target is IosEntryTarget.Debt) return@launch show(debtForm(target.toDebt()))
@@ -225,13 +225,16 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
     val keypad: UIViewController = content(sheet = true) {
         val shown by form.collectAsState()
         val bar by remember { form.flatMapLatest { it?.bar ?: flowOf(null) } }.collectAsState(null)
-        IosKeypad(
-            onKey = { shown?.onKey(it) },
-            onDone = ::save,
-            onClear = { shown?.clearAmount() },
-            doneEnabled = bar?.canSave == true,
-            doneLabel = bar?.doneLabel ?: "Записать",
-        )
+        // At the bottom of its view: the keys move with its height, see `KeypadView`.
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            IosKeypad(
+                onKey = { shown?.onKey(it) },
+                onDone = ::save,
+                onClear = { shown?.clearAmount() },
+                doneEnabled = bar?.canSave == true,
+                doneLabel = bar?.doneLabel ?: "Записать",
+            )
+        }
     }
 
     private val operation: OperationForm? get() = form.value as? OperationForm

@@ -142,7 +142,7 @@ fun GroupHeader(title: String, total: String?, spokenTotal: String? = total, mod
             contentDescription = listOfNotNull(title, spokenTotal).joinToString(", ")
         }
     val sum = @Composable { if (total != null) IosText(total, type.subheadline.tabular(), IosTheme.colors.secondary, maxLines = 1) }
-    if (type.huge) {
+    if (type.large) {
         Column(place) {
             IosText(title, type.headline, IosTheme.colors.label)
             if (total != null) FittedText(total, type.subheadline.tabular(), IosTheme.colors.secondary)
@@ -175,7 +175,7 @@ fun CapsuleButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
             contentAlignment = Alignment.Center,
         ) {
             val style = (if (small) IosTheme.type.subheadline else IosTheme.type.body).copy(fontWeight = IosTheme.type.headline.fontWeight)
-            IosText(text, style.copy(textAlign = TextAlign.Center), (if (prominent) colors.onTint else colors.tint).copy(alpha = alpha), maxLines = if (IosTheme.type.large) 2 else 1)
+            FittedText(text, style, (if (prominent) colors.onTint else colors.tint).copy(alpha = alpha))
         }
     }
 }

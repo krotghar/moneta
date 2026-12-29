@@ -38,7 +38,7 @@ const val IOS_KEYPAD_HEIGHT: Double = 4 * 46.0 + 3 * 6.0 + 8.0 + 6.0
 
 /** The keypad of amounts in the look of the system one: `1 2 3 ⌫ / 4 5 6 + / 7 8 9 − / , 0 00 ✓`. */
 @Composable
-fun IosKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Unit, doneEnabled: Boolean, doneLabel: String, modifier: Modifier = Modifier) {
+fun IosKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Unit, doneEnabled: Boolean, doneLabel: String, modifier: Modifier = Modifier, doneSymbol: String = "checkmark") {
     Column(modifier.fillMaxWidth().padding(start = Gap, end = Gap, top = 8.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(Gap)) {
         Line {
             Digit(1, onKey); Digit(2, onKey); Digit(3, onKey)
@@ -56,7 +56,7 @@ fun IosKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Uni
             Key("Запятая", { onKey(KeypadKey.Comma) }) { KeyText(",") }
             Digit(0, onKey)
             Key("Два нуля", { onKey(KeypadKey.DoubleZero) }) { KeyText("00") }
-            Key(doneLabel, onDone, accent = true, enabled = doneEnabled) { SfSymbol("checkmark", 19f, IosTheme.colors.onTint, bold = true) }
+            Key(doneLabel, onDone, accent = true, enabled = doneEnabled) { SfSymbol(doneSymbol, 19f, IosTheme.colors.onTint, bold = true) }
         }
     }
 }
