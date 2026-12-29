@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.entry
 
+import app.moneta.feature.operations.entry.logic.EntryKind
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
@@ -792,6 +793,92 @@ class AccountCurrencyChangeTest {
         viewModel.save()
         advanceUntilIdle()
         val actual = recurring.observeRecurringOperations().first().flatMap { amounts(it.details) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a dram expense on a dollar card becomes a transfer EXPECT its dollars paid`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = dollars()
+        val deposit = accounts.create(depositInput.copy(currency = USD))
+        val id = add(OperationDetails.Expense(card, 640_000, null, null))
+        val viewModel = form(EntryTarget.Edit(id))
+        val expected = listOf(1_641L, 1_641L)
+
+        // Do
+        viewModel.selectAccount(dollars)
+        advanceUntilIdle()
+        viewModel.setKind(EntryKind.Transfer)
+        viewModel.selectToAccount(deposit)
+        save(viewModel)
+        val actual = moneyOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the currency of the purchase is taken off in dollars cash EXPECT the dollars counted by the rate`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = dollars(AccountType.CASH)
+        val id = add(OperationDetails.Expense(card, 640_000, null, null))
+        val viewModel = form(EntryTarget.Edit(id))
+        val expected = listOf(1_641L)
+
+        // Do
+        viewModel.selectAccount(dollars)
+        advanceUntilIdle()
+        viewModel.selectCurrency(USD)
+        save(viewModel)
+        val actual = moneyOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another dollar account is chosen before the rate comes EXPECT dollars by the rate`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val first = dollars()
+        val second = accounts.create(cashInput.copy(name = "Dollars 2", currency = USD))
+        val id = add(OperationDetails.Expense(card, 640_000, null, null))
+        val viewModel = form(EntryTarget.Edit(id))
+        val expected = listOf(1_641L)
+
+        // Do
+        viewModel.selectAccount(first)
+        viewModel.selectAccount(second)
+        save(viewModel)
+        val actual = moneyOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the rate comes after an amount was typed EXPECT the typed one`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        val dollars = dollars()
+        val id = add(OperationDetails.Transfer(card, 640_000, cash, 640_000, null))
+        val viewModel = form(EntryTarget.Edit(id))
+        rateGate = CompletableDeferred()
+        val expected = listOf(640_000L, 1_500L)
+
+        // Do
+        viewModel.selectToAccount(dollars)
+        advanceUntilIdle()
+        viewModel.focus(AmountSlot.To)
+        listOf(1, 5).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        rateGate.complete(Unit)
+        save(viewModel)
+        val actual = moneyOf(id)
 
         // Check
         assertEquals(expected, actual)

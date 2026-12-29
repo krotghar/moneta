@@ -1060,6 +1060,7 @@ class AppShellTest {
         Account("Изменить счёт", "Назад"),
         NewAccount("Новый счёт", "Назад"),
         Category("Категория", "Назад"),
+        NewCategory("Новая категория", ""),
         Goal("Новая цель", ""),
     }
 
@@ -1101,6 +1102,12 @@ class AppShellTest {
                 click("Категории и группы")
                 click("Продукты", part = true)
             }
+            PhoneForm.NewCategory -> {
+                click("Ещё", last = true)
+                click("Категории и группы")
+                click("Добавить")
+                click("Категория", last = true)
+            }
             PhoneForm.Goal -> {
                 click("Счета", last = true)
                 click("Вклад")
@@ -1116,7 +1123,7 @@ class AppShellTest {
             PhoneForm.Rule -> type(RULE, TYPED)
             PhoneForm.Account -> type("Наличные", TYPED)
             PhoneForm.Category -> type("Продукты", TYPED)
-            PhoneForm.NewAccount, PhoneForm.Goal -> type("", TYPED)
+            PhoneForm.NewAccount, PhoneForm.NewCategory, PhoneForm.Goal -> type("", TYPED)
         }
     }
 
@@ -1163,7 +1170,7 @@ class AppShellTest {
         val asked = asking(typed = false) { form ->
             goBack()
             // A new operation closes to the feed, whose FAB has the same name.
-            if (form != PhoneForm.Operation && form != PhoneForm.Category && has(form.title)) stayed += form
+            if (form != PhoneForm.Operation && form != PhoneForm.Category && form != PhoneForm.NewCategory && has(form.title)) stayed += form
             if (form == PhoneForm.Operation && has("Комментарий")) stayed += form
         }
         val actual = asked to stayed
@@ -1176,7 +1183,7 @@ class AppShellTest {
     fun `WHEN a phone form with something typed is left by its header EXPECT the question`() {
         // Prepare
         seedForms()
-        val forms = PhoneForm.entries - PhoneForm.Goal
+        val forms = PhoneForm.entries - PhoneForm.Goal - PhoneForm.NewCategory
         val expected = forms
 
         // Do

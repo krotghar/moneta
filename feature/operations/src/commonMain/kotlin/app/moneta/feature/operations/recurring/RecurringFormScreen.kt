@@ -634,7 +634,7 @@ private fun NextDates(form: RecurringFormState, state: RecurringFormUiState.Read
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             MtIcon(MtIcons.PLANNED, size = 18.dp, tint = planned)
             Text(
-                "Ближайшие: ${form.nextDates(state.today)}",
+                "Ближайшие: ${form.nextDates(state.datesFrom)}",
                 style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                 color = planned,
             )

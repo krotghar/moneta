@@ -1,6 +1,7 @@
 package app.moneta.feature.categories.ui
 
 import app.moneta.core.designsystem.component.MtFormSheet
+import app.moneta.core.designsystem.component.MtLeaveQuestion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -269,6 +270,8 @@ private fun CategorySheet(request: SheetRequest, onDismiss: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(viewModel) { viewModel.closed.collect { onDismiss() } }
+    val dirty by viewModel.dirty.collectAsState()
+    MtLeaveQuestion(dirty, writing = { viewModel.isSaving.value }, onDiscard = onDismiss)
     MtFormSheet(dirty = { viewModel.dirty.value && !viewModel.isSaving.value }, onDismissRequest = onDismiss) {
         Text(
             if (request.parent == null) "Новая категория" else "Новая подкатегория",

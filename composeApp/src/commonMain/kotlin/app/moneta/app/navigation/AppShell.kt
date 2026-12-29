@@ -219,7 +219,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val familyScope = koinInject<FamilyScope>()
     LaunchedEffect(syncEngine) { syncEngine?.status?.collect(familyScope::onSync) }
     // An app shortcut or the «Счёт» widget opens a new operation of its kind over the «Операции» feed, whatever was open
-    // before. The inbox belongs to the activity: a shortcut clears the task, and the finishing activity must not take the new one's entry.
+    // before.
     val pendingEntry by (quickEntries?.pending ?: remember { MutableStateFlow<QuickEntry?>(null) }).collectAsState()
     // A home-screen widget opens «Темп месяца» in «Аналитика» or the budget of the current month, as a shortcut does.
     val pendingScreen by (screenEntries?.pending ?: remember { MutableStateFlow<ScreenEntry?>(null) }).collectAsState()

@@ -123,6 +123,8 @@ internal sealed interface RecurringFormUiState {
         /** Something differs from what was opened or saved last. */
         val dirty: Boolean,
         val typed: Map<RuleField, TypedText>,
+        /** The first day «Ближайшие» may name. */
+        val datesFrom: LocalDate = today,
     ) : RecurringFormUiState {
         /** What the text field [field] shows: the typed text, or the value of the form. */
         fun text(field: RuleField): String = typed[field]?.text ?: when (field) {
@@ -217,6 +219,7 @@ internal class RecurringFormViewModel(
                         current, loaded, loadState.isEdit, loadState.title, day ?: loadState.today, keypadVisible,
                         dirty = isDirty(current, loaded, loadState.initial, texts),
                         typed = texts,
+                        datesFrom = datesFrom(current, day ?: loadState.today),
                     )
                 }
         }
@@ -230,6 +233,12 @@ internal class RecurringFormViewModel(
     init {
         viewModelScope.launch { initialize() }
         trackRecount()
+    }
+
+    private fun datesFrom(current: RecurringFormState, day: LocalDate): LocalDate {
+        val rule = original ?: return day
+        val schedule = current.rule() ?: return day
+        return if (ScheduleChange.changes(rule.rule, schedule)) maxOf(day, ScheduleChange.trackFrom(rule, schedule, day) ?: day) else day
     }
 
     private suspend fun initialize() {
@@ -623,8 +632,8 @@ internal class RecurringFormViewModel(
             val outcome = try {
                 // As it is now: a schedule the family changed meanwhile keeps its waiting payments.
                 val rule = (original?.id ?: createdId)?.let { recurring.observeRecurringOperation(it).first() } ?: original
-                // The card stays open for days: it writes with the day of the write.
-                val day = if (checkDates) todaySource.observeToday().first() else ready.today
+                // A form stays open for days: it writes with the day of the write.
+                val day = todaySource.observeToday().first()
                 var result = current.toInput(loaded.accounts, rule, day)
                 check(current, loaded, texts, result, checkDates) ?: run {
                     // The card lays the edit over the rule as it is now; the phone writes its form whole.

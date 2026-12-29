@@ -9,8 +9,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.datetime.LocalDate
 
 /**
- * Drops a payment kept by a [ScheduleChange] that the rule itself has too: posted or skipped there by a device that did
- * not know of the change yet, or awaited there again. The payment must not wait twice.
+ * A payment kept by a [ScheduleChange] and the rule it came from must not both wait for it after a sync: it is dropped
+ * when the rule has it posted or awaits it again, and the rule skips it when the kept one is dealt with. One skipped by
+ * the rule alone stays: that is how an undo leaves a kept payment that was changed.
  */
 class KeptPayments(
     private val recurring: RecurringOperationRepository,
@@ -18,32 +19,47 @@ class KeptPayments(
 ) {
     /** Until cancelled. */
     suspend fun run() {
-        combine(today.observeToday(), recurring.observeRecurringOperations(), recurring.observeHandled()) { day, rules, handled ->
-            doubled(rules, handled, day)
-        }.distinctUntilChanged().conflate().collect { found -> found.forEach { drop(it) } }
+        combine(
+            today.observeToday(),
+            recurring.observeRecurringOperations(),
+            recurring.observeHandled(),
+            recurring.observePosted(),
+        ) { day, rules, handled, posted -> doubles(rules, handled, posted, day) }
+            .distinctUntilChanged().conflate().collect { settle(it) }
     }
 
-    private suspend fun drop(id: RecurringOperationId) {
+    private suspend fun settle(doubles: Doubles) {
+        doubles.kept.forEach { quietly { recurring.delete(it) } }
+        doubles.ofRules.forEach { quietly { recurring.skip(it.recurringOperationId, it.date) } }
+    }
+
+    private suspend fun quietly(write: suspend () -> Unit) {
         try {
-            recurring.delete(id)
+            write()
         } catch (_: DomainException) {
-            // Gone meanwhile.
+            // Gone or posted meanwhile.
         }
     }
+
+    /** [kept] — one-time rules to drop, [ofRules] — dates their rules are to skip. */
+    data class Doubles(val kept: List<RecurringOperationId>, val ofRules: List<OccurrenceKey>)
 
     companion object {
-        /** The kept payments nobody has dealt with whose date the rule they came from has dealt with or awaits. */
-        fun doubled(rules: List<RecurringOperation>, handled: Set<OccurrenceKey>, today: LocalDate): List<RecurringOperationId> {
+        fun doubles(rules: List<RecurringOperation>, handled: Set<OccurrenceKey>, posted: Set<OccurrenceKey>, today: LocalDate): Doubles {
             val live = rules.filter { it.meta.deletedAt == null }.associateBy { it.id }
-            return live.values.filter { kept ->
-                val date = kept.rule.startDate
-                val source = OccurrenceKey(ScheduleChange.keptId(kept.id, date), date)
-                kept.isOneTime && OccurrenceKey(kept.id, date) !in handled &&
-                    (source in handled || live[source.recurringOperationId]?.let { it.awaits(date, handled, today) } == true)
-            }.map { it.id }
-        }
 
-        private fun RecurringOperation.awaits(date: LocalDate, handled: Set<OccurrenceKey>, today: LocalDate): Boolean =
-            RecurringPlan.expected(listOf(this), handled, maxOf(date, today)).any { it.date == date }
+            fun awaited(key: OccurrenceKey): Boolean {
+                val rule = live[key.recurringOperationId] ?: return false
+                return RecurringPlan.expected(listOf(rule), handled, maxOf(key.date, today)).any { it.key == key }
+            }
+
+            fun twin(key: OccurrenceKey) = OccurrenceKey(ScheduleChange.keptId(key.recurringOperationId, key.date), key.date)
+
+            val kept = live.values.filter { rule ->
+                val key = OccurrenceKey(rule.id, rule.rule.startDate)
+                rule.isOneTime && key !in handled && twin(key).let { it in posted || awaited(it) }
+            }
+            return Doubles(kept.map { it.id }, handled.map(::twin).filter { live[it.recurringOperationId]?.isOneTime == false && awaited(it) })
+        }
     }
 }

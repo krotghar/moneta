@@ -58,6 +58,9 @@ interface RecurringOperationRepository {
      */
     fun observeHandled(): Flow<Set<OccurrenceKey>>
 
+    /** Of [observeHandled], those posted. */
+    fun observePosted(): Flow<Set<OccurrenceKey>>
+
     /**
      * Posts the occurrence planned for [occurrenceDate] in one transaction: creates [operation] linked to the rule,
      * marks the occurrence posted (reusing its row if it was handled before) and, when [ruleUpdate] is given,

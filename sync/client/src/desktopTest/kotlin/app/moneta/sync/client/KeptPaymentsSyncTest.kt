@@ -68,7 +68,10 @@ class KeptPaymentsSyncTest {
     }
 
     private suspend fun TestClient.dropDoubled() =
-        KeptPayments.doubled(rules.observeRecurringOperations().first(), rules.observeHandled().first(), today).forEach { rules.delete(it) }
+        KeptPayments.doubles(rules.observeRecurringOperations().first(), rules.observeHandled().first(), rules.observePosted().first(), today).let { found ->
+            found.kept.forEach { rules.delete(it) }
+            found.ofRules.forEach { rules.skip(it.recurringOperationId, it.date) }
+        }
 
     private suspend fun settle() {
         owner.engine.sync()
@@ -164,6 +167,30 @@ class KeptPaymentsSyncTest {
         member.moveAsBefore(id, 10)
         owner.advance(2)
         owner.moveTo(id, 5)
+        settle()
+        val actual = listOf(owner.waiting(), member.waiting())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN one phone took the change back and the other posted the kept payment, both offline EXPECT it waiting nowhere`() = runBlocking {
+        // Prepare
+        val id = rent()
+        val account = owner.accounts.observeAccounts().first().single().id
+        val before = owner.rules.observeRecurringOperation(id).first()!!.toInput()
+        owner.advance(1)
+        owner.moveTo(id, 5)
+        settle()
+        val expected = listOf(emptyList<LocalDate>(), emptyList())
+
+        // Do
+        owner.advance(2)
+        owner.rules.update(id, before)
+        owner.rules.delete(ScheduleChange.keptId(id, due))
+        member.advance(3)
+        member.rules.post(ScheduleChange.keptId(id, due), due, OperationInput(today, details(account), null, emptySet()))
         settle()
         val actual = listOf(owner.waiting(), member.waiting())
 

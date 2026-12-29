@@ -208,12 +208,16 @@ internal class SqlRecurringOperationRepository(
         queries.selectByExternal(ref.source.name, ref.id).executeAsOneOrNull()?.toDomain()
     }
 
-    override fun observeHandled(): Flow<Set<OccurrenceKey>> =
+    override fun observeHandled(): Flow<Set<OccurrenceKey>> = observeOccurrences(withSkipped = true)
+
+    override fun observePosted(): Flow<Set<OccurrenceKey>> = observeOccurrences(withSkipped = false)
+
+    private fun observeOccurrences(withSkipped: Boolean): Flow<Set<OccurrenceKey>> =
         occurrenceQueries.selectWithLiveOperation().asFlow().map { query ->
             withContext(dispatcher) {
                 val rows = query.executeAsList()
                 val posted = database.postedOperations(rows)
-                rows.filter { it.isSkipped || it.id in posted }.mapTo(mutableSetOf()) {
+                rows.filter { withSkipped && it.isSkipped || it.id in posted }.mapTo(mutableSetOf()) {
                     OccurrenceKey(RecurringOperationId(it.recurring_operation_id.toUuid()), it.date.toLocalDate())
                 }
             }

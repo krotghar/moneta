@@ -508,7 +508,7 @@ internal class EntryViewModel(
         if (kind == EntryKind.Income) next = next.copy(payeeId = loadedIncomePayee)
         if (old.currency != null) {
             next = when {
-                kind == EntryKind.Transfer -> next.withoutCurrency()
+                kind == EntryKind.Transfer -> next.inAccountCurrency()
                 old.accountAmountManual -> next.copy(pristine = false)
                 else -> next.withFreshRate()
             }
@@ -582,7 +582,10 @@ internal class EntryViewModel(
         if (readyMoney && old.kind != EntryKind.Transfer && from != null && previous != null && from.currency != previous.currency) {
             next = next.withPurchaseKept(previous.currency, from.currency)
         } else if (isForeign(old, loaded)) {
-            if (from == null || from.type != AccountType.CARD || from.currency == old.currency) {
+            if (readyMoney && from != null && from.currency != old.currency && old.toAmount == AmountExpression()) {
+                // The rate is not known yet: what was paid is still counted, by the new account.
+                next = next.withFreshRate()
+            } else if (from == null || from.type != AccountType.CARD || from.currency == old.currency) {
                 val keepsAccountAmount = from != null && from.type != AccountType.CARD && from.currency == previous?.currency
                 next = next.withoutCurrency()
                 if (keepsAccountAmount) next = next.copy(amount = old.toAmount)
@@ -651,7 +654,7 @@ internal class EntryViewModel(
         val account = accountOf(old.accountId, loaded)
         if (account == null || old.kind == EntryKind.Transfer) return@change old
         if ((old.currency ?: account.currency) == code) return@change old
-        val next = if (code == account.currency) old.withoutCurrency() else old.copy(currency = code).withFreshRate()
+        val next = if (code == account.currency) old.inAccountCurrency() else old.copy(currency = code).withFreshRate()
         next.copy(focusedField = AmountSlot.From).fitted(loaded)
     }
 
@@ -915,6 +918,9 @@ internal class EntryViewModel(
         conversionSource = null,
         pristine = false,
     )
+
+    /** Without the purchase: ready money is what the account paid, a typed number stays the number. */
+    private fun EntryDraft.inAccountCurrency(): EntryDraft = if (readyMoney) withoutCurrency().copy(amount = toAmount) else withoutCurrency()
 
     /** The purchase changed (kind, account, currency): the rate decides the amount in the account currency again. */
     private fun EntryDraft.withFreshRate(): EntryDraft = copy(accountAmountManual = false, conversionSource = null, pristine = false)
