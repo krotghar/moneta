@@ -1,8 +1,8 @@
 package app.moneta.feature.backup
 
 import app.moneta.core.model.common.ConnectorSignInCheck
-import app.moneta.feature.backup.ui.SignInCheck
-import app.moneta.feature.backup.ui.connectorCheck
+import app.moneta.core.designsystem.mapping.SignInCheck
+import app.moneta.core.designsystem.mapping.connectorCheck
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

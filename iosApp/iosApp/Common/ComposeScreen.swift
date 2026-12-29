@@ -28,7 +28,7 @@ struct ComposeScreen: View {
     var body: some View {
         ComposeScroll(controller: screen.controller, link: screen.link, bottom: bottom)
             .ignoresSafeArea()
-            .background(Color(.systemGroupedBackground))
+            .background { Color(.systemGroupedBackground).ignoresSafeArea() }
             .navigationTitle(title)
     }
 }

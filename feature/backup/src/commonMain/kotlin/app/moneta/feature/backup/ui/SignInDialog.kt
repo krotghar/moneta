@@ -1,5 +1,9 @@
 package app.moneta.feature.backup.ui
 
+import app.moneta.core.designsystem.mapping.SIGN_IN_CODE_LENGTH
+import app.moneta.core.designsystem.mapping.SignInCheck
+import app.moneta.core.designsystem.mapping.SignInDialogTexts
+import app.moneta.core.designsystem.mapping.signInCode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,21 +35,6 @@ import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.common.SignInResult
 import kotlinx.coroutines.launch
 
-private const val SIGN_IN_CODE_LENGTH = 6
-
-/** What one sign-in by code says and shows; the steps and their behaviour are the same for all of them. */
-internal class SignInDialogTexts(
-    val codeIcon: String,
-    val codeTitle: String,
-    val codeText: String,
-    val codePlaceholder: String,
-    val confirmTitle: String,
-    val confirmButton: String,
-    val doneTitle: String,
-    val doneText: String,
-    val error: (SignInResult) -> String?,
-)
-
 internal sealed interface SignInStep {
     data object Code : SignInStep
 
@@ -53,12 +42,6 @@ internal sealed interface SignInStep {
     data class Confirm(val text: String, val warning: String? = null) : SignInStep
 
     data object Done : SignInStep
-}
-
-internal sealed interface SignInCheck {
-    data class Found(val confirmText: String, val warning: String? = null) : SignInCheck
-
-    data class Failed(val reason: SignInResult) : SignInCheck
 }
 
 /**
@@ -126,7 +109,7 @@ internal fun SignInDialog(
         step = if (done) SignInStep.Done else confirmText?.let { SignInStep.Confirm(it, warning) } ?: SignInStep.Code,
         code = code,
         onCodeChange = { input ->
-            code = input.uppercase().filter { it.isLetterOrDigit() }.take(SIGN_IN_CODE_LENGTH)
+            code = signInCode(input)
             error = null
         },
         error = error,

@@ -92,10 +92,10 @@ private struct FormSheet: View {
                 if !busy {
                     ToolbarItem(placement: .cancellationAction) { CloseButton { family.screens.closeForm() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(create ? "Создать" : "Вступить", systemImage: "checkmark", role: .confirm) { if create { family.screens.submit() } else { confirming = true } }
+                        Button(create ? "Создать" : "Вступить", systemImage: "checkmark", role: .confirm) { if create { family.screens.submit(create: true) } else { confirming = true } }
                             .disabled(!(family.state?.canSubmit ?? false))
                             .confirmationDialog("Данные на телефоне заменятся данными семьи", isPresented: $confirming, titleVisibility: .visible) {
-                                Button("Вступить", role: .destructive) { family.screens.submit() }
+                                Button("Вступить", role: .destructive) { family.screens.submit(create: false) }
                                 Button("Отмена", role: .cancel) {}
                             }
                     }
@@ -104,10 +104,17 @@ private struct FormSheet: View {
         }
         .interactiveDismissDisabled(busy)
         .onAppear {
-            create = family.state?.createOpen ?? false
+            follow()
             form = form ?? family.screens.form()
         }
+        // An invitation link turns the open form of creating into joining.
+        .onChange(of: family.state?.createOpen) { follow() }
         .onDisappear { form?.dispose() }
+    }
+
+    /// The title stays while the sheet goes away with neither form open.
+    private func follow() {
+        if let state = family.state, state.createOpen || state.joinOpen { create = state.createOpen }
     }
 
     private var loading: some View {
@@ -143,6 +150,41 @@ private struct InviteSheet: View {
         }
         .presentationDetents([.medium, .large])
     }
+}
+
+/// «Войти в веб-версию» and «Подключить Claude или Gemini»: `.sheet(item: $signIn) { SignInSheet(kind: $0.kind) }`.
+struct SignInSheet: View {
+    let kind: SyncIosSignInKind
+    @Environment(Family.self) private var family
+
+    var body: some View { SignInView(family: family, kind: kind) }
+}
+
+private struct SignInView: View {
+    let kind: SyncIosSignInKind
+    @StateObject private var host: ScreenHost<IosScreen>
+    @StateObject private var closing = Closing()
+    @Environment(\.dismiss) private var dismiss
+
+    init(family: Family, kind: SyncIosSignInKind) {
+        self.kind = kind
+        let closing = Closing()
+        _closing = StateObject(wrappedValue: closing)
+        _host = StateObject(wrappedValue: ScreenHost { family.screens.signIn(kind: kind) { closing.asked = true } })
+    }
+
+    var body: some View {
+        NavigationStack {
+            ComposeScreen(kind == .web ? "Войти в веб-версию" : "Подключить помощника", host.screen)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } } }
+        }
+        .onChange(of: closing.asked) { dismiss() }
+    }
+}
+
+private final class Closing: ObservableObject {
+    @Published var asked = false
 }
 
 /// «Синхронизация», for `Place.sync`.
