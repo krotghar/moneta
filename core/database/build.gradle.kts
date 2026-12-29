@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
+
 plugins {
     alias(libs.plugins.moneta.kmp.library)
     alias(libs.plugins.sqldelight)
@@ -25,6 +27,9 @@ kotlin {
         getByName("desktopMain").dependencies {
             implementation(libs.sqldelight.sqlite.driver)
         }
+        iosMain.dependencies {
+            implementation(libs.sqldelight.native.driver)
+        }
         getByName("wasmJsMain").dependencies {
             implementation(npm("sql.js", "1.13.0"))
         }
@@ -42,4 +47,9 @@ sqldelight {
             verifyMigrations.set(true)
         }
     }
+}
+
+// The databases of the old schemas: a process of the simulator reads the files of the Mac.
+tasks.withType<KotlinNativeSimulatorTest>().configureEach {
+    environment("SIMCTL_CHILD_MONETA_SCHEMAS", file("src/commonMain/sqldelight/databases").path)
 }

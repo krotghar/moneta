@@ -74,7 +74,7 @@ class RecurringPlannerTest {
     }
 
     @Test
-    fun `WHEN rules have past, today and future occurrences EXPECT only today and overdue ones awaited`() = runTest(dispatcher) {
+    fun `WHEN rules have past today and future occurrences EXPECT only today and overdue ones awaited`() = runTest(dispatcher) {
         // Prepare
         val account = accounts.create(
             AccountInput("Card", AccountType.CARD, CurrencyCode("AMD"), true, false, 0, LocalDate(2026, 1, 1), null),

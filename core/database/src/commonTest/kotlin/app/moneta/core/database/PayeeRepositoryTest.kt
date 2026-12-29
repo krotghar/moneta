@@ -167,7 +167,7 @@ class PayeeRepositoryTest {
     }
 
     @Test
-    fun `WHEN payee merged EXPECT its operations, debts and rules moved and it gone`() = runTest(dispatcher) {
+    fun `WHEN payee merged EXPECT its operations debts and rules moved and it gone`() = runTest(dispatcher) {
         // Prepare
         val d = duplicates()
         val expected = Triple(listOf(d.into, d.into), listOf(d.into), listOf("Ереван Сити"))
@@ -185,7 +185,7 @@ class PayeeRepositoryTest {
     }
 
     @Test
-    fun `WHEN payee with deleted rows merged EXPECT every row moved and in change log, the deleted payee too`() = runTest(dispatcher) {
+    fun `WHEN payee with deleted rows merged EXPECT every row moved and in change log the deleted payee too`() = runTest(dispatcher) {
         // Prepare
         val d = duplicates()
         operations.delete(d.expense)
@@ -284,7 +284,7 @@ class PayeeRepositoryTest {
         .map { Triple(it.entity_type, it.entity_id, it.change_type) }
 
     @Test
-    fun `WHEN deleted payee restored EXPECT it observed with same id, meta and import key and the change logged`() = runTest(dispatcher) {
+    fun `WHEN deleted payee restored EXPECT it observed with same id meta and import key and the change logged`() = runTest(dispatcher) {
         // Prepare
         val id = repository.create("Магазин", shopRef)
         val before = repository.observePayees().first()
@@ -339,7 +339,7 @@ class PayeeRepositoryTest {
     }
 
     @Test
-    fun `WHEN merge taken back EXPECT live and deleted operations, rules and import key returned`() = runTest(dispatcher) {
+    fun `WHEN merge taken back EXPECT live and deleted operations rules and import key returned`() = runTest(dispatcher) {
         // Prepare
         val d = duplicates(fromRef = shopRef)
         operations.delete(d.debt)
@@ -360,7 +360,7 @@ class PayeeRepositoryTest {
     }
 
     @Test
-    fun `WHEN merge with deleted rows taken back EXPECT every row returned and in change log, the payee merged into first`() = runTest(dispatcher) {
+    fun `WHEN merge with deleted rows taken back EXPECT every row returned and in change log the payee merged into first`() = runTest(dispatcher) {
         // Prepare
         val d = duplicates(fromRef = shopRef)
         operations.delete(d.expense)
@@ -638,7 +638,7 @@ class PayeeRepositoryTest {
     }
 
     @Test
-    fun `WHEN payees change EXPECT every list without the merged or deleted one, and none for an operation`() = runTest(dispatcher) {
+    fun `WHEN payees change EXPECT every list without the merged or deleted one and none for an operation`() = runTest(dispatcher) {
         // Prepare
         val d = duplicates()
         val unused = repository.create("Unused")
@@ -734,7 +734,7 @@ class PayeeRepositoryTest {
     }
 
     @Test
-    fun `WHEN name of a deleted payee with operations searched EXPECT that payee, so no second one is made`() = runTest(dispatcher) {
+    fun `WHEN name of a deleted payee with operations searched EXPECT that payee so no second one is made`() = runTest(dispatcher) {
         // Prepare
         val d = duplicates()
         deletedElsewhere(d.from)
@@ -831,7 +831,7 @@ class PayeeRepositoryTest {
     }
 
     @Test
-    fun `WHEN deleted payee with operations has a new namesake EXPECT the new one found, first in the list and given operations`() = runTest(dispatcher) {
+    fun `WHEN deleted payee with operations has a new namesake EXPECT the new one found first in the list and given operations`() = runTest(dispatcher) {
         // Prepare
         val d = duplicates()
         operations.delete(d.debt)
@@ -917,7 +917,7 @@ class PayeeRepositoryTest {
     }
 
     @Test
-    fun `WHEN change of payee undone after the old one was merged EXPECT it back, a new namesake instead of it`() = runTest(dispatcher) {
+    fun `WHEN change of payee undone after the old one was merged EXPECT it back a new namesake instead of it`() = runTest(dispatcher) {
         // Prepare
         val d = duplicates()
         val account = accounts.observeAccounts().first().single().id
