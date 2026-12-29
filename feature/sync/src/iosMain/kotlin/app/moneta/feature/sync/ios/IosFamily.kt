@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -204,10 +205,17 @@ class IosFamily(private val koin: Koin) {
         startedAlone.value = true
     }
 
-    /** The form that is open. */
-    fun submit() {
+    /** Until joining, leaving or another action of the user is over. */
+    suspend fun awaitIdle() {
+        model.state.first { !it.busy }
+    }
+
+    /** [create] — the form the user sees and agreed to: a link may have changed it a moment ago, and joining replaces the data. */
+    fun submit(create: Boolean) {
         val device = defaultDeviceName()
-        when (model.state.value.form) {
+        val form = model.state.value.form
+        if (create != (form == SyncForm.Create)) return
+        when (form) {
             SyncForm.Join -> model.join(JoinInput(serverAddress(fields.server), fields.code, fields.name, device))
             SyncForm.Create -> model.createFamily(CreateFamilyInput(serverAddress(fields.server), fields.secret, fields.family, fields.name, device))
             null -> Unit
@@ -237,6 +245,9 @@ class IosFamily(private val koin: Koin) {
             )
         }
     }
+
+    /** The sheet of «Войти в веб-версию» and of «Подключить Claude или Gemini». */
+    fun signIn(kind: IosSignInKind, onClose: () -> Unit): IosScreen = SignInScreen(kind, koin.get(), koin.get(), onClose)
 
     private fun leaveQuestion(): IosQuestion {
         val connected = model.state.value.screen as? SyncScreenState.Connected

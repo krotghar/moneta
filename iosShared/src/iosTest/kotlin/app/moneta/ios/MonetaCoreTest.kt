@@ -13,9 +13,12 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import platform.Foundation.NSFileManager
@@ -92,26 +95,80 @@ class MonetaCoreTest {
         assertEquals(expected, actual)
     }
 
-    @Test
-    fun `WHEN parked and started again EXPECT the local writers at work and every parking over`() = runTest {
-        // Prepare
-        val ends = List(2) { CompletableDeferred<Unit>() }
-        core.start()
-        core.park { ends[0].complete(Unit) }
-        core.start()
-        core.park { ends[1].complete(Unit) }
-        ends.awaitAll()
+    /** An old goal of an account is moved by the local writer, so it shows whether the work goes on. */
+    private suspend fun oldGoal() {
         val deposit = core.accounts.create(AccountInput("Вклад", AccountType.DEPOSIT, AMD, false, false, 0, LocalDate(2026, 12, 1), null))
         core.accounts.updatePlanning(deposit, AccountGoal(500_000, null), null)
-        val expected = emptyList<Long>() to listOf<Long?>(500_000)
+    }
+
+    @Test
+    fun `WHEN started and parked in a hurry EXPECT every parking over and no work left behind`() = runTest {
+        // Prepare
+        val ends = List(20) { CompletableDeferred<Unit>() }
+        val expected = 0
 
         // Do
-        val parked = core.goals.observeGoals().first().map { it.targetMinor }
-        core.start()
-        val actual = parked to core.goals.observeGoals().first { it.isNotEmpty() }.map { it.targetMinor }
+        ends.forEach { end ->
+            core.start()
+            core.park { end.complete(Unit) }
+        }
+        ends.awaitAll()
+        oldGoal()
+        withContext(Dispatchers.Default) { delay(700) }
+        val actual = core.goals.observeGoals().first().size
 
         // Check
-        assertEquals<Any?>(expected, actual)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN started after a parking cut short EXPECT the work goes on`() = runTest {
+        // Prepare
+        core.start()
+        core.park { }.cancel()
+        oldGoal()
+        val expected = 1
+
+        // Do
+        core.start()
+        val actual = core.goals.observeGoals().first { it.isNotEmpty() }.size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN parked while the user is joining EXPECT the end only after that`() = runTest {
+        // Prepare
+        val joining = CompletableDeferred<Unit>()
+        val end = CompletableDeferred<Unit>()
+        val expected = listOf(false, true)
+
+        // Do
+        core.start()
+        core.park(joining::await) { end.complete(Unit) }
+        withContext(Dispatchers.Default) { delay(500) }
+        val before = end.isCompleted
+        joining.complete(Unit)
+        end.await()
+        val actual = listOf(before, end.isCompleted)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the background is cancelled at once EXPECT the end reported`() = runTest {
+        // Prepare
+        val ended = CompletableDeferred<Boolean>()
+        val expected = true
+
+        // Do
+        core.syncInBackground { ended.complete(it) }.cancel()
+        val actual = ended.await()
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test

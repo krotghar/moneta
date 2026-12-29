@@ -13,7 +13,6 @@ final class Family {
 
     @ObservationIgnored let moneta: MonetaIos
     @ObservationIgnored let screens: SyncIosFamily
-    @ObservationIgnored private var parking: UIBackgroundTaskIdentifier = .invalid
 
     init(moneta: MonetaIos) {
         self.moneta = moneta
@@ -31,19 +30,22 @@ final class Family {
     }
 
     private func park() {
-        guard parking == .invalid else { return }
-        var running: IosSharedParking?
-        parking = UIApplication.shared.beginBackgroundTask(withName: "sync") { running?.cancel() }
-        running = moneta.park { [weak self] in
-            DispatchQueue.main.async { self?.parked() }
-        }
+        // Every leaving has a time of its own: the one before may not be over yet.
+        let time = BackgroundTime()
+        time.id = UIApplication.shared.beginBackgroundTask(withName: "sync") { time.parking?.cancel() }
+        time.parking = moneta.park { DispatchQueue.main.async { time.end() } }
         Refresh.ask()
     }
+}
 
-    private func parked() {
-        guard parking != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(parking)
-        parking = .invalid
+/// The time iOS gives the app after it has left the screen.
+private final class BackgroundTime {
+    var id = UIBackgroundTaskIdentifier.invalid
+    var parking: IosSharedParking?
+
+    func end() {
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 
@@ -60,33 +62,34 @@ enum Refresh {
 
     static func run(_ moneta: MonetaIos) async {
         ask()
-        let sync = Holder()
+        let running = Running()
         await withTaskCancellationHandler {
             await withCheckedContinuation { done in
-                sync.end = done
-                sync.running = moneta.syncInBackground { _ in sync.finish() }
-                if Task.isCancelled { sync.cancel() }
+                running.set(moneta.syncInBackground { _ in done.resume() })
             }
-        } onCancel: { sync.cancel() }
+        } onCancel: { running.cancel() }
     }
 
-    /// Ends once, by the synchronization or by iOS taking the time back.
-    private final class Holder: @unchecked Sendable {
+    /// iOS may take the time back before the synchronization is known here.
+    private final class Running: @unchecked Sendable {
         private let lock = NSLock()
-        var end: CheckedContinuation<Void, Never>?
-        var running: IosSharedBackgroundSync?
+        private var sync: IosSharedBackgroundSync?
+        private var cancelled = false
 
-        func cancel() {
-            running?.cancel()
-            finish()
+        func set(_ sync: IosSharedBackgroundSync) {
+            lock.lock()
+            self.sync = sync
+            let late = cancelled
+            lock.unlock()
+            if late { sync.cancel() }
         }
 
-        func finish() {
+        func cancel() {
             lock.lock()
-            let done = end
-            end = nil
+            cancelled = true
+            let running = sync
             lock.unlock()
-            done?.resume()
+            running?.cancel()
         }
     }
 }

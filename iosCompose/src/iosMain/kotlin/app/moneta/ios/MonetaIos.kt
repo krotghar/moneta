@@ -54,7 +54,7 @@ class MonetaIos(directory: String, version: String?) {
     fun start() = core.start()
 
     /** The app has left the screen, see [MonetaCore.park]. */
-    fun park(onEnd: () -> Unit): Parking = core.park(onEnd)
+    fun park(onEnd: () -> Unit): Parking = core.park(family::awaitIdle, onEnd)
 
     fun syncInBackground(onEnd: (Boolean) -> Unit): BackgroundSync = core.syncInBackground(onEnd)
 
