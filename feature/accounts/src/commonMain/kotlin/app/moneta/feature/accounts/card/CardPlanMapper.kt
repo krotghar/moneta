@@ -1,6 +1,7 @@
 package app.moneta.feature.accounts.card
 
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RecurrenceText
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.account.Account
@@ -15,6 +16,7 @@ import app.moneta.core.model.account.plan.nextIndex
 import app.moneta.core.model.account.plan.progress
 import app.moneta.core.model.account.plan.schedule
 import app.moneta.core.model.common.PeriodUnit
+import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.recurring.RecurringOperation
@@ -35,7 +37,8 @@ data class AccrualUi(val date: String, val interest: String, val balanceAfter: S
 /** [remaining] is the loan left to pay; [caption] is `выплачено 1 150 000 из 3 000 000 ֏ тела`. */
 data class LoanProgressUi(val remaining: Money, val percent: Int, val fraction: Float, val caption: String)
 
-data class LoanRuleUi(val id: RecurringOperationId, val text: String)
+/** [amount] arrives on the loan account; [period] is `каждый месяц, 28-го`. */
+data class LoanRuleUi(val id: RecurringOperationId, val text: String, val amount: Money, val period: String)
 
 enum class LoanRowState { Paid, Next, Future }
 
@@ -143,6 +146,7 @@ internal object CardPlanMapper {
     fun loanRule(
         loanId: AccountId,
         loanName: String,
+        loanCurrency: CurrencyCode,
         rules: List<RecurringOperation>,
         accountNames: Map<AccountId, String>,
         today: LocalDate,
@@ -156,6 +160,6 @@ internal object CardPlanMapper {
         val source = accountNames[details.fromAccountId]
         val day = if (rule.rule.unit == PeriodUnit.MONTH) ", ${rule.rule.effectiveMonthDay}-го" else ""
         val from = if (source != null) " со счёта «$source»" else ""
-        return LoanRuleUi(rule.id, "Регулярная «${rule.comment ?: loanName}»$from$day")
+        return LoanRuleUi(rule.id, "Регулярная «${rule.comment ?: loanName}»$from$day", Money(details.toAmountMinor, loanCurrency), RecurrenceText.describe(rule.rule))
     }
 }

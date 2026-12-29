@@ -15,7 +15,10 @@ import app.moneta.core.model.payee.PayeeId
 import kotlinx.datetime.LocalDate
 import kotlin.math.abs
 
-/** One person on the list; [amount] is the saldo in its own currency without a sign, `null` for a settled person. */
+/**
+ * One person on the list; [amount] is the saldo in its own currency without a sign, `null` for a settled person.
+ * [subtitle] says since when and what was returned; [since] is its first part.
+ */
 data class DebtRowUi(
     val payeeId: PayeeId,
     val name: String,
@@ -23,6 +26,9 @@ data class DebtRowUi(
     val color: CategoryColor,
     val subtitle: String,
     val amount: Money?,
+    /** [amount] in the main currency when it is in another one and the rate is known. */
+    val converted: Money? = null,
+    val since: LocalDate? = null,
 )
 
 /** [total] is in the main currency over the rows whose rate is known. */
@@ -74,11 +80,12 @@ object DebtsMapper {
             val history = DebtLedger.history(operations, accountCurrencies, person.payeeId)
             for (balance in person.balances.filter { it.saldoMinor != 0L }) {
                 val amount = Money(abs(balance.saldoMinor), balance.currency)
+                val converted = toMain(amount)
                 val row = DebtRowUi(
                     person.payeeId, person.name, avatarInitial(person.name), avatarColor(person.payeeId),
                     subtitle(balance, history.cycleComment(balance), today), amount,
+                    converted?.takeIf { balance.currency != main }, balance.since,
                 )
-                val converted = toMain(amount)
                 if (converted == null) missing += balance.currency
                 if (balance.saldoMinor > 0) {
                     owed += row

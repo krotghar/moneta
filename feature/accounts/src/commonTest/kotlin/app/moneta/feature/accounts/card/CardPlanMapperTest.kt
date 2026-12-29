@@ -223,7 +223,7 @@ class CardPlanMapperTest {
     @Test
     fun `WHEN rule is given EXPECT loan plan carries it`() {
         // Prepare
-        val rule = LoanRuleUi(ruleId, "Регулярная")
+        val rule = LoanRuleUi(ruleId, "Регулярная", Money(6_430_000, AMD), "каждый месяц, 20-го")
 
         // Do
         val actual = (CardPlanMapper.map(loan, -185_000_000, planToday, depositExpanded = false, rule = rule) as CardPlan.Loan).rule
@@ -235,10 +235,10 @@ class CardPlanMapperTest {
     @Test
     fun `WHEN a transfer to the loan exists EXPECT rule text with source and day`() {
         // Prepare
-        val expected = LoanRuleUi(ruleId, "Регулярная «Автокредит» со счёта «Карта Ameria», 20-го")
+        val expected = LoanRuleUi(ruleId, "Регулярная «Автокредит» со счёта «Карта Ameria», 20-го", Money(6_430_000, AMD), "каждый месяц, 20-го")
 
         // Do
-        val actual = CardPlanMapper.loanRule(loan.id, loan.name, listOf(transferToLoan), names, planToday)
+        val actual = CardPlanMapper.loanRule(loan.id, loan.name, AMD, listOf(transferToLoan), names, planToday)
 
         // Check
         assertEquals(expected, actual)
@@ -250,7 +250,7 @@ class CardPlanMapperTest {
         val rules = listOf(transferFromLoan)
 
         // Do
-        val actual = CardPlanMapper.loanRule(loan.id, loan.name, rules, names, planToday)
+        val actual = CardPlanMapper.loanRule(loan.id, loan.name, AMD, rules, names, planToday)
 
         // Check
         assertNull(actual)
@@ -262,7 +262,7 @@ class CardPlanMapperTest {
         val ended = transferToLoan.copy(rule = transferToLoan.rule.copy(startDate = LocalDate(2025, 12, 20), endDate = LocalDate(2026, 6, 20)))
 
         // Do
-        val actual = CardPlanMapper.loanRule(loan.id, loan.name, listOf(ended), names, planToday)
+        val actual = CardPlanMapper.loanRule(loan.id, loan.name, AMD, listOf(ended), names, planToday)
 
         // Check
         assertNull(actual)
@@ -274,7 +274,7 @@ class CardPlanMapperTest {
         val counted = transferToLoan.copy(rule = transferToLoan.rule.copy(startDate = LocalDate(2026, 1, 20), count = 3))
 
         // Do
-        val actual = CardPlanMapper.loanRule(loan.id, loan.name, listOf(counted), names, planToday)
+        val actual = CardPlanMapper.loanRule(loan.id, loan.name, AMD, listOf(counted), names, planToday)
 
         // Check
         assertNull(actual)
@@ -298,7 +298,7 @@ class CardPlanMapperTest {
         val ended = transferToLoan.copy(rule = RecurrenceRule(LocalDate(2026, 6, 20), LocalDate(2026, 6, 25), PeriodUnit.MONTH, 1, monthDay = 10))
 
         // Do
-        val actual = CardPlanMapper.loanRule(loan.id, loan.name, listOf(ended), names, planToday)
+        val actual = CardPlanMapper.loanRule(loan.id, loan.name, AMD, listOf(ended), names, planToday)
 
         // Check
         assertNull(actual)

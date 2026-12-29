@@ -65,6 +65,18 @@ class BudgetEquationTest {
     }
 
     @Test
+    fun `WHEN money is allocated to January EXPECT it told apart from the envelopes of the month`() {
+        // Prepare
+        val expected = Money(20_000, AMD)
+
+        // Do
+        val actual = BudgetEquationBuilder.compute(month, Money(933_558, AMD))!!.later
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN budget accounts equal envelopes plus free EXPECT no gap`() {
         // Prepare
         val budgetAccounts = Money(933_558, AMD)

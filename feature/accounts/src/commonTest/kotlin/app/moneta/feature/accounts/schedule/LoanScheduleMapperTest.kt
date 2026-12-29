@@ -9,9 +9,12 @@ import app.moneta.core.model.money.FixedDecimal
 import app.moneta.feature.accounts.card.CardPlanMapper
 import app.moneta.feature.accounts.card.LoanRowState
 import app.moneta.feature.accounts.cashAmd
+import app.moneta.core.model.money.Money
+import app.moneta.feature.accounts.AMD
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 private const val SEP = " ⁠"
 
@@ -91,5 +94,27 @@ class LoanScheduleMapperTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN four payments are in the past EXPECT the nearest payment and the rest counted`() {
+        // Prepare
+        val all = LoanScheduleMapper.map(loan, LocalDate(2026, 12, 1)).rows.size
+        val expected = LoanAheadUi(Money(6_430_000, AMD), day = 20, left = all - 4, even = true)
+
+        // Do
+        val actual = LoanScheduleMapper.map(loan, LocalDate(2027, 3, 25)).ahead
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN every payment is in the past EXPECT nothing ahead`() {
+        // Do
+        val actual = LoanScheduleMapper.map(loan, LocalDate(2050, 1, 1)).ahead
+
+        // Check
+        assertNull(actual)
     }
 }

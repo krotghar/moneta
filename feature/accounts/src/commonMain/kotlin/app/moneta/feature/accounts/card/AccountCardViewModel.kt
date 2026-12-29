@@ -183,6 +183,7 @@ class AccountCardViewModel(
         val shown = firstDays(past, ui.limit)
         val accountsById = card.accounts.associateBy { it.id }
         val categoriesById = card.categories.associateBy { it.id }
+        val payeesById = payeeList.associateBy { it.id }
         AccountCardUiState.Content(
             account = account,
             balance = balance,
@@ -195,6 +196,7 @@ class AccountCardViewModel(
                 accountsById = accountsById,
                 categoriesById = categoriesById,
                 today = today,
+                payeesById = payeesById,
             ),
             planned = AccountOperationsMapper.planned(
                 operations = planned,
@@ -202,7 +204,7 @@ class AccountCardViewModel(
                 account = account,
                 accountsById = accountsById,
                 categoriesById = categoriesById,
-                payeesById = payeeList.associateBy { it.id },
+                payeesById = payeesById,
                 today = today,
             ),
             hasMore = shown.size < past.size,
@@ -217,7 +219,7 @@ class AccountCardViewModel(
                 today = today,
                 depositExpanded = ui.depositExpanded,
                 rule = if (account.type == AccountType.LOAN) {
-                    CardPlanMapper.loanRule(account.id, account.name, ruleList, card.accounts.associate { it.id to it.name }, today)
+                    CardPlanMapper.loanRule(account.id, account.name, account.currency, ruleList, card.accounts.associate { it.id to it.name }, today)
                 } else {
                     null
                 },
