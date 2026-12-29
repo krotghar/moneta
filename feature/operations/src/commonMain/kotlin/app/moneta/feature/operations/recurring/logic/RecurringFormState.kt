@@ -23,6 +23,7 @@ import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.CategoryRule
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.entry.logic.EntryError
+import app.moneta.feature.operations.entry.logic.MoneyCarry
 import app.moneta.feature.operations.entry.logic.noAccount
 import app.moneta.feature.operations.entry.logic.EntryKind
 import kotlinx.datetime.DateTimeUnit
@@ -72,6 +73,8 @@ internal data class RecurringFormState(
     val count: Int,
     /** `null` — the keypad types at the end of the amount. */
     val caret: AmountCaret? = null,
+    /** Of a rule whose account changed for one in another currency. */
+    val carry: MoneyCarry = MoneyCarry(),
 ) {
     fun amountOf(slot: AmountSlot): AmountExpression = if (slot == AmountSlot.From) amount else toAmount
 

@@ -31,11 +31,19 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.core.navigation.RecurringFormRoute
+import app.moneta.core.rates.AmountPrefill
+import app.moneta.core.rates.PrefillDirection
+import app.moneta.feature.operations.entry.logic.AccountMoney
 import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.EntryError
+import app.moneta.feature.operations.entry.logic.MoneyCarry
+import app.moneta.feature.operations.entry.logic.RATE_SEARCH_MESSAGE
+import app.moneta.feature.operations.entry.logic.RecountRequest
+import app.moneta.feature.operations.entry.logic.carriedTo
+import app.moneta.feature.operations.entry.logic.recounted
 import app.moneta.feature.operations.entry.logic.positionIn
 import app.moneta.core.model.account.DefaultAccount
 import app.moneta.core.model.operation.OperationDetails
@@ -51,6 +59,7 @@ import app.moneta.feature.operations.recurring.logic.RuleResult
 import app.moneta.feature.operations.table.goneText
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -58,8 +67,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -143,6 +154,7 @@ internal class RecurringFormViewModel(
     private val operations: OperationRepository,
     private val todaySource: TodaySource,
     private val edits: RuleEdits,
+    private val amountPrefill: AmountPrefill,
     private val defaultAccount: DefaultAccountPreference = DefaultAccountPreference.None,
 ) : ViewModel() {
 
@@ -160,6 +172,9 @@ internal class RecurringFormViewModel(
     private val typed = MutableStateFlow<Map<RuleField, TypedText>>(emptyMap())
     private var original: RecurringOperation? = null
     private var busy = false
+
+    /** The amounts came with the form: on an account of another currency they are counted anew. */
+    private var readyMoney = false
     private var following = false
 
     /** The days of the week were switched by hand: the start no longer moves them. */
@@ -204,6 +219,7 @@ internal class RecurringFormViewModel(
 
     init {
         viewModelScope.launch { initialize() }
+        trackRecount()
     }
 
     private suspend fun initialize() {
@@ -235,6 +251,7 @@ internal class RecurringFormViewModel(
         val account = startAccount(loaded.accounts, today)
         keypad.value = true
         open(RecurringFormState.new(today, account?.id), false, NEW_RULE_TITLE, today)
+        readyMoney = false
     }
 
     private fun isDirty(
@@ -276,6 +293,7 @@ internal class RecurringFormViewModel(
 
     private fun open(opened: RecurringFormState, isEdit: Boolean, title: String, today: LocalDate) {
         form.value = opened
+        readyMoney = true
         load.value = Load.Ready(isEdit, title, today, opened)
     }
 
@@ -350,9 +368,50 @@ internal class RecurringFormViewModel(
         if (focused) keypad.value = false
     }
 
-    fun selectAccount(id: AccountId) = change { old, loaded -> old.withAccount(id, loaded.accounts) }
+    fun selectAccount(id: AccountId) = change { old, loaded -> old.withAccount(id, loaded.accounts).withMoneyCarried(old, loaded) }
 
-    fun selectToAccount(id: AccountId) = change { old, loaded -> old.withToAccount(id, loaded.accounts) }
+    fun selectToAccount(id: AccountId) = change { old, loaded -> old.withToAccount(id, loaded.accounts).withMoneyCarried(old, loaded) }
+
+    private fun RecurringFormState.withMoneyCarried(old: RecurringFormState, loaded: RuleFormData): RecurringFormState {
+        if (!readyMoney) return this
+        fun currency(id: AccountId?) = accountOf(id, loaded)?.currency
+        fun amountOf(slot: AmountSlot) = if (typed.value[slot.field]?.valid == false) AmountExpression() else old.amountOf(slot)
+        val transfer = kind == RuleKind.Transfer
+        val now = AccountMoney(
+            from = currency(old.accountId) ?: return this,
+            to = if (transfer) currency(old.toAccountId) ?: return this else null,
+            amount = amountOf(AmountSlot.From),
+            toAmount = amountOf(AmountSlot.To),
+        )
+        val from = currency(accountId) ?: return this
+        val carried = now.carriedTo(from, if (transfer) currency(toAccountId) else null, old.carry) ?: return this
+        forget(RuleField.Amount)
+        forget(RuleField.ToAmount)
+        return copy(amount = carried.amount, toAmount = carried.toAmount, carry = carried.carry, caret = null)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun trackRecount() {
+        viewModelScope.launch {
+            combine(form, today) { current, day -> if (day == null) null else current?.recountRequest(day) }.distinctUntilChanged()
+                .mapLatest { request -> request?.let { it to amountPrefill.recounted(it) } }
+                .collect { result ->
+                    val (request, counted) = result ?: return@collect
+                    form.update { old ->
+                        if (old == null || old.recountRequest(request.date) != request) return@update old
+                        val carry = old.carry.copy(recount = null)
+                        if (request.recount.slot == AmountSlot.From) old.copy(amount = counted, carry = carry) else old.copy(toAmount = counted, carry = carry)
+                    }
+                }
+        }
+    }
+
+    private fun RecurringFormState.recountRequest(day: LocalDate): RecountRequest? {
+        val recount = carry.recount ?: return null
+        val account = (if (recount.slot == AmountSlot.From) accountId else toAccountId) ?: return null
+        val pays = recount.slot == AmountSlot.From && kind != RuleKind.Income
+        return RecountRequest(recount, account, day, if (pays) PrefillDirection.EXPENSE else PrefillDirection.INCOME)
+    }
 
     fun selectCategory(id: CategoryId?) = change { old, _ -> old.copy(categoryId = id) }
 
@@ -428,7 +487,7 @@ internal class RecurringFormViewModel(
         val loaded = data.value ?: return
         val valid = readAmount(current, loaded, slot, text) != null
         typed.update { it + (slot.field to TypedText(text, valid)) }
-        change { old, _ -> old.copy(caret = null) }
+        change { old, _ -> old.copy(caret = null, carry = MoneyCarry()) }
     }
 
     fun setStepText(text: String) = setNumberText(RuleField.Step, text, 1..RecurringFormState.MAX_STEP) { old, step ->
@@ -617,6 +676,7 @@ internal class RecurringFormViewModel(
                 else -> !text.valid
             }
         }
+        current.carry.recount?.let { return RuleOutcome.Invalid(it.slot.field, RATE_SEARCH_MESSAGE) }
         if (unread(RuleField.Amount)) return RuleOutcome.Invalid(RuleField.Amount, EntryError.NoAmount.text)
         if (unread(RuleField.ToAmount)) return RuleOutcome.Invalid(RuleField.ToAmount, EntryError.NoToAmount.text)
         val rule = current.rule()
@@ -665,6 +725,7 @@ internal class RecurringFormViewModel(
         val loaded = data.value ?: return
         val ready = load.value as? Load.Ready ?: return
         original = rule
+        readyMoney = true
         // The form follows the rule, which may hold what the family changed; unless it was typed in during the write.
         var initial = written.form
         if (typed.value == written.texts && form.value?.meaning() == written.form.meaning()) {
@@ -732,7 +793,13 @@ internal class RecurringFormViewModel(
 
     private fun change(transform: (RecurringFormState, RuleFormData) -> RecurringFormState) {
         val loaded = data.value ?: return
-        form.update { old -> if (old == null) null else transform(old, loaded).withTypedAmounts(loaded).fitted(loaded) }
+        form.update { old -> if (old == null) null else transform(old, loaded).withTypedAmounts(loaded).fitted(loaded).forgettingBefore(old) }
+    }
+
+    /** Typed over: the amounts from before the change of accounts no longer come back. */
+    private fun RecurringFormState.forgettingBefore(old: RecurringFormState): RecurringFormState {
+        val sameAccounts = accountId == old.accountId && toAccountId == old.toAccountId
+        return if (sameAccounts && (amount != old.amount || toAmount != old.toAmount)) copy(carry = MoneyCarry()) else this
     }
 
     /** A typed amount is read again: another account may take other fraction digits. */
@@ -753,6 +820,7 @@ internal class RecurringFormViewModel(
     private fun RecurringFormState.meaning(): RecurringFormState = copy(
         focused = AmountSlot.From,
         caret = null,
+        carry = MoneyCarry(),
         toAccountId = toAccountId.takeIf { kind == RuleKind.Transfer },
         toAmount = if (kind == RuleKind.Transfer) toAmount else AmountExpression(),
     )

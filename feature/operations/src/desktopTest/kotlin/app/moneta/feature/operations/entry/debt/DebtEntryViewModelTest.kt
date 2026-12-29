@@ -1,5 +1,10 @@
 package app.moneta.feature.operations.entry.debt
 
+import app.moneta.core.rates.PrefillResult
+import app.moneta.core.rates.PrefillDirection
+import app.moneta.core.rates.AmountPrefill
+import app.moneta.core.model.money.Money
+import app.moneta.core.model.account.AccountId
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.database.DatabasePlatform
@@ -62,6 +67,10 @@ private val dollarInput = cardInput.copy(name = "Dollars", currency = USD)
 private val monthly = RecurrenceRule(LocalDate(2026, 10, 28), null, PeriodUnit.MONTH, 1)
 private val futureDate = LocalDate(2026, 12, 5)
 private val laterDate = LocalDate(2026, 12, 12)
+private val noPrefill = object : AmountPrefill {
+    override suspend fun prefill(accountId: AccountId, original: Money, date: LocalDate, direction: PrefillDirection): PrefillResult =
+        PrefillResult.MissingRate(original.currency, date)
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DebtEntryViewModelTest {
@@ -85,7 +94,7 @@ class DebtEntryViewModelTest {
     private val defaultAccount = application.koin.get<DefaultAccountPreference>()
 
     private fun viewModel(target: DebtEntryTarget) =
-        DebtEntryViewModel(target, operations, recurring, accounts, categories, payees, { flowOf(today) }, deletion, defaultAccount)
+        DebtEntryViewModel(target, operations, recurring, accounts, categories, payees, { flowOf(today) }, deletion, noPrefill, defaultAccount)
 
     private fun DebtEntryViewModel.type(vararg digits: Int) = digits.forEach { onKey(KeypadKey.Digit(it)) }
 
@@ -738,7 +747,7 @@ class DebtEntryViewModelTest {
         val broken = object : OperationRepository by operations {
             override suspend fun create(input: OperationInput, externalRef: ExternalRef?, originalPayee: String?, recurringOperationId: RecurringOperationId?) = error("broken storage")
         }
-        val viewModel = DebtEntryViewModel(DebtEntryTarget.New(person, DebtEntryKind.GIVE), broken, recurring, accounts, categories, payees, { flowOf(today) }, deletion, defaultAccount)
+        val viewModel = DebtEntryViewModel(DebtEntryTarget.New(person, DebtEntryKind.GIVE), broken, recurring, accounts, categories, payees, { flowOf(today) }, deletion, noPrefill, defaultAccount)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
         viewModel.type(5)

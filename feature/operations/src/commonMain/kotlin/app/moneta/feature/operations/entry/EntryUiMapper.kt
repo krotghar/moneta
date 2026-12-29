@@ -111,7 +111,7 @@ internal object EntryUiMapper {
         }
         val foreignCurrency = PrefillKey.foreignCurrency(draft, from)
         val foreign = if (from != null && foreignCurrency != null) foreignAmount(draft, from, foreignCurrency, prefill, today, balance(from)) else null
-        val hasChip = from != null && from.type == AccountType.CARD && draft.kind != EntryKind.Transfer
+        val hasChip = from != null && (from.type == AccountType.CARD || foreignCurrency != null) && draft.kind != EntryKind.Transfer
         val categoryId = if (mode == CategoryMode.None) null else draft.categoryId
         // The row goes to the field of the budget account: the account amount of a purchase in another currency, the
         // receiving field of a transfer into the budget between currencies, otherwise the first field.

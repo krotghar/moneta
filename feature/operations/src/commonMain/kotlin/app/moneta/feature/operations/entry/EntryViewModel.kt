@@ -43,6 +43,7 @@ import app.moneta.core.model.tag.TagId
 import app.moneta.core.rates.AmountPrefill
 import app.moneta.core.rates.BankRatesRefresher
 import app.moneta.core.rates.Conversion
+import app.moneta.core.rates.PrefillDirection
 import app.moneta.core.rates.PrefillResult
 import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesCalendar
@@ -67,13 +68,20 @@ import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.EntryResult
 import app.moneta.feature.operations.entry.logic.EnvelopeLine
 import app.moneta.feature.operations.entry.logic.PostChange
+import app.moneta.feature.operations.entry.logic.AccountMoney
+import app.moneta.feature.operations.entry.logic.MoneyCarry
 import app.moneta.feature.operations.entry.logic.PrefillKey
 import app.moneta.feature.operations.entry.logic.PrefillState
+import app.moneta.feature.operations.entry.logic.PurchaseMoney
+import app.moneta.feature.operations.entry.logic.RATE_SEARCH_MESSAGE
+import app.moneta.feature.operations.entry.logic.RecountRequest
 import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.postChange
 import app.moneta.feature.operations.entry.logic.postDate
 import app.moneta.feature.operations.entry.logic.postDraft
+import app.moneta.feature.operations.entry.logic.carriedTo
 import app.moneta.feature.operations.entry.logic.recordedText
+import app.moneta.feature.operations.entry.logic.recounted
 import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.entry.logic.withHiddenPayeeOf
 import app.moneta.feature.operations.picker.PayeePick
@@ -174,6 +182,9 @@ internal class EntryViewModel(
     private val editId: OperationId? = (target as? EntryTarget.Edit)?.id
     private val post: EntryTarget.Post? = target as? EntryTarget.Post
     private val prefilled: EntryTarget.Prefilled? = target as? EntryTarget.Prefilled
+
+    /** The amount came with the form, it was not typed next to the account: on another currency it is counted anew. */
+    private val readyMoney: Boolean = editId != null || post != null || prefilled != null
 
     /** The rule being posted, once loaded. */
     private var rule: RecurringOperation? = null
@@ -350,6 +361,7 @@ internal class EntryViewModel(
     init {
         viewModelScope.launch { initialize() }
         trackPrefill()
+        trackRecount()
         trackGridAmount()
     }
 
@@ -483,6 +495,8 @@ internal class EntryViewModel(
         conversionSource = null,
         // Where the cursor stands is not an edit.
         caret = null,
+        carry = MoneyCarry(),
+        purchaseBefore = null,
         toAccountId = toAccountId.takeIf { kind == EntryKind.Transfer },
         toAmount = if (currency != null && !accountAmountManual) AmountExpression() else toAmount,
     )
@@ -563,8 +577,10 @@ internal class EntryViewModel(
         if (old.accountId == id) return@change old
         var next = old.copy(accountId = id)
         val from = loaded.accounts.firstOrNull { it.id == id }
-        if (isForeign(old, loaded)) {
-            val previous = accountOf(old.accountId, loaded)
+        val previous = accountOf(old.accountId, loaded)
+        if (readyMoney && old.kind != EntryKind.Transfer && from != null && previous != null && from.currency != previous.currency) {
+            next = next.withPurchaseKept(previous.currency, from.currency)
+        } else if (isForeign(old, loaded)) {
             if (from == null || from.type != AccountType.CARD || from.currency == old.currency) {
                 val keepsAccountAmount = from != null && from.type != AccountType.CARD && from.currency == previous?.currency
                 next = next.withoutCurrency()
@@ -576,16 +592,57 @@ internal class EntryViewModel(
         if (old.kind == EntryKind.Transfer && from != null && old.toAccountId == id) {
             next = next.copy(toAccountId = EntryDefaults.defaultTransferTarget(from, loaded.accounts, loaded.operations)?.id)
         }
-        next.fitted(loaded).reconciled(old, loaded)
+        next.withMoneyCarried(old, loaded).fitted(loaded).reconciled(old, loaded)
     }
 
     fun selectToAccount(id: AccountId) = change { old, loaded ->
-        if (old.toAccountId == id || old.accountId == id) old else old.copy(toAccountId = id).fitted(loaded).reconciled(old, loaded)
+        if (old.toAccountId == id || old.accountId == id) {
+            old
+        } else {
+            old.copy(toAccountId = id).withMoneyCarried(old, loaded).fitted(loaded).reconciled(old, loaded)
+        }
+    }
+
+    private fun EntryDraft.withMoneyCarried(old: EntryDraft, loaded: EntryData): EntryDraft {
+        if (!readyMoney || kind != EntryKind.Transfer) return this
+        val now = AccountMoney(
+            from = accountOf(old.accountId, loaded)?.currency ?: return this,
+            to = accountOf(old.toAccountId, loaded)?.currency ?: return this,
+            amount = old.amount,
+            toAmount = old.toAmount,
+        )
+        val from = accountOf(accountId, loaded)?.currency ?: return this
+        val carried = now.carriedTo(from, accountOf(toAccountId, loaded)?.currency, old.carry) ?: return this
+        return copy(amount = carried.amount, toAmount = carried.toAmount, carry = carried.carry, caret = null)
+    }
+
+    /** What was paid stays what was paid: the amount in the currency of the new account is counted by the rate. */
+    private fun EntryDraft.withPurchaseKept(from: CurrencyCode, to: CurrencyCode): EntryDraft {
+        val before = purchaseBefore ?: PurchaseMoney(from, amount, toAmount, currency, accountAmountManual, conversionSource, pristine)
+        if (before.accountCurrency == to) {
+            return copy(
+                amount = before.amount,
+                toAmount = before.toAmount,
+                currency = before.currency,
+                accountAmountManual = before.accountAmountManual,
+                conversionSource = before.conversionSource,
+                pristine = before.pristine,
+                purchaseBefore = null,
+            )
+        }
+        val paid = currency ?: from
+        val kept = if (paid == to) withoutCurrency() else copy(currency = paid, toAmount = AmountExpression()).withFreshRate()
+        return kept.copy(focusedField = AmountSlot.From, caret = null, purchaseBefore = before)
     }
 
     fun swapAccounts() = change { old, loaded ->
         val swapped = old.copy(accountId = old.toAccountId, toAccountId = old.accountId)
-        val withAmounts = if (isFx(old, loaded)) swapped.copy(amount = old.toAmount, toAmount = old.amount) else swapped
+        val recount = old.carry.recount?.let { it.copy(slot = if (it.slot == AmountSlot.From) AmountSlot.To else AmountSlot.From) }
+        val withAmounts = if (isFx(old, loaded)) {
+            swapped.copy(amount = old.toAmount, toAmount = old.amount, carry = MoneyCarry(recount = recount))
+        } else {
+            swapped.copy(carry = MoneyCarry())
+        }
         withAmounts.fitted(loaded).reconciled(old, loaded)
     }
 
@@ -656,6 +713,10 @@ internal class EntryViewModel(
         if (busy) return
         if (isRateOutstanding(current, loaded)) {
             viewModelScope.launch { messageChannel.send(RATE_PENDING_MESSAGE) }
+            return
+        }
+        if (current.carry.recount != null) {
+            viewModelScope.launch { messageChannel.send(RATE_SEARCH_MESSAGE) }
             return
         }
         when (val result = current.toInput(loaded.accounts, isEdit = editId != null)) {
@@ -775,7 +836,15 @@ internal class EntryViewModel(
 
     private fun change(transform: (EntryDraft, EntryData) -> EntryDraft) {
         val loaded = data.value ?: return
-        draft.update { old -> if (old == null) null else transform(old, loaded).withoutStaleAccountAmount(old, loaded) }
+        draft.update { old -> if (old == null) null else transform(old, loaded).withoutStaleAccountAmount(old, loaded).forgettingBefore(old) }
+    }
+
+    /** Typed over: the amounts from before the change of accounts no longer come back. */
+    private fun EntryDraft.forgettingBefore(old: EntryDraft): EntryDraft {
+        if (accountId != old.accountId || toAccountId != old.toAccountId) return this
+        val amounts = amount != old.amount || toAmount != old.toAmount
+        val purchase = amounts || currency != old.currency || date != old.date || kind != old.kind
+        return copy(carry = if (amounts) MoneyCarry() else carry, purchaseBefore = purchaseBefore.takeUnless { purchase })
     }
 
     /** The amount in the account currency belongs to one key; once the key changes, the old amount is dropped at once. */
@@ -868,6 +937,29 @@ internal class EntryViewModel(
                 .mapLatest { request -> request?.let { fetchPrefill(it.key) } }
                 .collect { result -> if (result != null) onPrefillResult(result) }
         }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun trackRecount() {
+        viewModelScope.launch {
+            draft.map { it?.recountRequest() }.distinctUntilChanged()
+                .mapLatest { request -> request?.let { it to amountPrefill.recounted(it) } }
+                .collect { result ->
+                    val (request, counted) = result ?: return@collect
+                    draft.update { old ->
+                        if (old == null || old.recountRequest() != request) return@update old
+                        val carry = old.carry.copy(recount = null)
+                        if (request.recount.slot == AmountSlot.From) old.copy(amount = counted, carry = carry) else old.copy(toAmount = counted, carry = carry)
+                    }
+                }
+        }
+    }
+
+    private fun EntryDraft.recountRequest(): RecountRequest? {
+        val recount = carry.recount ?: return null
+        val pays = recount.slot == AmountSlot.From
+        val account = (if (pays) accountId else toAccountId) ?: return null
+        return RecountRequest(recount, account, date, if (pays) PrefillDirection.EXPENSE else PrefillDirection.INCOME)
     }
 
     @OptIn(FlowPreview::class)

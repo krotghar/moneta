@@ -1,5 +1,9 @@
 package app.moneta.feature.operations.recurring
 
+import app.moneta.core.rates.PrefillResult
+import app.moneta.core.rates.PrefillDirection
+import app.moneta.core.rates.AmountPrefill
+import app.moneta.core.model.money.Money
 import app.moneta.core.model.common.DefaultAccountPreference
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
@@ -71,6 +75,10 @@ private val AMD = CurrencyCode("AMD")
 private val today = LocalDate(2026, 12, 1)
 private val cardInput = AccountInput("Card", AccountType.CARD, AMD, true, false, 0, today, null)
 private val monthly = RecurrenceRule(LocalDate(2026, 12, 10), null, PeriodUnit.MONTH, 1, monthDay = 10)
+private val noPrefill = object : AmountPrefill {
+    override suspend fun prefill(accountId: AccountId, original: Money, date: LocalDate, direction: PrefillDirection): PrefillResult =
+        PrefillResult.MissingRate(original.currency, date)
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecurringViewModelsTest {
@@ -108,7 +116,7 @@ class RecurringViewModelsTest {
     private val edits = RuleEdits(rules, history)
 
     private fun formViewModel(route: RecurringFormRoute, repository: RecurringOperationRepository = rules) =
-        RecurringFormViewModel(route, repository, accounts, categories, payees, operations, application.koin.get(), edits, defaultAccount)
+        RecurringFormViewModel(route, repository, accounts, categories, payees, operations, application.koin.get(), edits, noPrefill, defaultAccount)
 
     @Test
     fun `WHEN new rule typed and saved EXPECT monthly expense created on the default account`() = runTest(dispatcher) {
