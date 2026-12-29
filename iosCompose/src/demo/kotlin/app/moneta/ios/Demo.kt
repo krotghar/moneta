@@ -5,7 +5,6 @@ import app.moneta.core.model.repository.AccountRepository
 import app.moneta.ios.demo.DemoFamily
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.atTime
 import kotlinx.datetime.toInstant
@@ -33,8 +32,11 @@ internal val demoModules: List<Module> = listOf(
 )
 
 /** The invented family, on the first start only. */
-internal fun fillDemo(koin: Koin) = runBlocking {
+internal suspend fun fillDemo(koin: Koin) {
     if (koin.get<AccountRepository>().observeAccounts(includeArchived = true).first().isEmpty()) {
         DemoFamily(koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get()).fill(today)
     }
 }
+
+/** The invented family never lies in the database of the real one. */
+internal fun databaseDirectory(shared: String): String = "$shared/demo"

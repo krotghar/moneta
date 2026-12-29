@@ -16,6 +16,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(projects.iosShared)
             implementation(projects.core.model)
             implementation(projects.core.database)
             implementation(projects.core.rates)
