@@ -62,7 +62,7 @@ class SaveWayTest {
     }
 
     @Test
-    fun `WHEN operation posted from a rule is moved after today EXPECT update, not replan`() {
+    fun `WHEN operation posted from a rule is moved after today EXPECT update not replan`() {
         // Prepare
         val expected = SaveWay.Update
 
@@ -74,7 +74,7 @@ class SaveWayTest {
     }
 
     @Test
-    fun `WHEN rules are posted today and in the future EXPECT post, reschedule of one-time and refusal of repeating`() {
+    fun `WHEN rules are posted today and in the future EXPECT post reschedule of one-time and refusal of repeating`() {
         // Prepare
         val expected = listOf(SaveWay.Post, SaveWay.Post, SaveWay.Reschedule, SaveWay.FuturePostRefused)
 

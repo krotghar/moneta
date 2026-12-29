@@ -274,7 +274,7 @@ class CellInputTest {
     }
 
     @Test
-    fun `WHEN the listener of a write finishes the cell itself EXPECT one write, one close and no next cell`() {
+    fun `WHEN the listener of a write finishes the cell itself EXPECT one write one close and no next cell`() {
         // Prepare
         input.open(cell(0))
         table.onWrite = { input.end() }

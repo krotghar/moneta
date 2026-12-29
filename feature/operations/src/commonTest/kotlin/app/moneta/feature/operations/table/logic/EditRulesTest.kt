@@ -47,7 +47,7 @@ class EditRulesTest {
     }
 
     @Test
-    fun `WHEN purchase is in another currency EXPECT amount, date and account only in the form`() {
+    fun `WHEN purchase is in another currency EXPECT amount date and account only in the form`() {
         // Prepare
         val expected = listOf(YES, YES, YES, FORM, FORM, FORM, YES)
 
@@ -59,7 +59,7 @@ class EditRulesTest {
     }
 
     @Test
-    fun `WHEN transfer leaves the budget EXPECT category allowed, amount and account only in the form`() {
+    fun `WHEN transfer leaves the budget EXPECT category allowed amount and account only in the form`() {
         // Prepare
         val expected = listOf(YES, NO, YES, FORM, YES, FORM, YES)
 
@@ -96,7 +96,7 @@ class EditRulesTest {
     }
 
     @Test
-    fun `WHEN debt is given from a budget account EXPECT category allowed, person and amount only in the form`() {
+    fun `WHEN debt is given from a budget account EXPECT category allowed person and amount only in the form`() {
         // Prepare
         val expected = listOf(YES, FORM, YES, FORM, YES, FORM, YES)
 
@@ -121,7 +121,7 @@ class EditRulesTest {
     }
 
     @Test
-    fun `WHEN operation is reconciled EXPECT amount, date and account only in the form`() {
+    fun `WHEN operation is reconciled EXPECT amount date and account only in the form`() {
         // Prepare
         val expected = listOf(
             listOf(YES, YES, YES, FORM, FORM, FORM, YES),

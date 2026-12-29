@@ -56,7 +56,7 @@ class LineOptionsTest {
     }
 
     @Test
-    fun `WHEN names are alike EXPECT the same first, then by the start of the name and of a word, and a new one first only without them`() {
+    fun `WHEN names are alike EXPECT the same first then by the start of the name and of a word and a new one first only without them`() {
         // Prepare
         val known = listOf("Кафе Озёрное", "Озёрный край", "Заозёрье", "озерный", "Jazzve")
         fun old(vararg names: String) = names.map { PayeeChoice(it, new = false) }
@@ -159,7 +159,7 @@ class LineOptionsTest {
     }
 
     @Test
-    fun `WHEN the line starts under a chip of an account EXPECT it, an archived one passed over`() {
+    fun `WHEN the line starts under a chip of an account EXPECT it an archived one passed over`() {
         // Prepare
         val expected = listOf(usdCardId, cardId)
 

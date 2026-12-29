@@ -159,7 +159,7 @@ class FeedSearchTest {
     }
 
     @Test
-    fun `WHEN text has the query in another case EXPECT the query highlighted, otherwise nothing`() {
+    fun `WHEN text has the query in another case EXPECT the query highlighted otherwise nothing`() {
         // Prepare
         val expected = listOf("пицц", "", "")
 

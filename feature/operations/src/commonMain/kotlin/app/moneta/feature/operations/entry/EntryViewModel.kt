@@ -333,7 +333,7 @@ internal class EntryViewModel(
         }
     }.combine(budgetState) { state, budgetNow ->
         // A separate step: a counted budget fills the row without mapping the whole screen again.
-        if (state is EntryUiState.Ready) state.withEnvelope(EnvelopeLine.fill(state.envelopeSpec, budgetNow)) else state
+        if (state is EntryUiState.Ready) state.withEnvelope(EnvelopeLine.fill(state.envelopeSpec, budgetNow)).copy(envelopes = EnvelopeLine.left(budgetNow)) else state
     }.combine(
         combine(loadedMeta, authors.observeNames()) { meta, names -> meta?.let { recordedText(it.createdAt, names[it.authorId], today()) } },
     ) { state, recorded ->

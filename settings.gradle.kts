@@ -66,6 +66,7 @@ include(":composeApp")
 include(":androidApp")
 include(":desktopApp")
 include(":webApp")
+include(":iosCompose")
 include(":iosShared")
 include(":iosDemo")
 

@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.entry.logic
 
+import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.budget.DraftBudget
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
@@ -73,6 +74,11 @@ internal object EnvelopeLine {
         }
         return EnvelopeSpec(target, name + monthText, month, slot)
     }
+
+    /** What is left in every envelope after saving, by the id of its category; empty while the budget is counted. */
+    fun left(state: BudgetState): Map<String, Money> =
+        ((state as? BudgetState.Counted)?.budget?.after as? BudgetMonth.Active)?.envelopes
+            ?.associate { it.categoryId.value.toString() to it.available.total }.orEmpty()
 
     /**
      * The row of [spec] by [state]: while the budget is counted (or is still of another month) the label without an

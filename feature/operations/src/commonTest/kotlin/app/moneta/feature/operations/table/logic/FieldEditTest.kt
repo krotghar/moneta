@@ -116,7 +116,7 @@ class FieldEditTest {
     }
 
     @Test
-    fun `WHEN amount, date and account of an expense are changed EXPECT only the named field new`() {
+    fun `WHEN amount date and account of an expense are changed EXPECT only the named field new`() {
         // Prepare
         val expected = listOf(
             inputOf(expense).copy(details = OperationDetails.Expense(cardId, 900, cafeId, pizzeriaId)),
