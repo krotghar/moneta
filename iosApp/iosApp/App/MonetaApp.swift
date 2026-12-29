@@ -9,10 +9,11 @@ struct MonetaApp: App {
     private let failure: String?
 
     init() {
-        // The folder is shared with the widgets. Without it there is nowhere to keep the money: a silent other folder would look like lost data.
+        // The folder is shared with the widgets. Another one in its place would look like lost data, so without it nothing is opened.
         let group = Bundle.main.object(forInfoDictionaryKey: "MonetaAppGroup") as? String ?? ""
         let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
-        let moneta = MonetaIos(directory: folder?.path ?? NSTemporaryDirectory(), version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let moneta = MonetaIos(directory: folder?.path ?? NSTemporaryDirectory(), version: version)
         failure = folder == nil ? "Нет общей папки \(group)" : moneta.failure
         shell = Shell(moneta: moneta)
         family = Family(moneta: moneta)
@@ -27,14 +28,10 @@ struct MonetaApp: App {
                     RootView().familyShell()
                 }
             }
-                .environment(shell)
-                .environment(family)
-                .tint(.accentColor)
-                #if BENCH
-                .task { await Bench.run(shell) }
-                #endif
-                .onChange(of: phase, initial: true) { if failure == nil { family.follow(phase) } }
+            .environment(shell)
+            .environment(family)
+            .onChange(of: phase, initial: true) { if failure == nil { family.follow(phase) } }
         }
-        .backgroundTask(.appRefresh(Refresh.id)) { [moneta = family.moneta] in if failure == nil { await Refresh.run(moneta) } }
+        .backgroundTask(.appRefresh(Refresh.id)) { [moneta = family.moneta, failure] in if failure == nil { await Refresh.run(moneta) } }
     }
 }

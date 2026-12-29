@@ -2,28 +2,22 @@ package app.moneta.feature.operations.ios
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.window.ComposeUIViewController
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
-import app.moneta.core.designsystem.ios.IosTheme
+import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.feature.operations.uncategorized.UncategorizedUiState
 import app.moneta.feature.operations.uncategorized.UncategorizedViewModel
 import org.koin.core.Koin
 import platform.UIKit.UIViewController
 
 /** The spending without a category, by day: a touch opens the operation. */
-@OptIn(ExperimentalComposeUiApi::class)
-class IosUncategorizedScreen(koin: Koin, private val open: (IosEntryTarget) -> Unit) {
-    private val model: UncategorizedViewModel = koin.get()
+class IosUncategorizedScreen(koin: Koin, private val open: (IosEntryTarget) -> Unit) : IosScreen() {
+    private val model: UncategorizedViewModel = keep("uncategorized", koin.get())
 
-    val link = ScrollLink()
-
-    val controller: UIViewController = ComposeUIViewController(configure = { opaque = false }) {
+    override val controller: UIViewController = content {
         val state by model.state.collectAsState()
-        IosTheme { PickList(link, rows(state), "Всё разобрано") }
+        PickList(link, rows(state), "Всё разобрано")
     }
 
     private fun rows(state: UncategorizedUiState): List<PickItem> = state.days.flatMap { day ->

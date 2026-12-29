@@ -3,20 +3,16 @@ package app.moneta.feature.operations.ios
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.uikit.OnFocusBehavior
-import androidx.compose.ui.window.ComposeUIViewController
-import androidx.lifecycle.ViewModelStore
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IOS_KEYPAD_HEIGHT
 import app.moneta.core.designsystem.ios.IosKeypad
-import app.moneta.core.designsystem.ios.IosTheme
+import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.model.account.Account
+import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.TodaySource
@@ -38,10 +34,6 @@ import app.moneta.feature.operations.picker.PayeePickerViewModel
 import app.moneta.feature.operations.picker.TagPickerViewModel
 import app.moneta.feature.operations.picker.logic.CategoryNode
 import app.moneta.feature.operations.table.OperationEdits
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -56,11 +48,19 @@ import kotlin.uuid.Uuid
 
 /** What the entry sheet opens on, by the ids the native shell can keep. */
 sealed interface IosEntryTarget {
-    data object New : IosEntryTarget
+    /** A new operation; without a [kind] — an expense. */
+    data class New(
+        val kind: IosEntryKind? = null,
+        val accountId: String? = null,
+        val toAccountId: String? = null,
+        val categoryId: String? = null,
+    ) : IosEntryTarget
     data class Edit(val operationId: String) : IosEntryTarget
     data class Repeat(val operationId: String) : IosEntryTarget
     data class Post(val ruleId: String, val date: String) : IosEntryTarget
 }
+
+enum class IosEntryKind { Expense, Income, Transfer }
 
 /** The state of the native bar of the sheet. */
 class IosEntryBar(
@@ -92,17 +92,12 @@ interface IosEntryNavigator {
 }
 
 /** The entry sheet for the native shell: the form, the keypad under it and the lists it opens, over one model. */
-@OptIn(ExperimentalComposeUiApi::class)
-class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget, private val navigator: IosEntryNavigator) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val store = ViewModelStore()
+class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget, private val navigator: IosEntryNavigator) : IosScreen() {
     private val model = MutableStateFlow<EntryViewModel?>(null)
     private val edits: OperationEdits = koin.get()
 
     /** The last save was answered with a message. */
     private var refused = false
-
-    val link = ScrollLink()
 
     /** In points, without the home indicator. */
     val keypadHeight: Double = IOS_KEYPAD_HEIGHT
@@ -110,8 +105,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
     init {
         scope.launch {
             val opened = entryTarget() ?: return@launch navigator.close()
-            val entry = koin.get<EntryViewModel> { parametersOf(opened, edits.forms) }
-            store.put("entry", entry)
+            val entry = keep("entry", koin.get<EntryViewModel> { parametersOf(opened, edits.forms) })
             model.value = entry
             launch {
                 entry.messages.collect {
@@ -135,7 +129,16 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
     }
 
     private suspend fun entryTarget(): EntryTarget? = when (target) {
-        IosEntryTarget.New -> EntryTarget.New
+        is IosEntryTarget.New -> EntryTarget.NewOfKind(
+            kind = when (target.kind) {
+                IosEntryKind.Income -> EntryKind.Income
+                IosEntryKind.Transfer -> EntryKind.Transfer
+                IosEntryKind.Expense, null -> EntryKind.Expense
+            },
+            accountId = target.accountId?.let { AccountId(Uuid.parse(it)) },
+            toAccountId = target.toAccountId?.let { AccountId(Uuid.parse(it)) },
+            categoryId = target.categoryId?.let { CategoryId(Uuid.parse(it)) },
+        )
         is IosEntryTarget.Edit -> EntryTarget.Edit(operationId(target.operationId))
         is IosEntryTarget.Post -> EntryTarget.Post(RecurringOperationId(Uuid.parse(target.ruleId)), LocalDate.parse(target.date))
         is IosEntryTarget.Repeat -> {
@@ -176,11 +179,6 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
         model.value?.setDate(LocalDate(year, month, day))
     }
 
-    fun dispose() {
-        scope.cancel()
-        store.clear()
-    }
-
     private fun step(step: EntryStep) = when (step) {
         EntryStep.Date -> navigator.openDate()
         EntryStep.Categories -> navigator.openCategories()
@@ -188,26 +186,24 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
         EntryStep.Tags -> navigator.openTags()
     }
 
-    val form: UIViewController = ComposeUIViewController(configure = { opaque = false; onFocusBehavior = OnFocusBehavior.DoNothing }) {
+    override val controller: UIViewController = content(sheet = true) {
         val entry by model.collectAsState()
-        val shown = entry ?: return@ComposeUIViewController
+        val shown = entry ?: return@content
         val state by shown.state.collectAsState()
-        IosTheme(sheet = true) { (state as? EntryUiState.Ready)?.let { EntryForm(link, it, shown, ::step, shown::delete) } }
+        (state as? EntryUiState.Ready)?.let { EntryForm(link, it, shown, ::step, shown::delete) }
     }
 
-    val keypad: UIViewController = ComposeUIViewController(configure = { opaque = false; onFocusBehavior = OnFocusBehavior.DoNothing }) {
+    val keypad: UIViewController = content(sheet = true) {
         val entry by model.collectAsState()
         val shown = entry
         val state = shown?.state?.collectAsState()?.value as? EntryUiState.Ready
-        IosTheme(sheet = true) {
-            IosKeypad(
-                onKey = { shown?.onKey(it) },
-                onDone = ::save,
-                onClear = { shown?.clearAmount() },
-                doneEnabled = state?.canSave == true,
-                doneLabel = if (state?.post != null) "Провести" else "Записать",
-            )
-        }
+        IosKeypad(
+            onKey = { shown?.onKey(it) },
+            onDone = ::save,
+            onClear = { shown?.clearAmount() },
+            doneEnabled = state?.canSave == true,
+            doneLabel = if (state?.post != null) "Провести" else "Записать",
+        )
     }
 
     fun categories(): IosPickScreen {
@@ -217,7 +213,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
             CategoryMode.TransferOptional -> CategoryPickMode.TransferOptional
             else -> CategoryPickMode.Expense
         }
-        val all = koin.get<CategoryAllViewModel> { parametersOf(mode) }.also { store.put("categories", it) }
+        val all = keep("categories", koin.get<CategoryAllViewModel> { parametersOf(mode) })
         val rows = combine(all.state, requireNotNull(model.value).state) { list, entry ->
             val now = entry as? EntryUiState.Ready
             (list.nodes + list.refundNodes).flatMap { node -> node.rows(now) }
@@ -250,7 +246,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
     fun payees(): IosPickScreen {
         val ready = model.value?.state?.value as? EntryUiState.Ready
         val kind = if (ready?.kind == EntryKind.Income) OperationKind.INCOME else OperationKind.EXPENSE
-        val payees = koin.get<PayeePickerViewModel> { parametersOf(PayeePickerArgs(kind, ready?.selectedCategoryId)) }.also { store.put("payees", it) }
+        val payees = keep("payees", koin.get<PayeePickerViewModel> { parametersOf(PayeePickerArgs(kind, ready?.selectedCategoryId)) })
         val rows = payees.state.map { list ->
             val create = list.createName?.let { name ->
                 listOf(
@@ -276,7 +272,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
 
     fun tags(): IosPickScreen {
         val ready = model.value?.state?.value as? EntryUiState.Ready
-        val tags = koin.get<TagPickerViewModel> { parametersOf(ready?.tagIds.orEmpty()) }.also { store.put("tags", it) }
+        val tags = keep("tags", koin.get<TagPickerViewModel> { parametersOf(ready?.tagIds.orEmpty()) })
         tags.onChange = { model.value?.setTags(it) }
         val rows = tags.state.map { list ->
             list.items.mapIndexed { index, tag ->
@@ -313,14 +309,12 @@ private val EntryUiState.Ready.canSave: Boolean
     }
 
 /** A list pushed over the form: its rows and the search of the native bar. */
-@OptIn(ExperimentalComposeUiApi::class)
-class IosPickScreen internal constructor(rows: Flow<List<PickItem>>, private val onSearch: (String) -> Unit) {
-    val link = ScrollLink()
+class IosPickScreen internal constructor(rows: Flow<List<PickItem>>, private val onSearch: (String) -> Unit) : IosScreen() {
 
     fun search(text: String) = onSearch(text)
 
-    val controller: UIViewController = ComposeUIViewController(configure = { opaque = false }) {
+    override val controller: UIViewController = content(sheet = true) {
         val items by remember { rows }.collectAsState(null)
-        IosTheme(sheet = true) { items?.let { PickList(link, it, "Ничего не найдено") } }
+        items?.let { PickList(link, it, "Ничего не найдено") }
     }
 }

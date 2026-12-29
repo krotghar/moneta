@@ -10,11 +10,9 @@ private struct FamilyShell: ViewModifier {
     @Environment(Family.self) private var family
 
     func body(content: Content) -> some View {
-        @Bindable var family = family
         content
             .overlay { cover }
-            .sheet(isPresented: $family.showsSync) { NavigationStack { SyncScreen().toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton { family.showsSync = false } } } }.familyForms(when: true) }
-            .familyForms(when: !family.showsSync)
+            .modifier(FamilyForms())
             .onOpenURL { url in _ = family.screens.openLink(url: url.absoluteString) }
     }
 
@@ -25,13 +23,7 @@ private struct FamilyShell: ViewModifier {
     }
 }
 
-extension View {
-    /// The sheets of the family stand over the topmost screen: a sheet cannot open over another from below.
-    fileprivate func familyForms(when active: Bool) -> some View { modifier(FamilyForms(active: active)) }
-}
-
 private struct FamilyForms: ViewModifier {
-    let active: Bool
     @Environment(Family.self) private var family
 
     func body(content: Content) -> some View {
@@ -42,7 +34,7 @@ private struct FamilyForms: ViewModifier {
     }
 
     private func shown(_ of: @escaping (SyncIosFamilyState) -> Bool, close: @escaping () -> Void) -> Binding<Bool> {
-        Binding { active && (family.state.map(of) ?? false) } set: { if !$0 { close() } }
+        Binding { family.state.map(of) ?? false } set: { if !$0 { close() } }
     }
 }
 
@@ -82,7 +74,7 @@ private struct OutdatedCover: View {
 /// Joining and creating: the same sheet, the fields are Compose.
 private struct FormSheet: View {
     @Environment(Family.self) private var family
-    @State private var form: SyncIosFamilyScreen?
+    @State private var form: IosScreen?
     @State private var create = false
     @State private var confirming = false
 
@@ -90,7 +82,7 @@ private struct FormSheet: View {
         let busy = family.state?.busy ?? false
         NavigationStack {
             Group {
-                if busy { loading } else if let form { ComposeScroll(controller: form.controller, link: form.link).ignoresSafeArea() }
+                if busy { loading } else if let form { ComposeScreen(create ? "Создать семью" : "Вступить в семью", form) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { Color(.systemGroupedBackground).ignoresSafeArea() }
@@ -115,6 +107,7 @@ private struct FormSheet: View {
             create = family.state?.createOpen ?? false
             form = form ?? family.screens.form()
         }
+        .onDisappear { form?.dispose() }
     }
 
     private var loading: some View {
@@ -152,35 +145,40 @@ private struct InviteSheet: View {
     }
 }
 
-/// «Синхронизация»: for a stack of any section.
+/// «Синхронизация», for `Place.sync`.
 struct SyncScreen: View {
     @Environment(Family.self) private var family
-    @State private var screen: SyncIosFamilyScreen?
+    var body: some View { SyncView(family: family) }
+}
+
+private struct SyncView: View {
+    let family: Family
+    @StateObject private var host: ScreenHost<IosScreen>
+
+    init(family: Family) {
+        self.family = family
+        _host = StateObject(wrappedValue: ScreenHost { family.screens.syncScreen { family.question = $0 } })
+    }
 
     var body: some View {
-        @Bindable var family = family
-        Group {
-            if let screen { ComposeScroll(controller: screen.controller, link: screen.link).ignoresSafeArea() }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
-        .navigationTitle("Синхронизация")
-        .toolbar {
-            if family.state?.place == .inside {
-                ToolbarItem { Button("Синхронизировать", systemImage: "arrow.clockwise") { family.screens.sync() }.tint(.primary).disabled(family.state?.busy ?? false) }
+        ComposeScreen("Синхронизация", host.screen)
+            .plus { nil }
+            .toolbar {
+                if family.state?.place == .inside {
+                    ToolbarItem { Button("Синхронизировать", systemImage: "arrow.clockwise") { family.screens.sync() }.tint(.primary).disabled(family.state?.busy ?? false) }
+                }
             }
-        }
-        .alert(family.question?.title ?? "", isPresented: Binding { family.question != nil } set: { if !$0 { family.question = nil } }, presenting: family.question) { question in
-            Button(question.confirm, role: .destructive) { question.run() }
-            Button("Отмена", role: .cancel) {}
-        } message: { Text($0.text) }
-        .onAppear { screen = screen ?? family.screens.syncScreen { family.question = $0 } }
+            .alert(family.question?.title ?? "", isPresented: Binding { family.question != nil } set: { if !$0 { family.question = nil } }, presenting: family.question) { question in
+                Button(question.confirm, role: .destructive) { question.run() }
+                Button("Отмена", role: .cancel) {}
+            } message: { Text($0.text) }
     }
 }
 
 /// The red cloud of a bar: there is none while everything is in order.
 struct SyncProblemItem: ToolbarContent {
     let family: Family
+    let shell: Shell
     @State private var asking = false
 
     var body: some ToolbarContent {
@@ -190,23 +188,10 @@ struct SyncProblemItem: ToolbarContent {
                     .tint(.red)
                     .confirmationDialog(problem, isPresented: $asking, titleVisibility: .visible) {
                         if family.state?.place == .inside { Button("Повторить") { family.screens.sync() } }
-                        Button("Открыть синхронизацию") { family.showsSync = true }
+                        Button("Открыть синхронизацию") { shell.show(.sync) }
                         Button("Закрыть", role: .cancel) {}
                     }
             }
-        }
-    }
-}
-
-/// «Ещё» until its own section comes: only the family.
-struct FamilyMore: View {
-    @Environment(Family.self) private var family
-
-    var body: some View {
-        NavigationStack {
-            List { NavigationLink { SyncScreen() } label: { Label("Синхронизация", systemImage: "person.2.fill") } }
-                .navigationTitle("Ещё")
-                .toolbar { SyncProblemItem(family: family) }
         }
     }
 }

@@ -1,12 +1,10 @@
 package app.moneta.feature.sync.ios
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.uikit.OnFocusBehavior
-import androidx.compose.ui.window.ComposeUIViewController
-import app.moneta.core.designsystem.ios.IosTheme
+import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.common.JoinLinkInbox
@@ -110,7 +108,6 @@ internal class FamilyFields(private val onChange: () -> Unit) {
 internal fun serverAddress(typed: String): String = typed.trim().let { if ("://" in it) it else "https://$it" }
 
 /** The family for the native shell, over the model of the other platforms; lives as long as the app. */
-@OptIn(ExperimentalComposeUiApi::class)
 class IosFamily(private val koin: Koin) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val engine: SyncEngine = koin.get()
@@ -226,12 +223,12 @@ class IosFamily(private val koin: Koin) {
     fun clearError() = model.clearError()
 
     /** The form of joining or of creating, whichever is open. */
-    fun form(): IosFamilyScreen = screen(sheet = true) { link -> FamilyForm(link, model, fields) }
+    fun form(): IosScreen = FamilyScreen(sheet = true) { link -> FamilyForm(link, model, fields) }
 
     /** «Синхронизация»; [ask] — a question before leaving and revoking. */
-    fun syncScreen(ask: (IosQuestion) -> Unit): IosFamilyScreen {
+    fun syncScreen(ask: (IosQuestion) -> Unit): IosScreen {
         model.onOpen()
-        return screen(sheet = false) { link ->
+        return FamilyScreen(sheet = false) { link ->
             FamilyContent(
                 link = link,
                 model = model,
@@ -247,18 +244,11 @@ class IosFamily(private val koin: Koin) {
         val texts = leaveDialogTexts(tab = false, pending = connected?.pending ?: 0, assistants = own?.assistants.orEmpty())
         return IosQuestion(texts.title, texts.text, texts.confirm, model::leave)
     }
-
-    private fun screen(sheet: Boolean, content: @androidx.compose.runtime.Composable (ScrollLink) -> Unit): IosFamilyScreen {
-        val link = ScrollLink()
-        val controller = ComposeUIViewController(configure = { opaque = false; onFocusBehavior = OnFocusBehavior.DoNothing }) {
-            IosTheme(sheet = sheet) { content(link) }
-        }
-        return IosFamilyScreen(controller, link)
-    }
 }
 
-/** A Compose content for a native screen or sheet. */
-class IosFamilyScreen internal constructor(val controller: UIViewController, val link: ScrollLink)
+private class FamilyScreen(sheet: Boolean, content: @Composable (ScrollLink) -> Unit) : IosScreen() {
+    override val controller: UIViewController = content(sheet) { content(link) }
+}
 
 /** What the red cloud says; `null` — no cloud. */
 internal fun problem(status: SyncStatus): String? = when (status) {

@@ -9,7 +9,6 @@ import os
 @Observable
 final class Family {
     private(set) var state: SyncIosFamilyState?
-    var showsSync = false
     var question: SyncIosQuestion?
 
     @ObservationIgnored let moneta: MonetaIos
