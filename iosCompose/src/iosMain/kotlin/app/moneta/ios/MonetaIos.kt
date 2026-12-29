@@ -48,7 +48,8 @@ private val shellModule = module {
 class MonetaIos {
     private val koin: Koin = startKoin {
         modules(databaseModule(IosDatabasePlatform()), ratesModule, operationsModule, shellModule)
-    }.koin
+        modules(demoModules)
+    }.koin.also(::fillDemo)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** For the measurements: called with every mark of the Compose screens. */

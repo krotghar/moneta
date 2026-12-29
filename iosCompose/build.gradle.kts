@@ -2,6 +2,9 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
 }
 
+// `-Pmoneta.iosDemo=true`: the invented family of the comparison instead of an empty database.
+val demo = providers.gradleProperty("moneta.iosDemo").orNull == "true"
+
 kotlin {
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
@@ -21,6 +24,10 @@ kotlin {
             api(projects.feature.operations)
             implementation(project.dependencies.platform(libs.koin.bom))
             implementation(libs.koin.core)
+        }
+        iosMain {
+            kotlin.srcDir(if (demo) "src/demo/kotlin" else "src/noDemo/kotlin")
+            if (demo) dependencies { implementation(projects.iosDemo) }
         }
     }
 }
