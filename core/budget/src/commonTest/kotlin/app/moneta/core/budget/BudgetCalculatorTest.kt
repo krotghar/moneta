@@ -800,7 +800,7 @@ class BudgetCalculatorTest {
     }
 
     @Test
-    fun `WHEN spending without category is collected EXPECT lines from the start through today, newest first, without incomes`() {
+    fun `WHEN spending without category is collected EXPECT lines from the start through today newest first without incomes`() {
         // Prepare
         val input = baseInput.copy(
             operations = listOf(
@@ -1133,7 +1133,7 @@ class BudgetCalculatorTest {
     }
 
     @Test
-    fun `WHEN months pass with income, spending and overspending EXPECT free plus envelopes equals budget balance`() {
+    fun `WHEN months pass with income spending and overspending EXPECT free plus envelopes equals budget balance`() {
         // Prepare
         val input = baseInput.copy(
             operations = listOf(
@@ -1235,7 +1235,7 @@ class BudgetCalculatorTest {
     }
 
     @Test
-    fun `WHEN rates missing before start, later in month and for later allocation EXPECT only those affecting the month`() {
+    fun `WHEN rates missing before start later in month and for later allocation EXPECT only those affecting the month`() {
         // Prepare
         val input = baseInput.copy(
             operations = listOf(septemberUsdExpense, octoberUsdFoodExpense, novemberUsdExpense),

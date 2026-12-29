@@ -209,7 +209,7 @@ class DeletedCategoryInUseTest {
         keptBySubcategory { budget.setAllocations(listOf(AllocationChange(it, month, Money(6_000, AMD)))) }
 
     @Test
-    fun `WHEN deleted category in use is restored EXPECT it live, its own name not in the way`() = runTest(dispatcher) {
+    fun `WHEN deleted category in use is restored EXPECT it live its own name not in the way`() = runTest(dispatcher) {
         // Prepare
         operations.create(expense(gifts))
         deletedElsewhere(gifts)

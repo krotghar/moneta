@@ -176,7 +176,7 @@ class EntitySchemaTest {
     }
 
     @Test
-    fun `WHEN goal move has both, neither or a zero amount EXPECT INVALID_VALUE`() {
+    fun `WHEN goal move has both neither or a zero amount EXPECT INVALID_VALUE`() {
         // Prepare
         val move = EntitySchemas.of(EntityType.GOAL_MOVE)
         val goalId = "goalId" to JsonPrimitive(UUID_2)

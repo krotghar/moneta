@@ -205,7 +205,7 @@ class PeriodReviewReportTest {
     }
 
     @Test
-    fun `WHEN month is the first of the history EXPECT no base, no deltas and no category changes`() {
+    fun `WHEN month is the first of the history EXPECT no base no deltas and no category changes`() {
         // Prepare
         val expected = listOf<String?>(null, null, null, null, null, null, null)
 
@@ -231,7 +231,7 @@ class PeriodReviewReportTest {
     }
 
     @Test
-    fun `WHEN month has no operations in a non-empty book EXPECT no flows, no record day and every day without spending`() {
+    fun `WHEN month has no operations in a non-empty book EXPECT no flows no record day and every day without spending`() {
         // Prepare
         val expected = Triple(false, null, 31)
 
@@ -321,7 +321,7 @@ class PeriodReviewReportTest {
     }
 
     @Test
-    fun `WHEN year has not ended EXPECT the biggest, the cheapest and the best savings months of the history`() {
+    fun `WHEN year has not ended EXPECT the biggest the cheapest and the best savings months of the history`() {
         // Prepare
         val expected = Triple(YearMonth(2026, 10), YearMonth(2026, 9), YearMonth(2026, 9))
 
@@ -364,7 +364,7 @@ class PeriodReviewReportTest {
     }
 
     @Test
-    fun `WHEN month has spending days, an income day, a savings day and a refunded day EXPECT flows and days without spending from the first day of the history`() {
+    fun `WHEN month has spending days an income day a savings day and a refunded day EXPECT flows and days without spending from the first day of the history`() {
         // Prepare
         val expected = Triple(true, 15, 17)
 

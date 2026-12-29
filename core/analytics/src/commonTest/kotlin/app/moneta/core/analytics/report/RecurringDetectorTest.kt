@@ -237,7 +237,7 @@ class RecurringDetectorTest {
     }
 
     @Test
-    fun `WHEN price rises from 3,49 to 3,99 dollars EXPECT price change with its ratio and date`() {
+    fun `WHEN price rises from 349 to 399 dollars EXPECT price change with its ratio and date`() {
         // Prepare
         val expected = PriceChange(Money(349, USD), Money(399, USD), 50.0 / 349, LocalDate(2026, 10, 10))
 

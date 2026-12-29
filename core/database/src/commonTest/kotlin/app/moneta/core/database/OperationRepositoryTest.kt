@@ -589,7 +589,7 @@ class OperationRepositoryTest {
     }
 
     @Test
-    fun `WHEN deleted operation restored EXPECT it observed with same id, meta, import key and tags`() = runTest(dispatcher) {
+    fun `WHEN deleted operation restored EXPECT it observed with same id meta import key and tags`() = runTest(dispatcher) {
         // Prepare
         val id = repository.create(expenseInput, zmOperation, "SHOP 123 YEREVAN")
         val expected = listOf(repository.observeOperation(id).first())

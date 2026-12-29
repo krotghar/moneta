@@ -119,15 +119,30 @@ class SyncEngine(
     private var serverTime: Long? = null
     private var compactionFailed = false
 
+    /** Why the store did not give the token last time: it may well be there, so the device stays in its family. */
+    private var tokenFailure: String? = null
+
+    private suspend fun readToken(): String? = try {
+        tokens.read().also { tokenFailure = null }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        tokenFailure = e.message ?: e::class.simpleName ?: "Token"
+        null
+    }
+
     /** Reads the stored state; call once at start. */
     suspend fun load() = lock.withLock {
         db { _family.value = local.familyJson?.let { runCatching { SyncJson.decodeFromString(FamilyResponse.serializer(), it) }.getOrNull() } }
         publish()
     }
 
+    /** The Keychain of iOS outlives the app: the token of a deleted installation belongs to no family of this database. */
+    suspend fun forgetOrphanToken() = lock.withLock { if (db { local.familyId == null }) tokens.clear() }
+
     suspend fun serverUrl(): String? = db { local.serverUrl }
 
-    suspend fun isActive(): Boolean = db { local.familyId != null && local.state == null } && tokens.read() != null
+    suspend fun isActive(): Boolean = db { local.familyId != null && local.state == null } && readToken() != null
 
     /** Owner path (S2, S6): creates the family on the server and stages the whole local database for upload. */
     suspend fun createFamily(server: String, bootstrapSecret: String, familyName: String, memberName: String, deviceName: String) {
@@ -326,7 +341,7 @@ class SyncEngine(
 
     private suspend fun nothingNew(): Boolean {
         val url = db { local.serverUrl }
-        val token = tokens.read()
+        val token = readToken()
         val calm = db { local.familyId != null && local.state == null && local.pullScope == PULL_SCOPE && !hasUnsentChanges() }
         if (url == null || token == null || !calm || problem != null || outdated || updateGate.blocksSync()) return false
         val page = try {
@@ -345,8 +360,9 @@ class SyncEngine(
 
     private suspend fun cycle(onPulled: (Int) -> Unit = {}): SyncResult {
         val url = db { local.serverUrl }
-        val token = tokens.read()
+        val token = readToken()
         if (url == null || token == null || !db { local.familyId != null && local.state == null } || updateGate.blocksSync()) {
+            tokenFailure?.let { problem = SyncProblem.Failure(it) }
             publish()
             return SyncResult(ok = false, received = 0)
         }
@@ -405,7 +421,7 @@ class SyncEngine(
     /** Server rates (S7) into [sink]; `false` — not in a family or the server is unreachable. */
     suspend fun syncRates(sink: ServerRatesSink): Boolean = lock.withLock {
         val url = db { local.serverUrl }
-        val token = tokens.read()
+        val token = readToken()
         if (url == null || token == null || !db { local.familyId != null && local.state == null }) return@withLock false
         try {
             var after = db { local.ratesCursor }
@@ -530,8 +546,14 @@ class SyncEngine(
     private suspend fun handle(e: SyncApiException) {
         when {
             e.status == 401 -> {
-                tokens.clear()
                 db { local.state = REVOKED }
+                try {
+                    tokens.clear()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // The server has already refused this token: a stored one is useless.
+                }
             }
             e.status == 426 -> {
                 outdated = true
@@ -627,7 +649,7 @@ class SyncEngine(
                 q.countOutboxPending().executeAsOne() + if (local.familyId != null) q.countUnsyncedChanges().executeAsOne() else 0,
                 q.countOutboxRejected().executeAsOne())
         }
-        val hasToken = tokens.read() != null
+        val hasToken = readToken() != null || tokenFailure != null
         _status.update {
             when {
                 outdated -> SyncStatus.Outdated
