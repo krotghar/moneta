@@ -16,6 +16,7 @@ import app.moneta.sync.client.engine.SyncStatus
 import kotlinx.coroutines.flow.map
 import app.moneta.core.rates.ServerRates
 import app.moneta.sync.client.FamilyAuthorDirectory
+import app.moneta.sync.client.LandingSite
 import app.moneta.sync.client.SyncConnectorSignIn
 import app.moneta.sync.client.ServerRatesAdapter
 import app.moneta.sync.client.SyncProblemReports
@@ -30,7 +31,7 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.koin.dsl.onClose
 
-private val syncHttpClientQualifier = named("syncHttpClient")
+internal val syncHttpClientQualifier = named("syncHttpClient")
 
 /** Needs `databaseModule` and `ratesModule`; the platform part binds `SyncTokenStore` and `PlatformSync`. */
 val syncModule: Module = module {
@@ -57,7 +58,12 @@ val syncModule: Module = module {
         val engine = get<SyncEngine>()
         val updateServer = getOrNull<UpdateServerAddress>() ?: UpdateServerAddress.None
         // Outside a family the report form is our server's, so the address of our server stands in.
-        SyncProblemReports(engine, { resolveServerAddress(engine.serverUrl(), updateServer.get()) }, getOrNull() ?: AppVersion.None)
+        SyncProblemReports(
+            engine,
+            { resolveServerAddress(engine.serverUrl(), updateServer.get()) },
+            getOrNull() ?: AppVersion.None,
+            isLanding = getOrNull<LandingSite>()?.let { site -> site::isAt } ?: { false },
+        )
     }
     single<WebSignIn> { SyncWebSignIn(get()) }
     single<ConnectorSignIn> { SyncConnectorSignIn(get(), get(), get()) }

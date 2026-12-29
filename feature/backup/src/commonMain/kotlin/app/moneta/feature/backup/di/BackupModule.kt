@@ -14,6 +14,7 @@ import app.moneta.feature.backup.settings.BackupViewModel
 import app.moneta.feature.backup.settings.ColorSourcePreference
 import app.moneta.feature.backup.settings.FileColorSourcePreference
 import app.moneta.feature.backup.settings.FileThemePreference
+import app.moneta.feature.backup.settings.ReportForm
 import app.moneta.feature.backup.settings.SettingsViewModel
 import app.moneta.feature.backup.settings.ThemePreference
 import kotlinx.datetime.TimeZone
@@ -32,6 +33,7 @@ val backupModule: Module = module {
         val undo = getOrNull<UndoHistory>()
         BackupViewModel(get(), onRestored = { undo?.clear() }, membership = getOrNull() ?: FamilyMembership.None)
     }
+    single { ReportForm(getOrNull() ?: ProblemReports.None) }
     viewModel {
         SettingsViewModel(
             get(), get(), get(), get(), get(), get(), get(), get(), get(),
@@ -46,6 +48,7 @@ val backupModule: Module = module {
             webSignIn = getOrNull() ?: WebSignIn.None,
             connectorSignIn = getOrNull() ?: ConnectorSignIn.None,
             operations = get(),
+            reportForm = get(),
         )
     }
 }

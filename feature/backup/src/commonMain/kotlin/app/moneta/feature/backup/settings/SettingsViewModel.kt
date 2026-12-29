@@ -40,7 +40,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -74,6 +73,7 @@ class SettingsViewModel(
     private val webSignIn: WebSignIn = WebSignIn.None,
     private val connectorSignIn: ConnectorSignIn = ConnectorSignIn.None,
     operations: OperationRepository? = null,
+    private val reportForm: ReportForm = ReportForm(problemReports),
 ) : ViewModel() {
 
     private val lastExportState = MutableStateFlow<LastExport>(LastExport.Loading)
@@ -182,22 +182,15 @@ class SettingsViewModel(
     /** Addresses for the screen to open in the browser. */
     val openUrl: Flow<String> = _openUrl.asSharedFlow()
 
-    private val _reportBusy = MutableStateFlow(false)
+    private val _formBlocked = MutableSharedFlow<Unit>()
+
+    /** The browser did not let the form open. */
+    val formBlocked: Flow<Unit> = _formBlocked.asSharedFlow()
 
     /** The form address is being prepared (the device asks the server for a signed link). */
-    val reportBusy: StateFlow<Boolean> = _reportBusy.asStateFlow()
+    val reportBusy: StateFlow<Boolean> = reportForm.busy
 
-    fun onReportProblem() {
-        if (_reportBusy.value) return
-        _reportBusy.value = true
-        viewModelScope.launch {
-            try {
-                problemReports.formUrl()?.let { _openUrl.emit(it) }
-            } finally {
-                _reportBusy.value = false
-            }
-        }
-    }
+    fun onReportProblem() = reportForm.open(viewModelScope, onAddress = _openUrl::emit, onBlocked = { _formBlocked.emit(Unit) })
 
     /** «Member (device)» for «Войти на сайт»; `null` — the row is hidden (not in a family). */
     val signInIdentity: StateFlow<String?> =
