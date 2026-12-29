@@ -135,9 +135,10 @@ object IosHeroStyle {
     }
 }
 
-/** The first letter of a name in the circle of a person. */
+/** The first letter of a name in the circle of a person; none at the accessibility sizes, as [RowAvatar]. */
 @Composable
 fun LetterAvatar(letter: String, color: CategoryColor) {
+    if (IosTheme.type.huge) return
     val ink = IosTheme.colors.category(color)
     Box(Modifier.size(IosMetrics.Avatar).background(ink.copy(alpha = IosColors.CIRCLE_ALPHA), CircleShape), contentAlignment = Alignment.Center) {
         IosText(letter, TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), ink)
