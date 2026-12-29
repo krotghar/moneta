@@ -99,25 +99,41 @@ class IosAccountsTest {
     }
 
     @Test
-    fun `WHEN a new account becomes a loan and back EXPECT the balance owed and then held`() {
+    fun `WHEN a new account becomes a loan and back EXPECT the number owed and then as it was typed`() {
         // Prepare
-        val expected = listOf("-5000", "5000")
+        val expected = listOf("-5000" to "5000", "-500" to "-500")
 
         // Do
-        val loan = form.copy(startBalance = "5000").withType(AccountType.LOAN, isNew = true)
-        val actual = listOf(loan.startBalance, loan.withType(AccountType.CARD, isNew = true).startBalance)
+        val actual = listOf("5000", "-500").map { typed ->
+            val loan = form.copy(startBalance = typed, type = AccountType.LOAN)
+            loan.signed(form).startBalance to loan.copy(type = AccountType.CARD).signed(form).startBalance
+        }
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN the type of a saved account changes EXPECT its balance kept as it is`() {
+    fun `WHEN digits are added to the zero of a saved loan EXPECT a debt`() {
         // Prepare
-        val expected = "5000"
+        val saved = form.copy(type = AccountType.LOAN, startBalance = "0,00").let { it.copy(baseline = it) }
+        val expected = "-0500000"
 
         // Do
-        val actual = form.copy(startBalance = "5000").withType(AccountType.LOAN, isNew = false).startBalance
+        val actual = saved.copy(startBalance = "0500000").signed(saved).startBalance
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an account with money is made a loan EXPECT its balance kept above zero`() {
+        // Prepare
+        val saved = form.copy(startBalance = "5000,00").let { it.copy(baseline = it) }
+        val expected = "5000,00"
+
+        // Do
+        val actual = saved.copy(type = AccountType.LOAN).signed(saved).startBalance
 
         // Check
         assertEquals(expected, actual)

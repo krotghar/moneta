@@ -43,6 +43,7 @@ import app.moneta.feature.accounts.logic.PayoffChoice
 import app.moneta.feature.accounts.logic.approx
 import app.moneta.feature.accounts.logic.fullDate
 import app.moneta.feature.accounts.logic.typeLabel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -54,8 +55,8 @@ interface IosAccountFormNavigator : IosFormNavigator {
     /** «Пересчитать бюджет прошлых месяцев?»; the answer «да» is [IosAccountFormScreen.saveRecounting]. */
     fun askRecount()
 
-    /** «Удалить счёт»: an account with operations cannot be deleted, only hidden. */
-    fun askDelete(hasOperations: Boolean)
+    /** «Удалить счёт»: an account with operations cannot be deleted, only hidden, unless it is [archived] already. */
+    fun askDelete(hasOperations: Boolean, archived: Boolean)
 
     /** «Скрыть счёт»: asked when the form was changed, else done at once by [IosAccountFormScreen.hide]. */
     fun askHide()
@@ -67,7 +68,10 @@ private val types = listOf(AccountType.CASH, AccountType.CARD, AccountType.BANK_
 private val currencies = listOf("AMD", "USD", "EUR", "RUB", "GEL", "JPY", "KZT")
 
 /** A form as it stands: what is typed over what was opened. */
-private class OpenForm(val draft: AccountDraft, val initial: AccountForm, val today: LocalDate, val hasOperations: Boolean, val archived: Boolean)
+private class OpenForm(val draft: AccountDraft, val initial: AccountForm, val today: LocalDate, val hasOperations: Boolean, val archived: Boolean) {
+    /** As it would be written now. */
+    fun form(): AccountForm = draft.value(initial).signed(initial)
+}
 
 /** «Новый счёт» and «Изменить счёт» of every type; [accountId] is `null` for a new one. */
 class IosAccountFormScreen(koin: Koin, private val accountId: String?, private val navigator: IosAccountFormNavigator) : IosAccountsPage(sheet = true) {
@@ -86,7 +90,18 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
                 }
             }
         }
-        if (card != null) scope.launch { card.closed.collect { navigator.close() } }
+        if (card != null) {
+            scope.launch {
+                var shown = false
+                card.state.first { state ->
+                    val hidden = state is AccountCardUiState.Content && state.account.archived
+                    val goes = state == AccountCardUiState.NotFound || shown && hidden
+                    if (state is AccountCardUiState.Content && !hidden) shown = true
+                    goes
+                }
+                navigator.close()
+            }
+        }
     }
 
     private fun opened(cardState: AccountCardUiState?, editorState: AccountEditorUiState?): OpenForm? = when {
@@ -100,12 +115,12 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
     /** ✓ of the bar. */
     fun save() {
         val open = opened() ?: return
-        val form = open.draft.value(open.initial)
+        val form = open.form()
         if (card != null && open.hasOperations && form.budgetOn() != open.initial.budgetOn()) navigator.askRecount() else write(form)
     }
 
     fun saveRecounting() {
-        opened()?.let { write(it.draft.value(it.initial)) }
+        opened()?.let { write(it.form()) }
     }
 
     private fun write(form: AccountForm) {
@@ -118,16 +133,15 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
         card?.delete()
     }
 
-    /** The card of the account goes by itself; the form goes here. */
+    /** The form goes once it is written: a refusal is said over it. */
     fun hide() {
         card?.setArchivedInCard(true)
-        navigator.close()
     }
 
     @Composable
     override fun Content() {
         val open = opened(card?.state?.collectAsState()?.value, editor?.state?.collectAsState()?.value) ?: return
-        val form = open.draft.value(open.initial)
+        val form = open.form()
         val bar = IosFormBar(
             title = if (accountId == null) "Новый счёт" else "Изменить счёт",
             canSave = form.validate() is AccountFormResult.Valid && open.draft.refusal(form, wide = true) == null,
@@ -152,7 +166,7 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
         FormColumn(link) {
             FormGroup(
                 { FieldRow("Название", form.name, { set { copy(name = it) } }, takesFocus = accountId == null) },
-                { MenuRow("Тип", typeLabel(form.type), types.map { type -> MenuChoice(typeLabel(type), type == form.type) { set { withType(type, isNew = accountId == null) } } }) },
+                { MenuRow("Тип", typeLabel(form.type), types.map { kind -> MenuChoice(typeLabel(kind), kind == form.type) { set { copy(type = kind) } } }) },
                 {
                     if (open.hasOperations) {
                         ValueRow("Валюта", form.currency)
@@ -184,7 +198,7 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
                             ActionRow("Скрыть счёт") { if (open.draft.dirty(open.initial)) navigator.askHide() else hide() }
                         }
                     },
-                    { ActionRow("Удалить счёт", destructive = true) { navigator.askDelete(open.hasOperations) } },
+                    { ActionRow("Удалить счёт", destructive = true) { navigator.askDelete(open.hasOperations, open.archived) } },
                 )
             }
         }
@@ -192,31 +206,19 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
 
     @Composable
     private fun Balance(form: AccountForm, initial: AccountForm, wrong: Set<String>, set: (AccountForm.() -> AccountForm) -> Unit) {
-        val bad = AccountField.BALANCE in wrong
+        val owes = form.owes(initial)
         // A saved balance comes with its zeros: «5000,00».
-        val shown = if (form.startBalance == initial.startBalance) form.startBalance.removeSuffix(",00") else form.startBalance
-        if (form.owes()) {
-            FieldRow(
-                "Долг на начало",
-                shown.removePrefix("-"),
-                { text -> set { copy(startBalance = if (text.isBlank()) "" else "-$text") } },
-                placeholder = newDebt(form) ?: "0",
-                keyboard = FieldKeyboard.Decimal,
-                transformation = GroupedAmountTransformation,
-                wrong = bad,
-            )
-        } else {
-            FieldRow(
-                "Начальный остаток",
-                shown,
-                { text -> set { copy(startBalance = text.replace('\u2212', '-')) } },
-                placeholder = "0",
-                // An overdraft starts below zero: the plain keypad of digits has no minus.
-                keyboard = FieldKeyboard.Signed,
-                transformation = GroupedAmountTransformation,
-                wrong = bad,
-            )
-        }
+        val text = if (form.startBalance == initial.startBalance) form.startBalance.removeSuffix(",00") else form.startBalance
+        FieldRow(
+            if (owes) "Долг на начало" else "Начальный остаток",
+            if (owes) text.removePrefix("-") else text,
+            { typed -> set { copy(startBalance = typed.replace('\u2212', '-')) } },
+            placeholder = (if (owes) newDebt(form) else null) ?: "0",
+            // An overdraft starts below zero: the plain keypad of digits has no minus.
+            keyboard = if (owes) FieldKeyboard.Decimal else FieldKeyboard.Signed,
+            transformation = GroupedAmountTransformation,
+            wrong = AccountField.BALANCE in wrong,
+        )
     }
 
     @Composable
@@ -343,19 +345,15 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
     }
 }
 
-/** The balance of a loan is typed as what is owed; one that is above zero stays a balance. */
-private fun AccountForm.owes(): Boolean = type == AccountType.LOAN && (startBalance.isBlank() || startBalance.startsWith("-"))
+/** The balance of a loan is typed as what is owed; an account saved with money on it keeps its balance. */
+internal fun AccountForm.owes(initial: AccountForm): Boolean =
+    type == AccountType.LOAN && (initial.baseline == null || initial.startBalance.startsWith("-") || !initial.startBalance.hasValue())
 
-/** What was typed for a new account becomes a debt with the type; an edited account keeps its number. */
-internal fun AccountForm.withType(next: AccountType, isNew: Boolean): AccountForm {
-    val number = startBalance.removePrefix("-")
-    val balance = when {
-        !isNew || startBalance.isBlank() || (next == AccountType.LOAN) == (type == AccountType.LOAN) -> startBalance
-        next == AccountType.LOAN -> "-$number"
-        else -> number
-    }
-    return copy(type = next, startBalance = balance)
-}
+/** The form as it is written: what is owed gets its minus. In the draft the number stands as typed, whatever the type. */
+internal fun AccountForm.signed(initial: AccountForm): AccountForm =
+    if (owes(initial) && startBalance.hasValue() && !startBalance.startsWith("-")) copy(startBalance = "-$startBalance") else this
+
+private fun String.hasValue() = any { it in '1'..'9' }
 
 /** The name has no say in the plan of a loan. */
 private fun planOf(form: AccountForm): AccountFormResult.Valid? = form.copy(name = "-").validate() as? AccountFormResult.Valid

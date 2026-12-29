@@ -146,7 +146,7 @@ class IosPersonScreen(koin: Koin, private val personId: String, private val navi
                 subtitle = item.subtitle,
                 amount = item.amount,
                 second = item.left,
-                secondName = "осталось",
+                secondName = if (item.iOwe) "я должен" else "осталось",
                 amountColor = if (item.income) colors.income else colors.label,
                 actions = actions(item),
             )

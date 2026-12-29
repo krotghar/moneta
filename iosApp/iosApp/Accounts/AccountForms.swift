@@ -20,7 +20,7 @@ struct AccountFormSheet: View {
                 Button("Скрыть счёт", role: .destructive, action: screen.hide)
                 Button("Продолжить", role: .cancel) {}
             }
-            .deletesAccount($model.deletion, delete: screen.delete, hide: screen.hide)
+            .deletesAccount($model.deletion, loses: model.bar?.edited ?? false, delete: screen.delete, hide: screen.hide)
     }
 }
 
@@ -40,27 +40,33 @@ final class AccountFormModel: EditModel {
         private var model: AccountFormModel? { form as? AccountFormModel }
 
         func askRecount() { model?.asksRecount = true }
-        func askDelete(hasOperations: Bool) { model?.deletion = hasOperations ? .refused : .asked }
+        func askDelete(hasOperations: Bool, archived: Bool) { model?.deletion = .init(hasOperations: hasOperations, archived: archived) }
         func askHide() { model?.asksHide = true }
     }
 }
 
 /// «Удалить счёт»: an account with operations can only be hidden.
-enum AccountDeletion { case asked, refused }
+enum AccountDeletion {
+    case asked, refused, refusedHidden
+
+    init(hasOperations: Bool, archived: Bool) { self = !hasOperations ? .asked : archived ? .refusedHidden : .refused }
+}
 
 extension View {
-    func deletesAccount(_ deletion: Binding<AccountDeletion?>, delete: @escaping () -> Void, hide: @escaping () -> Void) -> some View {
+    /// `loses` — hiding would drop what is typed in the form.
+    func deletesAccount(_ deletion: Binding<AccountDeletion?>, loses: Bool = false, delete: @escaping () -> Void, hide: @escaping () -> Void) -> some View {
         confirmationDialog(
-            deletion.wrappedValue == .refused ? "У счёта есть операции, удалить его нельзя" : "Удалить счёт?",
+            deletion.wrappedValue == .asked ? "Удалить счёт?" : "У счёта есть операции, удалить его нельзя",
             isPresented: Binding { deletion.wrappedValue != nil } set: { if !$0 { deletion.wrappedValue = nil } },
             titleVisibility: .visible,
             presenting: deletion.wrappedValue
         ) { asked in
             switch asked {
             case .asked: Button("Удалить", role: .destructive, action: delete)
-            case .refused: Button("Скрыть счёт", action: hide)
+            case .refused: Button(loses ? "Скрыть, не сохраняя изменений" : "Скрыть счёт", role: loses ? .destructive : nil, action: hide)
+            case .refusedHidden: EmptyView()
             }
-            Button("Отмена", role: .cancel) {}
+            Button(asked == .refusedHidden ? "Понятно" : "Отмена", role: asked == .refusedHidden ? nil : .cancel) {}
         }
     }
 }
@@ -73,12 +79,27 @@ struct GoalSheet: View {
         _kept = StateObject(wrappedValue: Kept(GoalModel(shell: shell, account: account, goal: goal, next: next)))
     }
 
-    var body: some View { EditSheet(model: kept.value, screen: kept.value.host.screen, save: kept.value.host.screen.save) }
+    var body: some View {
+        let model = kept.value
+        EditSheet(model: model, screen: model.host.screen, save: model.host.screen.save)
+            .confirmationDialog(
+                "Изменения не записаны",
+                isPresented: Binding { model.closing != nil } set: { if !$0 { model.closing = nil } },
+                titleVisibility: .visible,
+                presenting: model.closing
+            ) { closed in
+                Button(closed ? "Закрыть цель" : "Открыть снова", role: .destructive) { model.host.screen.setClosed(closed: closed) }
+                Button("Продолжить", role: .cancel) {}
+            }
+    }
 }
 
 @Observable
 final class GoalModel: EditModel {
     enum Next { case topUp(String), moveOut(String) }
+
+    /// The goal is to be closed (`true`) or opened, and the form has changes.
+    var closing: Bool?
 
     @ObservationIgnored private(set) var host: ScreenHost<AccountsIosGoalScreen>!
     @ObservationIgnored private let next: (Next) -> Void
@@ -92,6 +113,7 @@ final class GoalModel: EditModel {
     private final class Navigator: EditNavigator, AccountsIosGoalNavigator {
         func topUp(goalId: String) { leave(for: .topUp(goalId)) }
         func moveOut(goalId: String) { leave(for: .moveOut(goalId)) }
+        func askClosing(closed: Bool) { (form as? GoalModel)?.closing = closed }
 
         private func leave(for next: Next) {
             guard let model = form as? GoalModel else { return }

@@ -34,8 +34,8 @@ private struct AccountsView: View {
             .sheet(isPresented: $model.addsAccount) { AccountFormSheet(shell: shell, account: nil) }
             .navigationDestination(for: Place.self) { place in
                 switch place {
-                case .account(let id): AccountView(shell: shell, id: id)
-                case .person(let id): PersonView(shell: shell, id: id)
+                case .account(let id): AccountView(shell: shell, id: id).id(id)
+                case .person(let id): PersonView(shell: shell, id: id).id(id)
                 default: DebtsView(shell: shell)
                 }
             }

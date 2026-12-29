@@ -14,6 +14,9 @@ import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.account.LoanPaymentKind
 import app.moneta.core.model.account.goal.SavingsGoalId
+import app.moneta.core.model.account.plan.DepositAccrual
+import app.moneta.core.model.account.plan.accruals
+import app.moneta.core.model.account.plan.endDate
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationId
 import app.moneta.feature.accounts.card.AccountCardUiState
@@ -22,6 +25,7 @@ import app.moneta.feature.accounts.card.AccountPlannedRow
 import app.moneta.feature.accounts.card.CardPlan
 import app.moneta.feature.accounts.goals.AccountGoalsUi
 import app.moneta.feature.accounts.goals.GoalRowUi
+import app.moneta.feature.accounts.logic.approx
 import app.moneta.feature.accounts.logic.depositTermsText
 import app.moneta.feature.accounts.logic.loanPlanOf
 
@@ -41,17 +45,11 @@ internal sealed interface IosCardItem : LinkedItem {
         override val height = 51f
     }
 
-    /** The space before a group without a title. */
-    data class Gap(override val key: String) : IosCardItem {
-        override val height = 16f
-    }
-
     data class Goal(val id: SavingsGoalId, val name: String, val saved: String, val line: String, val fraction: Float, val place: RowPlace) : IosCardItem {
         override val key = "goal-${id.value}"
         override val height = 76f
     }
 
-    /** [accent] — the line does something here, without a step deeper. */
     data class Line(
         override val key: String,
         val title: String,
@@ -59,7 +57,6 @@ internal sealed interface IosCardItem : LinkedItem {
         val subtitle: String?,
         val action: CardAction?,
         val alarm: Boolean,
-        val accent: Boolean,
         val place: RowPlace,
     ) : IosCardItem {
         override val height = if (subtitle == null) 52f else 58f
@@ -131,7 +128,8 @@ internal fun iosAccountCard(state: AccountCardUiState.Content, goals: AccountGoa
 
 private fun hero(state: AccountCardUiState.Content): IosCardItem.Hero {
     val progress = (state.plan as? CardPlan.Loan)?.progress
-    val converted = state.convertedBalance?.let { "≈\u00A0${formatAmount(it, AmountSign.Auto, wholeUnits = true)}" }
+    // What is left to pay is told without the minus of the account.
+    val converted = state.convertedBalance?.let { "≈\u00A0${formatAmount(it, if (progress != null) AmountSign.None else AmountSign.Auto, wholeUnits = true)}" }
     return IosCardItem.Hero(
         caption = if (progress != null) "Осталось выплатить" else "Баланс",
         amount = formatAmount(progress?.remaining ?: state.balance, AmountSign.Auto),
@@ -149,9 +147,8 @@ private class LineDraft(
     val action: CardAction? = null,
     val subtitle: String? = null,
     val alarm: Boolean = false,
-    val accent: Boolean = false,
 ) {
-    fun at(place: RowPlace) = IosCardItem.Line(key, title, value, subtitle, action, alarm, accent, place)
+    fun at(place: RowPlace) = IosCardItem.Line(key, title, value, subtitle, action, alarm, place)
 }
 
 private fun MutableList<IosCardItem>.addLines(lines: List<LineDraft>) =
@@ -195,15 +192,29 @@ private fun goal(ui: AccountGoalsUi, row: GoalRowUi, place: RowPlace): IosCardIt
 private fun MutableList<IosCardItem>.addDeposit(state: AccountCardUiState.Content, plan: CardPlan.Deposit) {
     val terms = state.account.loanTerms ?: return
     val texts = depositTermsText(terms).split(" · ")
-    val next = plan.accruals.firstOrNull()
     add(IosCardItem.Header("terms", "Условия", null))
     addLines(
-        listOfNotNull(
-            LineDraft("rate", "Ставка", texts.first(), subtitle = texts.getOrNull(1)),
-            next?.let { LineDraft("accrual", "Проценты ${it.date}", it.interest, CardAction.Accruals.takeIf { plan.accruals.size > 1 }, accent = true) },
-        ) + (if (plan.expanded) plan.accruals.drop(1) else emptyList()).map { LineDraft("accrual-${it.date}", it.date, it.interest) } +
+        listOf(LineDraft("rate", "Ставка", texts.first(), subtitle = texts.getOrNull(1))) +
+            accrualLines(accruals(state.balance.amountMinor, terms, state.today, null), state, endless = terms.endDate() == null, plan.expanded) +
             listOfNotNull(texts.firstOrNull { it.startsWith("до ") }?.let { LineDraft("term", "Срок", it) }),
     )
+}
+
+/** How many payments of a deposit without a term are shown: they never end. */
+private const val ENDLESS_ACCRUALS = 4
+
+/** The next interest, and under it the rest once it is touched. */
+private fun accrualLines(all: List<DepositAccrual>, state: AccountCardUiState.Content, endless: Boolean, expanded: Boolean): List<LineDraft> {
+    val rows = if (endless) all.take(ENDLESS_ACCRUALS) else all
+    return rows.take(if (expanded) rows.size else 1).mapIndexed { index, accrual ->
+        val date = RuDates.dayMonth(accrual.date) + if (accrual.date.year == state.today.year) "" else " ${accrual.date.year}"
+        val interest = "≈\u00A0${formatAmount(approx(accrual.interestMinor, state.account.currency), AmountSign.None, wholeUnits = true)}"
+        if (index == 0) {
+            LineDraft("accrual", "Проценты ${RuDates.dayMonth(accrual.date)}", interest, CardAction.Accruals.takeIf { rows.size > 1 })
+        } else {
+            LineDraft("accrual-${accrual.date}", date, interest)
+        }
+    }
 }
 
 private fun MutableList<IosCardItem>.addLoan(state: AccountCardUiState.Content, plan: CardPlan.Loan) {
@@ -216,7 +227,7 @@ private fun MutableList<IosCardItem>.addLoan(state: AccountCardUiState.Content, 
             next != null -> LineDraft("next", "Следующий платёж", next.payment, subtitle = next.date)
             else -> null
         },
-        if (rule == null && next != null) LineDraft("new-rule", "Создать регулярный платёж", "", CardAction.NewRule, accent = true) else null,
+        if (rule == null && next != null) LineDraft("new-rule", "Создать регулярный платёж", "", CardAction.NewRule) else null,
         terms?.let {
             val rate = "${it.interestRatePercent.toPlainString().replace('.', ',')}\u00A0%"
             val kind = loanPlanOf(state.account)?.let { loan -> if (loan.kind == LoanPaymentKind.ANNUITY) ", аннуитет" else ", дифференцированный" }

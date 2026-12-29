@@ -282,7 +282,7 @@ private fun fieldName(id: SavingsGoalId?) = "split:${id?.value ?: "free"}"
 internal fun parseAll(texts: Map<SavingsGoalId?, String>, currency: CurrencyCode): Map<SavingsGoalId?, Long> =
     texts.mapNotNull { (key, text) -> GoalForm.parseMinor(text, currency)?.let { key to it } }.toMap()
 
-internal fun parseTakeBack(texts: Map<SavingsGoalId, String>, currency: CurrencyCode): Map<SavingsGoalId, Long> =
+private fun parseTakeBack(texts: Map<SavingsGoalId, String>, currency: CurrencyCode): Map<SavingsGoalId, Long> =
     texts.mapNotNull { (key, text) -> GoalForm.parseMinor(text, currency)?.let { key to it } }.toMap()
 
 /** The first field whose text is not an amount: such a text must not be left out of a write. */

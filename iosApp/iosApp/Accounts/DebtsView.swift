@@ -47,6 +47,7 @@ struct PersonView: View {
                     .tint(.primary)
                 }
             }
+            .leaves(model.exit)
             .plus { PlusAction("Операция с долгом") { [model] in shell.newDebt(person: id, kind: model.host.screen.defaultKind) } }
             .alert("Имя", isPresented: $model.renames) {
                 TextField("Имя", text: $model.name)
@@ -63,9 +64,11 @@ private final class PersonModel {
     var title = "\u{00A0}"
     var name = ""
     var renames = false
+    @ObservationIgnored let exit: ScreenExit
     @ObservationIgnored private(set) var host: ScreenHost<DebtsIosPersonScreen>!
 
     init(shell: Shell, id: String) {
+        exit = ScreenExit { [weak shell] in if shell?.paths[.accounts]?.isEmpty == false { shell?.paths[.accounts]?.removeLast() } }
         host = ScreenHost { AccountsIos(moneta: shell.moneta).person(id: id, navigator: Navigator(shell: shell, model: self)) }
     }
 
@@ -85,6 +88,6 @@ private final class PersonModel {
         func showMessage(text: String) { shell?.message = text }
 
         /// See the card of an account: the arrow goes on to the list.
-        func close() { shell?.paths[.accounts]?.removeLast() }
+        func close() { model?.exit.leave() }
     }
 }

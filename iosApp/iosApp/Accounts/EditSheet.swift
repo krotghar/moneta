@@ -9,6 +9,35 @@ final class Kept<Value>: ObservableObject {
     init(_ value: Value) { self.value = value }
 }
 
+/// Takes a screen off the stack when what it shows is gone: only while it is on top, a screen that has been left takes nothing.
+final class ScreenExit {
+    private let pop: () -> Void
+    private var onTop = false
+    private var due = false
+
+    init(_ pop: @escaping () -> Void) { self.pop = pop }
+
+    func leave() {
+        due = true
+        run()
+    }
+
+    fileprivate func shown(_ now: Bool) {
+        onTop = now
+        run()
+    }
+
+    private func run() {
+        guard onTop, due else { return }
+        due = false
+        pop()
+    }
+}
+
+extension View {
+    func leaves(_ exit: ScreenExit) -> some View { onAppear { exit.shown(true) }.onDisappear { exit.shown(false) } }
+}
+
 /// What the native part of a sheet with a form knows of it.
 @Observable
 class EditModel {

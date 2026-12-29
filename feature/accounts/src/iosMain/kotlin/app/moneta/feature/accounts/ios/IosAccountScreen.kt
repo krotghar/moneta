@@ -1,8 +1,6 @@
 package app.moneta.feature.accounts.ios
 
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -43,11 +41,11 @@ import app.moneta.core.designsystem.ios.SwipeState
 import app.moneta.core.designsystem.ios.ValueRow
 import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
-import app.moneta.core.model.account.AccountType
 import app.moneta.feature.accounts.card.AccountCardUiState
 import app.moneta.feature.accounts.card.AccountCardViewModel
 import app.moneta.feature.accounts.card.CardPlan
 import app.moneta.feature.accounts.goals.AccountGoalsViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
@@ -59,7 +57,7 @@ data class IosAccountBar(
     val archived: Boolean,
     /** Such an account cannot be deleted, only hidden. */
     val hasOperations: Boolean,
-    /** Money goes into a deposit or a loan: «+» is a transfer to it. */
+    /** An account outside the budget: «+» is a transfer to it. */
     val takesTransfers: Boolean,
 )
 
@@ -86,6 +84,7 @@ interface IosAccountNavigator {
 
 /** How many rows before the end the next page of days is asked for: a fast fling must not run into the end. */
 private const val PREFETCH = 60
+private const val PAGE_PAUSE_MILLIS = 300L
 
 /** The card of an account: the balance, the goals or the terms, what is planned and the operations by day. */
 class IosAccountScreen(koin: Koin, private val accountId: String, private val navigator: IosAccountNavigator) : IosAccountsPage(sheet = false) {
@@ -116,7 +115,7 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
         title = state.account.name,
         archived = state.account.archived,
         hasOperations = state.hasOperations,
-        takesTransfers = state.account.type == AccountType.DEPOSIT || state.account.type == AccountType.LOAN,
+        takesTransfers = !state.account.inBudget,
     )
 
     fun setArchived(archived: Boolean) = card.setArchivedInCard(archived)
@@ -134,8 +133,12 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
         val list = rememberLazyListState()
         if (content.hasMore) {
             LaunchedEffect(list, rows.size) {
-                snapshotFlow { list.firstVisibleItemIndex }.first { it > rows.size - PREFETCH }
-                card.loadMore()
+                // Again and again: a page inside one long day adds no rows.
+                while (true) {
+                    snapshotFlow { list.firstVisibleItemIndex }.first { it > rows.size - PREFETCH }
+                    card.loadMore()
+                    delay(PAGE_PAUSE_MILLIS)
+                }
             }
         }
         LinkedList(link, rows, state = list, menu = { menu(it) }) {
@@ -182,7 +185,6 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
         when (item) {
             is IosCardItem.Hero -> IosHero(item.caption, item.amount, alarm = item.alarm, fraction = item.fraction, notes = item.notes)
             is IosCardItem.Header -> if (item.add) GoalsHeader(item.title) else GroupHeader(item.title, item.total, item.total?.let(::spokenAmount))
-            is IosCardItem.Gap -> Spacer(Modifier.height(16.dp))
             is IosCardItem.Goal -> IosListRow(
                 item.place, item.name, { navigator.openGoal(item.id.value.toString()) }, subtitle = item.line, amount = item.saved, fraction = item.fraction,
             ) { Box(Modifier.padding(horizontal = 6.dp)) { SfSymbol("flag.fill", 18f, colors.tint) } }

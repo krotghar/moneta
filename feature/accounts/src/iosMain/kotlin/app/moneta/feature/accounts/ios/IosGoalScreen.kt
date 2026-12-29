@@ -48,6 +48,9 @@ interface IosGoalNavigator : IosFormNavigator {
 
     /** «Переложить»: money of this goal to another one. */
     fun moveOut(goalId: String)
+
+    /** The goal is to be closed or opened, but the form was changed; the answer «да» is [IosGoalScreen.setClosed]. */
+    fun askClosing(closed: Boolean)
 }
 
 private const val NO_DATE = "без срока"
@@ -75,6 +78,15 @@ class IosGoalScreen(koin: Koin, accountId: String, private val goalId: String?, 
 
     /** What is typed over the goal as the family has it now. */
     private fun typed(ui: AccountGoalsUi): GoalForm = model.sheetInput.form.value.over(model.sheetInput.opened.value, ui.current)
+
+    /** Without what is typed in the form. */
+    fun setClosed(closed: Boolean) {
+        if (id != null) submit(GoalWrite.Close(id, closed))
+    }
+
+    private fun changeClosed(ui: AccountGoalsUi, closed: Boolean) {
+        if (typed(ui) != ui.current) navigator.askClosing(closed) else setClosed(closed)
+    }
 
     private fun submit(write: GoalWrite) {
         if (saving) return
@@ -158,8 +170,8 @@ class IosGoalScreen(koin: Koin, accountId: String, private val goalId: String?, 
         FormGroup(
             if (!closed && goal.savedMinor > 0) ({ ActionRow("Переложить") { navigator.moveOut(goalId.value.toString()) } }) else null,
             when {
-                closed -> ({ ActionRow("Открыть снова") { submit(GoalWrite.Close(goalId, false)) } })
-                goal.savedMinor <= 0L && hasMoves -> ({ ActionRow("Закрыть цель") { submit(GoalWrite.Close(goalId, true)) } })
+                closed -> ({ ActionRow("Открыть снова") { changeClosed(ui, false) } })
+                goal.savedMinor <= 0L && hasMoves -> ({ ActionRow("Закрыть цель") { changeClosed(ui, true) } })
                 !hasMoves -> ({ ActionRow("Удалить", destructive = true) { submit(GoalWrite.Delete(goalId)) } })
                 else -> null
             },

@@ -41,7 +41,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -85,6 +88,9 @@ private const val NUMBER_SIGNS = ",.-\u2212"
 /** A long value leaves room for the name of its line. */
 private val VALUE_WIDTH = 210.dp
 
+/** A long name wraps: the field next to it has to show an amount on the narrowest screen. */
+private val NAME_WIDTH = 180.dp
+
 @OptIn(ExperimentalComposeUiApi::class)
 private val control = UIKitInteropProperties(
     interactionMode = UIKitInteropInteractionMode.NonCooperative,
@@ -105,7 +111,15 @@ fun FormColumn(link: ScrollLink, modifier: Modifier = Modifier, content: @Compos
         }
     }
     CompositionLocalProvider(LocalFieldInView provides view) {
-        Box(modifier.fillMaxSize().onSizeChanged { view.viewport = it.height.toFloat() }) {
+        val max = { (link.contentHeight + link.topInset + link.bottomInset - view.viewport / density).coerceAtLeast(0.0).toFloat() }
+        val scrolls = Modifier.semantics {
+            verticalScrollAxisRange = ScrollAxisRange({ link.offset * density }, { max() * density })
+            scrollBy { _, y ->
+                link.onScrollRequest((link.offset + y / density).coerceIn(0f, max()).toDouble(), true)
+                true
+            }
+        }
+        Box(modifier.fillMaxSize().then(scrolls).onSizeChanged { view.viewport = it.height.toFloat() }) {
             LinkedColumn(link) {
                 Column(Modifier.padding(bottom = 24.dp).onGloballyPositioned { view.form = it }) { content() }
             }
@@ -246,7 +260,7 @@ fun FieldRow(
             { typed -> onText(if (keyboard == FieldKeyboard.Text) typed else typed.filter { it.isDigit() || it in NUMBER_SIGNS }) },
             modifier
                 .focusRequester(requester)
-                .semantics { contentDescription = listOfNotNull(title, subtitle?.let(::spokenAmount)).joinToString(", ") }
+                .semantics { contentDescription = listOfNotNull(title, subtitle?.let(::spokenAmount), placeholder.takeIf { text.isEmpty() && it.length > 1 }?.let(::spokenAmount)).joinToString(", ") }
                 .onFocusChanged {
                     if (it.isFocused) view?.field = place else if (focused && view?.field === place) view?.field = null
                     focused = it.isFocused
@@ -284,7 +298,7 @@ fun FieldRow(
         }
     } else {
         Row(row, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            name()
+            Box(Modifier.widthIn(max = NAME_WIDTH)) { name() }
             field(Modifier.weight(1f))
         }
     }

@@ -29,6 +29,7 @@ struct AccountView: View {
                     : PlusAction("Операция по счёту") { shell.newOperation(.expense, account: id) }
             }
             .deletesAccount($model.deletion, delete: model.host.screen.delete) { model.host.screen.setArchived(archived: true) }
+            .leaves(model.exit)
             .sheet(item: $model.sheet, onDismiss: model.sheetClosed) { sheet in
                 switch sheet {
                 case .form: AccountFormSheet(shell: shell, account: id)
@@ -47,7 +48,7 @@ struct AccountView: View {
                 } else {
                     Button("Скрыть счёт", systemImage: "eye.slash") { model.host.screen.setArchived(archived: true) }
                 }
-                Button("Удалить счёт", systemImage: "trash", role: .destructive) { model.deletion = bar.hasOperations ? .refused : .asked }
+                Button("Удалить счёт", systemImage: "trash", role: .destructive) { model.deletion = .init(hasOperations: bar.hasOperations, archived: bar.archived) }
             }
         }
         .tint(.primary)
@@ -65,6 +66,7 @@ private final class AccountModel {
     var sheet: Sheet?
     var deletion: AccountDeletion?
     @ObservationIgnored var next: GoalModel.Next?
+    @ObservationIgnored let exit: ScreenExit
     @ObservationIgnored private(set) var host: ScreenHost<AccountsIosAccountScreen>!
     @ObservationIgnored private weak var shell: Shell?
     @ObservationIgnored private let id: String
@@ -72,6 +74,7 @@ private final class AccountModel {
     init(shell: Shell, id: String) {
         self.shell = shell
         self.id = id
+        exit = ScreenExit { [weak shell] in shell?.paths[.accounts] = NavigationPath() }
         host = ScreenHost { AccountsIos(moneta: shell.moneta).account(id: id, navigator: Navigator(shell: shell, model: self, id: id)) }
     }
 
@@ -110,6 +113,6 @@ private final class AccountModel {
         func showMessage(text: String) { shell?.message = text }
 
         /// The stack is set and not left through its binding: the arrow of what was done here goes on to the list.
-        func close() { shell?.paths[.accounts] = NavigationPath() }
+        func close() { model?.exit.leave() }
     }
 }

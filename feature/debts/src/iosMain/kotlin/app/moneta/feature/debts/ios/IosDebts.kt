@@ -126,8 +126,9 @@ internal sealed interface IosPersonItem : LinkedItem {
         val subtitle: String,
         val amount: String,
         val income: Boolean,
-        /** What was still owed after it. */
+        /** What was still owed after it; with a minus and [iOwe] when the debt has turned over in the history. */
         val left: String,
+        val iOwe: Boolean,
         val place: RowPlace,
     ) : IosPersonItem {
         override val key = "operation-${id.value}"
@@ -158,6 +159,7 @@ internal fun iosPerson(person: DebtPersonUi, everyone: DebtsContent?): List<IosP
     )
     if (person.history.isEmpty()) return@buildList
     add(IosPersonItem.Header("История", "осталось"))
+    val turned = person.history.any { it.saldoAfter.amountMinor < 0 } && person.history.any { it.saldoAfter.amountMinor > 0 }
     person.history.forEachIndexed { index, row ->
         val income = row.amountKind == AmountKind.Income
         add(
@@ -167,7 +169,8 @@ internal fun iosPerson(person: DebtPersonUi, everyone: DebtsContent?): List<IosP
                 subtitle = row.subtitle,
                 amount = formatAmount(row.amount, if (income) AmountSign.Plus else AmountSign.Minus),
                 income = income,
-                left = amount(row.saldoAfter),
+                left = formatAmount(row.saldoAfter, if (turned) AmountSign.Auto else AmountSign.None),
+                iOwe = turned && row.saldoAfter.amountMinor < 0,
                 place = RowPlace.of(index, person.history.size),
             ),
         )
