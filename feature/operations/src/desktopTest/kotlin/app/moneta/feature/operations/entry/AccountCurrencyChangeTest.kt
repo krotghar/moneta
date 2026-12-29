@@ -148,12 +148,14 @@ class AccountCurrencyChangeTest {
 
     private var rateGate = CompletableDeferred(Unit)
     private var rateKnown = true
+    private var onAnswer = {}
 
     private val prefill = object : AmountPrefill {
         override suspend fun prefill(accountId: AccountId, original: Money, date: LocalDate, direction: PrefillDirection): PrefillResult {
             rateGate.await()
             if (!rateKnown) return PrefillResult.MissingRate(original.currency, date)
             val target = accounts.observeAccounts().first().first { it.id == accountId }.currency
+            onAnswer()
             return PrefillResult.Ready(Prefill(converted(original, target), ConversionSource.CBA, null, null, date, false))
         }
     }
@@ -1006,6 +1008,52 @@ class AccountCurrencyChangeTest {
         viewModel.selectCurrency(USD)
         advanceUntilIdle()
         viewModel.selectCurrency(AMD)
+        save(viewModel)
+        val actual = moneyOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the amount is typed just as the rate for it comes EXPECT the typed one`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val cash = accounts.create(cashInput)
+        val dollars = dollars()
+        val id = add(OperationDetails.Transfer(card, 640_000, cash, 640_000, null))
+        val viewModel = form(EntryTarget.Edit(id))
+        onAnswer = {
+            viewModel.focus(AmountSlot.From)
+            viewModel.clearAmount()
+            viewModel.onKey(KeypadKey.Digit(5))
+        }
+        val expected = listOf(500L, 640_000L)
+
+        // Do
+        viewModel.selectAccount(dollars)
+        save(viewModel)
+        val actual = moneyOf(id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN dollars are chosen, the account goes to euros and euros are chosen EXPECT euros by the rate`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val euros = euros()
+        val id = add(OperationDetails.Expense(card, 640_000, null, null))
+        val viewModel = form(EntryTarget.Edit(id))
+        val expected = listOf(594_286L)
+
+        // Do
+        viewModel.selectCurrency(USD)
+        advanceUntilIdle()
+        viewModel.selectAccount(euros)
+        advanceUntilIdle()
+        viewModel.selectCurrency(EUR)
         save(viewModel)
         val actual = moneyOf(id)
 

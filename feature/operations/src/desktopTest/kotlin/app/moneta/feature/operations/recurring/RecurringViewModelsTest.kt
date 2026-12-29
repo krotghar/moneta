@@ -1737,6 +1737,25 @@ class RecurringViewModelsTest {
     }
 
     @Test
+    fun `WHEN what is typed is not to be saved EXPECT the form as it was opened`() = runTest(dispatcher) {
+        // Prepare
+        val id = rule(accounts.create(cardInput), monthly)
+        val viewModel = existing(id)
+        val expected = viewModel.ready()
+
+        // Do
+        viewModel.setComment("аренда")
+        viewModel.setStepText("0")
+        settle()
+        viewModel.discard()
+        settle()
+        val actual = viewModel.ready()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a form is saved the day after it was opened EXPECT the payment of that day kept`() = runTest(dispatcher) {
         // Prepare
         val id = rule(accounts.create(cardInput), RecurrenceRule(LocalDate(2026, 12, 2), null, PeriodUnit.MONTH, 1))

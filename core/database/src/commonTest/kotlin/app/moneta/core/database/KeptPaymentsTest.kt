@@ -1,5 +1,9 @@
 package app.moneta.core.database
 
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlCursor
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlPreparedStatement
 import app.moneta.core.database.internal.RecordWriter
 import app.moneta.core.database.repository.SqlAccountRepository
 import app.moneta.core.database.repository.SqlOperationRepository
@@ -48,7 +52,20 @@ private val card = AccountInput("Card", AccountType.CARD, CurrencyCode("AMD"), t
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class KeptPaymentsTest {
-    private val driver = newTestDriver()
+    private val readInTransaction = mutableListOf<Boolean>()
+    private val realDriver = newTestDriver()
+    private val driver = object : SqlDriver by realDriver {
+        override fun <R> executeQuery(
+            identifier: Int?,
+            sql: String,
+            mapper: (SqlCursor) -> QueryResult<R>,
+            parameters: Int,
+            binders: (SqlPreparedStatement.() -> Unit)?,
+        ): QueryResult<R> {
+            readInTransaction += realDriver.currentTransaction() != null
+            return realDriver.executeQuery(identifier, sql, mapper, parameters, binders)
+        }
+    }
     private val database = MonetaDatabase(driver)
     private val dispatcher = StandardTestDispatcher()
     private val clock = object : Clock {
@@ -206,6 +223,23 @@ class KeptPaymentsTest {
         // Do
         recurring.settleKept(today)
         val actual = waiting()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a doubled payment is settled EXPECT all of it read in the transaction of the write`() = runTest(dispatcher) {
+        // Prepare
+        val id = rent(accounts.create(card))
+        id.moved()
+        recurring.update(id, recurring.observeRecurringOperation(id).first()!!.toInput().copy(rule = first, trackFrom = null))
+        readInTransaction.clear()
+        val expected = setOf(true)
+
+        // Do
+        recurring.settleKept(today)
+        val actual = readInTransaction.toSet()
 
         // Check
         assertEquals(expected, actual)
