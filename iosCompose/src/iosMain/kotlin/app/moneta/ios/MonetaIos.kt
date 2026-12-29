@@ -9,6 +9,7 @@ import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.common.TodaySource
+import app.moneta.feature.sync.ios.IosFamily
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -17,25 +18,50 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.yearMonth
 import org.koin.core.Koin
-import org.koin.core.context.startKoin
 
 /** The strip above the tabs: the texts are ready to show, [free] is without a minus when the money is [lacking]. */
 class BudgetStrip(val free: String, val lacking: Boolean, val overspent: String?, val overspentCount: Int, val spoken: String)
 
 /**
  * The shared code for the native shell, one per process. A section adds its own entry beside this class,
- * `class BudgetIos(moneta: MonetaIos)`, and takes what it needs from [koin].
+ * `class BudgetIos(moneta: MonetaIos)`, and takes what it needs from [koin]. The database lies in [directory], which the app shares with
+ * its widgets.
  */
-class MonetaIos {
-    internal val koin: Koin = startKoin { modules(appModules() + demoModules) }.koin.also(::fillDemo)
+class MonetaIos(directory: String, version: String?) {
+    private val core = MonetaCore(databaseDirectory(directory), version, sectionModules() + demoModules).also { it.shareGraph() }
+    internal val koin: Koin = core.koin
+
+    /** Why the database did not open; then nothing else here may be used. */
+    val failure: String? = runBlocking {
+        try {
+            core.open()
+            fillDemo(koin)
+            null
+        } catch (e: Exception) {
+            e.message ?: e::class.simpleName ?: "?"
+        }
+    }
+
+    val family: IosFamily by lazy { IosFamily(koin) }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val undo: UndoHistory = koin.get()
+
+    /** The app is on the screen. */
+    fun start() = core.start()
+
+    /** The app has left the screen, see [MonetaCore.park]. */
+    fun park(onEnd: () -> Unit): Parking = core.park(onEnd)
+
+    fun syncInBackground(onEnd: (Boolean) -> Unit): BackgroundSync = core.syncInBackground(onEnd)
 
     /** Calls [onChange] with every new state of the budget, `null` while there is none. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeBudget(onChange: (BudgetStrip?) -> Unit) {
+        if (failure != null) return
         val budget = koin.get<BudgetService>()
         koin.get<TodaySource>().observeToday()
             .flatMapLatest { budget.observeMonth(it.yearMonth) }

@@ -1,0 +1,13 @@
+// The name of the app for Apple. Someone else may own it, and the team is personal: both are overridden in Local.xcconfig, which is not in git:
+//   MONETA_APP_ID = com.example.moneta
+//   DEVELOPMENT_TEAM = XXXXXXXXXX
+MONETA_APP_ID = app.moneta.ios
+#include? "Local.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(MONETA_APP_ID)
+MONETA_APP_GROUP = group.$(MONETA_APP_ID)
+INFOPLIST_KEY_CFBundleDisplayName = moneta.
+
+// The real ones come from androidApp/build.gradle.kts at the end of the build.
+MARKETING_VERSION = 0.0
+CURRENT_PROJECT_VERSION = 0

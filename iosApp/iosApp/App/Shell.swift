@@ -29,8 +29,8 @@ final class Shell {
     @ObservationIgnored let moneta: MonetaIos
     @ObservationIgnored let operations: OperationsIos
 
-    init() {
-        moneta = MonetaIos()
+    init(moneta: MonetaIos) {
+        self.moneta = moneta
         operations = OperationsIos(moneta: moneta)
         moneta.observeBudget { [weak self] in self?.strip = $0 }
         moneta.observeUndo { [weak self] in self?.undo = $0 } onRefused: { [weak self] in self?.message = $0 }
