@@ -21,22 +21,34 @@ final class Family {
         screens.observe { [weak self] in self?.show($0) }
     }
 
-    /// Joining goes on when the app is left in the middle of it: it holds its own time, whenever it was started.
     private func show(_ state: SyncIosFamilyState) {
-        // An app the server calls too old writes nothing by itself; the next return to the screen asks the server again.
-        if state.place == .outdated, self.state?.place != .outdated { _ = moneta.park {} }
+        let was = self.state?.place
         self.state = state
-        if state.busy, joining == nil { joining = BackgroundTime(named: "family") } else if !state.busy {
+        // An app the server calls too old writes nothing by itself.
+        if state.place == .outdated, was != .outdated { park() }
+        if state.place != .outdated, was == .outdated, UIApplication.shared.applicationState == .active { moneta.start() }
+        holdWhileBusy()
+    }
+
+    /// Joining goes on when the app is left in the middle of it: it holds its own time, whenever it was started.
+    private func holdWhileBusy() {
+        guard state?.busy ?? false else {
             joining?.end()
             joining = nil
+            return
         }
+        if joining?.isOver ?? true { joining = BackgroundTime(named: "family") }
     }
 
     /// The work of the app runs while the app is on the screen; behind it the waiting edits go out and the file of the shared database is let go.
     func follow(_ phase: ScenePhase) {
         switch phase {
-        case .active: moneta.start()
-        case .background: park()
+        // The server may take this version again: it is asked, and the work waits for its answer.
+        case .active: if state?.place == .outdated { screens.sync() } else { moneta.start() }
+        case .background:
+            park()
+            holdWhileBusy()
+            Refresh.ask()
         default: break
         }
     }
@@ -45,7 +57,6 @@ final class Family {
         // Every leaving has a time of its own: the one before may not be over yet.
         let time = BackgroundTime(named: "sync")
         time.parking = moneta.park { DispatchQueue.main.async { time.end() } }
-        Refresh.ask()
     }
 }
 
@@ -53,6 +64,7 @@ final class Family {
 private final class BackgroundTime {
     private var id = UIBackgroundTaskIdentifier.invalid
     var parking: IosSharedParking?
+    var isOver: Bool { id == .invalid }
 
     init(named name: String) {
         // The end comes from the parking; what cannot be cancelled gives the time back at once, or iOS ends the app.

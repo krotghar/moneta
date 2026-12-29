@@ -8,9 +8,13 @@ import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.RecurrenceRule
+import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.ScheduleChange
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +94,28 @@ class MonetaCoreTest {
         // Do
         core.start()
         val actual = core.goals.observeGoals().first { it.isNotEmpty() }.map { it.targetMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a kept payment turns out posted by its rule EXPECT it no longer waits`() = runTest {
+        // Prepare
+        val past = LocalDate(2026, 12, 1)
+        val card = core.accounts.create(AccountInput("Карта", AccountType.CARD, AMD, true, false, 0, past, null))
+        val details = OperationDetails.Expense(card, 1_000, null, null)
+        val monthly = RecurrenceRule(past, null, PeriodUnit.MONTH, 1)
+        val rent = core.recurring.create(RecurringOperationInput(details, "аренда", monthly))
+        core.recurring.update(rent, RecurringOperationInput(details, "аренда", monthly.copy(monthDay = 5), LocalDate(2026, 12, 9)), keepWaiting = listOf(past))
+        val kept = ScheduleChange.keptId(rent, past)
+        core.recurring.post(rent, past, OperationInput(past, details, null, emptySet()))
+        val before = core.recurring.observeRecurringOperations().first().map { it.id }.toSet()
+        val expected = setOf(rent, kept) to setOf(rent)
+
+        // Do
+        core.start()
+        val actual = before to core.recurring.observeRecurringOperations().first { it.size == 1 }.map { it.id }.toSet()
 
         // Check
         assertEquals(expected, actual)

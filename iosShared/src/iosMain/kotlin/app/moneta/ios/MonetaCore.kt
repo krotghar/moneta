@@ -17,6 +17,7 @@ import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.common.WebSignIn
 import app.moneta.core.model.recurring.FutureOperationConverter
+import app.moneta.core.model.recurring.KeptPayments
 import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BudgetRepository
@@ -138,6 +139,7 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?, screens: List<
             launch { keepRunning { syncScheduler.run() } }
             launch { keepRunning { ratesRefresher.refreshIfStale() } }
             launch { keepRunning { koin.get<FutureOperationConverter>().run() } }
+            launch { keepRunning { koin.get<KeptPayments>().run() } }
             launch { keepRunning { koin.get<AccountGoalAdopter>().run() } }
         }
     }
