@@ -89,7 +89,8 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?) {
     val connectorSignIn: ConnectorSignIn by koin.inject()
     val problemReports: ProblemReports by koin.inject()
 
-    /** Sync, rates and the local writers; suspends while the app is open. */
+    /** Sync, rates and the local writers; suspends while the app is open. Without `@Throws` a failure would end the process, not reach Swift. */
+    @Throws(Exception::class)
     suspend fun run(): Unit = coroutineScope {
         try {
             sync.forgetOrphanToken()
@@ -103,6 +104,7 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?) {
     }
 
     /** One background cycle, as `SyncWorker` on Android: `true` when it brought changes or failed halfway, so the widgets must be redrawn. */
+    @Throws(Exception::class)
     suspend fun syncInBackground(): Boolean {
         sync.load()
         sync.capture()
