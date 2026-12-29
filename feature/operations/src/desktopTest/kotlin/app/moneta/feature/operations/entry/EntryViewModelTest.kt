@@ -2749,7 +2749,7 @@ class EntryViewModelTest {
             DebtEntryTarget.New(), operations, recurring, accounts, categories, payees, { flowOf(today) }, deletion, noPrefill, budget = budget,
         )
         val left = mutableListOf<Map<String, Money>>()
-        backgroundScope.launch { viewModel.envelopesLeft.collect { left += it } }
+        val counting = launch { viewModel.envelopesLeft.collect { left += it } }
         advanceUntilIdle()
         val expected = Money(-500_000, AMD)
 
@@ -2757,6 +2757,7 @@ class EntryViewModelTest {
         viewModel.selectCategory(food)
         listOf(1, 5, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
         advanceUntilIdle()
+        counting.cancel()
         val actual = left.last()[food.value.toString()]
 
         // Check
