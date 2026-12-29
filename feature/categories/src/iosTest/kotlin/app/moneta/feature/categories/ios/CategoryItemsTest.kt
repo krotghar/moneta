@@ -1,6 +1,7 @@
 package app.moneta.feature.categories.ios
 
 import app.moneta.core.model.category.Category
+import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.tag.TagId
 import app.moneta.feature.categories.logic.CategoriesTree
@@ -45,10 +46,11 @@ class CategoryItemsTest {
     @Test
     fun `WHEN a group stands among plain categories EXPECT its children in a titled card and the plain ones in their own`() {
         // Prepare
-        val expected = listOf("# ${food.name}", "[${cafe.name}]", "[${gift.name}", "${transport.name}]", "[Архив: 1]")
+        val first = gift.copy(id = CategoryId(Uuid.random()), name = "Animals")
+        val expected = listOf("[Animals]", "# ${food.name}", "[${cafe.name}]", "[${gift.name}", "${transport.name}]", "[Архив: 1]")
 
         // Do
-        val actual = lines(categoryItems(state(listOf(transport, cafe, food, gift, oldCategory)), DirectoryState(), actions))
+        val actual = lines(categoryItems(state(listOf(transport, cafe, food, first, gift, oldCategory)), DirectoryState(), actions))
 
         // Check
         assertEquals(expected, actual)
