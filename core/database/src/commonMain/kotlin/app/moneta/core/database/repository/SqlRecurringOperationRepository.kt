@@ -230,11 +230,17 @@ internal class SqlRecurringOperationRepository(
         val posted = rows.filter { it.id in live }.mapTo(mutableSetOf()) { it.occurrenceKey() }
         val skipped = rows.filter { it.isSkipped }.map { it.occurrenceKey() }
         val reopened = rows.filter { it.deleted_at == null && !it.isSkipped && it.id !in live }.mapTo(mutableSetOf()) { it.occurrenceKey() }
-        val rules = queries.selectAllIncludingDeleted().executeAsList().map { it.toDomain() }
+        val rules = (queries.selectAll().executeAsList() + queries.selectOneTimeIncludingDeleted().executeAsList()).distinctBy { it.id }.map { it.toDomain() }
         val doubles = KeptPayments.doubles(rules, posted + skipped, posted, reopened, today)
         doubles.drop.forEach { deleteRule(it.value.toString()) }
         doubles.skip.forEach { writeOccurrence(it.recurringOperationId.value.toString(), it.date, OccurrenceState.SKIPPED, null) }
-        doubles.restore.forEach { restoreRule(it.value.toString()) }
+        doubles.restore.forEach {
+            try {
+                restoreRule(it.value.toString())
+            } catch (_: DomainException) {
+                // Its accounts have changed so that it can no longer be posted.
+            }
+        }
     }
 
     override suspend fun post(

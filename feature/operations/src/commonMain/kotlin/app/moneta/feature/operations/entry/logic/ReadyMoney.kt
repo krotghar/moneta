@@ -88,7 +88,8 @@ internal data class PurchaseMoney(
     val pristine: Boolean,
 )
 
-internal data class AccountPaid(val accountCurrency: CurrencyCode, val amount: AmountExpression)
+/** [amount] is what the account paid while the purchase stays the number [purchase] it was when its currency was chosen. */
+internal data class AccountPaid(val accountCurrency: CurrencyCode, val amount: AmountExpression, val purchase: AmountExpression)
 
 internal data class RecountRequest(val recount: Recount, val accountId: AccountId, val date: LocalDate, val direction: PrefillDirection)
 

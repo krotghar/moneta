@@ -188,6 +188,30 @@ class KeptPaymentsTest {
     }
 
     @Test
+    fun `WHEN one dropped payment can no longer be posted EXPECT the other one brought back`() = runTest(dispatcher) {
+        // Prepare
+        val account = accounts.create(card)
+        val dollars = card.copy(name = "Dollars", currency = CurrencyCode("USD"))
+        val other = accounts.create(dollars)
+        val transfer = OperationDetails.Transfer(account, 39_000, other, 100, null)
+        val expense = OperationDetails.Expense(account, 1_000, null, null)
+        val rules = listOf(transfer, expense).map { recurring.create(RecurringOperationInput(it, null, first)) }
+        rules.forEach { recurring.update(it, RecurringOperationInput(expense, null, fifth, tomorrow), keepWaiting = listOf(past)) }
+        val posted = rules.map { recurring.post(it, past, OperationInput(past, expense, null, emptySet())) }
+        recurring.settleKept(today)
+        accounts.update(other, dollars.copy(currency = card.currency))
+        posted.forEach { operations.delete(it) }
+        val expected = listOf(OccurrenceKey(ScheduleChange.keptId(rules.last(), past), past))
+
+        // Do
+        recurring.settleKept(today)
+        val actual = waiting()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the rules come before the skip written with them EXPECT the changed payment left waiting`() = runTest(dispatcher) {
         // Prepare
         val id = rent(accounts.create(card))

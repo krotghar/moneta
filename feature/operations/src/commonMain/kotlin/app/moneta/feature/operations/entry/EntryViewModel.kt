@@ -656,13 +656,9 @@ internal class EntryViewModel(
         val account = accountOf(old.accountId, loaded)
         if (account == null || old.kind == EntryKind.Transfer) return@change old
         if ((old.currency ?: account.currency) == code) return@change old
-        val next = if (code == account.currency) {
-            old.inAccountCurrency(loaded)
-        } else {
-            val paid = AccountPaid(account.currency, if (old.currency == null) old.amount else old.toAmount)
-            old.copy(currency = code, paidBefore = old.paidBefore?.takeIf { it.accountCurrency == account.currency } ?: paid).withFreshRate()
-        }
-        next.copy(focusedField = AmountSlot.From).fitted(loaded)
+        val next = if (code == account.currency) old.inAccountCurrency(loaded) else old.copy(currency = code).withFreshRate()
+        val fitted = next.copy(focusedField = AmountSlot.From).fitted(loaded)
+        if (code == account.currency) fitted else fitted.copy(paidBefore = AccountPaid(account.currency, old.paid(loaded), fitted.amount))
     }
 
     /** «Вернуть»: the amount in the account currency goes back to what the rate service suggested. */
@@ -854,10 +850,8 @@ internal class EntryViewModel(
     private fun EntryDraft.forgettingBefore(old: EntryDraft): EntryDraft {
         if (accountId != old.accountId || toAccountId != old.toAccountId) return this
         val amounts = amount != old.amount || toAmount != old.toAmount
-        // An amount dropped with its rate is not typed over.
-        val typed = currency == old.currency && (amount != old.amount || accountAmountManual && toAmount != old.toAmount)
         val purchase = amounts || currency != old.currency || date != old.date || kind != old.kind
-        return copy(carry = if (amounts) MoneyCarry() else carry, purchaseBefore = purchaseBefore.takeUnless { purchase }, paidBefore = paidBefore.takeUnless { typed })
+        return copy(carry = if (amounts) MoneyCarry() else carry, purchaseBefore = purchaseBefore.takeUnless { purchase })
     }
 
     /** The amount in the account currency belongs to one key; once the key changes, the old amount is dropped at once. */
@@ -929,10 +923,14 @@ internal class EntryViewModel(
     )
 
     /** Without the purchase: ready money is what the account paid, a typed number stays the number. */
-    private fun EntryDraft.inAccountCurrency(loaded: EntryData): EntryDraft {
-        if (!readyMoney) return withoutCurrency()
-        val paid = paidBefore?.takeIf { it.accountCurrency == accountOf(accountId, loaded)?.currency }?.amount ?: toAmount
-        return withoutCurrency().copy(amount = paid, paidBefore = null)
+    private fun EntryDraft.inAccountCurrency(loaded: EntryData): EntryDraft =
+        if (readyMoney) withoutCurrency().copy(amount = paid(loaded), paidBefore = null) else withoutCurrency()
+
+    /** What the account paid, not recounted from a number that was only given another currency. */
+    private fun EntryDraft.paid(loaded: EntryData): AmountExpression {
+        if (currency == null) return amount
+        val before = paidBefore?.takeIf { !accountAmountManual && it.purchase == amount && it.accountCurrency == accountOf(accountId, loaded)?.currency }
+        return before?.amount ?: toAmount
     }
 
     /** The purchase changed (kind, account, currency): the rate decides the amount in the account currency again. */
