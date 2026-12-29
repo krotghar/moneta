@@ -828,6 +828,88 @@ class EntryLineScreenTest {
         assertEquals(expected, actual)
     }
 
+    @Test
+    fun `WHEN the line opens and after each operation EXPECT no list of payees over the rows`() {
+        // Prepare
+        seed()
+        show()
+        val expected = listOf(PAYEE to false, PAYEE to false)
+
+        // Do
+        fun state() = (if (screen.field(PAYEE) != null) PAYEE else "") to screen.has("Кофейня")
+        screen.press(Key.N)
+        val opened = state()
+        screen.type("Чай")
+        screen.press(Key.Enter)
+        screen.type("1500")
+        screen.press(Key.Enter)
+        val actual = listOf(opened, state())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a letter is typed, Down is pressed or the field is clicked EXPECT the list of payees`() {
+        // Prepare
+        seed()
+        val expected = List(3) { false to true }
+
+        // Do
+        val actual = listOf(
+            { screen.type("к") },
+            { screen.press(Key.DirectionDown) },
+            { screen.click(screen.fieldBounds(PAYEE).center) },
+        ).map { ask ->
+            show()
+            screen.press(Key.N)
+            val before = screen.has("Кофейня")
+            ask()
+            screen.frames()
+            (before to screen.has("Кофейня")).also { screen.close() }
+        }
+        show()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter or Tab leaves the payee with nothing chosen EXPECT it empty`() {
+        // Prepare
+        seed()
+        val expected = List(4) { true }
+
+        // Do
+        val actual = listOf(listOf(Key.Enter), listOf(Key.Tab), listOf(Key.DirectionDown, Key.Enter), listOf(Key.DirectionDown, Key.Tab)).map { keys ->
+            show()
+            screen.press(Key.N)
+            keys.forEach(screen::down)
+            screen.frames()
+            screen.has(PAYEE).also { screen.close() }
+        }
+        show()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Tab comes to the category EXPECT its list at once`() {
+        // Prepare
+        seed()
+        show()
+        screen.press(Key.N)
+        val expected = true
+
+        // Do
+        screen.press(Key.Tab)
+        val actual = screen.has("Кафе")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     /** What the field of the payee says before anything is written, and the payees after the operation is. */
     private fun payeeOf(typed: String, keys: List<Key>): Pair<Boolean, List<String>> {
         show()
