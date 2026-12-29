@@ -1,11 +1,15 @@
 package app.moneta.ios
 
+import app.moneta.core.designsystem.ios.IosPlanned
+import app.moneta.feature.operations.ios.IosCategoryPickScreen
 import app.moneta.feature.operations.ios.IosEntryKind
 import app.moneta.feature.operations.ios.IosEntryNavigator
 import app.moneta.feature.operations.ios.IosEntryScreen
 import app.moneta.feature.operations.ios.IosEntryTarget
 import app.moneta.feature.operations.ios.IosFeedNavigator
 import app.moneta.feature.operations.ios.IosFeedScreen
+import app.moneta.feature.operations.ios.IosPlannedActions
+import app.moneta.feature.operations.ios.IosUncategorizedNavigator
 import app.moneta.feature.operations.ios.IosUncategorizedScreen
 
 /** The section «Операции» for the native shell. */
@@ -14,7 +18,18 @@ class OperationsIos(moneta: MonetaIos) {
 
     fun feed(navigator: IosFeedNavigator) = IosFeedScreen(koin, navigator)
 
-    fun uncategorized(open: (IosEntryTarget) -> Unit) = IosUncategorizedScreen(koin, open)
+    fun uncategorized(navigator: IosUncategorizedNavigator) = IosUncategorizedScreen(koin, navigator)
+
+    /** The list of the categories for a written operation. */
+    fun category(operationId: String, onPicked: () -> Unit) = IosCategoryPickScreen(koin, operationId, onPicked)
+
+    /** «Провести» of a planned payment; [onForm] — it needs the form. */
+    fun post(planned: IosPlanned, onForm: (IosEntryTarget) -> Unit) = IosPlannedActions(koin).post(planned, onForm)
+
+    fun skip(planned: IosPlanned) = IosPlannedActions(koin).skip(planned)
+
+    /** The form of a planned payment. */
+    fun planned(planned: IosPlanned): IosEntryTarget = IosEntryTarget.Post(planned.ruleId, planned.date, planned = planned.repeats == null)
 
     fun entry(target: IosEntryTarget, navigator: IosEntryNavigator) = IosEntryScreen(koin, target, navigator)
 

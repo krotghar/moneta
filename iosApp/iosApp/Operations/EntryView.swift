@@ -14,7 +14,7 @@ struct EntryView: View {
                 .animation(.snappy(duration: 0.25), value: model.bar?.keypadVisible)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { bars }
-                .navigationDestination(for: EntryModel.Step.self) { PickView(screen: model.pick($0), step: $0) }
+                .navigationDestination(for: EntryModel.Step.self) { step in PickView(title: step.title, screen: model.pick(step), search: model.pick(step).search) }
         }
         .interactiveDismissDisabled(model.bar.map { $0.edited || $0.saving } ?? false)
         .sheet(isPresented: $model.choosingDate) { DateSheet(model: model) }
@@ -67,7 +67,17 @@ extension Color {
 
 @Observable
 final class EntryModel {
-    enum Step: Hashable { case categories, payee, tags }
+    enum Step: Hashable {
+        case categories, payee, tags
+
+        var title: String {
+            switch self {
+            case .categories: "Категория"
+            case .payee: "Получатель"
+            case .tags: "Метки"
+            }
+        }
+    }
 
     var path: [Step] = []
     var bar: OperationsIosEntryBar?
@@ -161,16 +171,17 @@ private struct DateSheet: View {
     }
 }
 
-/// A list pushed over the form: categories, payees or tags.
-private struct PickView: View {
-    let screen: OperationsIosPickScreen
-    let step: EntryModel.Step
+/// A list to choose from in a sheet, with the native search field.
+struct PickView: View {
+    let title: String
+    let screen: IosScreen
+    let search: (String) -> Void
     @State private var text = ""
 
     var body: some View {
-        ComposeScreen(step == .categories ? "Категория" : step == .payee ? "Получатель" : "Метки", screen)
+        ComposeScreen(title, screen)
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Название")
-            .onChange(of: text) { screen.search(text: text) }
+            .onChange(of: text) { search(text) }
     }
 }

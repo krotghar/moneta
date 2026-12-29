@@ -19,6 +19,10 @@ final class Shell {
     /// The open entry sheet.
     var entry: EntrySheet?
     @ObservationIgnored private var opened: [EntrySheet] = []
+    /// The open sheet of a planned payment.
+    var planned: PlannedSheet?
+    /// What its button does once the sheet has gone: another sheet may come next.
+    @ObservationIgnored var afterPlanned: (() -> Void)?
 
     @ObservationIgnored let moneta: MonetaIos
     @ObservationIgnored let operations: OperationsIos
@@ -34,12 +38,14 @@ final class Shell {
 
     /// Opens a screen of another section over the root of its tab.
     func show(_ place: Place) {
+        moneta.dropUndo()
         section = place.section
         paths[place.section] = NavigationPath([place])
     }
 
     /// A step deeper in the tab on the screen.
     func push(_ step: some Hashable) {
+        moneta.dropUndo()
         paths[section, default: NavigationPath()].append(step)
     }
 
@@ -67,6 +73,17 @@ final class Shell {
         entry = sheet
     }
 
+    // MARK: A planned payment, over any section
+
+    func openPlanned(_ planned: DesignsystemIosPlanned) { self.planned = PlannedSheet(payment: planned) }
+
+    func post(_ planned: DesignsystemIosPlanned) { operations.post(planned: planned) { [weak self] in self?.open($0) } }
+
+    func plannedClosed() {
+        afterPlanned?()
+        afterPlanned = nil
+    }
+
     /// The sheet has gone: its model goes too, and what it had to say is said here.
     func entryClosed() {
         opened.filter { $0.id != entry?.id }.forEach { sheet in
@@ -84,6 +101,11 @@ final class Shell {
             .init(title: "Перевод", symbol: "arrow.left.arrow.right") { self.newOperation(.transfer) },
         ]
     }
+}
+
+struct PlannedSheet: Identifiable {
+    let payment: DesignsystemIosPlanned
+    var id: String { payment.ruleId + payment.date }
 }
 
 /// An open entry sheet.

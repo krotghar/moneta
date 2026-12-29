@@ -79,7 +79,7 @@ internal class FeedActions(
     val search: (String) -> Unit,
     val closeSearch: () -> Unit,
     val searchTakesFocus: () -> Boolean,
-    val account: (AccountId?) -> Unit,
+    val filters: FilterActions,
 )
 
 /** How many rows before the end the next page of days is asked for: a fast fling must not run into the end. */
@@ -136,7 +136,7 @@ private fun FeedItemView(item: IosFeedItem, link: ScrollLink, swipes: SwipeState
             takesFocus = actions.searchTakesFocus,
         )
         is IosFeedItem.Uncategorized -> UncategorizedRow(item, actions.uncategorized)
-        is IosFeedItem.Filters -> FilterRow(item, actions.account)
+        is IosFeedItem.Filters -> FilterRow(item, actions.filters)
         is IosFeedItem.Found -> IosText(
             item.text,
             IosTheme.type.subheadline.tabular(),
@@ -160,38 +160,6 @@ private fun UncategorizedRow(item: IosFeedItem.Uncategorized, onClick: () -> Uni
             Row(Modifier.padding(horizontal = 5.dp)) { SfSymbol("questionmark.circle.fill", 19f, IosTheme.colors.orange) }
             Amounts(Modifier.weight(1f), title, null, item.total, amountColor = IosTheme.colors.secondary)
             SfSymbol("chevron.right", 13f, IosTheme.colors.tertiary, bold = true)
-        }
-    }
-}
-
-@Composable
-private fun FilterRow(item: IosFeedItem.Filters, onAccount: (AccountId?) -> Unit) {
-    val colors = IosTheme.colors
-    val style = IosTheme.type.subheadline
-    val height = if (IosTheme.type.large) 44.dp else 34.dp
-    val on = item.chosen != null
-    val ink = if (on) colors.onTint else colors.label
-    val chip = Modifier.clip(CircleShape).background(if (on) colors.tint else colors.fill).heightIn(min = height).padding(horizontal = 12.dp)
-    Row(Modifier.padding(horizontal = IosMetrics.Margin).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (on) {
-            Box(
-                Modifier.clip(CircleShape).background(colors.fill).size(height)
-                    .clickable(interactionSource = null, indication = null) { onAccount(null) }
-                    .clearAndSetSemantics {
-                        role = Role.Button
-                        contentDescription = "Сбросить фильтры"
-                        onClick { onAccount(null); true }
-                    },
-                contentAlignment = Alignment.Center,
-            ) { SfSymbol("xmark", 12f, colors.label) }
-        }
-        val choices = listOf(MenuChoice("Все счета", !on) { onAccount(null) }) +
-            item.accounts.map { account -> MenuChoice(account.label, account.value == item.chosen) { onAccount(account.value) } }
-        MenuAnchor("Счёт, ${item.account}", choices) {
-            Row(chip, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                IosText(item.account, style, ink, maxLines = 1)
-                SfSymbol("chevron.up.chevron.down", 9f, if (on) colors.onTint else colors.secondary, bold = true)
-            }
         }
     }
 }
@@ -299,11 +267,14 @@ private fun Sign(avatar: OperationAvatar) {
     IosAvatar(sfSymbolOf(avatar.iconName), IosTheme.colors.category(color))
 }
 
+/** The gap of «27 дек»: the two stay in one line. */
+private val dayAndMonth = Regex("(?<=\\d) ")
+
 @Composable
 private fun AwaitingRow(row: PlannedRowUi, place: RowPlace, actions: FeedActions) {
     val colors = IosTheme.colors
     val amount = amountText(row.amount, row.amountKind)
-    val subtitle = if (row.overdue) "$amount · ${row.badge}" else amount
+    val subtitle = if (row.overdue) "$amount · ${row.badge.replace(dayAndMonth, "\u00A0")}" else amount
     val post = { actions.post(row.key) }
     val open = { actions.openPlanned(row.key) }
     val large = IosTheme.type.large

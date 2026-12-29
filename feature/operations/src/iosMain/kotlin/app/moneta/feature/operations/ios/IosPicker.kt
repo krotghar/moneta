@@ -15,6 +15,7 @@ import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.LinkedItem
 import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.PressableRow
+import app.moneta.core.designsystem.ios.RowAction
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.SfSymbol
@@ -49,6 +50,7 @@ internal sealed interface PickItem : LinkedItem {
         val checkable: Boolean = true,
         val checked: Boolean = false,
         val accent: Boolean = false,
+        val menu: List<RowAction> = emptyList(),
         val onPick: () -> Unit,
     ) : PickItem {
         override val height = 52f
@@ -57,7 +59,7 @@ internal sealed interface PickItem : LinkedItem {
 
 @Composable
 internal fun PickList(link: ScrollLink, items: List<PickItem>, emptyTitle: String) {
-    LinkedList(link, items) {
+    LinkedList(link, items, menu = { (it as? PickItem.Row)?.menu.orEmpty() }) {
         items(items, key = { it.key }, contentType = { it::class }) { item ->
             when (item) {
                 is PickItem.Header -> GroupHeader(item.title, null)
@@ -74,7 +76,7 @@ private fun PickRow(item: PickItem.Row) {
     val colors = IosTheme.colors
     GroupCell(item.place, separatorInset = if (item.symbol != null) IosMetrics.TextInset else IosMetrics.Margin) {
         val spoken = listOf(item.title, item.subtitle, spokenAmount(item.value), if (item.checked) "выбрано" else "").filter { it.isNotEmpty() }.joinToString(", ")
-        PressableRow(item.onPick, Modifier.spokenRow(spoken, onClick = item.onPick)) {
+        PressableRow(item.onPick, Modifier.spokenRow(spoken, item.menu, onClick = item.onPick)) {
             item.symbol?.let { IosAvatar(it, colors.category(item.color)) }
             Column(Modifier.weight(1f)) {
                 IosText(item.title, IosTheme.type.body, if (item.accent) colors.tint else colors.label)

@@ -3,8 +3,6 @@ package app.moneta.feature.operations.ios
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import app.moneta.core.designsystem.format.AmountSign
-import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IOS_KEYPAD_HEIGHT
 import app.moneta.core.designsystem.ios.IosKeypad
@@ -13,7 +11,6 @@ import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
-import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.operation.OperationKind
@@ -32,7 +29,6 @@ import app.moneta.feature.operations.picker.CategoryPickMode
 import app.moneta.feature.operations.picker.PayeePickerArgs
 import app.moneta.feature.operations.picker.PayeePickerViewModel
 import app.moneta.feature.operations.picker.TagPickerViewModel
-import app.moneta.feature.operations.picker.logic.CategoryNode
 import app.moneta.feature.operations.table.OperationEdits
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +53,9 @@ sealed interface IosEntryTarget {
     ) : IosEntryTarget
     data class Edit(val operationId: String) : IosEntryTarget
     data class Repeat(val operationId: String) : IosEntryTarget
-    data class Post(val ruleId: String, val date: String) : IosEntryTarget
+
+    /** «Провести» with the form; [planned] — a payment planned once keeps its day, and a day to come moves it. */
+    data class Post(val ruleId: String, val date: String, val planned: Boolean) : IosEntryTarget
 }
 
 enum class IosEntryKind { Expense, Income, Transfer }
@@ -140,7 +138,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
             categoryId = target.categoryId?.let { CategoryId(Uuid.parse(it)) },
         )
         is IosEntryTarget.Edit -> EntryTarget.Edit(operationId(target.operationId))
-        is IosEntryTarget.Post -> EntryTarget.Post(RecurringOperationId(Uuid.parse(target.ruleId)), LocalDate.parse(target.date))
+        is IosEntryTarget.Post -> EntryTarget.Post(RecurringOperationId(Uuid.parse(target.ruleId)), LocalDate.parse(target.date), target.planned)
         is IosEntryTarget.Repeat -> {
             val operation = koin.get<OperationRepository>().observeOperation(operationId(target.operationId)).first()
             val accounts = koin.get<AccountRepository>().observeAccounts(includeArchived = true).first()
@@ -216,31 +214,9 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
         val all = keep("categories", koin.get<CategoryAllViewModel> { parametersOf(mode) })
         val rows = combine(all.state, requireNotNull(model.value).state) { list, entry ->
             val now = entry as? EntryUiState.Ready
-            (list.nodes + list.refundNodes).flatMap { node -> node.rows(now) }
+            list.items(now?.envelopes.orEmpty(), now?.selectedCategoryId) { id -> pick { it.selectCategory(id) } }
         }
         return IosPickScreen(rows, all::setQuery)
-    }
-
-    private fun CategoryNode.rows(entry: EntryUiState.Ready?): List<PickItem> {
-        val members = if (children.isEmpty()) listOf(parent) else children + parent
-        return listOf(PickItem.Header("group-${parent.id.value}", parent.name)) + members.mapIndexed { index, category ->
-            categoryRow(category, this, entry, RowPlace.of(index, members.size))
-        }
-    }
-
-    private fun categoryRow(category: Category, node: CategoryNode, entry: EntryUiState.Ready?, place: RowPlace): PickItem {
-        val visual = node.visuals.getValue(category.id)
-        val left = entry?.envelopes?.get(category.id.value.toString())
-        return PickItem.Row(
-            key = category.id.value.toString(),
-            title = category.name,
-            place = place,
-            symbol = sfSymbolOf(visual.icon),
-            color = visual.color,
-            value = left?.let { formatAmount(it, AmountSign.Auto) }.orEmpty(),
-            negative = left != null && left.amountMinor < 0,
-            checked = entry?.selectedCategoryId == category.id,
-        ) { pick { it.selectCategory(category.id) } }
     }
 
     fun payees(): IosPickScreen {

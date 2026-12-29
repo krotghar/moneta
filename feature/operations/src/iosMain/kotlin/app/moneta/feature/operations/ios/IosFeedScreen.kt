@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import app.moneta.core.designsystem.ios.Haptics
+import app.moneta.core.designsystem.ios.IosPlanned
 import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.operation.OperationId
@@ -18,6 +20,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
 import platform.UIKit.UIViewController
@@ -26,6 +29,9 @@ import platform.UIKit.UIViewController
 interface IosFeedNavigator {
     /** The sheet of the entry on [target]. */
     fun openEntry(target: IosEntryTarget)
+
+    /** The sheet of a planned payment. */
+    fun openPlanned(planned: IosPlanned)
 
     /** The list of the operations without a category. */
     fun openUncategorized()
@@ -63,6 +69,13 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
         }
     }
 
+    private fun openPlanned(key: OccurrenceKey) {
+        scope.launch {
+            val sheet = (feed.state.value as? FeedUiState.Content)?.occurrences?.get(key) ?: return@launch
+            navigator.openPlanned(IosPlanned.of(key, sheet, today.observeToday().first()))
+        }
+    }
+
     private fun closeSearch() {
         searchText = null
         query.value = ""
@@ -72,8 +85,8 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
         open = { navigator.openEntry(IosEntryTarget.Edit(it.value.toString())) },
         repeat = { navigator.openEntry(IosEntryTarget.Repeat(it.value.toString())) },
         delete = { edits.delete(it) },
-        openPlanned = { navigator.openEntry(it.toTarget()) },
-        post = { key -> edits.post(key, onForm = { navigator.openEntry(key.toTarget()) }) },
+        openPlanned = ::openPlanned,
+        post = { key -> edits.post(key, onForm = { navigator.openEntry(key.toTarget()) }, onPosted = { Haptics.success() }) },
         skip = { edits.skip(it) },
         uncategorized = navigator::openUncategorized,
         togglePlanned = { plannedOpen = !plannedOpen },
@@ -83,7 +96,7 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
             query.value = it
         },
         closeSearch = ::closeSearch,
-        account = feed::setAccount,
+        filters = FilterActions(feed::setMonth, feed::setAccount, feed::setCategory, feed::setTag, feed::resetChips),
         searchTakesFocus = { searchOpened.also { searchOpened = false } },
     )
 
@@ -106,6 +119,6 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
     }
 }
 
-private fun OccurrenceKey.toTarget() = IosEntryTarget.Post(recurringOperationId.value.toString(), date.toString())
+internal fun OccurrenceKey.toTarget() = IosEntryTarget.Post(recurringOperationId.value.toString(), date.toString(), planned = false)
 
 internal fun operationId(text: String) = OperationId(kotlin.uuid.Uuid.parse(text))
