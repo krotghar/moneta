@@ -7,6 +7,7 @@ import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.sync.client.engine.SyncEngine
 import app.moneta.sync.client.engine.SyncStatus
+import app.moneta.sync.client.web.BrowserTabs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,6 +44,7 @@ internal class SyncViewModel(
     private val engine: SyncEngine,
     private val updateServer: UpdateServerAddress,
     private val joinLinks: JoinLinkInbox? = null,
+    private val tabs: BrowserTabs? = null,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(SyncUiState())
@@ -110,6 +112,15 @@ internal class SyncViewModel(
     }
 
     fun revoke(deviceId: String) = run(SyncAction.Revoke) { engine.revokeDevice(deviceId) }
+
+    /** «Выйти?» is on the screen. */
+    fun onLeaveAsked() {
+        val others = tabs ?: return
+        viewModelScope.launch {
+            val unsent = others.unsentElsewhere()
+            local.update { it.copy(unsentElsewhere = unsent) }
+        }
+    }
 
     fun leave() = run(SyncAction.Leave) { engine.leave() }
 

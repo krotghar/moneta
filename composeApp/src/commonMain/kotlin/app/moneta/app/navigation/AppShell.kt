@@ -86,6 +86,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
+import app.moneta.core.model.common.WebLoginLinkInbox
 import app.moneta.feature.backup.settings.ReportForm
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.feed.FeedRequests
@@ -95,6 +96,7 @@ import app.moneta.feature.reminders.AwaitingReminder
 import app.moneta.feature.reminders.ReminderNotificationEffect
 import app.moneta.feature.reminders.ReminderPermissionEffect
 import app.moneta.sync.client.engine.SyncEngine
+import app.moneta.feature.backup.ui.WebSignInLinkDialog
 import app.moneta.feature.update.UpdateController
 import app.moneta.feature.update.ui.UpdateSheetHost
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -217,6 +219,8 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val koin = getKoin()
     val joinLinks = remember { koin.getOrNull<JoinLinkInbox>() }
     val pendingJoin by (joinLinks?.pending ?: remember { MutableStateFlow<JoinLink?>(null) }).collectAsState()
+    val webLogins = remember { koin.getOrNull<WebLoginLinkInbox>() }
+    if (webLogins != null) WebSignInLinkDialog(webLogins, koinInject())
     val settingsTab = tabs.indexOfFirst { it.route == SettingsRoute }
     val onSyncScreen = destination?.hasRoute(SyncRoute::class) == true
     val syncEngine = remember { koin.getOrNull<SyncEngine>() }

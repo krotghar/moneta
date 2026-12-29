@@ -19,9 +19,9 @@ internal const val FAMILY_SECTION = "familySection"
 
 /** Needs `syncModule` of `sync:client` for `SyncEngine`. */
 val syncFeatureModule: Module = module {
-    viewModel { SyncViewModel(get(), getOrNull() ?: UpdateServerAddress.None, getOrNull()) }
+    viewModel { SyncViewModel(get(), getOrNull() ?: UpdateServerAddress.None, getOrNull(), getOrNull()) }
     // The block of «Настройки» of a wide window leaves invitation links to the sync screen: it has no inbox.
-    viewModel(named(FAMILY_SECTION)) { SyncViewModel(get(), getOrNull() ?: UpdateServerAddress.None) }
+    viewModel(named(FAMILY_SECTION)) { SyncViewModel(get(), getOrNull() ?: UpdateServerAddress.None, tabs = getOrNull()) }
     single<SyncSummary> {
         val engine = get<SyncEngine>()
         SyncSummary { engine.status.map { settingsLine(it, Clock.System.now(), TimeZone.currentSystemDefault()) } }

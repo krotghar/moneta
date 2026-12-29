@@ -94,6 +94,7 @@ fun FamilySection() {
             onInvite = viewModel::createInvite,
             onDismissInvite = viewModel::dismissInvite,
             onRevoke = viewModel::revoke,
+            onLeaveAsked = viewModel::onLeaveAsked,
             onLeave = viewModel::leave,
             onAcknowledgeRevoked = viewModel::acknowledgeRevoked,
             onErrorShown = viewModel::clearError,

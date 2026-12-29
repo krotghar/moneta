@@ -13,13 +13,16 @@ import app.moneta.app.navigation.quickEntryOf
 import app.moneta.app.navigation.ScreenEntry
 import app.moneta.app.navigation.ScreenEntryInbox
 import app.moneta.core.model.common.JoinLinkInbox
+import app.moneta.core.model.common.WebLoginLinkInbox
 import app.moneta.core.model.common.parseJoinLink
+import app.moneta.core.model.common.parseWebLoginLink
 import app.moneta.feature.widgets.WidgetIntents
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
 class MainActivity : ComponentActivity(), KoinComponent {
     private val joinLinks: JoinLinkInbox by inject()
+    private val webLogins: WebLoginLinkInbox by inject()
     private val quickEntries = QuickEntryInbox()
     private val screenEntries = ScreenEntryInbox()
 
@@ -43,7 +46,11 @@ class MainActivity : ComponentActivity(), KoinComponent {
         // Reopened from the recents: the intent is the old link or shortcut, which was handled already.
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         when (intent.action) {
-            Intent.ACTION_VIEW -> intent.dataString?.let(::parseJoinLink)?.let(joinLinks::offer)
+            Intent.ACTION_VIEW -> {
+                val link = intent.dataString ?: return
+                parseJoinLink(link)?.let(joinLinks::offer)
+                parseWebLoginLink(link)?.let(webLogins::offer)
+            }
             WidgetIntents.ACTION_NEW_OPERATION ->
                 quickEntryOf(intent.getStringExtra(WidgetIntents.EXTRA_KIND), intent.getStringExtra(WidgetIntents.EXTRA_ACCOUNT_ID))?.let(quickEntries::offer)
             WidgetIntents.ACTION_OPEN_SCREEN ->

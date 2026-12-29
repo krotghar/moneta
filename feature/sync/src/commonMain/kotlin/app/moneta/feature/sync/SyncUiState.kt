@@ -18,6 +18,8 @@ internal data class SyncUiState(
     val busy: Boolean = false,
     val error: String? = null,
     val invite: InviteUi? = null,
+    /** Edits the other tabs of this browser have not sent: «Выйти» signs them out too. */
+    val unsentElsewhere: Long = 0,
 )
 
 internal sealed interface SyncScreenState {

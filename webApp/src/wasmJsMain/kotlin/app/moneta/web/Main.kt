@@ -13,10 +13,10 @@ import app.moneta.core.database.WebDatabasePlatform
 import app.moneta.core.designsystem.theme.rememberFontsLoaded
 import app.moneta.core.model.common.AppVersion
 import app.moneta.core.model.common.loadTimeZones
-import app.moneta.sync.client.web.NavigatorWebTabLock
 import app.moneta.sync.client.web.WebSignInFlow
 import app.moneta.sync.client.web.WebTabState
 import app.moneta.sync.client.web.browserDeviceName
+import app.moneta.sync.client.web.dropOldTabSession
 import kotlinx.browser.document
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
@@ -36,8 +36,11 @@ fun main() {
             val flow = if (seedDemo(koin)) {
                 null
             } else {
-                WebSignInFlow(koin.get(), koin.get(), koin.get(), NavigatorWebTabLock(), pageOrigin(), browserDeviceName(userAgent()))
-                    .also { launch { it.run() } }
+                WebSignInFlow(koin.get(), koin.get(), koin.get(), koin.get(), pageOrigin(), browserDeviceName(userAgent()))
+                    .also {
+                        launch { it.run() }
+                        launch { dropOldTabSession(koin.get()) }
+                    }
             }
             keepBrowserOffCtrlK()
             val mark = takeScreenLostMark()

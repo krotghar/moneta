@@ -1,6 +1,7 @@
 package app.moneta.feature.sync.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -48,10 +49,11 @@ internal fun SyncDialogsHost(
         )
     }
     if (dialogs.confirmLeave) {
+        LaunchedEffect(Unit) { actions.onLeaveAsked() }
         val own = connected?.members?.flatMap { it.devices }?.firstOrNull { it.isCurrent }
         val texts = leaveDialogTexts(
             tab = isWebTab,
-            pending = connected?.pending ?: 0,
+            pending = (connected?.pending ?: 0) + state.unsentElsewhere,
             assistants = own?.assistants.orEmpty(),
         )
         ConfirmDialog(
