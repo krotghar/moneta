@@ -33,23 +33,34 @@ data class AccountOperationRow(
     val avatar: OperationAvatar,
     val amount: Money,
     val amountKind: AmountKind,
+    /** What the operation does to this account, signed: a transfer to it is a plus. */
+    val effect: Money,
+    /** The payee, or the other account of a transfer. */
+    val party: String?,
 )
 
-/** One day of the account history: its header as in the feed and the operations of that day. */
-data class AccountHistoryDay(val header: String, val rows: List<AccountOperationRow>)
+/**
+ * One day of the account history: its header as in the feed and the operations of that day. [spent] — the expenses and
+ * the given debts of the day, `null` without them.
+ */
+data class AccountHistoryDay(val date: LocalDate, val header: String, val rows: List<AccountOperationRow>, val spent: Money?)
 
 /** A row of the «Запланировано» block: an operation dated after today or an awaited occurrence of a recurring rule. */
 sealed interface AccountPlannedRow {
     val date: LocalDate
     val key: String
 
+    /** What it does to this account once posted, signed. */
+    val effect: Money
+
     /** An operation dated after today: [badge] is its date. */
     data class Future(val row: AccountOperationRow, val badge: String, override val date: LocalDate) : AccountPlannedRow {
+        override val effect: Money get() = row.effect
         override val key: String get() = "operation-${row.id.value}"
     }
 
     /** An awaited occurrence; its actions are on the row when `row.actionable`, the sheet opens on a tap. */
-    data class Recurring(val row: PlannedRowUi, val sheet: PlannedSheetUi) : AccountPlannedRow {
+    data class Recurring(val row: PlannedRowUi, val sheet: PlannedSheetUi, override val effect: Money) : AccountPlannedRow {
         override val date: LocalDate get() = row.date
         override val key: String get() = "occurrence-${row.key.recurringOperationId.value}-${row.key.date}"
     }
@@ -67,10 +78,13 @@ internal object AccountOperationsMapper {
         accountsById: Map<AccountId, Account>,
         categoriesById: Map<CategoryId, Category>,
         today: LocalDate,
+        payeesById: Map<PayeeId, Payee> = emptyMap(),
     ): List<AccountHistoryDay> = operations
         .groupBy { it.date }
         .map { (date, dayOperations) ->
-            AccountHistoryDay(RuDates.dayHeader(date, today), rows(dayOperations, accountId, accountsById, categoriesById))
+            val rows = rows(dayOperations, accountId, accountsById, categoriesById, payeesById)
+            val spent = rows.filter { it.amountKind == AmountKind.Expense }.map { it.amount }
+            AccountHistoryDay(date, RuDates.dayHeader(date, today), rows, spent.takeIf { it.isNotEmpty() }?.reduce(Money::plus))
         }
         .filter { it.rows.isNotEmpty() }
 
@@ -91,15 +105,15 @@ internal object AccountOperationsMapper {
         val recurring = occurrences.mapNotNull { occurrence ->
             val row = PlannedOccurrenceUi.row(occurrence, today, lookup, forAccount = account.id) ?: return@mapNotNull null
             val sheet = PlannedOccurrenceUi.sheet(occurrence, lookup) ?: return@mapNotNull null
-            AccountPlannedRow.Recurring(row, sheet) to effectOn(occurrence.rule.details, account.id)
+            AccountPlannedRow.Recurring(row, sheet, Money(effectOn(occurrence.rule.details, account.id), account.currency))
         }
         val future = operations.mapNotNull { operation ->
-            rows(listOf(operation), account.id, accountsById, categoriesById).singleOrNull()
-                ?.let { AccountPlannedRow.Future(it, RuDates.shortDate(operation.date, today), operation.date) to effectOn(operation.details, account.id) }
+            rows(listOf(operation), account.id, accountsById, categoriesById, payeesById).singleOrNull()
+                ?.let { AccountPlannedRow.Future(it, RuDates.shortDate(operation.date, today), operation.date) }
         }
-        val all = recurring + future
+        val all: List<AccountPlannedRow> = recurring + future
         if (all.isEmpty()) return null
-        return AccountPlannedBlock(Money(all.sumOf { it.second }, account.currency), all.map { it.first }.sortedBy { it.date })
+        return AccountPlannedBlock(Money(all.sumOf { it.effect.amountMinor }, account.currency), all.sortedBy { it.date })
     }
 
     /** How the operation changes the balance of [accountId], in its currency. */
@@ -119,18 +133,20 @@ internal object AccountOperationsMapper {
         accountId: AccountId,
         accountsById: Map<AccountId, Account>,
         categoriesById: Map<CategoryId, Category>,
+        payeesById: Map<PayeeId, Payee>,
     ): List<AccountOperationRow> = operations.mapNotNull { operation ->
         val details = operation.details
+        fun name(id: PayeeId?) = id?.let(payeesById::get)?.name
         val meaning = budgetMeaning(details, accountsById, categoriesById)
         val subtitle = meaning
         when (details) {
             is OperationDetails.Expense -> {
                 val currency = accountsById[details.accountId]?.currency ?: return@mapNotNull null
-                row(operation, subtitle, details.categoryId, categoriesById, Money(details.amountMinor, currency), AmountKind.Expense)
+                row(operation, subtitle, details.categoryId, categoriesById, Money(details.amountMinor, currency), AmountKind.Expense, name(details.payeeId))
             }
             is OperationDetails.Income -> {
                 val currency = accountsById[details.accountId]?.currency ?: return@mapNotNull null
-                row(operation, subtitle, details.categoryId, categoriesById, Money(details.amountMinor, currency), AmountKind.Income)
+                row(operation, subtitle, details.categoryId, categoriesById, Money(details.amountMinor, currency), AmountKind.Income, name(details.payeeId))
             }
             is OperationDetails.Transfer -> {
                 val from = accountsById[details.fromAccountId]
@@ -147,6 +163,8 @@ internal object AccountOperationsMapper {
                     avatar = OperationAvatar.Transfer,
                     amount = money,
                     amountKind = AmountKind.Transfer,
+                    effect = Money(effectOn(details, accountId), money.currency),
+                    party = (if (details.fromAccountId == accountId) to else from)?.name,
                 )
             }
             is OperationDetails.Debt -> {
@@ -158,6 +176,8 @@ internal object AccountOperationsMapper {
                     avatar = OperationAvatar.Category("handshake", CategoryColor.Graphite),
                     amount = Money(details.amountMinor, currency),
                     amountKind = if (details.direction == DebtDirection.GIVEN) AmountKind.Expense else AmountKind.Income,
+                    effect = Money(effectOn(details, accountId), currency),
+                    party = name(details.counterpartyId),
                 )
             }
         }
@@ -170,6 +190,7 @@ internal object AccountOperationsMapper {
         categoriesById: Map<CategoryId, Category>,
         amount: Money,
         kind: AmountKind,
+        party: String?,
     ): AccountOperationRow {
         val category = categoryId?.let(categoriesById::get)
         return AccountOperationRow(
@@ -183,6 +204,8 @@ internal object AccountOperationsMapper {
             },
             amount = amount,
             amountKind = kind,
+            effect = if (kind == AmountKind.Expense) -amount else amount,
+            party = party,
         )
     }
 }

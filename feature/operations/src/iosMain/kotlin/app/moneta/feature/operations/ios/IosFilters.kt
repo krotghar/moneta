@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -48,9 +49,9 @@ internal class FilterActions(
 internal fun FilterRow(item: IosFeedItem.Filters, actions: FilterActions) {
     val chosen = item.chosen
     Row(Modifier.fillMaxWidth().padding(bottom = 7.dp)) {
-        if (chosen.hasChips) ResetFilters(actions.reset, Modifier.padding(start = IosMetrics.Margin))
+        if (chosen.hasChips) ResetFilters(actions.reset, Modifier.padding(start = 11.dp))
         Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = if (chosen.hasChips) 8.dp else IosMetrics.Margin, end = IosMetrics.Margin),
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = if (chosen.hasChips) 3.dp else IosMetrics.Margin, end = IosMetrics.Margin),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) { FilterChips(item, actions) }
     }
@@ -133,7 +134,7 @@ private fun Chip(value: String, on: Boolean) {
 private fun ResetFilters(onReset: () -> Unit, modifier: Modifier) {
     val colors = IosTheme.colors
     Box(
-        modifier.heightIn(min = 44.dp)
+        modifier.defaultMinSize(44.dp, 44.dp)
             .clickable(interactionSource = null, indication = null, onClick = onReset)
             .clearAndSetSemantics {
                 role = Role.Button

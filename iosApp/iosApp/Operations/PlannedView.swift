@@ -45,7 +45,7 @@ struct PlannedView: View {
                 row(line.label, line.value, late: line.late, last: index == payment.lines.count - 1 && payment.repeats == nil)
             }
             if let repeats = payment.repeats {
-                Button { act { shell.editRule(payment.ruleId) } } label: {
+                Button { act { shell.openRule(payment.ruleId) } } label: {
                     HStack(spacing: 0) {
                         row("Повтор", repeats, late: false, last: true)
                         Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary).padding(.trailing, 16)
@@ -78,8 +78,8 @@ struct PlannedView: View {
         VStack(spacing: 6) {
             let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
             layout {
-                Button { act { shell.operations.skip(planned: payment) } } label: { wide("Пропустить") }.buttonStyle(.bordered)
-                Button { act { shell.post(payment) } } label: { wide("Провести").foregroundStyle(Color(.systemBackground)) }.buttonStyle(.borderedProminent)
+                Button { act { shell.operations.actions.skip(ruleId: payment.ruleId, date: payment.date) } } label: { wide("Пропустить") }.buttonStyle(.bordered)
+                Button { act { shell.postOccurrence(rule: payment.ruleId, date: payment.date) } } label: { wide("Провести").foregroundStyle(Color(.systemBackground)) }.buttonStyle(.borderedProminent)
             }
             .controlSize(.large)
             .buttonBorderShape(.capsule)

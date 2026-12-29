@@ -67,13 +67,13 @@ class DebtsMapperTest {
                 listOf(
                     DebtRowUi(
                         aramId, "Арам", "А", avatarColor(aramId),
-                        "с 12 октября · возвращено 300$DRAM из 800$DRAM", Money(50_000, AMD),
+                        "с 12 октября · возвращено 300$DRAM из 800$DRAM", Money(50_000, AMD), since = LocalDate(2026, 10, 12),
                     ),
                 ),
             ),
             iOwe = DebtGroupUi(
                 Money(20_000, AMD),
-                listOf(DebtRowUi(karenId, "Карен", "К", avatarColor(karenId), "с 3 ноября · на ремонт", Money(20_000, AMD))),
+                listOf(DebtRowUi(karenId, "Карен", "К", avatarColor(karenId), "с 3 ноября · на ремонт", Money(20_000, AMD), since = LocalDate(2026, 11, 3))),
             ),
             settled = listOf(DebtRowUi(norayrId, "Норайр", "Н", avatarColor(norayrId), "последняя операция 20 ноября", null)),
             missingRates = emptySet(),
@@ -120,6 +120,19 @@ class DebtsMapperTest {
         // Do
         val actual = DebtsMapper.content(listOf(suren), emptyList(), currencies, AMD, ::toMainWithDollars, today)
             .owedToMe.rows.map { it.amount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a debt is in dollars EXPECT only its row with the amount in the main currency`() {
+        // Prepare
+        val expected = listOf(null, Money(40_000, AMD))
+
+        // Do
+        val actual = DebtsMapper.content(listOf(suren), emptyList(), currencies, AMD, ::toMainWithDollars, today)
+            .owedToMe.rows.map { it.converted }
 
         // Check
         assertEquals(expected, actual)

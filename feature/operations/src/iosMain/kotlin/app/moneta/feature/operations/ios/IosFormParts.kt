@@ -3,7 +3,6 @@ package app.moneta.feature.operations.ios
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,8 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,24 +27,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +44,8 @@ import app.moneta.core.designsystem.component.CategoryPickerItem
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.ios.FieldRow
+import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.IosAvatar
 import app.moneta.core.designsystem.ios.IosMetrics
@@ -67,7 +57,6 @@ import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.SwitchRow
 import app.moneta.core.designsystem.ios.ValueRow
-import app.moneta.core.designsystem.ios.nativeKeyboard
 import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
@@ -264,7 +253,7 @@ private fun TileRows(items: List<CategoryPickerItem>, selectedKey: String?, left
                 Column(Modifier.weight(1f)) {
                     IosText(item.name, IosTheme.type.body, IosTheme.colors.label)
                     if (text != null) {
-                        IosText(text, IosTheme.type.subheadline.tabular(), if (amount.amountMinor < 0) IosTheme.colors.red else IosTheme.colors.secondary, maxLines = 1, whole = true)
+                        FittedText(text, IosTheme.type.subheadline.tabular(), if (amount.amountMinor < 0) IosTheme.colors.red else IosTheme.colors.secondary)
                     }
                 }
                 SfSymbol("checkmark", 18f, if (on) IosTheme.colors.tint else Color.Transparent, bold = true)
@@ -301,7 +290,7 @@ internal fun Fields(link: ScrollLink, fields: List<FormField>, comment: CommentF
             GroupCell(RowPlace(first = index == 0, last = false)) { LinkRow(field.title, field.value) { onStep(field.step) } }
         }
         GroupCell(RowPlace(first = fields.isEmpty(), last = true)) {
-            TextRow(
+            FieldRow(
                 "Комментарий",
                 comment.text,
                 comment.onText,
@@ -311,95 +300,6 @@ internal fun Fields(link: ScrollLink, fields: List<FormField>, comment: CommentF
                 },
                 onDone = comment.onDone,
             )
-        }
-    }
-}
-
-/**
- * What the field shows. The model answers a letter later than the next one is typed: its answers to what is typed here
- * are passed by, and only a text of its own replaces the field.
- */
-private class Typed(text: String) {
-    var shown by mutableStateOf(text)
-        private set
-    private val unanswered = mutableListOf<String>()
-
-    fun type(text: String) {
-        shown = text
-        unanswered += text
-    }
-
-    fun answer(text: String) {
-        if (text == shown) unanswered.clear() else if (text !in unanswered) shown = text
-    }
-}
-
-@Composable
-private fun rememberTyped(text: String): Typed {
-    val typed = remember { Typed(text) }
-    LaunchedEffect(text) { typed.answer(text) }
-    return typed
-}
-
-/** A row with a text field: a touch anywhere in it starts the typing. */
-@Composable
-internal fun TextRow(
-    title: String,
-    text: String,
-    onText: (String) -> Unit,
-    keyboard: KeyboardType = KeyboardType.Text,
-    placeholder: String = "",
-    takesFocus: () -> Boolean = { false },
-    onFocus: (Boolean) -> Unit = {},
-    onDone: () -> Unit = {},
-) {
-    val colors = IosTheme.colors
-    val focus = LocalFocusManager.current
-    val requester = remember { FocusRequester() }
-    LaunchedEffect(requester) { if (takesFocus()) requester.requestFocus() }
-    val stacked = IosTheme.type.large
-    val style = IosTheme.type.body.copy(textAlign = if (stacked) TextAlign.Start else TextAlign.End)
-    val place = Modifier
-        .fillMaxWidth()
-        // VoiceOver goes to the field itself.
-        .pointerInput(requester) { detectTapGestures { requester.requestFocus() } }
-        .heightIn(min = IosMetrics.RowHeight)
-        .padding(horizontal = IosMetrics.Margin, vertical = if (stacked) 8.dp else 0.dp)
-    val name = @Composable { IosText(title, IosTheme.type.body, colors.label, Modifier.clearAndSetSemantics {}) }
-    val typed = rememberTyped(text)
-    val field = @Composable { width: Modifier ->
-        BasicTextField(
-            typed.shown,
-            {
-                typed.type(it)
-                onText(it)
-            },
-            width.focusRequester(requester).semantics { contentDescription = title }.onFocusChanged { onFocus(it.hasFocus) },
-            textStyle = style.copy(color = colors.secondary),
-            singleLine = true,
-            cursorBrush = SolidColor(colors.tint),
-            keyboardOptions = nativeKeyboard(ImeAction.Done).copy(keyboardType = keyboard),
-            keyboardActions = KeyboardActions(onDone = {
-                focus.clearFocus()
-                onDone()
-            }),
-            decorationBox = { input ->
-                Box(propagateMinConstraints = true) {
-                    if (typed.shown.isEmpty() && placeholder.isNotEmpty()) IosText(placeholder, style, colors.tertiary, Modifier.fillMaxWidth().clearAndSetSemantics {}, maxLines = 1)
-                    input()
-                }
-            },
-        )
-    }
-    if (stacked) {
-        Column(place) {
-            name()
-            field(Modifier.fillMaxWidth())
-        }
-    } else {
-        Row(place, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            name()
-            field(Modifier.weight(1f))
         }
     }
 }
@@ -421,4 +321,4 @@ internal fun RememberAmount(on: Boolean, onChange: (Boolean) -> Unit) =
     GroupCell(RowPlace.Single, Modifier.padding(bottom = 12.dp)) { SwitchRow("Запомнить сумму", on, onChange) }
 
 @Composable
-internal fun LinkRow(title: String, value: String, onClick: () -> Unit) = ValueRow(title, value, onClick = onClick)
+internal fun LinkRow(title: String, value: String, onClick: () -> Unit) = ValueRow(title, value, onClick)

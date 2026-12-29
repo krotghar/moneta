@@ -173,7 +173,7 @@ internal class DebtEntryViewModel(
 
     /** What is left in the envelopes in the month of the debt with it counted in, by the text of the id; counted only while collected. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val envelopesLeft: Flow<Map<String, Money>> = if (budget == null) {
+    val envelopesLeft: StateFlow<Map<String, Money>> = if (budget == null) {
         flowOf(emptyMap())
     } else {
         val changes = combine(draft.filterNotNull(), data.filterNotNull()) { current, loaded -> current.date.yearMonth to current.change(loaded) }.distinctUntilChanged()
@@ -181,7 +181,7 @@ internal class DebtEntryViewModel(
             .flatMapLatest { month -> budget.observeDraft(month, changes.filter { it.first == month }.map { it.second }) }
             .map { EnvelopeLine.left(BudgetState.Counted(it)) }
             .catch { emit(emptyMap()) }
-    }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyMap())
 
     /** A person who is not written yet does not matter to the budget. */
     private fun DebtDraft.change(loaded: DebtEntryData): DraftChange {

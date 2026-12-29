@@ -2883,6 +2883,29 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `WHEN transfer opened for a goal EXPECT it chosen and nothing to lose on closing`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val deposit = accounts.create(depositInput)
+        goals.create(deposit, tripGoal)
+        val repair = goals.create(deposit, repairGoal)
+        val viewModel = EntryViewModel(
+            EntryTarget.NewOfKind(EntryKind.Transfer, card, deposit, goalId = repair), operations, recurring, accounts, categories, payees, tags, rateConverter,
+            fixedClock, deletion, noPrefill, noBankRefresher, goals = goals,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = repair to false
+
+        // Do
+        advanceUntilIdle()
+        val chosen = (viewModel.state.value as EntryUiState.Ready).goalRow?.options?.single { it.selected }?.goalId
+        val actual = chosen to viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN another goal picked for a transfer EXPECT the transfer fills the picked goal`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)

@@ -31,7 +31,6 @@ import platform.UIKit.UIImageSymbolWeightMedium
 import platform.UIKit.UIImageSymbolWeightSemibold
 import platform.UIKit.UIColor
 import platform.UIKit.UIImageRenderingMode
-import platform.UIKit.UIScreen
 import platform.posix.memcpy
 
 private class Symbol(val bitmap: ImageBitmap, val width: Dp, val height: Dp)

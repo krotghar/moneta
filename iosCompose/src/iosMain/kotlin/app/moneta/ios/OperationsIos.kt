@@ -2,14 +2,13 @@ package app.moneta.ios
 
 import app.moneta.core.designsystem.ios.IosPlanned
 import app.moneta.feature.operations.ios.IosCategoryPickScreen
-import app.moneta.feature.operations.ios.IosDebtKind
 import app.moneta.feature.operations.ios.IosEntryKind
 import app.moneta.feature.operations.ios.IosEntryNavigator
 import app.moneta.feature.operations.ios.IosEntryScreen
 import app.moneta.feature.operations.ios.IosEntryTarget
 import app.moneta.feature.operations.ios.IosFeedNavigator
 import app.moneta.feature.operations.ios.IosFeedScreen
-import app.moneta.feature.operations.ios.IosPlannedActions
+import app.moneta.feature.operations.ios.IosOperationActions
 import app.moneta.feature.operations.ios.IosRecurringScreen
 import app.moneta.feature.operations.ios.IosRuleNavigator
 import app.moneta.feature.operations.ios.IosRuleScreen
@@ -29,10 +28,8 @@ class OperationsIos(moneta: MonetaIos) {
     /** The list of the categories for a written operation. */
     fun category(operationId: String, onPicked: () -> Unit) = IosCategoryPickScreen(koin, operationId, onPicked)
 
-    /** «Провести» of a planned payment; [onForm] — it needs the form. */
-    fun post(planned: IosPlanned, onForm: (IosEntryTarget) -> Unit) = IosPlannedActions(koin).post(planned, onForm)
-
-    fun skip(planned: IosPlanned) = IosPlannedActions(koin).skip(planned)
+    /** Of the rows of any section. */
+    val actions: IosOperationActions by lazy { IosOperationActions(koin) }
 
     /** The form of a planned payment. */
     fun planned(planned: IosPlanned): IosEntryTarget = IosEntryTarget.Post(planned.ruleId, planned.date, planned = planned.repeats == null)
@@ -51,11 +48,14 @@ class OperationsIos(moneta: MonetaIos) {
     fun editRule(id: String): IosRuleTarget = IosRuleTarget.Edit(id)
 
     /** The target of a new operation; the ids are UUID strings. */
-    fun newOperation(kind: IosEntryKind?, accountId: String?, toAccountId: String?, categoryId: String?): IosEntryTarget =
-        IosEntryTarget.New(kind, accountId, toAccountId, categoryId)
+    fun newOperation(kind: IosEntryKind?, accountId: String?, toAccountId: String?, categoryId: String?, goalId: String?): IosEntryTarget =
+        IosEntryTarget.New(kind, accountId, toAccountId, categoryId, goalId)
 
-    /** The target of a new debt; [personId] is a UUID string. */
-    fun newDebt(personId: String?, kind: IosDebtKind?): IosEntryTarget = IosEntryTarget.Debt(personId, kind)
+    /** The same purchase again, dated today. */
+    fun repeatOf(id: String): IosEntryTarget = IosEntryTarget.Repeat(id)
+
+    /** The target of a new debt; [personId] is a UUID string, [kind] — `GIVE`, `TAKE` or `RETURN`. */
+    fun newDebt(personId: String?, kind: String?): IosEntryTarget = IosEntryTarget.Debt(personId, kind)
 
     fun editOperation(id: String): IosEntryTarget = IosEntryTarget.Edit(id)
 }

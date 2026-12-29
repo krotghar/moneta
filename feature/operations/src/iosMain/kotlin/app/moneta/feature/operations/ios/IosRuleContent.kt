@@ -23,19 +23,21 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.format.RecurrenceText
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.ruPlural
+import app.moneta.core.designsystem.format.ungroupAmount
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
-import app.moneta.core.designsystem.ios.LinkedColumn
+import app.moneta.core.designsystem.ios.FieldKeyboard
+import app.moneta.core.designsystem.ios.FieldRow
+import app.moneta.core.designsystem.ios.FormColumn
 import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.MenuRow
 import app.moneta.core.designsystem.ios.NativeSegments
@@ -63,10 +65,10 @@ private const val MAX_PICKED_DAY = 30
 
 /** A rule: what is paid, how often and until when; the nearest days follow every change. */
 @Composable
-internal fun RuleForm(link: ScrollLink, state: RecurringFormUiState.Ready, model: RecurringFormViewModel, takesFocus: () -> Boolean, onStep: (RuleStep) -> Unit) {
+internal fun RuleForm(link: ScrollLink, state: RecurringFormUiState.Ready, model: RecurringFormViewModel, takesFocus: Boolean, onStep: (RuleStep) -> Unit) {
     val form = state.form
-    LinkedColumn(link) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+    FormColumn(link) {
+        Column {
             if (form.kind != RuleKind.Debt) {
                 NativeSegments(kinds, form.kind.ordinal, { model.setKind(RuleKind.entries[it]) }, Modifier.padding(horizontal = IosMetrics.Margin))
                 Spacer(Modifier.height(16.dp))
@@ -92,7 +94,7 @@ private fun Rows(rows: List<@Composable () -> Unit>) = rows.forEachIndexed { ind
 private fun payment(
     state: RecurringFormUiState.Ready,
     model: RecurringFormViewModel,
-    takesFocus: () -> Boolean,
+    takesFocus: Boolean,
     onStep: (RuleStep) -> Unit,
 ): List<@Composable () -> Unit> = buildList {
     val form = state.form
@@ -100,32 +102,35 @@ private fun payment(
     val from = accounts.firstOrNull { it.id == form.accountId }
     val to = accounts.firstOrNull { it.id == form.toAccountId }
     val transfer = form.kind == RuleKind.Transfer
-    add { AmountRow(if (state.isFx()) "Списать" else "Сумма", from, state.text(RuleField.Amount), takesFocus) { model.setAmountText(AmountSlot.From, it) } }
-    if (state.isFx()) add { AmountRow("Зачислить", to, state.text(RuleField.ToAmount)) { model.setAmountText(AmountSlot.To, it) } }
+    add { AmountRow(if (state.isFx()) "Списать" else "Сумма", from, state.amount(RuleField.Amount), takesFocus) { model.setAmountText(AmountSlot.From, it) } }
+    if (state.isFx()) add { AmountRow("Зачислить", to, state.amount(RuleField.ToAmount)) { model.setAmountText(AmountSlot.To, it) } }
     if (form.kind != RuleKind.Debt) {
         add { MenuRow(if (transfer) "Откуда" else "Счёт", from?.name.orEmpty(), choices(accounts, form.accountId, form, model::selectAccount)) }
     }
     if (transfer) add { MenuRow("Куда", to?.name.orEmpty(), choices(accounts.filter { it.id != form.accountId }, form.toAccountId, form, model::selectToAccount)) }
     val mode = form.categoryMode(accounts)
     if (mode != CategoryMode.None) {
-        val category = state.data.categories.firstOrNull { it.id == form.categoryId }?.name ?: "Без категории"
+        val category = state.data.categories.firstOrNull { it.id == form.categoryId }?.name ?: state.noCategory
         add { LinkRow(if (mode == CategoryMode.Income) "Категория" else "Конверт", category) { onStep(RuleStep.Categories) } }
     }
     if (form.kind == RuleKind.Expense) add { LinkRow("Получатель", state.text(RuleField.Payee)) { onStep(RuleStep.Payee) } }
-    add { TextRow("Комментарий", form.comment, model::setComment) }
+    add { FieldRow("Комментарий", form.comment, model::setComment) }
 }
 
 private fun choices(accounts: List<Account>, chosen: AccountId?, form: RecurringFormState, onSelect: (AccountId) -> Unit): List<MenuChoice> =
     EntryDefaults.orderedAccounts(accounts, emptyList(), setOfNotNull(form.accountId, form.toAccountId))
         .map { account -> MenuChoice(account.name, account.id == chosen) { onSelect(account.id) } }
 
+/** The amount of a field, without the gaps between the thousands until it is typed in: with them a digit less would not be a number. */
+internal fun RecurringFormUiState.Ready.amount(field: RuleField): String = text(field).let { if (field in typed) it else ungroupAmount(it) ?: it }
+
 @Composable
-private fun AmountRow(title: String, account: Account?, text: String, takesFocus: () -> Boolean = { false }, onText: (String) -> Unit) = TextRow(
+private fun AmountRow(title: String, account: Account?, text: String, takesFocus: Boolean = false, onText: (String) -> Unit) = FieldRow(
     listOfNotNull(title, account?.let { currencySymbol(it.currency) }).joinToString(", "),
     text,
     onText,
-    keyboard = KeyboardType.Decimal,
     placeholder = "0",
+    keyboard = FieldKeyboard.Decimal,
     takesFocus = takesFocus,
 )
 

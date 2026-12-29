@@ -9,7 +9,7 @@ struct RecurringView: View {
 
     init(shell: Shell) {
         self.shell = shell
-        _host = StateObject(wrappedValue: ScreenHost { shell.operations.recurring { [weak shell] in shell?.openRule($0) } })
+        _host = StateObject(wrappedValue: ScreenHost { shell.operations.recurring { [weak shell] in shell?.showRule($0) } })
     }
 
     var body: some View {

@@ -10,6 +10,7 @@ import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.goal.SavingsGoalId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.operation.OperationKind
@@ -56,10 +57,11 @@ sealed interface IosEntryTarget {
         val accountId: String? = null,
         val toAccountId: String? = null,
         val categoryId: String? = null,
+        val goalId: String? = null,
     ) : IosEntryTarget
 
-    /** A new debt; [kind] — with a known side, from the card of a person. */
-    data class Debt(val personId: String?, val kind: IosDebtKind?) : IosEntryTarget
+    /** A new debt; [kind] — `GIVE`, `TAKE` or `RETURN`, from the card of a person. */
+    data class Debt(val personId: String?, val kind: String?) : IosEntryTarget
     data class Edit(val operationId: String) : IosEntryTarget
     data class Repeat(val operationId: String) : IosEntryTarget
 
@@ -69,10 +71,8 @@ sealed interface IosEntryTarget {
 
 enum class IosEntryKind { Expense, Income, Transfer }
 
-enum class IosDebtKind { Give, Take, Return }
-
 /** A day for the native calendar. */
-class IosDay(val year: Int, val month: Int, val day: Int) {
+data class IosDay(val year: Int, val month: Int, val day: Int) {
     internal constructor(date: LocalDate) : this(date.year, date.month.ordinal + 1, date.day)
 }
 
@@ -169,12 +169,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
 
     private fun IosEntryTarget.Debt.toDebt() = DebtEntryTarget.New(
         payeeId = personId?.let { PayeeId(Uuid.parse(it)) },
-        kind = when (kind) {
-            IosDebtKind.Give -> DebtEntryKind.GIVE
-            IosDebtKind.Take -> DebtEntryKind.TAKE
-            IosDebtKind.Return -> DebtEntryKind.RETURN
-            null -> null
-        },
+        kind = DebtEntryKind.entries.firstOrNull { it.name == kind },
     )
 
     private suspend fun entryTarget(): EntryTarget? = when (target) {
@@ -187,6 +182,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
             accountId = target.accountId?.let { AccountId(Uuid.parse(it)) },
             toAccountId = target.toAccountId?.let { AccountId(Uuid.parse(it)) },
             categoryId = target.categoryId?.let { CategoryId(Uuid.parse(it)) },
+            goalId = target.goalId?.let { SavingsGoalId(Uuid.parse(it)) },
         )
         is IosEntryTarget.Debt -> null
         is IosEntryTarget.Edit -> EntryTarget.Edit(operationId(target.operationId))

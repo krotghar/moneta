@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.ios.EmptyNote
+import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
 import app.moneta.core.designsystem.ios.IosMetrics
@@ -98,9 +99,10 @@ private fun PickRow(item: PickItem.Row) {
 
 @Composable
 private fun PickValue(item: PickItem.Row) {
-    if (item.value.isNotEmpty()) {
-        IosText(item.value, IosTheme.type.body.tabular(), if (item.negative) IosTheme.colors.red else IosTheme.colors.secondary, maxLines = 1, whole = IosTheme.type.large)
-    }
+    if (item.value.isEmpty()) return
+    val color = if (item.negative) IosTheme.colors.red else IosTheme.colors.secondary
+    val style = IosTheme.type.body.tabular()
+    if (IosTheme.type.large) FittedText(item.value, style, color) else IosText(item.value, style, color, maxLines = 1)
 }
 
 /** «Nothing» as the first choice of a list. */

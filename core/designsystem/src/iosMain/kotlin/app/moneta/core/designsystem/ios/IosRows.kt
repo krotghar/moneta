@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -41,7 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 
 /** The place of a row in its group: the corners of an `insetGrouped` list. */
 @Immutable
@@ -74,11 +73,10 @@ fun IosText(
     maxLines: Int = Int.MAX_VALUE,
     /** In a narrow place at any text size; with a large text a word is never torn. */
     keepsWords: Boolean = false,
-    /** An amount: it is made smaller, never cut. */
-    whole: Boolean = false,
 ) {
-    val fit = if (whole) TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = style.fontSize, stepSize = 1.sp) else if (maxLines > 1 && (IosTheme.type.large || keepsWords)) WordFit(style.fontSize) else null
-    BasicText(text, modifier, style.copy(color = color), overflow = TextOverflow.Ellipsis, maxLines = maxLines, autoSize = fit)
+    val fit = if (maxLines > 1 && (IosTheme.type.large || keepsWords)) WordFit(style.fontSize) else null
+    val shown = if (fit == null) style else style.copy(lineHeight = (style.lineHeight.value / style.fontSize.value).em)
+    BasicText(text, modifier, shown.copy(color = color), overflow = TextOverflow.Ellipsis, maxLines = maxLines, autoSize = fit)
 }
 
 /** The cell of a grouped list without its content: the margins, the corners and the line to the next row. */
@@ -132,25 +130,6 @@ fun PressableRow(onClick: (() -> Unit)?, modifier: Modifier = Modifier, content:
     )
 }
 
-/** A title with its value on the right; with a large text the value goes under the title. */
-@Composable
-fun ValueRow(title: String, value: String, symbol: String = "chevron.right", onClick: (() -> Unit)?) {
-    val colors = IosTheme.colors
-    val type = IosTheme.type
-    PressableRow(onClick, Modifier.spokenRow(listOf(title, value).filter { it.isNotEmpty() }.joinToString(", "), onClick = onClick)) {
-        if (type.large) {
-            Column(Modifier.weight(1f)) {
-                IosText(title, type.body, colors.label)
-                if (value.isNotEmpty()) IosText(value, type.subheadline, colors.secondary)
-            }
-        } else {
-            IosText(title, type.body, colors.label)
-            IosText(value, type.body.copy(textAlign = TextAlign.End), colors.secondary, Modifier.weight(1f), maxLines = 1)
-        }
-        SfSymbol(symbol, 13f, colors.tertiary, bold = true)
-    }
-}
-
 /** The title of a group and its total on the right. */
 @Composable
 fun GroupHeader(title: String, total: String?, spokenTotal: String? = total, modifier: Modifier = Modifier) {
@@ -162,11 +141,11 @@ fun GroupHeader(title: String, total: String?, spokenTotal: String? = total, mod
             heading()
             contentDescription = listOfNotNull(title, spokenTotal).joinToString(", ")
         }
-    val sum = @Composable { if (total != null) IosText(total, type.subheadline.tabular(), IosTheme.colors.secondary, maxLines = 1, whole = type.large) }
+    val sum = @Composable { if (total != null) IosText(total, type.subheadline.tabular(), IosTheme.colors.secondary, maxLines = 1) }
     if (type.huge) {
         Column(place) {
             IosText(title, type.headline, IosTheme.colors.label)
-            sum()
+            if (total != null) FittedText(total, type.subheadline.tabular(), IosTheme.colors.secondary)
         }
     } else {
         Row(place, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {

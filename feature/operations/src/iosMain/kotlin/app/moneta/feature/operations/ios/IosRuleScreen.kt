@@ -11,14 +11,17 @@ import app.moneta.core.navigation.RecurringFormRoute
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.picker.CategoryAllViewModel
 import app.moneta.feature.operations.picker.CategoryPickMode
+import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
 import app.moneta.feature.operations.picker.PayeePickerArgs
 import app.moneta.feature.operations.picker.PayeePickerViewModel
+import app.moneta.feature.operations.picker.emptyTransferTitle
 import app.moneta.feature.operations.recurring.RecurringFormUiState
 import app.moneta.feature.operations.recurring.RecurringFormViewModel
 import app.moneta.feature.operations.recurring.RuleField
 import app.moneta.feature.operations.recurring.RuleOutcome
 import app.moneta.feature.operations.recurring.logic.RuleKind
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -41,7 +44,7 @@ sealed interface IosRuleTarget {
 enum class IosRuleUnit { Day, Week, Month, Year }
 
 /** The state of the native bar of the sheet. */
-class IosRuleBar(
+data class IosRuleBar(
     val title: String,
     val isEdit: Boolean,
     val canSave: Boolean,
@@ -70,14 +73,13 @@ internal enum class RuleStep { Categories, Payee, Start, End, Delete }
 /** The sheet of a recurring rule for the native shell. */
 class IosRuleScreen(private val koin: Koin, target: IosRuleTarget, private val navigator: IosRuleNavigator) : IosScreen() {
     private val model: RecurringFormViewModel = keep("rule", koin.get { parametersOf(target.route()) })
-    private val isNew = target !is IosRuleTarget.Edit
     private val ready: RecurringFormUiState.Ready? get() = model.state.value as? RecurringFormUiState.Ready
 
     init {
         scope.launch { model.messages.collect(navigator::showMessage) }
         scope.launch {
             combine(model.state, model.saving) { state, saving -> (state as? RecurringFormUiState.Ready)?.bar(saving) }
-                .collect { bar -> bar?.let(navigator::showRuleBar) }
+                .distinctUntilChanged().collect { bar -> bar?.let(navigator::showRuleBar) }
         }
         scope.launch {
             model.state.first { it is RecurringFormUiState.NotFound }
@@ -122,12 +124,12 @@ class IosRuleScreen(private val koin: Koin, target: IosRuleTarget, private val n
         RuleStep.Delete -> navigator.askDelete()
     }
 
-    /** The amount of a new rule takes the cursor once, not every time the form is drawn anew. */
-    private var focuses = isNew
+    /** Only an empty rule starts with the keyboard. */
+    private val focuses = target is IosRuleTarget.New && target.loanAccountId == null
 
     override val controller: UIViewController = content(sheet = true) {
         val state by model.state.collectAsState()
-        (state as? RecurringFormUiState.Ready)?.let { RuleForm(link, it, model, takesFocus = { focuses.also { focuses = false } }, ::step) }
+        (state as? RecurringFormUiState.Ready)?.let { RuleForm(link, it, model, focuses, ::step) }
     }
 
     /** Set by the native side while a list is open: a choice goes back to the form. */
@@ -147,10 +149,11 @@ class IosRuleScreen(private val koin: Koin, target: IosRuleTarget, private val n
         }
         val all = keep("categories", koin.get<CategoryAllViewModel> { parametersOf(mode) })
         val chosen = ready?.form?.categoryId
+        val none = ready?.noCategory ?: NO_CATEGORY_TITLE
         val pick = { id: CategoryId? -> picked { model.selectCategory(id) } }
         val rows = combine(all.state, envelopesLeft(koin)) { list, left ->
             val items = list.items(left, chosen, pick)
-            if (list.query.isBlank()) noneRow("Без категории", chosen == null) { pick(null) } + items else items
+            if (list.query.isBlank()) noneRow(none, chosen == null) { pick(null) } + items else items
         }
         return IosPickScreen(rows, all::setQuery)
     }
@@ -173,10 +176,14 @@ private fun IosRuleTarget.route() = when (this) {
 }
 
 private fun RecurringFormUiState.Ready.canSave(): Boolean {
-    fun filled(field: RuleField) = typed[field]?.valid ?: text(field).isNotEmpty()
+    fun filled(field: RuleField) = typed[field]?.let { it.valid && it.text.isNotBlank() } ?: text(field).isNotEmpty()
     val transfer = form.kind == RuleKind.Transfer
     return filled(RuleField.Amount) && (!isFx() || filled(RuleField.ToAmount)) && form.accountId != null && (!transfer || form.toAccountId != null)
 }
+
+/** A transfer without an envelope may take free money. */
+internal val RecurringFormUiState.Ready.noCategory: String
+    get() = if (form.categoryMode(data.accounts) == CategoryMode.TransferOptional) emptyTransferTitle(data.accounts.firstOrNull { it.id == form.toAccountId }) else NO_CATEGORY_TITLE
 
 /** A transfer between currencies has two amounts. */
 internal fun RecurringFormUiState.Ready.isFx(): Boolean {

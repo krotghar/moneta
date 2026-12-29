@@ -2,7 +2,6 @@ package app.moneta.core.designsystem.ios
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -27,7 +26,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -42,7 +40,6 @@ import androidx.compose.ui.viewinterop.UIKitView
 import platform.UIKit.UIAction
 import platform.UIKit.UIButton
 import platform.UIKit.UIButtonTypeCustom
-import platform.UIKit.UIColor
 import platform.UIKit.UIControlEventValueChanged
 import platform.UIKit.UIImage
 import platform.UIKit.UIMenu
@@ -51,7 +48,6 @@ import platform.UIKit.UIMenuElementState.UIMenuElementStateOff
 import platform.UIKit.UIMenuElementState.UIMenuElementStateOn
 import platform.UIKit.UISegmentedControl
 import platform.UIKit.UIStepper
-import platform.UIKit.UISwitch
 import platform.UIKit.setAccessibilityLabel
 
 /** A line of a system menu; with [children] — a submenu, and [run] is not used. */
@@ -131,38 +127,6 @@ fun NativeSegments(titles: List<String>, selected: Int, onSelect: (Int) -> Unit,
         },
         properties = overlay,
     )
-}
-
-/** A row with the system switch; a touch anywhere in it turns the switch. */
-@Composable
-fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val change by rememberUpdatedState(onChange)
-    val action = remember { UIAction.actionWithHandler { action -> (action?.sender as? UISwitch)?.let { change(it.on) } } }
-    val tint = IosTheme.colors.tint
-    val on by rememberUpdatedState(checked)
-    // VoiceOver has the switch itself.
-    PressableRow(onClick = null, Modifier.pointerInput(Unit) { detectTapGestures { change(!on) } }) {
-        IosText(title, IosTheme.type.body, IosTheme.colors.label, Modifier.weight(1f).clearAndSetSemantics {})
-        UIKitView(
-            factory = { UISwitch().apply { addAction(action, forControlEvents = UIControlEventValueChanged) } },
-            modifier = Modifier.size(SwitchWidth, SwitchHeight),
-            update = { switch ->
-                switch.setAccessibilityLabel(title)
-                switch.onTintColor = UIColor(red = tint.red.toDouble(), green = tint.green.toDouble(), blue = tint.blue.toDouble(), alpha = 1.0)
-                if (switch.on != checked) switch.setOn(checked, animated = true)
-            },
-            properties = overlay,
-        )
-    }
-}
-
-private val SwitchWidth = 63.dp
-private val SwitchHeight = 28.dp
-
-/** A row whose value is chosen in a system menu. */
-@Composable
-fun MenuRow(title: String, value: String, choices: List<MenuChoice>) = MenuAnchor("$title, $value", choices, Modifier.fillMaxWidth()) {
-    ValueRow(title, value, symbol = "chevron.up.chevron.down", onClick = null)
 }
 
 /** A row with «−» and «+» of the system; [spoken] — what they change. */

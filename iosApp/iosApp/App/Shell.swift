@@ -63,14 +63,21 @@ final class Shell {
     func newOperation() { newOperation(.expense) }
 
     /// The ids are UUID strings.
-    func newOperation(_ kind: OperationsIosEntryKind, account: String? = nil, to: String? = nil, category: String? = nil) {
-        open(operations.doNewOperation(kind: kind, accountId: account, toAccountId: to, categoryId: category))
+    func newOperation(_ kind: OperationsIosEntryKind, account: String? = nil, to: String? = nil, category: String? = nil, goal: String? = nil) {
+        open(operations.doNewOperation(kind: kind, accountId: account, toAccountId: to, categoryId: category, goalId: goal))
     }
 
-    /// A new debt; `person` — a UUID string.
-    func newDebt(person: String? = nil, kind: OperationsIosDebtKind? = nil) { open(operations.doNewDebt(personId: person, kind: kind)) }
+    /// A new debt; `person` — a UUID string, `kind` — GIVE, TAKE or RETURN.
+    func newDebt(person: String? = nil, kind: String? = nil) { open(operations.doNewDebt(personId: person, kind: kind)) }
 
     func editOperation(_ id: String) { open(operations.editOperation(id: id)) }
+
+    func repeatOperation(_ id: String) { open(operations.repeatOf(id: id)) }
+
+    /// Without a question: the arrow of the screen takes it back.
+    func deleteOperation(_ id: String) { operations.actions.delete(operationId: id) }
+
+    func topUp(account: String, goal: String) { newOperation(.transfer, to: account, goal: goal) }
 
     func open(_ target: any OperationsIosEntryTarget) {
         let sheet = EntrySheet(model: EntryModel(operations: operations, target: target))
@@ -81,22 +88,31 @@ final class Shell {
     // MARK: A recurring rule, over any section
 
     /// `loan` — the payment of this loan account.
-    func newRule(loan: String? = nil) { openRule(operations.doNewRule(loanAccountId: loan)) }
+    func newRule(loan: String? = nil) { showRule(operations.doNewRule(loanAccountId: loan)) }
+
+    func newLoanRule(account: String) { newRule(loan: account) }
 
     /// «Сделать регулярной»: filled from an operation, with the period found by the report.
     func newRule(from operation: String, unit: OperationsIosRuleUnit, step: Int) {
-        openRule(operations.ruleFrom(operationId: operation, unit: unit, step: Int32(step)))
+        showRule(operations.ruleFrom(operationId: operation, unit: unit, step: Int32(step)))
     }
 
-    func editRule(_ id: String) { openRule(operations.editRule(id: id)) }
+    func openRule(_ id: String) { showRule(operations.editRule(id: id)) }
 
-    func openRule(_ target: any OperationsIosRuleTarget) { rule = RuleSheet(target: target) }
+    func showRule(_ target: any OperationsIosRuleTarget) { rule = RuleSheet(target: target) }
 
     // MARK: A planned payment, over any section
 
     func openPlanned(_ planned: DesignsystemIosPlanned) { self.planned = PlannedSheet(payment: planned) }
 
-    func post(_ planned: DesignsystemIosPlanned) { operations.post(planned: planned) { [weak self] in self?.open($0) } }
+    func openOccurrence(rule: String, date: String) {
+        operations.actions.planned(ruleId: rule, date: date) { [weak self] in self?.openPlanned($0) }
+    }
+
+    /// «Провести»; the form opens when the payment needs it.
+    func postOccurrence(rule: String, date: String) {
+        operations.actions.post(ruleId: rule, date: date) { [weak self] in self?.open($0) }
+    }
 
     func plannedClosed() {
         afterPlanned?()

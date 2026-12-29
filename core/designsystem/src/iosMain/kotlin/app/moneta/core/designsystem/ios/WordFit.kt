@@ -14,7 +14,7 @@ internal data class WordFit(private val largest: TextUnit) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
         fun fits(size: Int) = !performLayout(constraints, text, size.sp).tearsWord()
         if (!performLayout(constraints, text, largest).tearsWord()) return largest
-        var low = SMALLEST
+        var low = if (largest.value > READABLE) READABLE else SMALLEST
         // A link longer than the line: smaller letters would not help it.
         if (!fits(low)) return largest
         var high = largest.value.toInt()
@@ -26,6 +26,8 @@ internal data class WordFit(private val largest: TextUnit) : TextAutoSize {
     }
 
     private companion object {
+        /** A large text is not made smaller than the usual one. */
+        const val READABLE = 17
         const val SMALLEST = 11
     }
 }

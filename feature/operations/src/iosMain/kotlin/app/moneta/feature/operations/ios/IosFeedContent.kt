@@ -30,6 +30,7 @@ import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.CapsuleButton
 import app.moneta.core.designsystem.ios.EmptyNote
+import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
 import app.moneta.core.designsystem.ios.IosMetrics
@@ -196,7 +197,7 @@ internal fun Amounts(
         Column(modifier) {
             IosText(title, type.body, titleColor)
             if (subtitle != null) IosText(subtitle, type.subheadline, subtitleColor)
-            IosText(amount, type.body.tabular(), amountColor, maxLines = 1, whole = true)
+            FittedText(amount, type.body.tabular(), amountColor)
             if (second != null) IosText(second, type.subheadline.tabular(), secondColor)
         }
         return
