@@ -249,9 +249,9 @@ class OperationsTableScreenTest {
 
     private val comments = List(60) { "row%02d".format(it) }
 
-    /** Sixty operations of December, more than the window shows, and one of November. */
     private fun shownComments(screen: TableScreen): List<String> = comments.filter(screen::hasPart)
 
+    /** Sixty operations of December, more than the window shows, and one of November. */
     private fun seedLong(): OperationId = stand.run {
         val card = stand.account("Карта")
         stand.add(LocalDate(2026, 11, 5), OperationDetails.Expense(card, 100, null, null), "november")

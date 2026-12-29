@@ -203,7 +203,8 @@ fun <T : Any, K : Any> MtTable(
         SideEffect {
             val view = state.view
             // A lazy list keeps the row it stood at: whatever comes above the first one would stay out of sight.
-            if (view.rows.keyAt(0) != keys.keyAt(0) && state.scrollPx() == 0f) state.list.requestScrollToItem(0)
+            val toStart = view.rows.keyAt(0) != keys.keyAt(0) && state.scrollPx() == 0f
+            if (toStart) state.list.requestScrollToItem(0)
             view.rows = keys
             view.columns = columns.map { it.key }
             view.editable = columns.indices.filter { columns[it].edit != null }
@@ -224,6 +225,7 @@ fun <T : Any, K : Any> MtTable(
                 shortcut?.command == true && shortcuts?.press(shortcut, inField = true) == true
             }
             view.focusTaken = { shortcuts?.focusTaken == true }
+            if (toStart) state.editing?.let { state.reveal(it.key) }
             state.viewed()
         }
         DisposableEffect(state, shortcuts) {

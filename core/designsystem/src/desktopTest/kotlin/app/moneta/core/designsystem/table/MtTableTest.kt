@@ -3602,6 +3602,24 @@ class MtTableTest {
     }
 
     @Test
+    fun `WHEN a row comes above the first one with the last row in view open EXPECT its field still in view`() {
+        // Prepare
+        show()
+        edit("r6", "sum")
+        val slot = table.view.slots.last()
+        val expected = 0f to true
+
+        // Do
+        val before = table.scrollPx()
+        rows = listOf(Item("new", "new", "1")) + rows
+        frames()
+        val actual = before to (table.cellRect(7, slot).bottom <= table.list.layoutInfo.viewportSize.height)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a row comes above the first one with the list scrolled EXPECT the rows in view not to move`() {
         // Prepare
         show()
