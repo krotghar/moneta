@@ -5,7 +5,6 @@ import app.moneta.sync.client.store.FieldMap
 import app.moneta.sync.client.store.OutboxEntry
 import app.moneta.sync.client.store.SyncStore
 import app.moneta.sync.protocol.Hlc
-import app.moneta.sync.protocol.api.SyncLimits
 import app.moneta.sync.protocol.entity.EntitySchemas
 import app.moneta.sync.protocol.merge.EntityType
 import app.moneta.sync.protocol.merge.FieldValue
@@ -59,27 +58,6 @@ internal class PayeeKeys(
             if (holder != null) keep(holder, outboxes[holder.payeeId], incoming[holder.payeeId] ?: shadows[holder.payeeId], arrives = holder.payeeId in incoming)
         }
         return released
-    }
-
-    /**
-     * Brings the queued stamps of keys that the server would pull back to its own time there already, and keeps them so. A
-     * claim whose answer was lost is otherwise compared here with a stamp the family does not have, and another payee
-     * gives the key up to it.
-     */
-    fun alignStamps(serverTime: Long) {
-        for (out in store.outboxes(EntityType.PAYEE)) {
-            if (KEY_FIELDS.none { name -> out.fields[name].let { it != null && it.t.wallMillis > serverTime + SyncLimits.CLOCK_SKEW_CLAMP_MILLIS } }) continue
-            val known = store.shadow(EntityType.PAYEE, out.id)?.filterKeys { it in KEY_FIELDS }?.values?.maxOfOrNull { it.t }
-            val aligned = out.fields.mapValues { (name, field) ->
-                val stamp = field.t.copy(wallMillis = serverTime)
-                when {
-                    name !in KEY_FIELDS || field.t.wallMillis <= serverTime -> field
-                    known != null && stamp <= known -> field.copy(t = stamp.copy(wallMillis = known.wallMillis + 1))
-                    else -> field.copy(t = stamp)
-                }
-            }
-            store.setOutbox(EntityType.PAYEE, out.id, aligned, out.rejected)
-        }
     }
 
     /**
@@ -152,9 +130,6 @@ internal class PayeeKeys(
 
     /** Fields of the group may carry different stamps: the group is as late as its latest field, as in [RecordMerge]. */
     private fun FieldMap.keyStamp(): Hlc = KEY_FIELDS.maxOf { getValue(it).t }
-
-    /** Right after this stamp and before any other one of the same device, whose next stamp has a bigger counter. */
-    private fun Hlc.next(): Hlc = copy(node = "$node-0")
 
     private companion object {
         val KEY_FIELDS = setOf("externalSource", "externalId")

@@ -615,4 +615,57 @@ class ReplicaTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    /** Edits the comment, captures it with [stamps] and returns the queued stamp. */
+    private suspend fun commentStamp(id: OperationId, comment: String, stamps: Stamps): Hlc {
+        val current = client.operations.observeOperation(id).first()!!
+        client.operations.update(id, OperationInput(current.date, current.details, comment, current.tagIds))
+        tx { Replica(q, client.get<SqlDriver>(), store, stamps, FieldRevisions.CURRENT) { error("No new ids") }.capture() }
+        return outboxFields(EntityType.OPERATION, id.value.toString())!!.getValue("comment").t
+    }
+
+    @Test
+    fun `WHEN the device clock is moved back or restarts EXPECT every new stamp above the queued and the known one`() = runBlocking {
+        // Prepare
+        val (_, operation) = syncedOperation("lunch")
+        val seen = mutableListOf<Hlc>()
+        val expected = List(6) { true }
+
+        // Do
+        // Two edits in one millisecond, each after a restart that forgot the last stamp; then the same with a known stamp.
+        client.advance(4)
+        seen += commentStamp(operation, "ahead", Stamps(NODE) { client.clock.millis })
+        client.advance(-4)
+        seen += commentStamp(operation, "same", Stamps(NODE) { client.clock.millis })
+        seen += commentStamp(operation, "same again", Stamps(NODE) { client.clock.millis })
+        tx { replica.acknowledge(replica.pushBatch(T0), emptySet()) }
+        seen += commentStamp(operation, "known", Stamps(NODE) { client.clock.millis })
+        client.advance(-60)
+        seen += commentStamp(operation, "behind", Stamps(NODE) { client.clock.millis })
+        client.advance(60 * 24)
+        seen += commentStamp(operation, "ahead again", Stamps(NODE) { client.clock.millis })
+        val aligned = tx { replica.pushBatch(T0) }.single().fields.getValue("comment").t
+        val actual = seen.zipWithNext { earlier, later -> later > earlier } + (aligned > seen[2])
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a rejected record is stamped far ahead EXPECT its stamp brought to the time of the server`() = runBlocking {
+        // Prepare
+        val (_, operation) = syncedOperation("lunch")
+        val id = operation.value.toString()
+        client.advance(60)
+        val queued = commentStamp(operation, "dinner", stamps)
+        tx { store.setOutbox(EntityType.OPERATION, id, store.outbox(EntityType.OPERATION, id)!!.fields, rejected = true) }
+        val expected = Hlc(T0 + 1, queued.counter, NODE) to true
+
+        // Do
+        tx { replica.pushBatch(T0 + 1) }
+        val actual = tx { store.outbox(EntityType.OPERATION, id)!! }.let { it.fields.getValue("comment").t to it.rejected }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

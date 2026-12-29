@@ -6,16 +6,19 @@ import app.moneta.core.model.account.goal.SavingsGoalInput
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.FeedRequests
 import app.moneta.feature.operations.table.TableScreen
+import app.moneta.feature.operations.table.OperationEdits
 import app.moneta.feature.operations.table.TableStand
 import app.moneta.feature.operations.table.december
 import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.datetime.LocalDate
 import org.junit.Rule
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -84,6 +87,204 @@ class EntryLineScreenTest {
 
         // Check
         assertEquals<List<Any?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an operation is added over a long month EXPECT its row the first one in view`() {
+        // Prepare
+        val before = List(40) { "row $it" }
+        stand.run {
+            val card = stand.account("Карта")
+            before.forEach { stand.add(december(20), OperationDetails.Expense(card, 100_000, null, null), it) }
+        }
+        show()
+        val expected = "Чай"
+
+        // Do
+        typed()
+        screen.press(Key.Enter)
+        val actual = screen.firstRow(before + "Чай")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    private val long = List(60) { "row%02d".format(it) }
+
+    /** Sixty operations of December, from 1 000 drams up, on a scrolled table: `true` — the first row is out of sight. */
+    private fun showScrolled(): Boolean {
+        stand.run {
+            val card = stand.account("Карта")
+            stand.add(LocalDate(2026, 11, 5), OperationDetails.Expense(card, 100, null, null), "november")
+            long.forEachIndexed { index, comment -> stand.add(december(20), OperationDetails.Expense(card, 100_000L + index, null, null), comment) }
+        }
+        show()
+        val top = screen.firstRow(long)
+        screen.wheel(12f)
+        return screen.firstRow(long) != top
+    }
+
+    @Test
+    fun `WHEN an operation is added over a scrolled table EXPECT its row in view and the cursor in the next line`() {
+        // Prepare
+        val scrolled = showScrolled()
+        typed()
+        val expected = listOf<Any?>(true, true, "")
+
+        // Do
+        screen.press(Key.Enter)
+        val actual = listOf<Any?>(scrolled, screen.row("Чай") != null, screen.field(PAYEE))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the next line is typed at once after Enter over a scrolled table EXPECT it kept and the row in view`() {
+        // Prepare
+        val scrolled = showScrolled()
+        typed()
+        val expected = listOf<Any?>(true, true, "сок")
+
+        // Do
+        screen.down(Key.Enter)
+        screen.type("1500сок")
+        screen.frames()
+        val actual = listOf<Any?>(scrolled, screen.row("Чай") != null, screen.field(PAYEE))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the table is sorted by amount and a small one is added EXPECT its row in view`() {
+        // Prepare
+        showScrolled()
+        screen.click("Сумма")
+        screen.frames()
+        typed(amount = "1")
+        val expected = true
+
+        // Do
+        screen.press(Key.Enter)
+        val actual = screen.row("Чай") != null
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an operation is planned for tomorrow over a scrolled table EXPECT its row in view`() {
+        // Prepare
+        val scrolled = showScrolled()
+        typed()
+        screen.click(screen.fieldBox("$DATE: 26.12"))
+        screen.type("27.12")
+        screen.press(Key.Tab)
+        screen.click(screen.fieldBox("$AMOUNT: 1500"))
+        val expected = true to true
+
+        // Do
+        screen.press(Key.Enter)
+        screen.frames()
+        val actual = scrolled to (screen.row("Чай") != null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the form in the card adds an operation over a scrolled table EXPECT its row in view`() {
+        // Prepare
+        val scrolled = showScrolled()
+        val card = stand.all().first().details.let { (it as OperationDetails.Expense).accountId }
+        val input = OperationInput(december(26), OperationDetails.Expense(card, 5_000, null, null), "from form", emptySet())
+        val expected = true to true
+
+        // Do
+        stand.run { stand.koin.get<OperationEdits>().forms.operations.create(input) }
+        screen.frames()
+        val actual = scrolled to (screen.row("from form") != null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN somebody else adds an operation over a scrolled table EXPECT the table where it was`() {
+        // Prepare
+        val scrolled = showScrolled()
+        val card = stand.all().first().details.let { (it as OperationDetails.Expense).accountId }
+        val expected = Triple(true, screen.firstRow(long), false)
+
+        // Do
+        stand.run { stand.add(december(26), OperationDetails.Expense(card, 5_000, null, null), "theirs") }
+        screen.frames()
+        val actual = Triple(scrolled, screen.firstRow(long), screen.row("theirs") != null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an operation to sort out is added under «Разнести» EXPECT its row in view`() {
+        // Prepare
+        stand.run { stand.startBudget() }
+        showScrolled()
+        screen.click("Разнести 61")
+        screen.frames()
+        val top = screen.firstRow(long)
+        screen.wheel(12f)
+        val scrolled = screen.firstRow(long) != top
+        typed()
+        val expected = true to true
+
+        // Do
+        screen.press(Key.Enter)
+        val actual = scrolled to (screen.row("Чай") != null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the filter that hides an added operation is taken off EXPECT the table at its start`() {
+        // Prepare
+        showScrolled()
+        val requests = stand.koin.get<FeedRequests>()
+        val card = stand.all().first().details.let { (it as OperationDetails.Expense).accountId }
+        val input = OperationInput(december(1), OperationDetails.Expense(card, 5_000, null, null), "hidden", emptySet())
+        requests.selectAccount(stand.run { stand.account("Другой") })
+        screen.frames()
+        val expected = Triple(false, true, false)
+
+        // Do
+        stand.run { stand.koin.get<OperationEdits>().forms.operations.create(input) }
+        screen.frames()
+        val hidden = screen.row("hidden") != null
+        requests.selectAccount(null)
+        screen.frames()
+        val actual = Triple(hidden, screen.firstRow(long) != null, screen.row("hidden") != null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an added operation is of another month EXPECT the table where it was`() {
+        // Prepare
+        val scrolled = showScrolled()
+        val card = stand.all().first().details.let { (it as OperationDetails.Expense).accountId }
+        val input = OperationInput(LocalDate(2026, 11, 7), OperationDetails.Expense(card, 5_000, null, null), "past", emptySet())
+        val expected = Triple(true, screen.firstRow(long), false)
+
+        // Do
+        stand.run { stand.koin.get<OperationEdits>().forms.operations.create(input) }
+        screen.frames()
+        val actual = Triple(scrolled, screen.firstRow(long), screen.row("past") != null)
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test
@@ -622,6 +823,93 @@ class EntryLineScreenTest {
         screen.press(Key.Enter)
         screen.frames()
         actual += screen.guard.fieldTyped
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the line opens and after each operation EXPECT no list of payees over the rows`() {
+        // Prepare
+        seed()
+        show()
+        val expected = listOf(PAYEE to false, PAYEE to false)
+
+        // Do
+        fun state() = (if (screen.field(PAYEE) != null) PAYEE else "") to screen.has("Кофейня")
+        screen.press(Key.N)
+        val opened = state()
+        screen.type("Чай")
+        screen.press(Key.Enter)
+        screen.type("1500")
+        screen.press(Key.Enter)
+        val actual = listOf(opened, state())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a letter is typed, Down is pressed or the field is clicked EXPECT the list of payees`() {
+        // Prepare
+        seed()
+        val expected = List(5) { false to true }
+
+        // Do
+        val actual = listOf(
+            { screen.type("к") },
+            { screen.press(Key.DirectionDown) },
+            { screen.click(screen.fieldBounds(PAYEE).center) },
+            {
+                screen.press(Key.Tab)
+                screen.click(screen.fieldBox(PAYEE))
+            },
+            { screen.press(PAYEE) },
+        ).map { ask ->
+            show()
+            screen.press(Key.N)
+            val before = screen.has("Кофейня")
+            ask()
+            screen.frames()
+            (before to screen.has("Кофейня")).also { screen.close() }
+        }
+        show()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter or Tab leaves the payee with nothing chosen EXPECT it empty`() {
+        // Prepare
+        seed()
+        val expected = List(4) { true }
+
+        // Do
+        val actual = listOf(listOf(Key.Enter), listOf(Key.Tab), listOf(Key.DirectionDown, Key.Enter), listOf(Key.DirectionDown, Key.Tab)).map { keys ->
+            show()
+            screen.press(Key.N)
+            keys.forEach(screen::down)
+            screen.frames()
+            screen.has(PAYEE).also { screen.close() }
+        }
+        show()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Tab comes to the category EXPECT its list at once`() {
+        // Prepare
+        seed()
+        show()
+        screen.press(Key.N)
+        val expected = true
+
+        // Do
+        screen.press(Key.Tab)
+        val actual = screen.has("Кафе")
 
         // Check
         assertEquals(expected, actual)

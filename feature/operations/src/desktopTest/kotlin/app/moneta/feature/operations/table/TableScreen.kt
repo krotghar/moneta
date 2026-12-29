@@ -185,12 +185,18 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
     }
 
     fun wheel(ticks: Float) {
-        scene.sendPointerEvent(PointerEventType.Scroll, Offset(600f, 400f), scrollDelta = Offset(0f, ticks), timeMillis = time / 1_000_000)
+        scene.sendPointerEvent(PointerEventType.Scroll, Offset(minOf(600f, window / 2f), 400f), scrollDelta = Offset(0f, ticks), timeMillis = time / 1_000_000)
         frames(60)
     }
 
     /** The text of the open field, or `null`. */
     fun field(description: String): String? = fieldNode(description)?.config?.getOrNull(SemanticsProperties.EditableText)?.text
+
+    /** As a screen reader does. */
+    fun press(description: String) {
+        checkNotNull(fieldNode(description)) { "No field «$description»" }.config[SemanticsActions.OnClick].action?.invoke()
+        frames()
+    }
 
     fun fieldBounds(description: String): Rect = checkNotNull(fieldNode(description)) { "No field «$description»" }.boundsInWindow
 

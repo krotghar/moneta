@@ -29,6 +29,7 @@ import io.ktor.server.netty.Netty
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import org.koin.core.Koin
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -52,11 +53,11 @@ private object Postgres {
     }
 }
 
-class TestServer(connectorUrl: String = "") : AutoCloseable {
+class TestServer(connectorUrl: String = "", clock: Clock = Clock.System) : AutoCloseable {
     val secret: String = UUID.randomUUID().toString()
     private val deps = ServerDeps(
         Db(Postgres.newDatabase()),
-        Clock.System,
+        clock,
         ServerConfig(dbUrl = "unused", dbUser = "unused", dbPassword = "unused", bootstrapSecret = secret, ratesEnabled = false, authRateLimitPerMinute = 1_000, connectorUrl = connectorUrl),
         null,
         TokenGenerator(),
@@ -92,6 +93,7 @@ class TestClient(
     vacuumMinFreeBytes: Long = SyncEngine.DEFAULT_VACUUM_MIN_FREE_BYTES,
     updateGate: UpdateGate = UpdateGate.None,
     val tokens: SyncTokenStore = InMemorySyncTokenStore(),
+    lock: Mutex = SyncEngine.processLock,
     wrapApi: (SyncApi) -> SyncApi = { it },
 ) : AutoCloseable {
     private val dir: File = Files.createTempDirectory("moneta-sync-$name").toFile()
@@ -107,7 +109,7 @@ class TestClient(
     val tags: TagRepository = koin.get()
     val operations: OperationRepository = koin.get()
     val api: SyncApi = wrapApi(KtorSyncApi(http))
-    val engine = SyncEngine(database, koin.get<SqlDriver>(), api, tokens, clock, Dispatchers.IO, vacuumMinFreeBytes = vacuumMinFreeBytes, updateGate = updateGate)
+    val engine = SyncEngine(database, koin.get<SqlDriver>(), api, tokens, clock, Dispatchers.IO, vacuumMinFreeBytes = vacuumMinFreeBytes, updateGate = updateGate, lock = lock)
 
     inline fun <reified T : Any> get(): T = koin.get()
 

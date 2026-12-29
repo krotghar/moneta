@@ -22,6 +22,7 @@ import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.PlannedOccurrence
+import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
@@ -46,12 +47,21 @@ import app.moneta.feature.operations.table.logic.primaryMinor
 import app.moneta.feature.operations.table.logic.with
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.datetime.LocalDate
 import kotlin.coroutines.cancellation.CancellationException
+
+/** A new record of the table: an operation, or a payment planned for later. */
+internal sealed interface Added {
+    data class Operation(val id: OperationId) : Added
+
+    data class Plan(val id: RecurringOperationId) : Added
+}
 
 /**
  * Writes the edits of the operations table and of its card, one field at a time, and records how to take each back. One
@@ -71,8 +81,13 @@ internal class OperationEdits(
 ) {
     private val turns = UndoTurns(undo, scope)
 
+    private val addedRecords = MutableSharedFlow<Added>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** What the user has just added here, by the line or by the form. Nobody listens — nobody needs it later. */
+    val added: Flow<Added> = addedRecords
+
     /** The same for the entry form in the card, which writes a whole operation. */
-    val forms: FormJournal = FormJournal(operations, recurring, goals, turns, ::undoneText, ::delete)
+    val forms: FormJournal = FormJournal(operations, recurring, goals, turns, ::undoneText, ::delete) { addedRecords.tryEmit(it) }
 
     /** A message taken by a table that is just leaving waits for the next one. */
     private val messageChannel: Channel<String> = Channel(Channel.BUFFERED) { tell(it) }
@@ -83,7 +98,7 @@ internal class OperationEdits(
 
     val bulk: BulkEdits = BulkEdits(operations, accounts, categories, tags, goals, recurring, today, turns, ::tell)
 
-    val lines: LineJournal = LineJournal(operations, recurring, payees, turns, ::tell)
+    val lines: LineJournal = LineJournal(operations, recurring, payees, turns, ::tell) { addedRecords.tryEmit(it) }
 
     /** Why an edit was not written. */
     val messages: Flow<String> = messageChannel.receiveAsFlow()

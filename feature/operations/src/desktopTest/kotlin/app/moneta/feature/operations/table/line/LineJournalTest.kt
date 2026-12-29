@@ -42,7 +42,7 @@ class LineJournalTest {
     private val turns = UndoTurns(stand.undo, CoroutineScope(SupervisorJob() + Immediate(stand.dispatcher)))
     private val told = mutableListOf<String>()
     private val failed = mutableListOf<LineDraft>()
-    private val journal = LineJournal(stand.koin.get<OperationRepository>(), rules, payees, turns) { told += it }
+    private val journal = LineJournal(stand.koin.get<OperationRepository>(), rules, payees, turns, { told += it }) {}
 
     @AfterTest
     fun tearDown() = stand.close()
