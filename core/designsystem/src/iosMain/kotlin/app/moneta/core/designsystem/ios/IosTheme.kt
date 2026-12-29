@@ -1,6 +1,8 @@
 package app.moneta.core.designsystem.ios
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -132,6 +134,8 @@ fun IosTheme(sheet: Boolean = false, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalIosColors provides colors,
         LocalIosType provides type,
+        // The caret of the native text input is painted with the colour of the handles.
+        LocalTextSelectionColors provides TextSelectionColors(handleColor = colors.tint, backgroundColor = colors.tint.copy(alpha = 0.2f)),
         // The sizes of IosType are already scaled.
         LocalDensity provides Density(density.density, fontScale = 1f),
         content = content,

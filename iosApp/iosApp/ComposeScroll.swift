@@ -101,12 +101,6 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         }
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        // The caret of the native text input: Compose puts its view beside the content, where the tint of SwiftUI does not reach.
-        view.window?.tintColor = UIColor(named: "AccentColor")
-    }
-
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         pin()
