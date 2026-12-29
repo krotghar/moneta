@@ -44,7 +44,7 @@ fun IosListRow(
     subtitle: String? = null,
     amount: String? = null,
     second: String? = null,
-    /** What VoiceOver calls [second], when its place says it to the eye only. */
+    /** What [second] is, when only its place says so: for VoiceOver, and for a large text, where it goes under the rest. */
     secondName: String? = null,
     fraction: Float? = null,
     chevron: Boolean = false,
@@ -67,7 +67,7 @@ fun IosListRow(
                         if (subtitle != null) WordsText(subtitle, type.subheadline.tabular(), subtitleColor)
                         if (type.large) {
                             if (amount != null) FittedText(amount, type.body.tabular(), amountColor)
-                            if (second != null) FittedText(second, type.subheadline.tabular(), colors.secondary)
+                            if (second != null) WordsText(listOfNotNull(secondName, second).joinToString(" "), type.subheadline.tabular(), colors.secondary)
                         }
                     }
                     if (!type.large && amount != null) {
@@ -135,9 +135,10 @@ object IosHeroStyle {
     }
 }
 
-/** The first letter of a name in the circle of a person. */
+/** The first letter of a name in the circle of a person; none at the accessibility sizes, as [RowAvatar]. */
 @Composable
 fun LetterAvatar(letter: String, color: CategoryColor) {
+    if (IosTheme.type.huge) return
     val ink = IosTheme.colors.category(color)
     Box(Modifier.size(IosMetrics.Avatar).background(ink.copy(alpha = IosColors.CIRCLE_ALPHA), CircleShape), contentAlignment = Alignment.Center) {
         IosText(letter, TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), ink)
