@@ -700,7 +700,14 @@ private fun LineText(state: MtLineState, open: OpenCell<String>, hint: Modifier)
             .fillMaxWidth()
             .focusRequester(requester)
             .onFocusChanged { state.focused(it.isFocused) }
-            .semantics { contentDescription = edit.description },
+            .semantics {
+                contentDescription = edit.description
+                onClick {
+                    requester.requestFocus()
+                    state.click(open.cell.column)
+                    true
+                }
+            },
         textStyle = cellTextStyle().copy(
             color = colors.onSurface,
             textAlign = if (edit.end) TextAlign.End else TextAlign.Start,

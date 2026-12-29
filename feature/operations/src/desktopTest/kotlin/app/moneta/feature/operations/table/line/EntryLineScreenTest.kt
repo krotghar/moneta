@@ -853,13 +853,18 @@ class EntryLineScreenTest {
     fun `WHEN a letter is typed, Down is pressed or the field is clicked EXPECT the list of payees`() {
         // Prepare
         seed()
-        val expected = List(3) { false to true }
+        val expected = List(5) { false to true }
 
         // Do
         val actual = listOf(
             { screen.type("к") },
             { screen.press(Key.DirectionDown) },
             { screen.click(screen.fieldBounds(PAYEE).center) },
+            {
+                screen.press(Key.Tab)
+                screen.click(screen.fieldBox(PAYEE))
+            },
+            { screen.press(PAYEE) },
         ).map { ask ->
             show()
             screen.press(Key.N)
