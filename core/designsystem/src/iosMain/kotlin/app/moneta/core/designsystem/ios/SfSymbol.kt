@@ -31,7 +31,6 @@ import platform.UIKit.UIImageSymbolWeightMedium
 import platform.UIKit.UIImageSymbolWeightSemibold
 import platform.UIKit.UIColor
 import platform.UIKit.UIImageRenderingMode
-import platform.UIKit.UIScreen
 import platform.posix.memcpy
 
 private class Symbol(val bitmap: ImageBitmap, val width: Dp, val height: Dp)
@@ -67,6 +66,12 @@ fun IosAvatar(symbol: String, color: Color, size: Dp = 32.dp, modifier: Modifier
     Box(modifier.size(size).background(color.copy(alpha = IosColors.CIRCLE_ALPHA), CircleShape), contentAlignment = Alignment.Center) {
         SfSymbol(symbol, size.value * 0.47f, color)
     }
+}
+
+/** The sign at the start of a row; none at the accessibility sizes, where the text needs the whole width. */
+@Composable
+fun RowAvatar(symbol: String, color: Color) {
+    if (!IosTheme.type.huge) IosAvatar(symbol, color)
 }
 
 /** The categories keep a name of Material Symbols; on iOS they are shown with a system symbol of the same meaning. */

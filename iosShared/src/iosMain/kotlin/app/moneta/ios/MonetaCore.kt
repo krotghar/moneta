@@ -17,6 +17,7 @@ import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.common.WebSignIn
 import app.moneta.core.model.recurring.FutureOperationConverter
+import app.moneta.core.model.recurring.KeptPayments
 import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BudgetRepository
@@ -40,14 +41,20 @@ import app.moneta.sync.client.SyncTokenStore
 import app.moneta.sync.client.di.newSyncModule
 import app.moneta.sync.client.engine.SyncEngine
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.Koin
 import org.koin.core.context.startKoin
 import org.koin.core.module.Module
@@ -107,8 +114,10 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?, screens: List<
     val problemReports: ProblemReports by koin.inject()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var work: Job? = null
-    private var parking: Job? = null
+    private var working = false
+
+    /** The work or the parking begun last; each begins with the end of the one before, so two never go at once. */
+    private var last: Job? = null
 
     /** The graph for the Compose screens that ask for it by themselves; once per process. */
     fun shareGraph() {
@@ -121,18 +130,16 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?, screens: List<
         accounts.observeAccounts(includeArchived = true).first()
     }
 
-    /** Sync, rates and the local writers until [park] or [close]; called again, does nothing. */
+    /** Sync, rates and the local writers until [park] or [close]; called again, does nothing. On the main thread, as [park]. */
     fun start() {
-        val leaving = parking
-        parking = null
-        leaving?.cancel()
-        if (work != null) return
-        work = scope.launch {
-            leaving?.join()
+        if (working) return
+        working = true
+        follow {
             launch { keepRunning { sync.forgetOrphanToken() } }
             launch { keepRunning { syncScheduler.run() } }
             launch { keepRunning { ratesRefresher.refreshIfStale() } }
             launch { keepRunning { koin.get<FutureOperationConverter>().run() } }
+            launch { keepRunning { koin.get<KeptPayments>().run() } }
             launch { keepRunning { koin.get<AccountGoalAdopter>().run() } }
         }
     }
@@ -143,12 +150,8 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?, screens: List<
      * this short; it may come on any thread.
      */
     fun park(onEnd: () -> Unit): Parking {
-        val running = work
-        work = null
-        val before = parking
-        val job = scope.launch {
-            before?.join()
-            running?.cancelAndJoin()
+        working = false
+        val job = follow {
             try {
                 if (sync.hasUnsentChanges()) sync.sync()
             } catch (e: CancellationException) {
@@ -157,30 +160,44 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?, screens: List<
                 // The edits stay in the queue for the next start.
             }
         }
-        parking = job
         job.invokeOnCompletion { onEnd() }
         return Parking(job)
     }
 
+    /** Cancels the last job and begins [block] when it is really over, whatever happens to the new one meanwhile. */
+    @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+    private fun follow(block: suspend CoroutineScope.() -> Unit): Job {
+        val before = last
+        before?.cancel()
+        // Atomic: a job cancelled before its first step would not wait, and the one after it would not know.
+        return scope.launch(start = CoroutineStart.ATOMIC) {
+            withContext(NonCancellable) { before?.join() }
+            ensureActive()
+            block()
+        }.also { last = it }
+    }
+
     /**
-     * One background cycle, as `SyncWorker` on Android. [onEnd] gets `true` when it brought changes or failed halfway, so the widgets
-     * must be redrawn; it is not called after [BackgroundSync.cancel].
+     * One background cycle, as `SyncWorker` on Android. [onEnd] is called once, when nothing holds the database any more, also after
+     * [BackgroundSync.cancel]; `true` — it brought changes or was cut short, so the widgets must be redrawn.
      */
-    fun syncInBackground(onEnd: (Boolean) -> Unit): BackgroundSync = BackgroundSync(
-        scope.launch {
-            val redraw = try {
+    fun syncInBackground(onEnd: (Boolean) -> Unit): BackgroundSync {
+        var redraw = true
+        val job = scope.launch {
+            try {
                 sync.load()
                 sync.capture()
                 val result = sync.syncOnce()
-                result.received > 0 || !result.ok
+                redraw = result.received > 0 || !result.ok
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                true
+                // Reported by the status; the next cycle tries again.
             }
-            onEnd(redraw)
-        },
-    )
+        }
+        job.invokeOnCompletion { onEnd(redraw) }
+        return BackgroundSync(job)
+    }
 
     /** Stops the work, waits for it and closes the database. */
     @Throws(Exception::class)

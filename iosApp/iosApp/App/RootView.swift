@@ -16,6 +16,8 @@ struct RootView: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewBottomAccessory { PlusStrip(large: textSize >= .xxLarge) }
         .sheet(item: $shell.entry, onDismiss: shell.entryClosed) { EntryView(model: $0.model) }
+        .sheet(item: $shell.planned, onDismiss: shell.plannedClosed) { PlannedView(shell: shell, payment: $0.payment) }
+        .sheet(item: $shell.rule) { RuleView(shell: shell, target: $0.target) }
         .alert(shell.message ?? "", isPresented: Binding { shell.message != nil } set: { if !$0 { shell.message = nil } }) {}
     }
 

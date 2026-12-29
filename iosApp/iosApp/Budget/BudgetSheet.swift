@@ -69,7 +69,7 @@ final class BudgetSheet: Identifiable {
     }
 
     fileprivate func newExpense(_ category: String) {
-        openEntry(shell.operations.doNewOperation(kind: .expense, accountId: nil, toAccountId: nil, categoryId: category))
+        openEntry(shell.operations.doNewOperation(kind: .expense, accountId: nil, toAccountId: nil, categoryId: category, goalId: nil))
     }
 
     fileprivate func openOperation(_ id: String) { openEntry(shell.operations.editOperation(id: id)) }

@@ -238,7 +238,11 @@ fun FieldRow(
     wrong: Boolean = false,
     takesFocus: Boolean = false,
     subtitle: String? = null,
+    onFocus: (Boolean) -> Unit = {},
+    onDone: () -> Unit = {},
 ) {
+    val typing = rememberTypedText(text)
+    val shown = typing.shown
     val colors = IosTheme.colors
     val type = IosTheme.type
     val view = LocalFieldInView.current
@@ -256,24 +260,32 @@ fun FieldRow(
     val field = @Composable { modifier: Modifier ->
         val align = if (type.large) TextAlign.Start else TextAlign.End
         BasicTextField(
-            text,
-            { typed -> onText(if (keyboard == FieldKeyboard.Text) typed else typed.filter { it.isDigit() || it in NUMBER_SIGNS }) },
+            shown,
+            { typed ->
+                val taken = if (keyboard == FieldKeyboard.Text) typed else typed.filter { it.isDigit() || it in NUMBER_SIGNS }
+                typing.type(taken)
+                onText(taken)
+            },
             modifier
                 .focusRequester(requester)
-                .semantics { contentDescription = listOfNotNull(title, subtitle?.let(::spokenAmount), placeholder.takeIf { text.isEmpty() && it.length > 1 }?.let(::spokenAmount)).joinToString(", ") }
+                .semantics { contentDescription = listOfNotNull(title, subtitle?.let(::spokenAmount), placeholder.takeIf { shown.isEmpty() && it.length > 1 }?.let(::spokenAmount)).joinToString(", ") }
                 .onFocusChanged {
                     if (it.isFocused) view?.field = place else if (focused && view?.field === place) view?.field = null
+                    if (focused != it.isFocused) onFocus(it.isFocused)
                     focused = it.isFocused
                 },
             textStyle = type.body.tabular().copy(color = if (wrong) colors.red else if (focused) colors.label else colors.secondary, textAlign = align),
             singleLine = true,
             cursorBrush = SolidColor(colors.tint),
             keyboardOptions = remember(keyboard) { options(keyboard) },
-            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            keyboardActions = KeyboardActions(onDone = {
+                focus.clearFocus()
+                onDone()
+            }),
             visualTransformation = transformation,
             decorationBox = { inner ->
                 Box(contentAlignment = if (type.large) Alignment.CenterStart else Alignment.CenterEnd) {
-                    if (text.isEmpty() && placeholder.isNotEmpty()) {
+                    if (shown.isEmpty() && placeholder.isNotEmpty()) {
                         IosText(placeholder, type.body.tabular().copy(textAlign = align), colors.tertiary, Modifier.clearAndSetSemantics {}, maxLines = 1)
                     }
                     inner()

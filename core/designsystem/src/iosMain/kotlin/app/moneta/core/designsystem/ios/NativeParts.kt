@@ -43,12 +43,30 @@ import platform.UIKit.UIButtonTypeCustom
 import platform.UIKit.UIControlEventValueChanged
 import platform.UIKit.UIImage
 import platform.UIKit.UIMenu
-import platform.UIKit.UIMenuElementState
+import platform.UIKit.UIMenuElement
+import platform.UIKit.UIMenuElementState.UIMenuElementStateOff
+import platform.UIKit.UIMenuElementState.UIMenuElementStateOn
 import platform.UIKit.UISegmentedControl
+import platform.UIKit.UIStepper
 import platform.UIKit.setAccessibilityLabel
 
-/** A line of a system menu. */
-class MenuChoice(val title: String, val selected: Boolean, val symbol: String? = null, val run: () -> Unit)
+/** A line of a system menu; with [children] — a submenu, and [run] is not used. */
+class MenuChoice(
+    val title: String,
+    val selected: Boolean,
+    val symbol: String? = null,
+    val children: List<MenuChoice> = emptyList(),
+    val run: () -> Unit = {},
+)
+
+private fun MenuChoice.element(): UIMenuElement {
+    val image = symbol?.let { UIImage.systemImageNamed(it) }
+    if (children.isNotEmpty()) {
+        return UIMenu.menuWithTitle(title, image, identifier = null, options = 0u, children = children.map { it.element() })
+    }
+    return UIAction.actionWithTitle(title, image, identifier = null) { run() }
+        .apply { state = if (selected) UIMenuElementStateOn else UIMenuElementStateOff }
+}
 
 @OptIn(ExperimentalComposeUiApi::class)
 private val overlay = UIKitInteropProperties(
@@ -57,9 +75,21 @@ private val overlay = UIKitInteropProperties(
     placedAsOverlay = true,
 )
 
-/** [content] with a system menu on a tap: a clear button of UIKit lies over it. [label] — for VoiceOver. */
+/** For a part inside a row that scrolls sideways: a drag that starts on it belongs to the row. */
+@OptIn(ExperimentalComposeUiApi::class)
+private val scrolledOverlay = UIKitInteropProperties(
+    interactionMode = UIKitInteropInteractionMode.Cooperative(),
+    isNativeAccessibilityEnabled = true,
+    placedAsOverlay = true,
+)
+
+/**
+ * [content] with a system menu on a tap: a clear button of UIKit lies over it. [label] — for VoiceOver, [scrolled] — it is a part
+ * of a row that scrolls sideways.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun MenuAnchor(label: String, choices: List<MenuChoice>, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun MenuAnchor(label: String, choices: List<MenuChoice>, modifier: Modifier = Modifier, scrolled: Boolean = false, content: @Composable () -> Unit) {
     val current by rememberUpdatedState(choices)
     Box(modifier) {
         Box(Modifier.clearAndSetSemantics {}) { content() }
@@ -70,14 +100,9 @@ fun MenuAnchor(label: String, choices: List<MenuChoice>, modifier: Modifier = Mo
             modifier = Modifier.matchParentSize(),
             update = { button ->
                 button.setAccessibilityLabel(label)
-                button.menu = UIMenu.menuWithChildren(
-                    current.map { choice ->
-                        UIAction.actionWithTitle(choice.title, choice.symbol?.let { UIImage.systemImageNamed(it) }, identifier = null) { choice.run() }
-                            .apply { state = if (choice.selected) UIMenuElementState.UIMenuElementStateOn else UIMenuElementState.UIMenuElementStateOff }
-                    },
-                )
+                button.menu = UIMenu.menuWithChildren(current.map { it.element() })
             },
-            properties = overlay,
+            properties = if (scrolled) scrolledOverlay else overlay,
         )
     }
 }
@@ -94,10 +119,49 @@ fun NativeSegments(titles: List<String>, selected: Int, onSelect: (Int) -> Unit,
             UISegmentedControl(items = titles).apply { addAction(action, forControlEvents = UIControlEventValueChanged) }
         },
         modifier = modifier.fillMaxWidth().height(36.dp),
-        update = { control -> if (control.selectedSegmentIndex.toInt() != selected) control.selectedSegmentIndex = selected.toLong() },
+        update = { control ->
+            titles.forEachIndexed { index, title ->
+                if (control.titleForSegmentAtIndex(index.toULong()) != title) control.setTitle(title, forSegmentAtIndex = index.toULong())
+            }
+            if (control.selectedSegmentIndex.toInt() != selected) control.selectedSegmentIndex = selected.toLong()
+        },
         properties = overlay,
     )
 }
+
+/** A row with «−» and «+» of the system; [spoken] — what they change. */
+@Composable
+fun StepperRow(title: String, spoken: String, onStep: (Int) -> Unit) {
+    val step by rememberUpdatedState(onStep)
+    val action = remember {
+        UIAction.actionWithHandler { action ->
+            (action?.sender as? UIStepper)?.let { stepper ->
+                val delta = stepper.value.toInt()
+                stepper.value = 0.0
+                if (delta != 0) step(delta)
+            }
+        }
+    }
+    PressableRow(onClick = null) {
+        IosText(title, IosTheme.type.body, IosTheme.colors.label, Modifier.weight(1f))
+        UIKitView(
+            // It counts from zero every time: the value and its bounds are the form's.
+            factory = {
+                UIStepper().apply {
+                    minimumValue = -1.0
+                    maximumValue = 1.0
+                    addAction(action, forControlEvents = UIControlEventValueChanged)
+                }
+            },
+            modifier = Modifier.size(StepperWidth, StepperHeight),
+            update = { it.setAccessibilityLabel(spoken) },
+            properties = overlay,
+        )
+    }
+}
+
+private val StepperWidth = 94.dp
+private val StepperHeight = 32.dp
 
 /** Text input with the caret, the selection and the menus of iOS. */
 @OptIn(ExperimentalComposeUiApi::class)

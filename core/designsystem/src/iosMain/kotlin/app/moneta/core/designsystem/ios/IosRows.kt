@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -34,11 +35,12 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 
 /** The place of a row in its group: the corners of an `insetGrouped` list. */
 @Immutable
@@ -56,15 +58,25 @@ object IosMetrics {
     val RowHeight = 52.dp
     val Avatar = 32.dp
 
-    /** The text of a row with a sign starts here from the edge of the row. */
-    val TextInset = 60.dp
+    /** The text of a row with a sign starts here from the edge of the row; at the accessibility sizes rows have no sign. */
+    val TextInset: Dp @Composable @ReadOnlyComposable get() = if (IosTheme.type.huge) Margin else 60.dp
 }
 
 private val hairline = 0.5.dp
 
 @Composable
-fun IosText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
-    BasicText(text, modifier, style.copy(color = color), overflow = TextOverflow.Ellipsis, maxLines = maxLines)
+fun IosText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
+    /** In a narrow place at any text size; with a large text a word is never torn. */
+    keepsWords: Boolean = false,
+) {
+    val fit = if (maxLines > 1 && (IosTheme.type.large || keepsWords)) WordFit(style.fontSize) else null
+    val shown = if (fit == null) style else style.copy(lineHeight = (style.lineHeight.value / style.fontSize.value).em)
+    BasicText(text, modifier, shown.copy(color = color), overflow = TextOverflow.Ellipsis, maxLines = maxLines, autoSize = fit)
 }
 
 /** The cell of a grouped list without its content: the margins, the corners and the line to the next row. */
@@ -122,20 +134,24 @@ fun PressableRow(onClick: (() -> Unit)?, modifier: Modifier = Modifier, content:
 @Composable
 fun GroupHeader(title: String, total: String?, spokenTotal: String? = total, modifier: Modifier = Modifier) {
     val type = IosTheme.type
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(start = 32.dp, end = 32.dp, top = 22.dp, bottom = 7.dp)
-            .semantics(mergeDescendants = true) { heading() }
-            .clearAndSetSemantics {
-                heading()
-                contentDescription = listOfNotNull(title, spokenTotal).joinToString(", ")
-            },
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        IosText(title, type.headline, IosTheme.colors.label, Modifier.weight(1f))
-        if (total != null) IosText(total, type.subheadline.tabular(), IosTheme.colors.secondary, maxLines = 1)
+    val place = modifier
+        .fillMaxWidth()
+        .padding(start = 32.dp, end = 32.dp, top = 22.dp, bottom = 7.dp)
+        .clearAndSetSemantics {
+            heading()
+            contentDescription = listOfNotNull(title, spokenTotal).joinToString(", ")
+        }
+    val sum = @Composable { if (total != null) IosText(total, type.subheadline.tabular(), IosTheme.colors.secondary, maxLines = 1) }
+    if (type.huge) {
+        Column(place) {
+            IosText(title, type.headline, IosTheme.colors.label)
+            if (total != null) FittedText(total, type.subheadline.tabular(), IosTheme.colors.secondary)
+        }
+    } else {
+        Row(place, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+            IosText(title, type.headline, IosTheme.colors.label, Modifier.weight(1f))
+            sum()
+        }
     }
 }
 
@@ -159,7 +175,7 @@ fun CapsuleButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
             contentAlignment = Alignment.Center,
         ) {
             val style = (if (small) IosTheme.type.subheadline else IosTheme.type.body).copy(fontWeight = IosTheme.type.headline.fontWeight)
-            IosText(text, style, (if (prominent) colors.onTint else colors.tint).copy(alpha = alpha), maxLines = 1)
+            IosText(text, style.copy(textAlign = TextAlign.Center), (if (prominent) colors.onTint else colors.tint).copy(alpha = alpha), maxLines = if (IosTheme.type.large) 2 else 1)
         }
     }
 }
@@ -173,6 +189,6 @@ fun EmptyNote(symbol: String, text: String, modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         SfSymbol(symbol, 36f, IosTheme.colors.tertiary)
-        IosText(text, IosTheme.type.title3, IosTheme.colors.label)
+        IosText(text, IosTheme.type.title3.copy(textAlign = TextAlign.Center), IosTheme.colors.label)
     }
 }
