@@ -3,35 +3,42 @@ import SwiftUI
 
 @main
 struct MonetaApp: App {
-    @State private var shell: Shell
-    @State private var family: Family
+    @State private var start = Start()
     @Environment(\.scenePhase) private var phase
-    private let failure: String?
-
-    init() {
-        // The folder is shared with the widgets. Another one in its place would look like lost data, so without it nothing is opened.
-        let group = Bundle.main.object(forInfoDictionaryKey: "MonetaAppGroup") as? String ?? ""
-        let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let moneta = MonetaIos(directory: folder?.path ?? NSTemporaryDirectory(), version: version)
-        failure = folder == nil ? "Нет общей папки \(group)" : moneta.failure
-        shell = Shell(moneta: moneta)
-        family = Family(moneta: moneta)
-    }
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if let failure {
-                    ContentUnavailableView("База не открылась", systemImage: "externaldrive.badge.exclamationmark", description: Text(failure))
-                } else {
-                    RootView().familyShell()
-                }
+            switch start.result {
+            case .opened(let shell, let family):
+                RootView()
+                    .familyShell()
+                    .environment(shell)
+                    .environment(family)
+                    .onChange(of: phase, initial: true) { family.follow(phase) }
+            case .failed(let reason):
+                ContentUnavailableView("База не открылась", systemImage: "externaldrive.badge.exclamationmark", description: Text(reason))
             }
-            .environment(shell)
-            .environment(family)
-            .onChange(of: phase, initial: true) { if failure == nil { family.follow(phase) } }
         }
-        .backgroundTask(.appRefresh(Refresh.id)) { [moneta = family.moneta, failure] in if failure == nil { await Refresh.run(moneta) } }
+        .backgroundTask(.appRefresh(Refresh.id)) { [result = start.result] in
+            if case .opened(_, let family) = result { await Refresh.run(family.moneta) }
+        }
+    }
+}
+
+/// Nothing of the app is made over a database that did not open: a crash at every start would leave only deleting the app with its data.
+private final class Start {
+    enum Result { case opened(Shell, Family), failed(String) }
+
+    let result: Result
+
+    init() {
+        // The folder is shared with the widgets. Another one in its place would look like lost data.
+        let group = Bundle.main.object(forInfoDictionaryKey: "MonetaAppGroup") as? String ?? ""
+        guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+            result = .failed("Нет общей папки \(group)")
+            return
+        }
+        let moneta = MonetaIos(directory: folder.path, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        if let reason = moneta.failure { result = .failed(reason) } else { result = .opened(Shell(moneta: moneta), Family(moneta: moneta)) }
     }
 }
