@@ -288,11 +288,8 @@ class AppShellTest {
         await("the form") { has("Изменить операцию") }
     }
 
-    /** The entry form of a new operation, from the entry line. */
     private fun openNewForm() {
-        press(Key.N, 'n')
-        click("Тип операции: Расход")
-        click("В форме…")
+        click("Новая операция")
         await("the card") { has("Сумма расхода") }
     }
 
@@ -605,6 +602,59 @@ class AppShellTest {
     }
 
     @Test
+    fun `WHEN a new operation is asked again over typed text EXPECT the same form and no question`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        typedNewOperation()
+        val expected = listOf(false, true, true)
+
+        // Do
+        click("Новая операция", atStart = true)
+        frames(60)
+        val kept = has("5")
+        press(Key.Six, '6')
+        val actual = listOf(has(QUESTION), kept, has("56"))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN N is pressed in another section EXPECT the entry line and no form`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        press(Key.Three, '3')
+        val expected = Triple("Операции", true, false)
+
+        // Do
+        press(Key.N, 'n')
+        await("the line") { lineOpen() }
+        val actual = Triple(selected(), lineOpen(), has("Сумма расхода"))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new operation is asked in another section EXPECT its form over the operations`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        press(Key.Three, '3')
+        val expected = "Операции" to false
+
+        // Do
+        click("Новая операция")
+        await("the form") { has("Сумма расхода") }
+        val actual = selected() to lineOpen()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a new operation is asked over an edited card EXPECT one question`() {
         // Prepare
         seed()
@@ -617,10 +667,9 @@ class AppShellTest {
         click("Новая операция")
         val asked = has(QUESTION)
         click("Не сохранять")
-        await("the new entry") { has("Удалить операцию").not() && lineOpen() }
-        frames(60)
-        // The cursor is in the line, and nothing has taken it back.
-        val actual = listOf(asked, has(QUESTION), lineOpen())
+        await("the new entry") { !has("Удалить операцию") && has("Сумма расхода") }
+        press(Key.Five, '5')
+        val actual = listOf(asked, has(QUESTION), has("5"))
 
         // Check
         assertEquals(expected, actual)
@@ -642,10 +691,9 @@ class AppShellTest {
         await("the question") { has(QUESTION) }
         val asked = has(QUESTION)
         click("Не сохранять")
-        await("the new entry") { lineOpen() && !has("Изменить операцию") }
-        frames(60)
-        // The cursor is in the line, and nothing has taken it back.
-        val actual = listOf(asked, has(QUESTION), lineOpen())
+        await("the new entry") { !has("Изменить операцию") && has("Сумма расхода") }
+        press(Key.Five, '5')
+        val actual = listOf(asked, has(QUESTION), has("5"))
 
         // Check
         assertEquals(expected, actual)

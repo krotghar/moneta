@@ -18,6 +18,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import app.moneta.core.budget.Envelope
 import app.moneta.core.designsystem.component.LocalLeaveGuard
 import app.moneta.core.designsystem.component.LocalTouchInput
@@ -51,6 +52,7 @@ import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.table.TableBase
 import app.moneta.feature.operations.table.TableHost
 import app.moneta.feature.operations.table.TableUiState
+import app.moneta.feature.operations.table.fitsDebt
 import app.moneta.feature.operations.table.isRepeat
 import app.moneta.feature.operations.table.logic.CategoryMenu
 import kotlinx.coroutines.flow.emptyFlow
@@ -138,6 +140,30 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
             return
         }
         show()
+    }
+
+    /**
+     * «Новая операция»: the form of the card. The one already open stays with what is typed. What is typed in the line
+     * waits for N.
+     */
+    fun openForm() {
+        host.cancelOpening()
+        host.focusAsked = false
+        host.leaveField()
+        val card = host.card
+        val form = FeedDetail.New.encode()
+        if (card.shown == form) {
+            card.show(form)
+            host.formAsked++
+            return
+        }
+        hide()
+        // Here too: the shell could not ask about an editor that another screen kept out of sight.
+        val move = {
+            card.replace(form)
+            opening = form
+        }
+        if (guard == null) move() else guard.leave(move)
     }
 
     private fun show() {
@@ -269,16 +295,9 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
             accountId = base.refs.accounts.firstOrNull { it.id == line.accountId && !it.archived }?.id?.value?.toString(),
             person = if (existing(line, base) == null) line.payee.trim() else "",
             comment = line.comment.trim(),
-            categoryId = line.categoryId?.takeIf { line.categoryChosen && fitsDebt(it, line, base) }?.value?.toString(),
+            categoryId = line.categoryId?.takeIf { line.categoryChosen && base.fitsDebt(it, line.accountId) }?.value?.toString(),
             onWritten = ::saved,
         )
-    }
-
-    /** A given debt on a budget account is taken from an envelope. */
-    private fun fitsDebt(id: CategoryId, line: LineDraft, base: TableBase): Boolean {
-        val category = base.refs.names.categories[id] ?: return false
-        val inBudget = base.refs.names.accounts[line.accountId]?.inBudget == true
-        return inBudget && !category.archived && !category.isSystem && CategoryRule.allows(CategoryMode.Expense, category)
     }
 
     private fun change(transform: (LineDraft, TableBase) -> LineDraft): Boolean {
@@ -387,6 +406,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
         options: ((String) -> List<MtMenuEntry>)? = null,
         ranked: Boolean = false,
         quiet: Boolean = false,
+        menu: Boolean = false,
         end: Boolean = false,
         enabled: () -> Boolean = { true },
         isAction: (MtMenuEntry.Item) -> Boolean = { false },
@@ -404,6 +424,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
         options = options,
         ranked = ranked,
         quiet = quiet,
+        menu = menu,
         enabled = enabled,
         isAction = isAction,
         draw = { draft?.let { draw(it) } },
@@ -413,8 +434,8 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
     fun fields(withComment: Boolean, colors: ExtendedColors): List<MtLineField> = listOfNotNull(
         field(
             LineField.KIND, { "Тип операции" }, { it.kind.title }, { it == draft?.kind?.title },
-            options = { kinds() }, isAction = { it.text == DEBT || it.text == IN_FORM },
-        ) { icon(it.kind.icon) },
+            options = { kinds() }, menu = true, isAction = { it.text == DEBT || it.text == IN_FORM },
+        ) { icon(it.kind.icon, content, size = 16.dp) },
         field(LineField.DATE, { "Дата" }, ::dateText, ::commitDate) { text(dateText(it)) },
         field(
             LineField.PAYEE, { "Кому или от кого" }, { it.payee }, ::setPayee,

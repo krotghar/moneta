@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.datetime.YearMonth
 
+/** How a new operation is typed on a wide window: in the form of the card or, by N, in the entry line of the table. */
+enum class NewOperation { Form, Line }
+
 /** «Открыть таблицей» of an envelope: the operations of the category in the month. */
 class CategoryRequest(val categoryId: CategoryId, val month: YearMonth)
 
@@ -16,13 +19,13 @@ class CategoryRequest(val categoryId: CategoryId, val month: YearMonth)
  * asks has already asked the leave guard about unsaved text.
  */
 class FeedRequests {
-    private val newPending = MutableStateFlow(false)
+    private val newPending = MutableStateFlow<NewOperation?>(null)
     private val accountFilter = MutableStateFlow<AccountId?>(null)
     private val category = MutableStateFlow<CategoryRequest?>(null)
     private val bar = MutableStateFlow(false)
 
     /** A new operation waits for the feed to open it. */
-    val newOperationPending: StateFlow<Boolean> = newPending.asStateFlow()
+    val newOperationPending: StateFlow<NewOperation?> = newPending.asStateFlow()
 
     /** The account the feed is filtered by: the feed's chip and the side panel show the same. */
     val account: StateFlow<AccountId?> = accountFilter.asStateFlow()
@@ -57,12 +60,12 @@ class FeedRequests {
         category.value = null
     }
 
-    fun newOperation() {
-        newPending.value = true
+    fun newOperation(way: NewOperation = NewOperation.Form) {
+        newPending.value = way
     }
 
-    /** `true` once per [newOperation]: the caller opens the entry. */
-    fun takeNewOperation(): Boolean = newPending.compareAndSet(expect = true, update = false)
+    /** Once per [newOperation]: the caller opens the entry. */
+    fun takeNewOperation(): NewOperation? = newPending.getAndUpdate { null }
 
     fun openCategory(categoryId: CategoryId, month: YearMonth) {
         category.value = CategoryRequest(categoryId, month)

@@ -11,6 +11,7 @@ import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.FeedRequests
+import app.moneta.feature.operations.feed.NewOperation
 import app.moneta.feature.operations.table.TableScreen
 import app.moneta.feature.operations.table.OperationEdits
 import app.moneta.feature.operations.table.TableStand
@@ -490,14 +491,14 @@ class EntryLineScreenTest {
     }
 
     @Test
-    fun `WHEN a new operation is asked by the shell EXPECT the cursor in the line`() {
+    fun `WHEN the line is asked by the shell EXPECT the cursor in it`() {
         // Prepare
         seed()
         show()
         val expected = "" to false
 
         // Do
-        stand.koin.get<FeedRequests>().newOperation()
+        stand.koin.get<FeedRequests>().newOperation(NewOperation.Line)
         screen.frames(60)
         val actual = screen.field(PAYEE) to screen.has("Новая операция")
 
@@ -555,7 +556,7 @@ class EntryLineScreenTest {
         screen.press(Key.Enter)
         screen.frames(60)
         val form = listOf(screen.has("Новая операция"), screen.has("$KIND: Перевод"), added().size)
-        screen.guard.leave { stand.koin.get<FeedRequests>().newOperation() }
+        screen.guard.leave { stand.koin.get<FeedRequests>().newOperation(NewOperation.Line) }
         screen.guard.discard()
         screen.frames(60)
         val actual = form + listOf(screen.has("$KIND: Перевод"), screen.has("Комментарий: Чай"))
@@ -661,7 +662,7 @@ class EntryLineScreenTest {
         val expected = Triple(1, "", false)
 
         // Do
-        screen.guard.leave { stand.koin.get<FeedRequests>().newOperation() }
+        screen.guard.leave { stand.koin.get<FeedRequests>().newOperation(NewOperation.Line) }
         screen.frames()
         screen.click("Сохранить")
         screen.frames(60)
