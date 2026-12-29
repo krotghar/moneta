@@ -2,6 +2,7 @@ package app.moneta.sync.client
 
 import app.cash.sqldelight.db.SqlDriver
 import app.moneta.core.model.account.AccountGoal
+import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.sync.client.engine.SyncEngine
 import app.moneta.sync.protocol.merge.EntityType
@@ -141,6 +142,53 @@ class ClockSkewTest {
         sync(phone)
         settle()
         val actual = everywhere { accounts.observeAccount(ids.account).first()?.goal }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two devices ahead change different fields of a group EXPECT the group of the later one everywhere`() = test {
+        // Prepare
+        val date = LocalDate(2027, 1, 1)
+        phone.accounts.updatePlanning(ids.account, AccountGoal(100, date), null)
+        sync(phone, tablet)
+        pass(1)
+        val expected = List(3) { AccountGoal(999, date) }
+
+        // Do
+        tablet.skew(4)
+        tablet.accounts.updatePlanning(ids.account, AccountGoal(100, LocalDate(2027, 5, 1)), null)
+        sync(tablet)
+        phone.skew(6)
+        phone.accounts.updatePlanning(ids.account, AccountGoal(999, date), null)
+        sync(phone)
+        settle()
+        val actual = everywhere { accounts.observeAccount(ids.account).first()?.goal }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a device ahead gives a category to an expense that became a debt elsewhere EXPECT one operation everywhere`() = test {
+        // Prepare
+        val friend = tablet.payees.create("Friend")
+        phone.edit { it.copy(details = OperationDetails.Expense(ids.account, 1_000, null, null)) }
+        sync(phone, tablet, phone)
+        pass(1)
+        val spent = OperationDetails.Expense(ids.account, 1_000, ids.category, null)
+        val expected = List(3) { spent }
+
+        // Do
+        tablet.skew(4)
+        tablet.edit { it.copy(details = OperationDetails.Debt(ids.account, 1_000, DebtDirection.RECEIVED, friend)) }
+        sync(tablet)
+        phone.skew(6)
+        phone.edit { it.copy(details = spent) }
+        sync(phone)
+        settle()
+        val actual = everywhere { details() }
 
         // Check
         assertEquals(expected, actual)
