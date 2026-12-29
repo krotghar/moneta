@@ -10,8 +10,10 @@ kotlin {
     )
 
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.all { linkerOpts("-lsqlite3") }
         target.binaries.framework {
             baseName = "MonetaShared"
+            // Nothing to embed and to sign; the app links SQLite itself: `-lsqlite3` and dead code stripping.
             isStatic = true
             binaryOption("bundleId", "app.moneta.shared")
             shared.forEach { export(it) }
