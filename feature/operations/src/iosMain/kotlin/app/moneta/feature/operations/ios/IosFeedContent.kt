@@ -1,21 +1,26 @@
 package app.moneta.feature.operations.ios
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -37,6 +42,8 @@ import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.LinkedList
+import app.moneta.core.designsystem.ios.MenuAnchor
+import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowAction
 import app.moneta.core.designsystem.ios.RowPlace
@@ -50,6 +57,7 @@ import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.tabular
 import app.moneta.core.designsystem.theme.CategoryColor
+import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.feature.operations.feed.FeedRow
@@ -71,6 +79,7 @@ internal class FeedActions(
     val search: (String) -> Unit,
     val closeSearch: () -> Unit,
     val searchTakesFocus: () -> Boolean,
+    val account: (AccountId?) -> Unit,
 )
 
 /** How many rows before the end the next page of days is asked for: a fast fling must not run into the end. */
@@ -127,6 +136,7 @@ private fun FeedItemView(item: IosFeedItem, link: ScrollLink, swipes: SwipeState
             takesFocus = actions.searchTakesFocus,
         )
         is IosFeedItem.Uncategorized -> UncategorizedRow(item, actions.uncategorized)
+        is IosFeedItem.Filters -> FilterRow(item, actions.account)
         is IosFeedItem.Found -> IosText(
             item.text,
             IosTheme.type.subheadline.tabular(),
@@ -150,6 +160,38 @@ private fun UncategorizedRow(item: IosFeedItem.Uncategorized, onClick: () -> Uni
             Row(Modifier.padding(horizontal = 5.dp)) { SfSymbol("questionmark.circle.fill", 19f, IosTheme.colors.orange) }
             Amounts(Modifier.weight(1f), title, null, item.total, amountColor = IosTheme.colors.secondary)
             SfSymbol("chevron.right", 13f, IosTheme.colors.tertiary, bold = true)
+        }
+    }
+}
+
+@Composable
+private fun FilterRow(item: IosFeedItem.Filters, onAccount: (AccountId?) -> Unit) {
+    val colors = IosTheme.colors
+    val style = IosTheme.type.subheadline
+    val height = if (IosTheme.type.large) 44.dp else 34.dp
+    val on = item.chosen != null
+    val ink = if (on) colors.onTint else colors.label
+    val chip = Modifier.clip(CircleShape).background(if (on) colors.tint else colors.fill).heightIn(min = height).padding(horizontal = 12.dp)
+    Row(Modifier.padding(horizontal = IosMetrics.Margin).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (on) {
+            Box(
+                Modifier.clip(CircleShape).background(colors.fill).size(height)
+                    .clickable(interactionSource = null, indication = null) { onAccount(null) }
+                    .clearAndSetSemantics {
+                        role = Role.Button
+                        contentDescription = "Сбросить фильтры"
+                        onClick { onAccount(null); true }
+                    },
+                contentAlignment = Alignment.Center,
+            ) { SfSymbol("xmark", 12f, colors.label) }
+        }
+        val choices = listOf(MenuChoice("Все счета", !on) { onAccount(null) }) +
+            item.accounts.map { account -> MenuChoice(account.label, account.value == item.chosen) { onAccount(account.value) } }
+        MenuAnchor("Счёт, ${item.account}", choices) {
+            Row(chip, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                IosText(item.account, style, ink, maxLines = 1)
+                SfSymbol("chevron.up.chevron.down", 9f, if (on) colors.onTint else colors.secondary, bold = true)
+            }
         }
     }
 }

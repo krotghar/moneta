@@ -7,8 +7,10 @@ import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.LinkedItem
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.mapping.PlannedRowUi
+import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.money.Money
 import app.moneta.feature.operations.feed.FeedItem
+import app.moneta.feature.operations.feed.FilterItem
 import app.moneta.feature.operations.feed.FeedRow
 import app.moneta.feature.operations.feed.FeedUiState
 import app.moneta.feature.operations.feed.PlannedOperation
@@ -28,6 +30,12 @@ internal sealed interface IosFeedItem : LinkedItem {
     data class Uncategorized(val count: Int, val total: String) : IosFeedItem {
         override val key = "uncategorized"
         override val height = 64f
+    }
+
+    /** The filters of the feed: [chosen] — an account narrows it, and the cross is shown first. */
+    data class Filters(val account: String, val accounts: List<FilterItem<AccountId>>, val chosen: AccountId?) : IosFeedItem {
+        override val key = "filters"
+        override val height = 46f
     }
 
     data class Found(val text: String) : IosFeedItem {
@@ -83,6 +91,7 @@ internal fun iosFeed(
     if (search == null && uncategorized.count > 0 && total != null) {
         add(IosFeedItem.Uncategorized(uncategorized.count, formatAmount(total, AmountSign.Minus)))
     }
+    add(IosFeedItem.Filters(content.chips.account, content.menus.accounts, content.filter.accountId))
     val found = content.found
     if (found != null && !content.isEmpty) {
         add(IosFeedItem.Found(listOfNotNull(found.title.replace("Найдено ", "Найдено:\u00A0"), found.amounts).joinToString(" · ")))

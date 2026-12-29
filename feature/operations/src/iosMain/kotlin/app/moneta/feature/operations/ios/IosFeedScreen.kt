@@ -117,6 +117,7 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator, private
             query.value = it
         },
         closeSearch = ::closeSearch,
+        account = feed::setAccount,
         searchTakesFocus = { searchOpened.also { searchOpened = false } },
     )
 
