@@ -9,7 +9,7 @@ import app.moneta.sync.client.web.WebSessionTokenStore
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
-internal actual val syncPlatformModule: Module = module {
+internal actual fun syncPlatformModule(): Module = module {
     single { LandingSite(get(syncHttpClientQualifier)) }
     single<WebSessionStore> { SessionStorageWebSessionStore() }
     single<SyncTokenStore> { WebSessionTokenStore(get()) }

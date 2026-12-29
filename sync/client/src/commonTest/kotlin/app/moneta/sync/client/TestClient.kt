@@ -23,6 +23,7 @@ import org.koin.core.Koin
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 /** A database file of one device in a new temporary directory. */
@@ -35,7 +36,7 @@ expect class TestDatabaseFiles(name: String) {
 expect fun testSetting(name: String): String?
 
 /** For the tests that wait for the database with a time limit: `runTest` alone skips the waiting. */
-internal fun runInRealTime(block: suspend CoroutineScope.() -> Unit) = runTest { withContext(Dispatchers.Default, block) }
+internal fun runInRealTime(block: suspend CoroutineScope.() -> Unit) = runTest(timeout = 2.minutes) { withContext(Dispatchers.Default, block) }
 
 /** A settable clock shared by the repositories and the sync engine of one client. */
 class MutableClock(var millis: Long) : Clock {

@@ -6,7 +6,7 @@ import app.moneta.sync.client.SyncTokenStore
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
-internal actual val syncPlatformModule: Module = module {
+internal actual fun syncPlatformModule(): Module = module {
     single<SyncTokenStore> { KeychainSyncTokenStore() }
     // The background refresh belongs to the app: iOS wants it registered before the launch is over.
     single<PlatformSync> { PlatformSync { } }

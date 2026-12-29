@@ -34,27 +34,40 @@ import app.moneta.core.rates.RateConverter
 import app.moneta.core.rates.RatesRefresher
 import app.moneta.core.rates.TrackedCurrencies
 import app.moneta.core.rates.di.newRatesModule
-import app.moneta.sync.client.KeychainException
+import app.moneta.sync.client.KeychainSyncTokenStore
 import app.moneta.sync.client.SyncScheduler
-import app.moneta.sync.client.di.syncModule
+import app.moneta.sync.client.SyncTokenStore
+import app.moneta.sync.client.di.newSyncModule
 import app.moneta.sync.client.engine.SyncEngine
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import org.koin.core.module.Module
 import org.koin.dsl.bind
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * The shared code of the iOS app: one instance per process, made before any screen or background task.
  * The database lies in [databaseDirectory]; by default in the app's own `Application Support`.
+ * The name of the directory is a part of the name of the sync token in the Keychain.
  */
 class MonetaCore(databaseDirectory: String?, appVersion: String?) {
     private val application = koinApplication {
         modules(
-            databaseModule(databaseDirectory?.let(::IosDatabasePlatform) ?: IosDatabasePlatform()), newRatesModule(), newAnalyticsModule(), syncModule, budgetModule(),
-            module { single<AppVersion> { AppVersion { appVersion } } },
+            databaseModule(databaseDirectory?.let(::IosDatabasePlatform) ?: IosDatabasePlatform()), newRatesModule(), newAnalyticsModule(), newSyncModule(), budgetModule(),
+            module {
+                single<AppVersion> { AppVersion { appVersion } }
+                single<SyncTokenStore> { KeychainSyncTokenStore(tokenService(databaseDirectory)) }
+            },
         )
     }
     private val koin = application.koin
@@ -89,31 +102,80 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?) {
     val connectorSignIn: ConnectorSignIn by koin.inject()
     val problemReports: ProblemReports by koin.inject()
 
-    /** Sync, rates and the local writers; suspends while the app is open. Without `@Throws` a failure would end the process, not reach Swift. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var work: Job? = null
+
+    /** Opens the database, migrating it first; the repositories do the same on first use, but a failure there ends the process. */
     @Throws(Exception::class)
-    suspend fun run(): Unit = coroutineScope {
-        try {
-            sync.forgetOrphanToken()
-        } catch (_: KeychainException) {
-            // Left for the next start.
+    suspend fun open() {
+        accounts.observeAccounts(includeArchived = true).first()
+    }
+
+    /** Sync, rates and the local writers until [close]; called again, does nothing. */
+    fun start() {
+        if (work != null) return
+        work = scope.launch {
+            launch { keepRunning { sync.forgetOrphanToken() } }
+            launch { keepRunning { syncScheduler.run() } }
+            launch { keepRunning { ratesRefresher.refreshIfStale() } }
+            launch { keepRunning { koin.get<FutureOperationConverter>().run() } }
+            launch { keepRunning { koin.get<AccountGoalAdopter>().run() } }
         }
-        launch { ratesRefresher.refreshIfStale() }
-        launch { syncScheduler.run() }
-        launch { koin.get<FutureOperationConverter>().run() }
-        launch { koin.get<AccountGoalAdopter>().run() }
     }
 
-    /** One background cycle, as `SyncWorker` on Android: `true` when it brought changes or failed halfway, so the widgets must be redrawn. */
+    /**
+     * One background cycle, as `SyncWorker` on Android. [onEnd] gets `true` when it brought changes or failed halfway, so the widgets
+     * must be redrawn; it is not called after [BackgroundSync.cancel].
+     */
+    fun syncInBackground(onEnd: (Boolean) -> Unit): BackgroundSync = BackgroundSync(
+        scope.launch {
+            val redraw = try {
+                sync.load()
+                sync.capture()
+                val result = sync.syncOnce()
+                result.received > 0 || !result.ok
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                true
+            }
+            onEnd(redraw)
+        },
+    )
+
+    /** Stops the work, waits for it and closes the database. */
     @Throws(Exception::class)
-    suspend fun syncInBackground(): Boolean {
-        sync.load()
-        sync.capture()
-        val result = sync.syncOnce()
-        return result.received > 0 || !result.ok
+    suspend fun close() {
+        scope.coroutineContext.job.cancelAndJoin()
+        application.close()
     }
 
-    fun close() = application.close()
+    /** A failure of one work neither stops the others nor ends the process: it starts again in a minute. */
+    private suspend fun keepRunning(block: suspend () -> Unit) {
+        while (true) {
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                delay(RESTART_AFTER)
+            }
+        }
+    }
+
+    private companion object {
+        val RESTART_AFTER = 1.minutes
+    }
 }
+
+/** A running [MonetaCore.syncInBackground]: iOS gives the background a limited time. */
+class BackgroundSync internal constructor(private val job: Job) {
+    fun cancel() = job.cancel()
+}
+
+/** Every database keeps its own token: a demo one next to the real must not touch the token of the family. */
+private fun tokenService(databaseDirectory: String?): String =
+    listOfNotNull("app.moneta.sync", databaseDirectory?.trimEnd('/')?.substringAfterLast('/')).joinToString(".")
 
 private fun budgetModule(): Module = module {
     single<ExpectedRecurringSource> { PlannerExpectedRecurring(get(), get()) }
