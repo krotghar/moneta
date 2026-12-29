@@ -16,6 +16,7 @@ import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.sfSymbolOf
+import app.moneta.core.model.account.Account
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.TodaySource
@@ -26,6 +27,7 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.feature.operations.entry.EntryTarget
 import app.moneta.feature.operations.entry.EntryUiState
 import app.moneta.feature.operations.entry.EntryViewModel
+import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.EntryDraft
 import app.moneta.feature.operations.entry.logic.EntryKind
@@ -72,6 +74,8 @@ class IosEntryBar(
     val keypadVisible: Boolean,
     /** Something typed would be lost: the sheet asks before it closes. */
     val edited: Boolean,
+    /** A write is under way: the sheet must stay until it ends. */
+    val saving: Boolean,
 )
 
 /** What the entry asks of the native shell. */
@@ -95,6 +99,9 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
     private val model = MutableStateFlow<EntryViewModel?>(null)
     private val edits: OperationEdits = koin.get()
 
+    /** The last save was answered with a message. */
+    private var refused = false
+
     val link = ScrollLink()
 
     /** In points, without the home indicator. */
@@ -106,14 +113,24 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
             val entry = koin.get<EntryViewModel> { parametersOf(opened, edits.forms) }
             store.put("entry", entry)
             model.value = entry
-            launch { entry.messages.collect(navigator::showMessage) }
+            launch {
+                entry.messages.collect {
+                    refused = true
+                    navigator.showMessage(it)
+                }
+            }
             launch {
                 entry.closed.collect {
-                    Haptics.success()
+                    if (!refused) Haptics.success()
                     navigator.close()
                 }
             }
-            combine(entry.state, entry.edited) { state, edited -> bar(state, edited) }.collect { bar -> bar?.let(navigator::showBar) }
+            launch {
+                val gone = entry.state.first { it is EntryUiState.NotFound || it is EntryUiState.Debt }
+                navigator.showMessage(if (gone is EntryUiState.Debt) "Долги в пробе не открываются" else "Операция не найдена")
+                navigator.close()
+            }
+            combine(entry.state, entry.edited, entry.saving, ::bar).collect { bar -> bar?.let(navigator::showBar) }
         }
     }
 
@@ -125,11 +142,11 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
             val operation = koin.get<OperationRepository>().observeOperation(operationId(target.operationId)).first()
             val accounts = koin.get<AccountRepository>().observeAccounts(includeArchived = true).first()
             val today = koin.get<TodaySource>().observeToday().first()
-            operation?.let { EntryDraft.fromOperation(it, accounts) }?.let { EntryTarget.Drafted(it.copy(date = today, pristine = false)) }
+            operation?.let { EntryDraft.fromOperation(it, accounts) }?.let { EntryTarget.Drafted(it.repeated(today, accounts)) }
         }
     }
 
-    private fun bar(state: EntryUiState, edited: Boolean): IosEntryBar? {
+    private fun bar(state: EntryUiState, edited: Boolean, saving: Boolean): IosEntryBar? {
         val ready = state as? EntryUiState.Ready ?: return null
         return IosEntryBar(
             title = ready.title,
@@ -141,11 +158,18 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
             canSave = ready.canSave,
             keypadVisible = ready.keypadVisible,
             edited = edited,
+            saving = saving,
         )
     }
 
     fun save() {
+        refused = false
         model.value?.save()
+    }
+
+    /** «Сегодня» of the calendar: the day of the family, not of the phone. */
+    fun setToday() {
+        scope.launch { model.value?.setDate(koin.get<TodaySource>().observeToday().first()) }
     }
 
     fun setDate(year: Int, month: Int, day: Int) {
@@ -178,7 +202,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
         IosTheme(sheet = true) {
             IosKeypad(
                 onKey = { shown?.onKey(it) },
-                onDone = { shown?.save() },
+                onDone = ::save,
                 onClear = { shown?.clearAmount() },
                 doneEnabled = state?.canSave == true,
                 doneLabel = if (state?.post != null) "Провести" else "Записать",
@@ -275,10 +299,17 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
     }
 }
 
+/** The same purchase on [today]: the rate of that day is asked anew, and an account put away since is chosen again. */
+internal fun EntryDraft.repeated(today: LocalDate, accounts: List<Account>): EntryDraft {
+    val live = accountId?.takeIf { id -> accounts.any { it.id == id && !it.archived } }
+    val draft = copy(date = today, accountId = live, pristine = false, caret = null)
+    return if (currency == null) draft else draft.copy(accountAmountManual = false, conversionSource = null, toAmount = AmountExpression())
+}
+
 private val EntryUiState.Ready.canSave: Boolean
     get() {
         val first = foreign?.original ?: from
-        return typedAmount(first.value, first.code).ready && fromAccounts.any { it.selected }
+        return fromAccounts.any { it.selected } && typedAmount(first.value, first.code).ready
     }
 
 /** A list pushed over the form: its rows and the search of the native bar. */

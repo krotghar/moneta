@@ -3,6 +3,7 @@ package app.moneta.feature.operations.ios
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -77,6 +79,7 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.feature.operations.entry.AccountChipUi
 import app.moneta.feature.operations.entry.AmountFieldUi
+import app.moneta.feature.operations.entry.BalanceUi
 import app.moneta.feature.operations.entry.EntryUiMapper
 import app.moneta.feature.operations.entry.EntryUiState
 import app.moneta.feature.operations.entry.EntryViewModel
@@ -91,7 +94,8 @@ internal enum class EntryStep { Date, Categories, Payee, Tags }
 
 private val kinds = listOf("Расход", "Доход", "Перевод")
 
-internal val AmountFieldUi.code: String get() = currency.substringAfterLast(' ')
+/** `null` while no account is chosen: the field has no currency then. */
+internal val AmountFieldUi.code: CurrencyCode? get() = currency.substringAfterLast(' ').takeIf { it.length == 3 }?.let(::CurrencyCode)
 
 @Composable
 internal fun EntryForm(link: ScrollLink, state: EntryUiState.Ready, model: EntryViewModel, onStep: (EntryStep) -> Unit, onDelete: () -> Unit) {
@@ -132,19 +136,22 @@ private fun Amount(state: EntryUiState.Ready, model: EntryViewModel) {
     val foreign = state.foreign
     val first = foreign?.original ?: state.from
     val second = foreign?.account ?: state.to
+    val focus = LocalFocusManager.current
+    val type = { slot: AmountSlot ->
+        focus.clearFocus()
+        model.focus(slot)
+    }
     val large = IosTheme.type.large
     Column(Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             // The chip takes the same room on both sides: the amount stays in the middle of the sheet.
             val room = if (state.currencyChip != null && !large) 74.dp else 0.dp
-            AmountLine(first, state.keypadVisible && state.focused == AmountSlot.From, if (second != null) 36f else 46f, Modifier.padding(horizontal = room)) {
-                model.focus(AmountSlot.From)
-            }
+            AmountLine(first, state.keypadVisible && state.focused == AmountSlot.From, if (second != null) 36f else 46f, Modifier.padding(horizontal = room)) { type(AmountSlot.From) }
             if (!large) Box(Modifier.align(Alignment.CenterEnd)) { CurrencyMenu(state, model) }
         }
         if (large) CurrencyMenu(state, model)
         if (second != null) {
-            AmountLine(second, state.keypadVisible && state.focused == AmountSlot.To, 28f, quiet = true) { model.focus(AmountSlot.To) }
+            AmountLine(second, state.keypadVisible && state.focused == AmountSlot.To, 28f, quiet = true) { type(AmountSlot.To) }
         }
         UnderAmount(state, first)
     }
@@ -173,9 +180,9 @@ private fun AmountLine(field: AmountFieldUi, focused: Boolean, size: Float, modi
     val colors = IosTheme.colors
     val empty = field.value.isEmpty() || field.value == "0"
     val value = field.value.ifEmpty { "0" }
-    val symbol = currencySymbol(CurrencyCode(field.code))
+    val symbol = field.code?.let(::currencySymbol).orEmpty()
     val expression = value.any { it == '+' || it == '\u2212' } && !value.startsWith("+")
-    val text = if (expression) value else "$value\u00A0$symbol"
+    val text = if (expression || symbol.isEmpty()) value else "$value\u00A0$symbol"
     val caret = blinking(focused, value)
     val color = when {
         empty -> colors.tertiary
@@ -223,6 +230,8 @@ private fun blinking(on: Boolean, value: String): Boolean {
     return on && shown
 }
 
+private const val BALANCE = "баланс "
+
 /** One line under the amount: the result of an expression, the future date, the envelope or the account after saving. */
 @Composable
 private fun UnderAmount(state: EntryUiState.Ready, first: AmountFieldUi) {
@@ -231,20 +240,26 @@ private fun UnderAmount(state: EntryUiState.Ready, first: AmountFieldUi) {
     val sum = typedAmount(first.value, first.code).sum
     val envelope = state.from.envelope ?: state.to?.envelope ?: state.foreign?.account?.envelope
     val name = state.categoryItems.firstOrNull { it.key == state.selectedCategoryKey && it.key != EntryUiMapper.NO_CATEGORY_KEY }?.name
+    val account = state.foreign?.account ?: state.from
+    val balance = state.fromBalance ?: account.labelEnd?.takeIf { it.startsWith(BALANCE) }?.let { BalanceUi(it, account.labelEndNegative) }
     when {
-        first.hint != null -> IosText(first.hint, type, colors.secondary)
-        sum != null -> IosText(sum, type.copy(fontWeight = FontWeight.SemiBold), colors.secondary)
-        state.futureNote != null -> IosText("${state.dateChip}: будет ждать «Провести»", type, colors.orange)
-        envelope != null -> IosText(
+        first.hint != null -> Line(first.hint, type)
+        sum != null -> Line(sum, type.copy(fontWeight = FontWeight.SemiBold))
+        state.futureNote != null -> Line("${state.dateChip}: будет ждать «Провести»", type, colors.orange)
+        envelope != null -> Line(
             "${name ?: envelope.label.replaceFirstChar { it.uppercase() }}: ${envelope.amount}",
             type,
             if (envelope.negative) colors.red else colors.secondary,
         )
-        first.labelEnd != null -> IosText("${state.fromAccountName}: ${first.labelEnd.removePrefix("баланс ")}", type, if (first.labelEndNegative) colors.red else colors.secondary)
+        balance != null -> Line("${state.fromAccountName}: ${balance.text.removePrefix(BALANCE)}", type, if (balance.negative) colors.red else colors.secondary)
     }
-    state.foreign?.source?.let { IosText(it.text, IosTheme.type.footnote, colors.secondary) }
-    state.rateText?.let { IosText(it, IosTheme.type.footnote, colors.secondary) }
+    state.foreign?.source?.let { Line(it.text, IosTheme.type.footnote) }
+    state.rateText?.let { Line(it, IosTheme.type.footnote) }
 }
+
+@Composable
+private fun Line(text: String, style: TextStyle, color: Color = IosTheme.colors.secondary) =
+    IosText(text, style.copy(textAlign = TextAlign.Center), color, Modifier.clearAndSetSemantics { contentDescription = spokenAmount(text) })
 
 @Composable
 private fun Accounts(accounts: List<AccountChipUi>, onSelect: (app.moneta.core.model.account.AccountId) -> Unit, onMore: (() -> Unit)? = null) {
@@ -370,7 +385,8 @@ private fun Fields(link: ScrollLink, state: EntryUiState.Ready, model: EntryView
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(interactionSource = null, indication = null) { requester.requestFocus() }
+                    // A touch anywhere in the row; VoiceOver goes to the field itself.
+                    .pointerInput(requester) { detectTapGestures { requester.requestFocus() } }
                     .heightIn(min = IosMetrics.RowHeight)
                     .padding(horizontal = IosMetrics.Margin),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -392,7 +408,11 @@ private fun Fields(link: ScrollLink, state: EntryUiState.Ready, model: EntryView
                     singleLine = true,
                     cursorBrush = SolidColor(IosTheme.colors.tint),
                     keyboardOptions = nativeKeyboard(ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                    keyboardActions = KeyboardActions(onDone = {
+                        focus.clearFocus()
+                        // A new operation is written with the key of the keypad.
+                        if (!state.isEdit) model.openKeypad()
+                    }),
                 )
             }
         }

@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,6 +55,7 @@ import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.feature.operations.feed.FeedRow
 import app.moneta.feature.operations.feed.PlannedOperation
 import app.moneta.core.designsystem.mapping.PlannedRowUi
+import kotlinx.coroutines.flow.first
 
 /** What the rows of the feed do; the sheets and the screens they open are native. */
 internal class FeedActions(
@@ -67,6 +70,7 @@ internal class FeedActions(
     val more: () -> Unit,
     val search: (String) -> Unit,
     val closeSearch: () -> Unit,
+    val searchTakesFocus: () -> Boolean,
 )
 
 /** How many rows before the end the next page of days is asked for: a fast fling must not run into the end. */
@@ -77,12 +81,16 @@ internal fun FeedList(link: ScrollLink, items: List<IosFeedItem>, hasMore: Boole
     val swipes = remember { SwipeState() }
     // A list that moves closes the open row, as the system one does.
     LaunchedEffect(link) { link.onDragStart = swipes::close }
-    LinkedList(link, items, menu = { it.menu(actions) }) {
+    val state = rememberLazyListState()
+    if (hasMore) {
+        LaunchedEffect(state, items.size) {
+            snapshotFlow { state.firstVisibleItemIndex }.first { it > items.size - PREFETCH }
+            actions.more()
+        }
+    }
+    LinkedList(link, items, state = state, menu = { it.menu(actions) }) {
         items(items, key = { it.key }, contentType = { it::class }) { item ->
             FeedItemView(item, link, swipes, actions)
-        }
-        if (hasMore) {
-            item(key = "more") { LaunchedEffect(items.size) { actions.more() } }
         }
     }
 }
@@ -90,9 +98,9 @@ internal fun FeedList(link: ScrollLink, items: List<IosFeedItem>, hasMore: Boole
 private fun IosFeedItem.menu(actions: FeedActions): List<RowAction> = when (this) {
     is IosFeedItem.Operation -> {
         val id = row.operationId
-        listOf(
+        listOfNotNull(
             RowAction("Изменить", "pencil") { actions.open(id) },
-            RowAction("Повторить", "repeat") { actions.repeat(id) },
+            if (row.isDebt) null else RowAction("Повторить", "repeat") { actions.repeat(id) },
             RowAction("Удалить", "trash", destructive = true) { actions.delete(id) },
         )
     }
@@ -116,6 +124,7 @@ private fun FeedItemView(item: IosFeedItem, link: ScrollLink, swipes: SwipeState
             "Название или сумма",
             actions.closeSearch,
             Modifier.padding(horizontal = IosMetrics.Margin).padding(bottom = 12.dp),
+            takesFocus = actions.searchTakesFocus,
         )
         is IosFeedItem.Uncategorized -> UncategorizedRow(item, actions.uncategorized)
         is IosFeedItem.Found -> IosText(
@@ -205,12 +214,12 @@ private fun Amounts(
 private fun SwipedOperation(item: IosFeedItem.Operation, link: ScrollLink, swipes: SwipeState, actions: FeedActions) {
     val row = item.row
     val id = row.operationId
-    val repeat = remember(id, actions) { RowAction("Повторить", "repeat") { actions.repeat(id) } }
+    val repeat = if (row.isDebt) null else remember(id, actions) { RowAction("Повторить", "repeat") { actions.repeat(id) } }
     val delete = remember(id, actions) { RowAction("Удалить", "trash.fill", destructive = true) { actions.delete(id) } }
     GroupCell(item.place, separatorInset = IosMetrics.TextInset) {
         SwipeRow(item.key, link, swipes, leading = repeat, trailing = delete) { onTap ->
             val open = onTap { actions.open(id) }
-            PressableRow(open, Modifier.spokenRow(row.spoken(), listOf(repeat, delete), open)) { OperationContent(row) }
+            PressableRow(open, Modifier.spokenRow(row.spoken(), listOfNotNull(repeat, delete), open)) { OperationContent(row) }
         }
     }
 }
@@ -230,6 +239,9 @@ private fun androidx.compose.foundation.layout.RowScope.OperationContent(row: Fe
         secondColor = if (row.alert != null) colors.red else colors.secondary,
     )
 }
+
+/** A debt is entered on a screen of its own, which the probe has not. */
+private val FeedRow.isDebt: Boolean get() = avatar.iconName == "handshake"
 
 private fun FeedRow.isUncategorized(): Boolean = title == "Без категории" && amountKind == AmountKind.Expense
 

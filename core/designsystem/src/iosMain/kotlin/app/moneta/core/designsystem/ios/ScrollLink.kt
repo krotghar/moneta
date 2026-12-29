@@ -20,6 +20,14 @@ class RowMenu(val actions: List<RowAction>, val top: Double, val height: Double)
 class ScrollLink {
     /** Set by the native side: the full height of the content changed. */
     var onContentHeight: (Double) -> Unit = {}
+        set(value) {
+            field = value
+            // The native side may be built anew over the same content.
+            if (contentHeight > 0) value(contentHeight)
+        }
+
+    /** Set by the native side: rows above the screen came, went or turned out higher; the offset follows without a move. */
+    var onAdjust: (Double) -> Unit = {}
 
     /** Set by the native side: the content asks to stand at this offset (VoiceOver, a jump to the top). */
     var onScrollRequest: (Double, Boolean) -> Unit = { _, _ -> }
@@ -39,6 +47,14 @@ class ScrollLink {
         private set
     internal var bottomInset by mutableFloatStateOf(0f)
         private set
+    /** Outlives the composition: another tab takes the Compose content out of the window. */
+    internal val heights = HeightIndex()
+    internal var contentHeight = 0.0
+        set(value) {
+            if (field == value) return
+            field = value
+            onContentHeight(value)
+        }
     internal var follow: (Float) -> Unit = {}
     internal var menu: (Float) -> RowMenu? = { null }
 

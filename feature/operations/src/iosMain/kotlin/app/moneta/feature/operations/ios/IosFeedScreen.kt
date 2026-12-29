@@ -21,7 +21,11 @@ import app.moneta.feature.operations.table.OperationEdits
 import app.moneta.feature.operations.uncategorized.UncategorizedViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
 import platform.UIKit.UIViewController
@@ -40,7 +44,10 @@ interface IosFeedNavigator {
     fun showUndo(title: String?)
 }
 
+private const val SEARCH_PAUSE_MILLIS = 250L
+
 /** The feed for the native shell: the Compose content, and what the bar and the search field above it do. */
+@OptIn(FlowPreview::class)
 class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator, private val onReady: () -> Unit) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val feed: OperationsFeedViewModel = koin.get()
@@ -49,9 +56,13 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator, private
     private val undo: UndoHistory = koin.get()
     private val today: TodaySource = koin.get()
 
+    /** The feed is filtered after a pause in typing, as on the other platforms; an emptied field — at once. */
+    private val query = MutableStateFlow("")
+
     val link = ScrollLink()
 
     init {
+        scope.launch { query.drop(1).debounce { if (it.isEmpty()) 0 else SEARCH_PAUSE_MILLIS }.collect(feed::setQuery) }
         scope.launch { edits.messages.collect(navigator::showMessage) }
         scope.launch { feed.events.collect { if (it is FeedEvent.Message) navigator.showMessage(it.text) } }
         scope.launch {
@@ -69,6 +80,7 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator, private
     fun toggleSearch() {
         if (searchText == null) {
             searchText = ""
+            searchOpened = true
             link.onScrollRequest(0.0, true)
         } else {
             closeSearch()
@@ -77,7 +89,7 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator, private
 
     private fun closeSearch() {
         searchText = null
-        feed.setQuery("")
+        query.value = ""
     }
 
     fun undoLast() {
@@ -102,14 +114,16 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator, private
         more = feed::loadMore,
         search = {
             searchText = it
-            feed.setQuery(it)
+            query.value = it
         },
         closeSearch = ::closeSearch,
+        searchTakesFocus = { searchOpened.also { searchOpened = false } },
     )
 
     private var plannedOpen by mutableStateOf(false)
 
     /** The text of the search field, `null` while it is closed. */
+    private var searchOpened = false
     private var searchText by mutableStateOf<String?>(null)
 
     @OptIn(ExperimentalComposeUiApi::class)

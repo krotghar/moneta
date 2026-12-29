@@ -92,6 +92,10 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
             guard let self else { return }
             scroll.setContentOffset(CGPoint(x: 0, y: offset.doubleValue - restingTop), animated: animated.boolValue)
         }
+        link.onAdjust = { [weak self] offset in
+            guard let self else { return }
+            scroll.contentOffset.y = offset.doubleValue - restingTop
+        }
         link.onHold = { [weak self] hold in
             self?.scroll.panGestureRecognizer.isEnabled = !hold.boolValue
         }

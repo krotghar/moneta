@@ -20,9 +20,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,9 +101,11 @@ private fun RowScope.Key(
                 IosTrace.mark("key $label")
                 onClick()
             }
-            .semantics {
+            // The sign on the key would be read after its name.
+            .clearAndSetSemantics {
                 contentDescription = label
-                testTag = "key-$label"
+                role = Role.Button
+                if (enabled) onClick { onClick(); true } else disabled()
             },
         contentAlignment = Alignment.Center,
     ) { content() }

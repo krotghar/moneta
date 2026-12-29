@@ -51,14 +51,18 @@ import platform.UIKit.setAccessibilityLabel
 class MenuChoice(val title: String, val selected: Boolean, val symbol: String? = null, val run: () -> Unit)
 
 @OptIn(ExperimentalComposeUiApi::class)
-private val overlay = UIKitInteropProperties(interactionMode = UIKitInteropInteractionMode.NonCooperative, placedAsOverlay = true)
+private val overlay = UIKitInteropProperties(
+    interactionMode = UIKitInteropInteractionMode.NonCooperative,
+    isNativeAccessibilityEnabled = true,
+    placedAsOverlay = true,
+)
 
 /** [content] with a system menu on a tap: a clear button of UIKit lies over it. [label] — for VoiceOver. */
 @Composable
 fun MenuAnchor(label: String, choices: List<MenuChoice>, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val current by rememberUpdatedState(choices)
     Box(modifier) {
-        content()
+        Box(Modifier.clearAndSetSemantics {}) { content() }
         UIKitView(
             factory = {
                 UIButton.buttonWithType(UIButtonTypeCustom).apply { showsMenuAsPrimaryAction = true }
@@ -100,14 +104,14 @@ fun NativeSegments(titles: List<String>, selected: Int, onSelect: (Int) -> Unit,
 fun nativeKeyboard(action: ImeAction): KeyboardOptions =
     KeyboardOptions(imeAction = action, platformImeOptions = PlatformImeOptions { usingNativeTextInput(true) })
 
-/** The search field of a list with «Отмена»; it takes the keyboard as soon as it appears. */
+/** The search field of a list with «Отмена»; [takesFocus] — it has just been opened, not scrolled back into view. */
 @Composable
-fun SearchField(text: String, onText: (String) -> Unit, placeholder: String, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+fun SearchField(text: String, onText: (String) -> Unit, placeholder: String, onCancel: () -> Unit, modifier: Modifier = Modifier, takesFocus: () -> Boolean) {
     val colors = IosTheme.colors
     val style = IosTheme.type.body
     val focus = remember { FocusRequester() }
     val keyboard = LocalFocusManager.current
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(Unit) { if (takesFocus()) focus.requestFocus() }
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f).clip(CircleShape).background(colors.fill).heightIn(min = 44.dp).padding(horizontal = 14.dp),

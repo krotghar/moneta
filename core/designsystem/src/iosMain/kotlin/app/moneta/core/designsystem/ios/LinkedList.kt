@@ -56,7 +56,8 @@ fun <T : LinkedItem> LinkedList(
     val follower = remember(link, state) { ListFollower(link, state) }
     val shown = rememberUpdatedState(items)
     val actions = rememberUpdatedState(menu)
-    SideEffect { follower.update(items, density) }
+    val type = IosTheme.type
+    SideEffect { follower.update(items, density, type) }
     DisposableEffect(follower) {
         link.follow = follower::follow
         link.menu = { y -> follower.itemAt(y)?.let { (index, top, height) -> shown.value.getOrNull(index)?.let { rowMenu(actions.value(it), top, height) } } }
@@ -92,67 +93,57 @@ private fun rowMenu(actions: List<RowAction>, top: Float, height: Float): RowMen
     if (actions.isEmpty()) null else RowMenu(actions, top.toDouble(), height.toDouble())
 
 private class ListFollower(private val link: ScrollLink, private val state: LazyListState) {
+    private val heights = link.heights
     private var density: Density = Density(1f)
-    private var items: List<LinkedItem> = emptyList()
-    private val known = HashMap<String, Float>()
+    private var type: IosType? = null
     private var viewport = 0f
-    private var total = 0f
 
-    fun update(items: List<LinkedItem>, density: Density) {
+    /** Until the first layout the list stands wherever it was restored: the native offset is right. */
+    private var placed = false
+
+    fun update(items: List<LinkedItem>, density: Density, type: IosType) {
         this.density = density
-        if (this.items === items) return
-        this.items = items
-        count()
-    }
-
-    private fun height(index: Int): Float = items[index].let { known[it.key] ?: it.height }
-
-    private fun count() {
-        var sum = 0f
-        for (index in items.indices) sum += height(index)
-        if (sum == total) return
-        total = sum
-        link.onContentHeight(sum.toDouble())
+        if (this.type != null && this.type !== type) heights.forget()
+        this.type = type
+        heights.setItems(items)
+        link.contentHeight = heights.total
+        // The list holds on to the row it showed first; at the very top a new row must come into view instead.
+        if (link.offset <= TOP && placed) state.requestScrollToItem(0)
     }
 
     fun measured(info: LazyListLayoutInfo) {
         viewport = info.viewportSize.height / density.density
+        // The layout may still be of the previous items.
+        if (info.visibleItemsInfo.isEmpty() || info.totalItemsCount != heights.size) return
         var changed = false
-        info.visibleItemsInfo.forEach { item ->
-            val height = item.size / density.density
-            if (known.put(item.key as String, height) != height) changed = true
+        info.visibleItemsInfo.forEach { item -> changed = heights.measure(item.index, item.size / density.density) || changed }
+        if (changed) link.contentHeight = heights.total
+        if (!placed) {
+            placed = true
+            follow(link.offset)
+        } else if (link.offset > TOP && link.offset < max()) {
+            val drift = position() - link.offset
+            if (abs(drift) > DRIFT) link.onAdjust(position().toDouble())
         }
-        if (changed) count()
     }
 
     /** Where the list stands, by the heights known so far. */
-    private fun position(): Float {
-        var sum = 0f
-        for (index in 0 until minOf(state.firstVisibleItemIndex, items.size)) sum += height(index)
-        return sum + state.firstVisibleItemScrollOffset / density.density
-    }
+    private fun position(): Float =
+        (heights.top(minOf(state.firstVisibleItemIndex, heights.size)) + state.firstVisibleItemScrollOffset / density.density).toFloat()
 
-    fun max(): Float = (total + link.topInset + link.bottomInset - viewport).coerceAtLeast(0f)
+    fun max(): Float = (heights.total + link.topInset + link.bottomInset - viewport).coerceAtLeast(0.0).toFloat()
 
     fun follow(offset: Float) {
+        if (viewport <= 0f || heights.size == 0) return
         val wanted = offset.coerceIn(0f, max())
         val delta = wanted - position()
-        if (viewport > 0f && abs(delta) > viewport * JUMP_SCREENS) {
-            jump(wanted)
+        if (abs(delta) > viewport * JUMP_SCREENS) {
+            // Composing everything on the way would take longer than a frame.
+            val index = heights.indexAt(wanted.toDouble())
+            state.requestScrollToItem(index, ((wanted - heights.top(index)) * density.density).toInt())
         } else if (abs(delta) > SETTLED) {
             state.dispatchRawDelta(delta * density.density)
         }
-    }
-
-    /** Composing everything on the way would take longer than a frame. */
-    private fun jump(wanted: Float) {
-        var left = wanted
-        var index = 0
-        while (index < items.lastIndex && left > height(index)) {
-            left -= height(index)
-            index++
-        }
-        state.requestScrollToItem(index, (left * density.density).toInt())
     }
 
     fun bounce(offset: Float): Float {
@@ -174,6 +165,10 @@ private class ListFollower(private val link: ScrollLink, private val state: Lazy
     private companion object {
         const val JUMP_SCREENS = 3
         const val SETTLED = 0.01f
+        const val TOP = 0.5f
+
+        /** A pixel of rounding is not a drift. */
+        const val DRIFT = 1f
     }
 }
 
@@ -188,7 +183,7 @@ fun LinkedColumn(link: ScrollLink, modifier: Modifier = Modifier, content: @Comp
                 .wrapContentHeight(Alignment.Top, unbounded = true)
                 .graphicsLayer { translationY = -link.offset * density.density }
                 .padding(top = link.topInset.dp)
-                .onSizeChanged { link.onContentHeight(it.height / density.density.toDouble()) },
+                .onSizeChanged { link.contentHeight = it.height / density.density.toDouble() },
         ) { content() }
     }
 }

@@ -11,9 +11,9 @@ import app.moneta.feature.operations.entry.logic.AmountResult
 /** The typed amount as the entry shows it on iOS: [sum] — the result under an expression, `null` for a plain number. */
 internal class TypedAmount(val ready: Boolean, val sum: String?)
 
-/** Reads the amount back from [display] of an [AmountExpression]. */
-internal fun typedAmount(display: String, currency: String): TypedAmount {
-    val code = CurrencyCode(currency)
+/** Reads the amount back from [display] of an [AmountExpression]; [code] is `null` while no account is chosen. */
+internal fun typedAmount(display: String, code: CurrencyCode?): TypedAmount {
+    if (code == null) return TypedAmount(ready = false, sum = null)
     val plain = display.removePrefix("+").filter { it.isDigit() || it == ',' || it == '+' || it == MINUS }
     val operators = plain.filter { it == '+' || it == MINUS }.map { if (it == '+') AmountOperator.Plus else AmountOperator.Minus }
     val result = AmountExpression(plain.split('+', MINUS), operators).evaluate(CurrencyMinorUnits.of(code)) as? AmountResult.Value

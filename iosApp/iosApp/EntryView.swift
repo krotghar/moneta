@@ -4,28 +4,25 @@ import SwiftUI
 
 /// The entry sheet: the bars, the date and the steps are native, the form and the keypad are Compose.
 struct EntryView: View {
-    @State private var model: EntryModel
+    @Bindable var model: EntryModel
     @Environment(\.dismiss) private var dismiss
-
-    init(shell: Shell, target: any EntryTarget) { _model = State(wrappedValue: EntryModel(shell: shell, target: target)) }
 
     var body: some View {
         NavigationStack(path: $model.path) {
             ComposeScroll(controller: model.screen.form, link: model.screen.link, bottom: model.keypadHeight)
                 .ignoresSafeArea()
                 .background(Color(.systemGroupedBackground))
-                .overlay(alignment: .bottom) { if model.bar?.keypadVisible ?? true { keypad.transition(.move(edge: .bottom)) } }
+                .overlay(alignment: .bottom) { if model.bar?.keypadVisible ?? true { keypad.accessibilitySortPriority(-1).transition(.move(edge: .bottom)) } }
                 .animation(.snappy(duration: 0.25), value: model.bar?.keypadVisible)
                 .navigationTitle(model.bar?.title ?? "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { bars }
                 .navigationDestination(for: EntryModel.Step.self) { PickView(screen: model.pick($0), step: $0) }
         }
-        .interactiveDismissDisabled(model.bar?.edited ?? false)
+        .interactiveDismissDisabled(model.bar.map { $0.edited || $0.saving } ?? false)
         .sheet(isPresented: $model.choosingDate) { DateSheet(model: model) }
-        .alert(model.message ?? "", isPresented: Binding { model.message != nil } set: { if !$0 { model.message = nil } }) {}
+        .alert(model.message ?? "", isPresented: Binding { model.message != nil && !model.closed } set: { if !$0 { model.message = nil } }) {}
         .onChange(of: model.closed) { dismiss() }
-        .onDisappear { model.screen.dispose() }
     }
 
     private var keypad: some View {
@@ -39,6 +36,7 @@ struct EntryView: View {
         ToolbarItem(placement: .cancellationAction) {
             Button("Закрыть", systemImage: "xmark") { if model.bar?.edited ?? false { model.leaving = true } else { dismiss() } }
                 .tint(.primary)
+                .disabled(model.bar?.saving ?? false)
                 .confirmationDialog("Операция не записана", isPresented: $model.leaving, titleVisibility: .visible) {
                     Button("Не сохранять", role: .destructive) { dismiss() }
                     Button("Продолжить", role: .cancel) {}
@@ -47,7 +45,7 @@ struct EntryView: View {
         if let bar = model.bar {
             if bar.isEdit {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить", systemImage: "checkmark", role: .confirm, action: model.screen.save).disabled(!bar.canSave)
+                    Button("Сохранить", systemImage: "checkmark", role: .confirm, action: model.screen.save).disabled(!bar.canSave || bar.saving)
                 }
             } else {
                 ToolbarItem(placement: .primaryAction) {
@@ -86,8 +84,8 @@ final class EntryModel {
 
     var keypadHeight: CGFloat { bar?.keypadVisible ?? true ? screen.keypadHeight + 8 : 0 }
 
-    init(shell: Shell, target: any EntryTarget) {
-        screen = shell.moneta.entry(target: target, navigator: EntryNavigator(model: self))
+    init(moneta: MonetaIos, target: any EntryTarget) {
+        screen = moneta.entry(target: target, navigator: EntryNavigator(model: self))
         screen.onPicked = { [weak self] in self?.path = [] }
     }
 
@@ -132,23 +130,34 @@ private struct DateSheet: View {
             DatePicker("Дата", selection: date, displayedComponents: .date)
                 .datePickerStyle(.graphical)
                 .labelsHidden()
+                .environment(\.calendar, Self.calendar)
                 .padding(.horizontal)
                 .navigationTitle("Дата")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Закрыть", systemImage: "xmark") { dismiss() } }
-                    ToolbarItem(placement: .primaryAction) { Button("Сегодня") { date.wrappedValue = .now } }
+                    ToolbarItem(placement: .primaryAction) { Button("Сегодня") {
+                        model.screen.setToday()
+                        dismiss()
+                    } }
                 }
         }
         .presentationDetents([.medium])
     }
 
+    /// The days are Gregorian whatever calendar the phone shows.
+    private static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = .current
+        return calendar
+    }()
+
     private var date: Binding<Date> {
         Binding {
             guard let bar = model.bar else { return .now }
-            return Calendar.current.date(from: DateComponents(year: Int(bar.year), month: Int(bar.month), day: Int(bar.day))) ?? .now
+            return Self.calendar.date(from: DateComponents(year: Int(bar.year), month: Int(bar.month), day: Int(bar.day))) ?? .now
         } set: { chosen in
-            let day = Calendar.current.dateComponents([.year, .month, .day], from: chosen)
+            let day = Self.calendar.dateComponents([.year, .month, .day], from: chosen)
             model.screen.setDate(year: Int32(day.year!), month: Int32(day.month!), day: Int32(day.day!))
             dismiss()
         }

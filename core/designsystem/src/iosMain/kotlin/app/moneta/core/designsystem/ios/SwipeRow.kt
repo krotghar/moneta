@@ -1,7 +1,7 @@
 package app.moneta.core.designsystem.ios
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,9 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,6 +37,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -55,6 +60,8 @@ private val Opened = 90.dp
 /** A drag past this part of the row runs the action at once, as the system lists do. */
 private const val FULL_SWIPE = 0.55f
 
+private const val REFUSED_AFTER_MILLIS = 1_500L
+
 /**
  * A row with an action behind each side, as `swipeActions` of SwiftUI. While it moves, [link] keeps the list still.
  */
@@ -69,47 +76,63 @@ fun SwipeRow(
     content: @Composable (onTap: (() -> Unit) -> () -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val shift = remember(key) { Animatable(0f) }
-    var width by remember { mutableStateOf(0) }
+    val move = remember(key) { RowMove() }
     val opened = with(LocalDensity.current) { Opened.toPx() }
     val open = state.openKey == key
 
     fun settle(target: Float, velocity: Float = 0f) {
-        scope.launch { shift.animateTo(target, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.86f), velocity) }
+        move.animation?.cancel()
+        move.animation = scope.launch {
+            animate(move.shift, target, velocity, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.86f)) { value, _ -> move.shift = value }
+        }
     }
 
-    LaunchedEffect(open) { if (!open && shift.value != 0f && !shift.isRunning) shift.animateTo(0f) }
+    /** Runs before any animation: the row may leave the list at once. Once per gesture. */
+    fun fire(action: RowAction, target: Float) {
+        if (move.fired) return
+        move.fired = true
+        state.close()
+        settle(target)
+        action.run()
+        // The action was refused: the row is still here and comes back.
+        if (target != 0f) scope.launch { delay(REFUSED_AFTER_MILLIS); settle(0f) }
+    }
+
+    LaunchedEffect(open) { if (!open && !move.fired && move.shift != 0f) settle(0f) }
+
+    // A row that leaves the list under the finger must not leave the list held.
+    DisposableEffect(move) { onDispose { if (move.held) link.onHold(false) } }
 
     // Past the threshold the finger learns that letting go will run the action.
-    val full = width > 0 && abs(shift.value) > width * FULL_SWIPE
-    LaunchedEffect(full) { if (full) Haptics.impact() }
+    val full = move.width > 0 && abs(move.shift) > move.width * FULL_SWIPE
+    LaunchedEffect(full) { if (full && move.held) Haptics.impact() }
 
     Box(
         modifier
-            .onSizeChanged { width = it.width }
+            .onSizeChanged { move.width = it.width }
             .draggable(
                 rememberDraggableState { delta ->
-                    val next = shift.value + delta
+                    val next = move.shift + delta
                     val blocked = next > 0 && leading == null || next < 0 && trailing == null
-                    scope.launch { shift.snapTo(if (blocked) shift.value + delta * 0.2f else next) }
+                    move.shift += if (blocked) delta * 0.2f else delta
                 },
                 Orientation.Horizontal,
                 onDragStarted = {
+                    move.animation?.cancel()
+                    move.fired = false
+                    move.held = true
                     link.onHold(true)
                     state.openKey = key
                 },
                 onDragStopped = { velocity ->
+                    move.held = false
                     link.onHold(false)
-                    val side = if (shift.value > 0) leading else trailing
-                    val sign = if (shift.value > 0) 1 else -1
+                    val side = if (move.shift > 0) leading else trailing
+                    val sign = if (move.shift > 0) 1 else -1
+                    val distance = abs(move.shift)
                     when {
-                        side != null && abs(shift.value) > width * FULL_SWIPE -> {
-                            state.close()
-                            if (side.destructive) shift.animateTo(sign * width.toFloat()) else shift.animateTo(0f)
-                            side.run()
-                        }
-                        side != null && (abs(shift.value) > opened * 0.6f && velocity * sign > -300 || velocity * sign > 600) ->
-                            settle(sign * opened, velocity)
+                        side != null && distance > move.width * FULL_SWIPE -> fire(side, if (side.destructive) sign * move.width.toFloat() else 0f)
+                        side != null && (distance > opened * 0.6f && velocity * sign > -300 || velocity * sign > 600) -> settle(sign * opened, velocity)
                         else -> {
                             state.close()
                             settle(0f, velocity)
@@ -118,14 +141,26 @@ fun SwipeRow(
                 },
             ),
     ) {
-        val moved = shift.value
-        if (moved > 0 && leading != null) SwipeButton(leading, moved, full, Alignment.CenterStart) { state.close(); settle(0f); leading.run() }
-        if (moved < 0 && trailing != null) SwipeButton(trailing, -moved, full, Alignment.CenterEnd) { state.close(); trailing.run() }
-        Box(Modifier.offset { IntOffset(shift.value.roundToInt(), 0) }) {
+        val moved = move.shift
+        if (moved > 0 && leading != null) SwipeButton(leading, moved, full, Alignment.CenterStart) { fire(leading, 0f) }
+        if (moved < 0 && trailing != null) {
+            SwipeButton(trailing, -moved, full, Alignment.CenterEnd) { fire(trailing, if (trailing.destructive) -move.width.toFloat() else 0f) }
+        }
+        Box(Modifier.offset { IntOffset(move.shift.roundToInt(), 0) }) {
             // A touch of any row closes the open one instead of opening the operation.
             content { action -> { if (state.openKey != null) state.close() else action() } }
         }
     }
+}
+
+/** The place of a row aside. */
+@Stable
+private class RowMove {
+    var shift by mutableFloatStateOf(0f)
+    var width by mutableIntStateOf(0)
+    var animation: Job? = null
+    var held = false
+    var fired = false
 }
 
 @Composable
