@@ -39,6 +39,7 @@ import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowAction
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
+import app.moneta.core.designsystem.ios.SearchField
 import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.SwipeRow
 import app.moneta.core.designsystem.ios.SwipeState
@@ -64,6 +65,8 @@ internal class FeedActions(
     val uncategorized: () -> Unit,
     val togglePlanned: () -> Unit,
     val more: () -> Unit,
+    val search: (String) -> Unit,
+    val closeSearch: () -> Unit,
 )
 
 /** How many rows before the end the next page of days is asked for: a fast fling must not run into the end. */
@@ -107,12 +110,19 @@ private fun IosFeedItem.menu(actions: FeedActions): List<RowAction> = when (this
 @Composable
 private fun FeedItemView(item: IosFeedItem, link: ScrollLink, swipes: SwipeState, actions: FeedActions) {
     when (item) {
+        is IosFeedItem.Search -> SearchField(
+            item.text,
+            actions.search,
+            "Название или сумма",
+            actions.closeSearch,
+            Modifier.padding(horizontal = IosMetrics.Margin).padding(bottom = 12.dp),
+        )
         is IosFeedItem.Uncategorized -> UncategorizedRow(item, actions.uncategorized)
         is IosFeedItem.Found -> IosText(
             item.text,
             IosTheme.type.subheadline.tabular(),
             IosTheme.colors.secondary,
-            Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 4.dp),
+            Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 4.dp).clearAndSetSemantics { contentDescription = spokenAmount(item.text) },
         )
         is IosFeedItem.PlannedToggle -> PlannedToggle(item, actions.togglePlanned)
         is IosFeedItem.Header -> GroupHeader(item.title, item.total, item.total?.let(::spokenAmount))

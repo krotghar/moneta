@@ -20,6 +20,11 @@ import kotlinx.datetime.minus
 /** A row of the feed on the iPhone, in the order it is drawn. The heights are estimates at the usual text size. */
 internal sealed interface IosFeedItem : LinkedItem {
 
+    data class Search(val text: String) : IosFeedItem {
+        override val key = "search"
+        override val height = 56f
+    }
+
     data class Uncategorized(val count: Int, val total: String) : IosFeedItem {
         override val key = "uncategorized"
         override val height = 64f
@@ -63,17 +68,19 @@ internal sealed interface IosFeedItem : LinkedItem {
 
 /**
  * The feed of the iPhone from the shared one: what is planned is folded into one line instead of lying above the anchor,
- * the awaited payments come next, then the days.
+ * the awaited payments come next, then the days. [search] — the text of the open search field.
  */
 internal fun iosFeed(
     content: FeedUiState.Content,
     uncategorized: UncategorizedUiState,
     today: LocalDate,
     plannedOpen: Boolean,
+    search: String?,
 ): List<IosFeedItem> = buildList {
+    if (search != null) add(IosFeedItem.Search(search))
     val narrowed = content.filter.isActive
     val total = uncategorized.total
-    if (content.filter.query.isBlank() && uncategorized.count > 0 && total != null) {
+    if (search == null && uncategorized.count > 0 && total != null) {
         add(IosFeedItem.Uncategorized(uncategorized.count, formatAmount(total, AmountSign.Minus)))
     }
     val found = content.found

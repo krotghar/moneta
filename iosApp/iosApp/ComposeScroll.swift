@@ -46,12 +46,11 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
     private var restingTop = 0.0
 
     var bottom: CGFloat = 0 {
-        didSet {
-            guard bottom != oldValue else { return }
-            scroll.contentInset.bottom = bottom
-            scroll.verticalScrollIndicatorInsets.bottom = bottom
-        }
+        didSet { if bottom != oldValue { updateBottom() } }
     }
+
+    /// The system keyboard over the content, without the home indicator.
+    private var keyboard: CGFloat = 0
 
     init(content: UIViewController, link: ScrollLink) {
         self.content = content
@@ -71,12 +70,21 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // SwiftUI may build this controller anew for the same screen: the content moves over.
+        if content.parent != nil {
+            content.willMove(toParent: nil)
+            content.view.removeFromSuperview()
+            content.removeFromParent()
+        }
         addChild(content)
         content.view.backgroundColor = .clear
+        // The caret and the handles of the native text input inside.
+        content.view.tintColor = UIColor(named: "AccentColor")
         scroll.addSubview(content.view)
         content.didMove(toParent: self)
         setContentScrollView(scroll)
         scroll.addInteraction(UIContextMenuInteraction(delegate: self))
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoved), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         link.onContentHeight = { [weak self] height in
             guard let self, height.doubleValue != contentHeight else { return }
             contentHeight = height.doubleValue
@@ -118,6 +126,22 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         if top > restingTop || scroll.contentOffset.y <= -top { restingTop = top }
         link.insets(top: restingTop, bottom: scroll.adjustedContentInset.bottom)
         report()
+    }
+
+    private func updateBottom() {
+        let inset = max(bottom, keyboard)
+        scroll.contentInset.bottom = inset
+        scroll.verticalScrollIndicatorInsets.bottom = inset
+    }
+
+    @objc private func keyboardMoved(_ notification: Notification) {
+        guard let window = view.window, let frame = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+        let covered = view.convert(view.bounds, to: window).maxY - window.convert(frame, from: window.screen.coordinateSpace).minY
+        keyboard = max(0, covered - view.safeAreaInsets.bottom)
+        updateBottom()
+        guard keyboard > 0, link.revealsEnd else { return }
+        let end = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
+        if end > scroll.contentOffset.y { scroll.setContentOffset(CGPoint(x: 0, y: end), animated: true) }
     }
 
     private func report() { link.scrolled(offset: scroll.contentOffset.y + restingTop) }

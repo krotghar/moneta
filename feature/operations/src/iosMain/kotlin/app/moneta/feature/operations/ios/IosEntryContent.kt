@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +26,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -43,7 +41,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PlatformImeOptions
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +62,7 @@ import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.SfSymbol
+import app.moneta.core.designsystem.ios.nativeKeyboard
 import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
@@ -110,7 +108,7 @@ internal fun EntryForm(link: ScrollLink, state: EntryUiState.Ready, model: Entry
                 if (state.categoryMode == CategoryMode.TransferOptional) Caption("Из какого конверта")
                 Tiles(state, model) { onStep(EntryStep.Categories) }
             }
-            Fields(state, model, onStep)
+            Fields(link, state, model, onStep)
             state.recorded?.let { IosText(it, IosTheme.type.subheadline, IosTheme.colors.secondary, Modifier.padding(start = 32.dp, end = 32.dp, top = 14.dp)) }
             if (state.isEdit) {
                 Spacer(Modifier.size(16.dp))
@@ -342,9 +340,8 @@ private fun tileAmount(money: Money): String {
     return "${if (money.amountMinor < 0) "\u2212" else ""}${tenths / 10},${tenths % 10}\u00A0млн"
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun Fields(state: EntryUiState.Ready, model: EntryViewModel, onStep: (EntryStep) -> Unit) {
+private fun Fields(link: ScrollLink, state: EntryUiState.Ready, model: EntryViewModel, onStep: (EntryStep) -> Unit) {
     val rows = buildList {
         if (state.isEdit) add(EntryStep.Date)
         if (state.showPayee) add(EntryStep.Payee)
@@ -371,11 +368,14 @@ private fun Fields(state: EntryUiState.Ready, model: EntryViewModel, onStep: (En
                     .fillMaxWidth()
                     .heightIn(min = IosMetrics.RowHeight)
                     .padding(horizontal = IosMetrics.Margin)
-                    .onFocusChanged { model.onCommentFocus(it.hasFocus) },
+                    .onFocusChanged {
+                        link.revealsEnd = it.hasFocus
+                        model.onCommentFocus(it.hasFocus)
+                    },
                 textStyle = style,
                 singleLine = true,
                 cursorBrush = SolidColor(IosTheme.colors.tint),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, platformImeOptions = PlatformImeOptions { usingNativeTextInput(true) }),
+                keyboardOptions = nativeKeyboard(ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                 decorationBox = { field ->
                     Box(contentAlignment = Alignment.CenterStart) {

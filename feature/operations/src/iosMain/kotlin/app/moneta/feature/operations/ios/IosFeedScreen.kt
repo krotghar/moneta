@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.ScrollLink
@@ -64,7 +65,20 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator, private
         }
     }
 
-    fun search(text: String) = feed.setQuery(text)
+    /** The magnifier of the bar. */
+    fun toggleSearch() {
+        if (searchText == null) {
+            searchText = ""
+            link.onScrollRequest(0.0, true)
+        } else {
+            closeSearch()
+        }
+    }
+
+    private fun closeSearch() {
+        searchText = null
+        feed.setQuery("")
+    }
 
     fun undoLast() {
         val notice = undo.notice.value ?: return
@@ -86,12 +100,20 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator, private
         uncategorized = navigator::openUncategorized,
         togglePlanned = { plannedOpen = !plannedOpen },
         more = feed::loadMore,
+        search = {
+            searchText = it
+            feed.setQuery(it)
+        },
+        closeSearch = ::closeSearch,
     )
 
     private var plannedOpen by mutableStateOf(false)
 
+    /** The text of the search field, `null` while it is closed. */
+    private var searchText by mutableStateOf<String?>(null)
+
     @OptIn(ExperimentalComposeUiApi::class)
-    val controller: UIViewController = ComposeUIViewController(configure = { opaque = false }) {
+    val controller: UIViewController = ComposeUIViewController(configure = { opaque = false; onFocusBehavior = OnFocusBehavior.DoNothing }) {
         val state by feed.state.collectAsState()
         val loose by uncategorized.state.collectAsState()
         val day by remember { today.observeToday() }.collectAsState(null)
@@ -99,7 +121,7 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator, private
         val now = day
         IosTheme {
             if (content != null && now != null) {
-                val items = remember(content, loose, now, plannedOpen) { iosFeed(content, loose, now, plannedOpen) }
+                val items = remember(content, loose, now, plannedOpen, searchText) { iosFeed(content, loose, now, plannedOpen, searchText) }
                 FeedList(link, items, content.hasMore, actions)
                 remember { onReady() }
             }

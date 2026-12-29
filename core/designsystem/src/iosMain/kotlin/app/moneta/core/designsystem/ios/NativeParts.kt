@@ -1,14 +1,38 @@
 package app.moneta.core.designsystem.ios
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PlatformImeOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
@@ -69,4 +93,57 @@ fun NativeSegments(titles: List<String>, selected: Int, onSelect: (Int) -> Unit,
         update = { control -> if (control.selectedSegmentIndex.toInt() != selected) control.selectedSegmentIndex = selected.toLong() },
         properties = overlay,
     )
+}
+
+/** Text input with the caret, the selection and the menus of iOS. */
+@OptIn(ExperimentalComposeUiApi::class)
+fun nativeKeyboard(action: ImeAction): KeyboardOptions =
+    KeyboardOptions(imeAction = action, platformImeOptions = PlatformImeOptions { usingNativeTextInput(true) })
+
+/** The search field of a list with «Отмена»; it takes the keyboard as soon as it appears. */
+@Composable
+fun SearchField(text: String, onText: (String) -> Unit, placeholder: String, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = IosTheme.colors
+    val style = IosTheme.type.body
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalFocusManager.current
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).clip(CircleShape).background(colors.fill).heightIn(min = 44.dp).padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SfSymbol("magnifyingglass", 16f, colors.secondary)
+            BasicTextField(
+                text,
+                onText,
+                Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = placeholder },
+                textStyle = style.copy(color = colors.label),
+                singleLine = true,
+                cursorBrush = SolidColor(colors.tint),
+                keyboardOptions = nativeKeyboard(ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard.clearFocus() }),
+                decorationBox = { field ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (text.isEmpty()) IosText(placeholder, style, colors.tertiary, Modifier.clearAndSetSemantics {}, maxLines = 1)
+                        field()
+                    }
+                },
+            )
+            if (text.isNotEmpty()) {
+                Box(
+                    Modifier.size(28.dp).clickable(interactionSource = null, indication = null) { onText("") }.semantics { contentDescription = "Очистить" },
+                    contentAlignment = Alignment.Center,
+                ) { SfSymbol("xmark.circle.fill", 15f, colors.secondary) }
+            }
+        }
+        Box(
+            Modifier.heightIn(min = 44.dp).clickable(interactionSource = null, indication = null, role = Role.Button) {
+                keyboard.clearFocus()
+                onCancel()
+            },
+            contentAlignment = Alignment.Center,
+        ) { IosText("Отмена", style, colors.tint) }
+    }
 }

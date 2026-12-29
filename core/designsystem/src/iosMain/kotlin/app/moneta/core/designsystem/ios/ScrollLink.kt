@@ -27,6 +27,9 @@ class ScrollLink {
     /** Set by the native side: a row moves sideways, the list must stand still. */
     var onHold: (Boolean) -> Unit = {}
 
+    /** The field with the cursor is the last thing of the content: once the keyboard is up, the end has to be seen. */
+    var revealsEnd: Boolean = false
+
     /** The user took hold of the list. */
     var onDragStart: () -> Unit = {}
 
