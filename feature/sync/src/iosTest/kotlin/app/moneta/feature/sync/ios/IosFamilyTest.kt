@@ -57,14 +57,17 @@ class IosFamilyTest {
     }
 
     @Test
-    fun `WHEN an invitation is shared EXPECT the page of the site beside the server and the link of the app without one`() {
+    fun `WHEN an invitation is shared EXPECT the page of the site beside its server and the link of the app without one`() {
         // Prepare
-        val invite = InviteUi("K7QM2XVD", 0, "moneta://join?server=https://sync.example.org&code=K7QM2XVD")
-        val servers = listOf("https://sync.example.org", "https://money.example.org", null)
-        val expected = listOf("https://example.org/join?c=K7QM2XVD", "moneta://join?server=https://money.example.org&code=K7QM2XVD", invite.link)
+        val links = listOf(
+            "moneta://join?server=https://sync.example.org&code=K7QM2XVD",
+            "moneta://join?server=https://money.example.org&code=K7QM2XVD",
+            "https://example.org/join?c=K7QM2XVD",
+        )
+        val expected = listOf("https://example.org/join?c=K7QM2XVD", links[1], links[2])
 
         // Do
-        val actual = servers.map { sharedLink(invite, it) }
+        val actual = links.map { sharedLink(InviteUi("K7QM2XVD", 0, it)) }
 
         // Check
         assertEquals(expected, actual)
