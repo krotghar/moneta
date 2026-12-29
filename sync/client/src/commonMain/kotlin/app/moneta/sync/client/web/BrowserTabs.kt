@@ -1,11 +1,11 @@
 package app.moneta.sync.client.web
 
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
 /** The other open tabs of this browser: they share the sign-in, each has its own database and unsent edits. */
 interface BrowserTabs {
-    /** Another tab signed in or out. */
-    val changes: Flow<Unit>
+    /** How many times other tabs said that they signed in or out. */
+    val changes: StateFlow<Int>
 
     /** Tells the other tabs that the sign-in of the browser changed. */
     fun announce()

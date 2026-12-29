@@ -182,9 +182,12 @@ data class ReportLoginApproveRequest(val code: String)
 @Serializable
 data class WebLoginStartRequest(val deviceName: String, val remember: Boolean = false)
 
-/** [id] — для опроса (держит только браузер), [code] — показывается человеку и вводится на телефоне. */
+/**
+ * [id] — для опроса (держит только браузер), [code] — показывается человеку и вводится на телефоне. [site] — сайт, ссылки
+ * которого открывает приложение; `null` — такого нет.
+ */
 @Serializable
-data class WebLoginStartResponse(val id: String, val code: String, val expiresAt: Long)
+data class WebLoginStartResponse(val id: String, val code: String, val expiresAt: Long, val site: String? = null)
 
 /** [session] — только в ответе со статусом [APPROVED], и только один раз. */
 @Serializable

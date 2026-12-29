@@ -37,9 +37,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -76,10 +76,9 @@ class WebTabTest {
         inner class Tab : BrowserTabs {
             lateinit var client: TestClient
             val store = WebSessionStore()
-            private val changed = Channel<Unit>(Channel.CONFLATED)
-            override val changes = changed.receiveAsFlow()
+            override val changes = MutableStateFlow(0)
 
-            override fun announce() = tabs.filter { it !== this }.forEach { it.changed.trySend(Unit) }
+            override fun announce() = tabs.filter { it !== this }.forEach { it.changes.update { n -> n + 1 } }
 
             override suspend fun unsentElsewhere(): Long = tabs.filter { it !== this }.sumOf { it.client.engine.changesOnlyHere() }
         }
@@ -496,6 +495,58 @@ class WebTabTest {
 
         // Check
         assertEquals(first.deviceId, second.deviceId)
+    }
+
+    @Test
+    fun `WHEN the network blinks as another tab signs in EXPECT the same device, not a second sign-in over it`() = runBlocking<Unit> {
+        // Prepare
+        phoneFamily()
+        val first = newTab()
+        val firstFlow = running(first.flow())
+        var asked = 0
+        val second = newTab { api ->
+            object : SyncApi by api {
+                override suspend fun webSession(server: String): SessionResponse =
+                    if (++asked == 2) throw SyncNetworkException(IOException("blink")) else api.webSession(server)
+            }
+        }
+        val secondFlow = running(second.flow())
+        val code = (secondFlow.awaitState { it is WebTabState.SignIn && it.code != null } as WebTabState.SignIn).code!!
+
+        // Do
+        approveOnPhone(firstFlow)
+        SyncWebSignIn(phone.engine).approve(code)
+        secondFlow.awaitState { it == WebTabState.Ready }
+
+        // Check
+        assertEquals(listOf<Any?>(first.deviceId, true, WebTabState.Ready), listOf(second.deviceId, first.engine.sync(), firstFlow.state.value))
+    }
+
+    @Test
+    fun `WHEN the code expires after another tab signed in unheard EXPECT its sign-in taken over`() = runBlocking<Unit> {
+        // Prepare
+        phoneFamily()
+        var expired = false
+        val waiting = newTab { api ->
+            object : SyncApi by api {
+                override suspend fun webLoginStatus(server: String, id: String): WebLoginStatusResponse =
+                    if (expired) throw SyncApiException(404, ApiErrors.NOT_FOUND) else api.webLoginStatus(server, id)
+            }
+        }
+        val waitingFlow = running(waiting.flow())
+        waitingFlow.awaitState { it is WebTabState.SignIn && it.code != null }
+        val deaf = browser.tabs.toList()
+        browser.tabs.clear()
+        val other = newTab()
+        approveOnPhone(running(other.flow()))
+        browser.tabs += deaf
+
+        // Do
+        expired = true
+        waitingFlow.awaitState { it == WebTabState.Ready }
+
+        // Check
+        assertEquals(other.deviceId, waiting.deviceId)
     }
 
     @Test

@@ -49,7 +49,7 @@ fun Route.webLoginRoutes(deps: ServerDeps, auth: DeviceAuth, logins: CodeLogins<
             val request = call.receive<WebLoginStartRequest>()
             val start = logins.start(WebLogin(cleanWebDeviceName(request.deviceName), request.remember), call.clientNetwork())
                 ?: throw ApiException(HttpStatusCode.ServiceUnavailable, ApiErrors.RATE_LIMITED)
-            call.respond(HttpStatusCode.Created, WebLoginStartResponse(start.id, start.code, start.expiresAt))
+            call.respond(HttpStatusCode.Created, WebLoginStartResponse(start.id, start.code, start.expiresAt, deps.config.siteUrl))
         }
 
         post(SyncPaths.WEB_LOGIN_INSPECT) {

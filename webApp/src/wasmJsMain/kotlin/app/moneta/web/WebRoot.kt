@@ -58,8 +58,8 @@ import app.moneta.sync.client.web.formatWebCode
 
 private const val SKELETON_ROWS = 18
 
-// Phones are narrower: a QR on the screen of the phone itself has nothing to be read with.
-private val QR_MIN_WIDTH = 480.dp
+// A phone is smaller one way or the other: a QR on its own screen has nothing to be read with.
+private val QR_MIN_WINDOW = 480.dp
 
 private val loadingSections = listOf(
     "receipt_long" to "Операции",
@@ -71,31 +71,32 @@ private val loadingSections = listOf(
 
 /** Everything the tab shows before (and instead of) the app. */
 @Composable
-internal fun WebGate(state: WebTabState, loginLink: ((String) -> String)?, onRetry: () -> Unit) {
+internal fun WebGate(state: WebTabState, onRetry: () -> Unit) {
     MonetaTheme {
         MtWindowLayout(Modifier.fillMaxSize()) {
             val wide = isWideLayout()
             when {
-                wide && state is WebTabState.SignIn -> WideSignIn(state, loginLink, onRetry)
+                wide && state is WebTabState.SignIn -> WideSignIn(state, onRetry)
                 wide && state is WebTabState.Loading -> WideLoading(state, onRetry)
-                else -> CenteredGate(state, loginLink, onRetry)
+                else -> CenteredGate(state, onRetry)
             }
         }
     }
 }
 
 @Composable
-private fun CenteredGate(state: WebTabState, loginLink: ((String) -> String)?, onRetry: () -> Unit) {
+private fun CenteredGate(state: WebTabState, onRetry: () -> Unit) {
     val colors = MonetaTheme.colors
-    Box(Modifier.fillMaxSize().background(colors.surface).padding(Spacing.space6), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(colors.surface), contentAlignment = Alignment.Center) {
+        val roomForQr = maxWidth >= QR_MIN_WINDOW && maxHeight >= QR_MIN_WINDOW
         Column(
-            Modifier.widthIn(max = 480.dp),
+            Modifier.verticalScroll(rememberScrollState()).padding(Spacing.space6).widthIn(max = 480.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.space4),
         ) {
             when (state) {
                 WebTabState.Starting, WebTabState.Ready -> CircularProgressIndicator(color = colors.primary)
-                is WebTabState.SignIn -> SignIn(state, loginLink, onRetry)
+                is WebTabState.SignIn -> SignIn(state, roomForQr, onRetry)
                 is WebTabState.Loading -> Loading(state, onRetry)
                 WebTabState.Outdated -> Outdated()
                 WebTabState.Failed -> Failed()
@@ -105,12 +106,12 @@ private fun CenteredGate(state: WebTabState, loginLink: ((String) -> String)?, o
 }
 
 @Composable
-private fun SignIn(state: WebTabState.SignIn, loginLink: ((String) -> String)?, onRetry: () -> Unit) {
+private fun SignIn(state: WebTabState.SignIn, roomForQr: Boolean, onRetry: () -> Unit) {
     Title("Вход в moneta")
     SignInNote(state.note)
     val code = state.code
     if (code != null) {
-        BoxWithConstraints { if (maxWidth >= QR_MIN_WIDTH - Spacing.space6 * 2) LoginQr(loginLink, code) }
+        if (roomForQr) LoginQr(state.link)
         Code(code)
         Body("Откройте moneta на телефоне → Ещё → Войти в веб-версию и введите код")
         CodeProblem(state.problem)
@@ -120,7 +121,7 @@ private fun SignIn(state: WebTabState.SignIn, loginLink: ((String) -> String)?, 
 }
 
 @Composable
-private fun WideSignIn(state: WebTabState.SignIn, loginLink: ((String) -> String)?, onRetry: () -> Unit) {
+private fun WideSignIn(state: WebTabState.SignIn, onRetry: () -> Unit) {
     val colors = MonetaTheme.colors
     Box(Modifier.fillMaxSize().background(colors.surface).verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
         Column(
@@ -134,7 +135,7 @@ private fun WideSignIn(state: WebTabState.SignIn, loginLink: ((String) -> String
             if (code != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        LoginQr(loginLink, code)
+                        LoginQr(state.link)
                         Body("Наведите камеру телефона")
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -165,8 +166,8 @@ private fun SignInNote(note: WebSignInNote?) {
 
 /** Dark on white in both themes, with the margin cameras need. */
 @Composable
-private fun LoginQr(link: ((String) -> String)?, code: String) {
-    val qr = remember(link, code) { link?.let { QrCode.of(it(code)) } } ?: return
+private fun LoginQr(link: String?) {
+    val qr = remember(link) { link?.let(QrCode::of) } ?: return
     Canvas(
         Modifier.size(212.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(20.dp)
             .semantics { contentDescription = "QR-код для входа" },

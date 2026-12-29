@@ -3,9 +3,6 @@ package app.moneta.web
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import app.moneta.app.App
@@ -16,7 +13,6 @@ import app.moneta.core.database.WebDatabasePlatform
 import app.moneta.core.designsystem.theme.rememberFontsLoaded
 import app.moneta.core.model.common.AppVersion
 import app.moneta.core.model.common.loadTimeZones
-import app.moneta.sync.client.web.LoginLinks
 import app.moneta.sync.client.web.WebSignInFlow
 import app.moneta.sync.client.web.WebTabState
 import app.moneta.sync.client.web.browserDeviceName
@@ -50,9 +46,7 @@ fun main() {
             val mark = takeScreenLostMark()
             val work = OpenWork(mark.section)
             recoverLostScreen(work, koin.get(), mark)
-            var loginLink by mutableStateOf<((String) -> String)?>(null)
-            launch { loginLink = koin.get<LoginLinks>().at(pageOrigin()) }
-            ComposeViewport(document.body!!) { WebApp(flow, loginLink, work) }
+            ComposeViewport(document.body!!) { WebApp(flow, work) }
             keepKeysOnCanvas()
         } catch (e: CancellationException) {
             throw e
@@ -65,10 +59,10 @@ fun main() {
 
 /** [flow] `null` — the demo: the app on synthetic data, without the family. */
 @Composable
-private fun WebApp(flow: WebSignInFlow?, loginLink: ((String) -> String)?, work: OpenWork) {
+private fun WebApp(flow: WebSignInFlow?, work: OpenWork) {
     if (!rememberFontsLoaded()) return
     val state = flow?.state?.collectAsState()?.value ?: WebTabState.Ready
-    if (state == WebTabState.Ready) App(openWork = work) else WebGate(state, loginLink, onRetry = { flow?.retry() })
+    if (state == WebTabState.Ready) App(openWork = work) else WebGate(state, onRetry = { flow?.retry() })
     LaunchedEffect(Unit) { hideLoadingScreen() }
     // Compose focuses its canvas on a click only: without this the keys of a just opened page go to <body>. Again on
     // the way from the sign-in screen to the app.

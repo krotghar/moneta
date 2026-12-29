@@ -1,5 +1,6 @@
 package app.moneta.sync.client.web
 
+import app.moneta.core.model.common.webLoginLink
 import app.moneta.sync.client.api.SyncApi
 import app.moneta.sync.client.api.SyncApiException
 import app.moneta.sync.client.api.SyncNetworkException
@@ -12,9 +13,11 @@ import app.moneta.sync.protocol.api.WebLoginStartRequest
 import app.moneta.sync.protocol.api.WebLoginStatusResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
@@ -24,8 +27,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 sealed interface WebTabState {
     data object Starting : WebTabState
 
-    /** The code to enter on the phone ([code] `null` while it is being requested or after [problem]); [note] — why again. */
-    data class SignIn(val code: String?, val problem: WebSignInProblem? = null, val note: WebSignInNote? = null) : WebTabState
+    /** The code to enter on the phone ([code] `null` while it is being requested or after [problem]); [note] — why again; [link] — for the QR. */
+    data class SignIn(
+        val code: String?,
+        val problem: WebSignInProblem? = null,
+        val note: WebSignInNote? = null,
+        val link: String? = null,
+    ) : WebTabState
 
     /** The first load: [received] records so far; [problem] — stopped, waits for [WebSignInFlow.retry]. */
     data class Loading(val received: Int, val problem: WebSignInProblem? = null) : WebTabState
@@ -80,8 +88,12 @@ class WebSignInFlow(
         }
     }
 
+    /** The word of the other tabs that this one has acted on. */
+    private var seenChanges = 0
+
     private suspend fun loop() {
         while (true) {
+            seenChanges = tabs.changes.value
             val session = when (val kept = keptSession()) {
                 is Kept.Session -> kept.session
                 is Kept.None -> signIn(kept.note)
@@ -109,7 +121,7 @@ class WebSignInFlow(
 
     private suspend fun awaitEnd(deviceId: String): SyncStatus = merge(
         engine.status,
-        tabs.changes.mapNotNull { SyncStatus.NotConnected.takeUnless { isSignedIn(deviceId) } },
+        tabs.changes.filter { it != seenChanges }.mapNotNull { SyncStatus.NotConnected.takeUnless { isSignedIn(deviceId) } },
     ).first { it is SyncStatus.Revoked || it is SyncStatus.NotConnected || it is SyncStatus.Outdated }
 
     /** Whether the browser still keeps the sign-in of this tab; no answer changes nothing. */
@@ -121,7 +133,7 @@ class WebSignInFlow(
         true
     }
 
-    private suspend fun keptSession(): Kept {
+    private suspend fun keptSession(waiting: (WebSignInProblem) -> WebTabState = { WebTabState.Loading(0, it) }): Kept {
         while (true) {
             val problem = try {
                 return Kept.Session(api.webSession(server))
@@ -136,14 +148,26 @@ class WebSignInFlow(
             } catch (_: SyncNetworkException) {
                 WebSignInProblem.Offline
             }
-            waitForRetry(WebTabState.Loading(0, problem))
+            waitForRetry(waiting(problem))
         }
     }
 
-    /** `null` — the server is outdated for this page. An expired code gives way to a new one by itself. */
+    /**
+     * `null` — the server is outdated for this page. An expired code gives way to a new one by itself. A sign-in made in
+     * another tab is taken over, never signed in over: that would throw the other tab out with its unsent edits.
+     */
     private suspend fun signIn(note: WebSignInNote?): SessionResponse? {
         _state.value = WebTabState.SignIn(code = null, note = note)
+        var renewed = false
         while (true) {
+            if (renewed) {
+                when (val kept = keptSession { WebTabState.SignIn(null, it, note) }) {
+                    is Kept.Session -> return kept.session
+                    is Kept.None -> Unit
+                    Kept.Outdated -> return null
+                }
+            }
+            renewed = true
             val start = try {
                 api.startWebLogin(server, WebLoginStartRequest(deviceName, remember = true))
             } catch (e: SyncApiException) {
@@ -154,36 +178,39 @@ class WebSignInFlow(
                 waitForRetry(WebTabState.SignIn(null, WebSignInProblem.Offline, note))
                 continue
             }
-            _state.value = WebTabState.SignIn(start.code, note = note)
+            val shown = WebTabState.SignIn(start.code, note = note, link = webLoginLink(start.site, start.code))
+            _state.value = shown
             while (true) {
-                if (withTimeoutOrNull(pollMillis) { tabs.changes.first() } != null) {
-                    // Another tab has signed the browser in.
-                    try {
-                        return api.webSession(server)
-                    } catch (_: SyncApiException) {
-                    } catch (_: SyncNetworkException) {
+                withTimeoutOrNull(pollMillis) { tabs.changes.first { it != seenChanges } }
+                try {
+                    val changes = tabs.changes.value
+                    if (changes != seenChanges) {
+                        signedInElsewhere()?.let { return it }
+                        seenChanges = changes
                     }
-                }
-                val status = try {
-                    api.webLoginStatus(server, start.id)
+                    val status = api.webLoginStatus(server, start.id)
+                    val session = status.session
+                    if (status.status == WebLoginStatusResponse.APPROVED && session != null) return session.also { tabs.announce() }
+                    _state.value = shown
                 } catch (e: SyncApiException) {
                     when (e.status) {
                         404 -> break
                         426 -> return null
-                        else -> {
-                            _state.value = WebTabState.SignIn(start.code, WebSignInProblem.ServerError, note)
-                            continue
-                        }
+                        else -> _state.value = shown.copy(problem = WebSignInProblem.ServerError)
                     }
                 } catch (_: SyncNetworkException) {
-                    _state.value = WebTabState.SignIn(start.code, WebSignInProblem.Offline, note)
-                    continue
+                    _state.value = shown.copy(problem = WebSignInProblem.Offline)
                 }
-                val session = status.session
-                if (status.status == WebLoginStatusResponse.APPROVED && session != null) return session.also { tabs.announce() }
-                _state.value = WebTabState.SignIn(start.code, note = note)
+                if (tabs.changes.value != seenChanges) delay(pollMillis)
             }
         }
+    }
+
+    /** `null` — the browser keeps no sign-in; throws when the server did not say. */
+    private suspend fun signedInElsewhere(): SessionResponse? = try {
+        api.webSession(server)
+    } catch (e: SyncApiException) {
+        if (e.status == 401 || e.status == 404) null else throw e
     }
 
     private suspend fun load(stored: StoredWebSession): Load {

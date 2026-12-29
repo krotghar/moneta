@@ -31,8 +31,8 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import org.koin.core.Koin
@@ -140,7 +140,7 @@ internal fun TestClient.syncedState(): List<app.moneta.sync.client.codec.LocalRe
 
 /** A browser with one page open. */
 internal object OnlyTab : BrowserTabs {
-    override val changes: Flow<Unit> = emptyFlow()
+    override val changes: StateFlow<Int> = MutableStateFlow(0)
     override fun announce() = Unit
     override suspend fun unsentElsewhere(): Long = 0
 }

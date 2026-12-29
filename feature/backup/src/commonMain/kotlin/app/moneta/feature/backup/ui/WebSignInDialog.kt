@@ -52,10 +52,13 @@ fun WebSignInLinkDialog(links: WebLoginLinkInbox, webSignIn: WebSignIn) {
 internal suspend fun WebSignIn.checkForDialog(code: String): SignInCheck {
     val member = memberName() ?: return SignInCheck.Failed(SignInResult.NotInFamily)
     return when (val check = inspect(code)) {
-        is WebSignInCheck.Found -> SignInCheck.Found(webConfirmText(check.browser, member))
+        is WebSignInCheck.Found -> SignInCheck.Found(webConfirmText(check.browser, member), warning = linkCodeText(code))
         is WebSignInCheck.Failed -> SignInCheck.Failed(check.reason)
     }
 }
+
+/** A link may come from a stranger, whose code is on no screen in front of the user. */
+internal fun linkCodeText(code: String): String = "Сверьте код с экраном компьютера: ${code.take(3)} ${code.drop(3)}"
 
 internal val webSignInTexts = SignInDialogTexts(
     codeIcon = "computer",

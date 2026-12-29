@@ -1,23 +1,23 @@
 package app.moneta.sync.client.web
 
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * `BroadcastChannel`. The count is answered inside the message handler: timers of a hidden tab may sleep for a minute,
  * messages do not.
  */
 class BroadcastTabs(unsent: () -> Long, private val answerMillis: Long = 300L) : BrowserTabs {
-    private val changed = Channel<Unit>(Channel.CONFLATED)
-    override val changes: Flow<Unit> = changed.receiveAsFlow()
+    private val changed = MutableStateFlow(0)
+    override val changes: StateFlow<Int> = changed.asStateFlow()
 
     private var question = 0
     private var answers = 0L
 
     private val channel = openChannel(
-        onChanged = { changed.trySend(Unit) },
+        onChanged = { changed.value++ },
         unsent = { unsent().toDouble() },
         onAnswer = { asked, count -> if (asked == question) answers += count.toLong() },
     )

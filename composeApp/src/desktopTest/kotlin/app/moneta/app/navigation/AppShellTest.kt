@@ -552,7 +552,7 @@ class AppShellTest {
         // Do
         webLogins.offer("ABC234")
         await("the question") { has("Разрешить вход?") }
-        val named = has("Chrome · macOS", part = true)
+        val named = has("Chrome · macOS", part = true) && has("ABC 234", part = true)
         click("Отмена")
         await("the dialog gone") { !has("Разрешить вход?") }
 

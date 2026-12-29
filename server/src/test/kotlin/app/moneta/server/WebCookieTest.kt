@@ -1,6 +1,5 @@
 package app.moneta.server
 
-import app.moneta.server.auth.DeviceAuth
 import app.moneta.server.web.WEB_CODE_TTL_MILLIS
 import app.moneta.sync.protocol.api.ApiError
 import app.moneta.sync.protocol.api.ApiErrors
@@ -123,12 +122,12 @@ class WebCookieTest {
     }
 
     @Test
-    fun `WHEN the browser was away for years EXPECT it still signed in and listed`() = testApplication {
+    fun `WHEN the browser was away for as long as a cookie lives EXPECT it still signed in and listed`() = testApplication {
         // Prepare
         val client = client()
         val phone = client.createFamily(fixture.bootstrapSecret)
         val browser = client.signIn(phone)
-        fixture.clock.millis += DeviceAuth.WEB_IDLE_MILLIS * 40
+        fixture.clock.millis += 399L * 24 * 3_600_000
         val listed = client.get(SyncPaths.FAMILY) { bearer(phone.token) }.body<FamilyResponse>().devices.single { it.id == browser.session.deviceId }
 
         // Do
@@ -289,7 +288,7 @@ class WebCookieTest {
     }
 
     @Test
-    fun `WHEN one network asks for many codes EXPECT it pushes out only its own`() = testApplication {
+    fun `WHEN one network asks for many codes EXPECT its oldest one gone`() = testApplication {
         // Prepare
         val client = client()
         val first = client.start()
