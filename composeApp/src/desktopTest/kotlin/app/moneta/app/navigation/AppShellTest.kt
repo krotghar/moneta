@@ -47,6 +47,10 @@ import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
+import app.moneta.core.model.common.SignInResult
+import app.moneta.core.model.common.WebLoginLinkInbox
+import app.moneta.core.model.common.WebSignIn
+import app.moneta.core.model.common.WebSignInCheck
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
@@ -119,6 +123,14 @@ class AppShellTest {
     private lateinit var main: TestMain
     private val quickEntries = QuickEntryInbox()
     private val joinLinks = JoinLinkInbox()
+    private val webLogins = WebLoginLinkInbox()
+    private var webMember: String? = "Мама"
+    private val approvedWebCodes = mutableListOf<String>()
+    private val webSignIn = object : WebSignIn {
+        override suspend fun memberName(): String? = webMember
+        override suspend fun inspect(code: String): WebSignInCheck = WebSignInCheck.Found("Chrome · macOS")
+        override suspend fun approve(code: String): SignInResult = SignInResult.Approved.also { approvedWebCodes += code }
+    }
     private lateinit var application: KoinApplication
     private val koin: Koin get() = application.koin
     private var cash: AccountId? = null
@@ -142,6 +154,8 @@ class AppShellTest {
             single<SyncTokenStore> { InMemorySyncTokenStore() }
             single<PlatformSync> { PlatformSync { } }
             single { joinLinks }
+            single { webLogins }
+            single<WebSignIn> { webSignIn }
             single<TodaySource> { TodaySource { flowOf(day) } }
         }
         application = koinApplication { modules(listOf(appModule, databaseModule(platform), ratesModule, syncModule) + featureModules + replaced) }
@@ -526,6 +540,56 @@ class AppShellTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the QR of the web sign-in is read over typed text EXPECT the question with the browser and nothing approved or lost`() {
+        // Prepare
+        seed()
+        show(COMPACT)
+        typedNewOperation()
+
+        // Do
+        webLogins.offer("ABC234")
+        await("the question") { has("Разрешить вход?") }
+        val named = has("Chrome · macOS", part = true) && has("ABC 234", part = true)
+        click("Отмена")
+        await("the dialog gone") { !has("Разрешить вход?") }
+
+        // Check
+        val actual = listOf(named, approvedWebCodes, has("Сумма расхода"), webLogins.pending.value)
+        assertEquals(listOf<Any?>(true, emptyList<String>(), true, null), actual)
+    }
+
+    @Test
+    fun `WHEN the user allows the sign-in from the QR EXPECT its code approved`() {
+        // Prepare
+        seed()
+        show(COMPACT)
+        webLogins.offer("ABC234")
+        await("the question") { has("Разрешить вход?") }
+
+        // Do
+        click("Разрешить вход")
+        await("the answer") { has("Вход подтверждён") }
+
+        // Check
+        assertEquals(listOf("ABC234"), approvedWebCodes)
+    }
+
+    @Test
+    fun `WHEN the QR is read on a phone outside a family EXPECT the reason`() {
+        // Prepare
+        webMember = null
+        seed()
+        show(COMPACT)
+
+        // Do
+        webLogins.offer("ABC234")
+        await("the reason") { has("Войти можно только с устройства, которое в семье.") }
+
+        // Check
+        assertEquals(emptyList(), approvedWebCodes)
     }
 
     @Test

@@ -7,6 +7,7 @@ import app.moneta.app.startAppKoin
 import app.moneta.core.database.AndroidDatabasePlatform
 import app.moneta.core.model.common.UpdateServerAddress
 import app.moneta.core.model.common.JoinLinkInbox
+import app.moneta.core.model.common.WebLoginLinkInbox
 import app.moneta.feature.reminders.AwaitingReminderWorker
 import app.moneta.feature.widgets.di.widgetsModule
 import org.koin.dsl.module
@@ -30,6 +31,7 @@ class MonetaApplication : Application(), Configuration.Provider {
                 module {
                     single<Context> { appContext }
                     single { JoinLinkInbox() }
+                    single { WebLoginLinkInbox() }
                     single<UpdateServerAddress> { UpdateServerAddress { BuildConfig.UPDATE_SERVER_URL } }
                 },
                 widgetsModule,
