@@ -106,7 +106,7 @@ internal fun paletteGroups(
         ),
         PaletteItem("Распределить деньги", "move_to_inbox", PaletteTarget.Root(BUDGET_SECTION), keywords = "бюджет, конверты"),
         PaletteItem("Светлая или тёмная тема", "contrast", PaletteTarget.Theme),
-        PaletteItem("Сообщить о проблеме", "bug_report", PaletteTarget.Report, keywords = "ошибка, баг, отчёт, не работает").takeIf { report },
+        PaletteItem("Сообщить о проблеме", "bug_report", PaletteTarget.Report, keywords = "проблема, ошибка, баг, отчёт, не работает").takeIf { report },
         PaletteItem("Сочетания клавиш", "keyboard", PaletteTarget.Help, trailing = "?"),
     )
     val accountItems = accounts.map {

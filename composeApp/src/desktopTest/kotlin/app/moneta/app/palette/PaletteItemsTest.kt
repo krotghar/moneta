@@ -66,7 +66,7 @@ class PaletteItemsTest {
     @Test
     fun `WHEN there is a report form EXPECT its line found by any of the words for a problem`() {
         // Prepare
-        val words = listOf("проблем", "ошибк", "сообщить")
+        val words = listOf("проблема", "ошибка", "сообщить")
         val expected = words.associateWith { listOf(PaletteTarget.Report) }
 
         // Do

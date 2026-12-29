@@ -43,7 +43,7 @@ fun issueFormAddress(serverUrl: String): String? {
     val host = serverUrl.trim().substringAfter("://", "").substringBefore('/').substringBefore(':').lowercase()
     return when {
         host.startsWith("sync.") && host.length > "sync.".length -> "https://issue.${host.removePrefix("sync.")}/"
-        host == "localhost" || host == "127.0.0.1" -> "http://issue.localhost/"
+        host in LOCAL_HOSTS -> "http://issue.localhost/"
         else -> null
     }
 }
@@ -75,5 +75,8 @@ private fun percentEncode(text: String): String = buildString {
         }
     }
 }
+
+/** `site.localhost` is the landing of `server/deploy` run locally. */
+private val LOCAL_HOSTS = setOf("localhost", "127.0.0.1", "site.localhost")
 
 private const val HEX = "0123456789ABCDEF"

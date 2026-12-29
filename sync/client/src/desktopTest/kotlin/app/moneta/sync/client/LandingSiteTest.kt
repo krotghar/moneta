@@ -33,7 +33,7 @@ class LandingSiteTest {
     private val landing = LandingSite(http)
 
     private fun reportsAt(address: String) =
-        SyncProblemReports(client.engine, { address }, AppVersion.None, isLanding = { landing.isAt(siteUrl) })
+        SyncProblemReports(client.engine, { address }, AppVersion.None, isLanding = { landing.isAt(it.replace(address, siteUrl)) })
 
     @AfterTest
     fun tearDown() {

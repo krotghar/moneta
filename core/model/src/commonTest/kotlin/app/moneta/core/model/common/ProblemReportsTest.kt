@@ -42,6 +42,18 @@ class ProblemReportsTest {
     }
 
     @Test
+    fun `WHEN the page is on the local landing EXPECT the local issue site`() {
+        // Prepare
+        val expected = "http://issue.localhost/"
+
+        // Do
+        val actual = issueFormAddress("https://site.localhost")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN server is not on a sync subdomain EXPECT no form`() {
         // Prepare
         val expected: String? = null

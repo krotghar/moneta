@@ -21,6 +21,6 @@ internal fun openBlankTab(): JsAny? = js(
 }""",
 )
 
-private fun showInTab(tab: JsAny, url: String): Unit = js("{ tab.location.replace(url); }")
+private fun showInTab(tab: JsAny, url: String): Unit = js("{ if (!tab.closed) tab.location.replace(url); }")
 
 private fun closeTab(tab: JsAny): Unit = js("{ tab.close(); }")

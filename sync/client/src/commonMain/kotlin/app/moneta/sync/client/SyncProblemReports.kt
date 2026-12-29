@@ -20,7 +20,7 @@ class SyncProblemReports(
     private val address: suspend () -> String?,
     private val version: AppVersion,
     private val linkTimeout: Duration = LINK_TIMEOUT,
-    /** Whether the address is the landing site: the web version there talks to the server through the site's own address. */
+    /** Whether the address is the landing site: a web tab there reaches the server through the site's own address. */
     private val isLanding: suspend (String) -> Boolean = { false },
 ) : ProblemReports {
 

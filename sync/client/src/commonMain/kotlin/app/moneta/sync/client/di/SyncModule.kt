@@ -31,7 +31,7 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.koin.dsl.onClose
 
-private val syncHttpClientQualifier = named("syncHttpClient")
+internal val syncHttpClientQualifier = named("syncHttpClient")
 
 /** Needs `databaseModule` and `ratesModule`; the platform part binds `SyncTokenStore` and `PlatformSync`. */
 val syncModule: Module = module {
@@ -62,7 +62,7 @@ val syncModule: Module = module {
             engine,
             { resolveServerAddress(engine.serverUrl(), updateServer.get()) },
             getOrNull() ?: AppVersion.None,
-            isLanding = LandingSite(get(syncHttpClientQualifier))::isAt,
+            isLanding = getOrNull<LandingSite>()?.let { site -> site::isAt } ?: { false },
         )
     }
     single<WebSignIn> { SyncWebSignIn(get()) }

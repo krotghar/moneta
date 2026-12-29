@@ -281,7 +281,10 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
         report = {
             reportForm.open(
                 scope,
-                onAddress = { if (runCatching { uriHandler.openUri(it) }.isFailure) shellSnackbar.showSnackbar(ReportForm.NO_BROWSER) },
+                onAddress = {
+                    // On its own: the form is not busy while the message is up.
+                    if (runCatching { uriHandler.openUri(it) }.isFailure) scope.launch { shellSnackbar.showSnackbar(ReportForm.NO_BROWSER) }
+                },
                 onBlocked = { shellSnackbar.showSnackbar(ReportForm.BLOCKED) },
             )
         },
