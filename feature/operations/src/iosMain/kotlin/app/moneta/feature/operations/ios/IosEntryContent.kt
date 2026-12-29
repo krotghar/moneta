@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +59,6 @@ import app.moneta.core.designsystem.ios.IosAvatar
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
-import app.moneta.core.designsystem.ios.IosTrace
 import app.moneta.core.designsystem.ios.LinkedColumn
 import app.moneta.core.designsystem.ios.MenuAnchor
 import app.moneta.core.designsystem.ios.MenuChoice
@@ -190,7 +188,6 @@ private fun AmountLine(field: AmountFieldUi, focused: Boolean, size: Float, modi
         quiet -> colors.secondary
         else -> colors.label
     }
-    SideEffect { IosTrace.mark("amount $value") }
     val style = TextStyle(fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp, lineHeight = (size * 1.13f).sp, textAlign = TextAlign.Center).tabular()
     Row(
         modifier

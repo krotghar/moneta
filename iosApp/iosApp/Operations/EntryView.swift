@@ -9,12 +9,9 @@ struct EntryView: View {
 
     var body: some View {
         NavigationStack(path: $model.path) {
-            ComposeScroll(controller: model.screen.form, link: model.screen.link, bottom: model.keypadHeight)
-                .ignoresSafeArea()
-                .background(Color(.systemGroupedBackground))
+            ComposeScreen(model.bar?.title ?? "", model.screen, bottom: model.keypadHeight)
                 .overlay(alignment: .bottom) { if model.bar?.keypadVisible ?? true { keypad.accessibilitySortPriority(-1).transition(.move(edge: .bottom)) } }
                 .animation(.snappy(duration: 0.25), value: model.bar?.keypadVisible)
-                .navigationTitle(model.bar?.title ?? "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { bars }
                 .navigationDestination(for: EntryModel.Step.self) { PickView(screen: model.pick($0), step: $0) }
@@ -84,8 +81,8 @@ final class EntryModel {
 
     var keypadHeight: CGFloat { bar?.keypadVisible ?? true ? screen.keypadHeight + 8 : 0 }
 
-    init(moneta: MonetaIos, target: any EntryTarget) {
-        screen = moneta.entry(target: target, navigator: EntryNavigator(model: self))
+    init(operations: OperationsIos, target: any OperationsIosEntryTarget) {
+        screen = operations.entry(target: target, navigator: EntryNavigator(model: self))
         screen.onPicked = { [weak self] in self?.path = [] }
     }
 
@@ -171,10 +168,7 @@ private struct PickView: View {
     @State private var text = ""
 
     var body: some View {
-        ComposeScroll(controller: screen.controller, link: screen.link)
-            .ignoresSafeArea()
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle(step == .categories ? "Категория" : step == .payee ? "Получатель" : "Метки")
+        ComposeScreen(step == .categories ? "Категория" : step == .payee ? "Получатель" : "Метки", screen)
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Название")
             .onChange(of: text) { screen.search(text: text) }
