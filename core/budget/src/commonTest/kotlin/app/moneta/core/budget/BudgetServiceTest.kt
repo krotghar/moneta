@@ -1378,4 +1378,54 @@ class BudgetServiceTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN amounts typed EXPECT the month as it becomes once they are written`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(cafeInput.copy(parentId = food))
+        budget.setAllocations(
+            listOf(
+                AllocationChange(food, november, Money(1_000, AMD)),
+                // «Cafe» has no record this month.
+                AllocationChange(food, december, Money(2_000, AMD)),
+            ),
+        )
+        operations.create(OperationInput(LocalDate(2026, 12, 5), OperationDetails.Expense(accounts.observeAccounts().first().single().id, 4_000, cafe, null), null, emptySet()))
+        val typed = mapOf(food to Money(9_000, AMD), cafe to Money(700, AMD))
+        // The lines of a figure come in the order of the records, a typed one is not among them yet: the sums are compared.
+        fun sums(snapshot: BudgetSnapshot): Pair<Money, Map<CategoryId, List<Money>>> {
+            val month = (snapshot as BudgetSnapshot.Ready).month as BudgetMonth.Active
+            return month.free.total to month.envelopes.associate { it.categoryId to listOf(it.allocated, it.covered, it.available).map(Figure::total) }
+        }
+        val counted = service.observeTyped(december, flowOf(typed)).first()
+
+        // Do
+        service.edit(december) { typed }
+        val expected = typed to sums(service.latestMonth(december))
+        val actual = counted.typed to sums(counted.snapshot)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN amounts typed EXPECT nothing written`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        budget.setAllocations(listOf(AllocationChange(food, december, Money(2_000, AMD))))
+        val expected = listOf(Money(2_000, AMD))
+
+        // Do
+        service.observeTyped(december, flowOf(mapOf(food to Money(9_000, AMD)))).first()
+        val actual = budget.observeAllocations(december, december).first().map { it.amount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }
