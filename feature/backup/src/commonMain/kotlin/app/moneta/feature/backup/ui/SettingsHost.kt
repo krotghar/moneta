@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalUriHandler
 import app.moneta.feature.backup.di.signInApprovalOnPlatform
+import app.moneta.feature.backup.settings.ReportForm
 import app.moneta.feature.backup.settings.SettingsViewModel
 
 /** Opens the sign-in dialogs; `null` — the row is not shown. */
@@ -25,9 +26,10 @@ internal fun settingsHost(viewModel: SettingsViewModel, snackbar: SnackbarHostSt
     val uriHandler = LocalUriHandler.current
     LaunchedEffect(viewModel) {
         viewModel.openUrl.collect { url ->
-            if (runCatching { uriHandler.openUri(url) }.isFailure) snackbar.showSnackbar("Не нашлось браузера, чтобы открыть форму")
+            if (runCatching { uriHandler.openUri(url) }.isFailure) snackbar.showSnackbar(ReportForm.NO_BROWSER)
         }
     }
+    LaunchedEffect(viewModel) { viewModel.formBlocked.collect { snackbar.showSnackbar(ReportForm.BLOCKED) } }
     var signInVisible by rememberSaveable { mutableStateOf(false) }
     val identity = signInIdentity
     if (signInVisible && identity != null) {

@@ -48,6 +48,13 @@ fun issueFormAddress(serverUrl: String): String? {
     }
 }
 
+/** The form of the landing site, which stands at the root of the domain: `https://<domain>` → `https://issue.<domain>/`. */
+fun landingFormAddress(siteUrl: String): String? {
+    val scheme = siteUrl.trim().substringBefore("://", "")
+    val site = siteUrl.trim().substringAfter("://", "").substringBefore('/').lowercase()
+    return if (scheme.isEmpty() || site.isEmpty()) null else "$scheme://issue.$site/"
+}
+
 /** The form address with the one-time [token] and app [version] in the fragment (`#t=…&v=…`), so they never reach logs. */
 fun issueFormUrl(base: String, token: String?, version: String?): String {
     val params = listOfNotNull(

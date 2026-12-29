@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -85,6 +86,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
+import app.moneta.feature.backup.settings.ReportForm
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.feed.FeedRequests
 import app.moneta.feature.operations.feed.SyncButtonViewModel
@@ -252,6 +254,8 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     }
     val overlays = koinInject<ShellOverlayState>()
     val moreRequests = koinInject<MoreRequests>()
+    val reportForm = koinInject<ReportForm>()
+    val uriHandler = LocalUriHandler.current
     val actions = ShellActions(
         section = ::openSection,
         newOperation = ::newOperation,
@@ -273,6 +277,13 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                 stacks.showRoot(settingsTab)
                 moreRequests.open(tab)
             }
+        },
+        report = {
+            reportForm.open(
+                scope,
+                onAddress = { if (runCatching { uriHandler.openUri(it) }.isFailure) shellSnackbar.showSnackbar(ReportForm.NO_BROWSER) },
+                onBlocked = { shellSnackbar.showSnackbar(ReportForm.BLOCKED) },
+            )
         },
     )
     MtWindowLayout {

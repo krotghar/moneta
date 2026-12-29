@@ -5,6 +5,7 @@ import app.moneta.core.model.common.ProblemReports
 import app.moneta.core.model.common.SignInResult
 import app.moneta.core.model.common.issueFormAddress
 import app.moneta.core.model.common.issueFormUrl
+import app.moneta.core.model.common.landingFormAddress
 import app.moneta.sync.client.api.SyncApiException
 import app.moneta.sync.client.engine.SyncEngine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -19,6 +20,8 @@ class SyncProblemReports(
     private val address: suspend () -> String?,
     private val version: AppVersion,
     private val linkTimeout: Duration = LINK_TIMEOUT,
+    /** Whether the address is the landing site: the web version there talks to the server through the site's own address. */
+    private val isLanding: suspend (String) -> Boolean = { false },
 ) : ProblemReports {
 
     override suspend fun isAvailable(): Boolean = base() != null
@@ -49,7 +52,11 @@ class SyncProblemReports(
         }
     }
 
-    private suspend fun base(): String? = address()?.let(::issueFormAddress)
+    private suspend fun base(): String? {
+        val server = address() ?: return null
+        return issueFormAddress(server)
+            ?: landingFormAddress(server).takeIf { withTimeoutOrNull(linkTimeout) { quietly { isLanding(server) } } == true }
+    }
 
     private suspend fun <T> quietly(block: suspend () -> T?): T? = try {
         block()

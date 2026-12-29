@@ -19,6 +19,19 @@ val copySqlJs by tasks.registering(Copy::class) {
     into(layout.buildDirectory.dir("sqlJs"))
 }
 
+// The version of the release, for the problem reports; it is raised in one place, androidApp.
+val webVersion by tasks.registering {
+    val version = providers.fileContents(rootProject.layout.projectDirectory.file("androidApp/build.gradle.kts")).asText
+        .map { checkNotNull(Regex("""versionName = "(.+)"""").find(it)) { "No versionName in androidApp" }.groupValues[1] }
+    val sources = layout.buildDirectory.dir("webVersion")
+    inputs.property("version", version)
+    outputs.dir(sources)
+    doLast {
+        sources.get().file("WebVersion.kt").asFile
+            .writeText("package app.moneta.web\n\ninternal const val WEB_VERSION = \"${version.get()}\"\n")
+    }
+}
+
 kotlin {
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
@@ -38,6 +51,7 @@ kotlin {
     sourceSets {
         wasmJsMain {
             kotlin.srcDir(if (webDemo) "src/demo/kotlin" else "src/noDemo/kotlin")
+            kotlin.srcDir(webVersion)
             resources.srcDir(copySqlJs)
             dependencies {
                 implementation(projects.composeApp)

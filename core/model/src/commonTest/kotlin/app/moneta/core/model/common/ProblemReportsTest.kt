@@ -54,6 +54,30 @@ class ProblemReportsTest {
     }
 
     @Test
+    fun `WHEN the site is the landing EXPECT the issue subdomain of its host`() {
+        // Prepare
+        val expected = "https://issue.example.invalid/"
+
+        // Do
+        val actual = landingFormAddress("https://Example.invalid/app/")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the landing address has no scheme EXPECT no form`() {
+        // Prepare
+        val expected: String? = null
+
+        // Do
+        val actual = landingFormAddress("example.invalid")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN building the form url with token and version EXPECT both in the fragment encoded`() {
         // Prepare
         val expected = "https://issue.example.invalid/#t=rl_ab-c_d&v=0.2.1%20%CE%B2"

@@ -30,6 +30,7 @@ internal sealed interface PaletteTarget {
     data object NewOperation : PaletteTarget
     data object Theme : PaletteTarget
     data object Help : PaletteTarget
+    data object Report : PaletteTarget
 
     /** The root of a section. */
     data class Root(val section: Int) : PaletteTarget
@@ -87,14 +88,15 @@ private val sections = listOf(
 
 /**
  * The lines of the quick jump in their order; a block with nothing in it is left out. No envelopes before the budget is
- * started.
+ * started. [report] — there is a form for problems.
  */
 internal fun paletteGroups(
     uncategorized: Int,
     accounts: List<PaletteAccount>,
     envelopes: List<PaletteEnvelope>,
+    report: Boolean = false,
 ): List<PaletteGroup> {
-    val actions = listOf(
+    val actions = listOfNotNull(
         PaletteItem("Новая операция", "add", PaletteTarget.NewOperation, trailing = "N"),
         PaletteItem(
             "Разобрать операции без категории",
@@ -104,6 +106,7 @@ internal fun paletteGroups(
         ),
         PaletteItem("Распределить деньги", "move_to_inbox", PaletteTarget.Root(BUDGET_SECTION), keywords = "бюджет, конверты"),
         PaletteItem("Светлая или тёмная тема", "contrast", PaletteTarget.Theme),
+        PaletteItem("Сообщить о проблеме", "bug_report", PaletteTarget.Report, keywords = "ошибка, баг, отчёт, не работает").takeIf { report },
         PaletteItem("Сочетания клавиш", "keyboard", PaletteTarget.Help, trailing = "?"),
     )
     val accountItems = accounts.map {

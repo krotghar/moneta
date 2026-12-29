@@ -1,5 +1,6 @@
 package app.moneta.feature.backup.di
 
+import app.moneta.feature.backup.settings.FormTab
 import org.koin.core.module.Module
 
 /** Binds the platform's `BackupPlatform`; Android needs a `Context` binding from the app root. */
@@ -16,3 +17,6 @@ internal expect val zenmoneyImportOnPlatform: Boolean
 
 /** The device may approve sign-ins (web version, report site): the server forbids it to a web tab. */
 internal expect val signInApprovalOnPlatform: Boolean
+
+/** Takes a place for the report form; called right from the click. */
+internal expect fun takeFormTab(): FormTab

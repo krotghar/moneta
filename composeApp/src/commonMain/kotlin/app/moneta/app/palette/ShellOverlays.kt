@@ -34,6 +34,7 @@ internal fun ShellOverlays(state: ShellOverlayState, actions: ShellActions) {
                 mtLayerOpening()
                 state.show(ShellOverlay.Help)
             }
+            PaletteTarget.Report -> actions.report()
             is PaletteTarget.Root -> {
                 // The shell has no move to a root: the first call shows the section, the second takes off what is above.
                 // Inside `leave` neither asks again.
