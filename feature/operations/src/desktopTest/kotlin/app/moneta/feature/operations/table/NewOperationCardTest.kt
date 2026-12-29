@@ -239,7 +239,7 @@ class NewOperationCardTest {
         val expected = false to false
 
         // Do
-        screen.click("Отмена")
+        screen.click("Закрыть")
         screen.frames(60)
         val actual = screen.guard.asking to screen.has(FORM)
 
@@ -486,6 +486,66 @@ class NewOperationCardTest {
         screen.down(Key.Five)
         screen.frames(60)
         val actual = screen.passed.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the section is left from an empty debt EXPECT the next operation an expense`() {
+        // Prepare
+        show()
+        ask()
+        choose("Долг")
+        val expected = false to true
+
+        // Do
+        screen.leave()
+        screen.comeBack()
+        ask()
+        val actual = screen.has("Что происходит") to screen.has("Сумма расхода")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a debt has no comment EXPECT none written`() {
+        // Prepare
+        show()
+        ask()
+        screen.press(Key.Seven)
+        choose("Долг")
+        name("Ашот")
+        val expected = listOf<String?>(null)
+
+        // Do
+        screen.click("Сохранить")
+        screen.frames(60)
+        val actual = stand.all().filter { it.details is OperationDetails.Debt }.map { it.comment }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the category is chosen and taken off between two looks at the debt EXPECT the debt without it`() {
+        // Prepare
+        show()
+        ask()
+        screen.press(Key.Seven)
+        val tile = screen.cardLine("Кафе")
+        screen.click(tile)
+        choose("Долг")
+        val expected = 1 to 0
+        fun shown() = screen.texts().dropWhile { it != "Из какого конверта" }.count { it == "Кафе" }
+        val given = shown()
+
+        // Do
+        choose("Расход")
+        screen.click(screen.cardLine("Кафе"))
+        choose("Долг")
+        val actual = given to shown()
 
         // Check
         assertEquals(expected, actual)

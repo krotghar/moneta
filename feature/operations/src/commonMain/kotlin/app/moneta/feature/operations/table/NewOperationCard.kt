@@ -57,10 +57,17 @@ internal class NewOperationState : ViewModel() {
             comment = entry.comment.trim(),
             categoryId = category,
             turn = turn,
+            gonePerson = before?.person?.takeIf { entry.payeeId == null }.orEmpty(),
+            goneCategoryId = before?.categoryId?.takeIf { category == null },
         )
         turn++
         last = prefill(person, category)
         debt = prefill(person.takeIf { it != before?.person }.orEmpty(), category.takeIf { it != before?.categoryId })
+    }
+
+    /** The debt was only looked at: the next new operation starts as an expense. */
+    fun leaveUntouched() {
+        debt = null
     }
 
     fun toEntry(edited: Boolean) {
@@ -111,6 +118,7 @@ internal fun NewOperationCard(host: TableHost, lines: LineHost, navigator: Navig
             onSaved = { host.card.replace(null) },
             prefill = debt,
             key = "debt-${state.draft}",
+            onUntouched = state::leaveUntouched,
             alsoEdited = entryEdited,
             asked = host.formAsked,
         ) { kind, typed ->

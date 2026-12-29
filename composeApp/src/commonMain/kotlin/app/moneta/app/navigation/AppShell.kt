@@ -444,9 +444,17 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                             }
                             if (wide) {
                                 val barShown by feedRequests.barShown.collectAsState()
-                                val bottom = if (barShown && onFeed) 84.dp else 20.dp
-                                // Beside the card of a form: over it the message would lie on its keys and buttons.
-                                val end = if (guard.formOpen) FORM_CARD + 16.dp else 20.dp
+                                // Beside the card of a form: over it the message would lie on its keys and buttons. A form on the
+                                // whole screen has no side panel: above its buttons and its question.
+                                val beside = sidebar && guard.formOpen
+                                val end = if (beside) FORM_CARD + 16.dp else 20.dp
+                                val bottom = when {
+                                    barShown && onFeed -> 84.dp
+                                    beside -> 20.dp
+                                    guard.asking -> 124.dp
+                                    guard.formOpen -> 74.dp
+                                    else -> 20.dp
+                                }
                                 MtUndoToast(
                                     undo,
                                     Modifier.align(Alignment.BottomEnd).padding(start = 20.dp, top = 20.dp, end = end, bottom = bottom),

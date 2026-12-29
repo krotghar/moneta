@@ -3,6 +3,7 @@ package app.moneta.feature.operations.entry.debt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -100,6 +101,9 @@ class DebtPrefill(
     val onWritten: () -> Unit = {},
     /** The form is filled anew when it changes, and never twice from one turn: a user may have typed over it. */
     internal val turn: Int = 0,
+    /** Given by an earlier turn and taken off since: they go, unless the user has put another in their place. */
+    internal val gonePerson: String = "",
+    internal val goneCategoryId: String? = null,
 )
 
 /** A new debt operation in the card of «Счета»: [DebtEntryViewModel] writes it, this is only its form. */
@@ -112,7 +116,8 @@ internal class DebtTyped(val amount: AmountExpression?, val date: LocalDate, val
 
 /**
  * [onKind] — the debt is one of the kinds of a new operation: the form starts with their switch. [alsoEdited] — their own
- * form has something typed, which goes with this one. Another [key] is another draft.
+ * form has something typed, which goes with this one. Another [key] is another draft. [onUntouched] — the form has left the
+ * screen with nothing typed.
  */
 @Composable
 internal fun DebtEntryCard(
@@ -122,6 +127,7 @@ internal fun DebtEntryCard(
     onSaved: (payeeId: String?) -> Unit,
     prefill: DebtPrefill?,
     key: String? = null,
+    onUntouched: () -> Unit = {},
     alsoEdited: Boolean = false,
     asked: Int = 0,
     onKind: ((EntryKind, DebtTyped) -> Unit)?,
@@ -150,7 +156,7 @@ internal fun DebtEntryCard(
         MtCardHeader(title, onClose)
         return
     }
-    DebtForm(viewModel, input, edits, ready, currency, currencies, day, onClose, onSaved, prefill, title, alsoEdited, asked, onKind)
+    DebtForm(viewModel, input, edits, ready, currency, currencies, day, onClose, onSaved, prefill, title, alsoEdited, asked, onUntouched, onKind)
 }
 
 @Composable
@@ -168,6 +174,7 @@ private fun DebtForm(
     title: String,
     alsoEdited: Boolean,
     asked: Int,
+    onUntouched: () -> Unit,
     onKind: ((EntryKind, DebtTyped) -> Unit)?,
 ) {
     val payees = koinInject<PayeeRepository>()
@@ -187,6 +194,9 @@ private fun DebtForm(
     LaunchedEffect(viewModel, prefill) {
         viewModel.expandAccounts()
         prefill?.let { input.fill(viewModel, it, currencies, currency) }
+    }
+    DisposableEffect(viewModel) {
+        onDispose { if (!viewModel.edited.value && !input.isTyped) onUntouched() }
     }
     val opened = remember { asked }
     LaunchedEffect(asked) {
@@ -475,6 +485,9 @@ internal class DebtCardInput : ViewModel() {
         account?.let(viewModel::selectAccount)
         dateText = null
         viewModel.setDate(prefill.date)
+        val shownEnvelope = (viewModel.state.value as? DebtEntryUiState.Ready)?.envelope?.selectedId?.value?.toString()
+        if (prefill.goneCategoryId != null && shownEnvelope == prefill.goneCategoryId) viewModel.selectCategory(null)
+        if (prefill.gonePerson.isNotEmpty() && newName == prefill.gonePerson) newName = null
         prefill.categoryId?.let { viewModel.selectCategory(CategoryId(Uuid.parse(it))) }
         viewModel.setComment(prefill.comment)
         if (prefill.person.isNotBlank()) newName = prefill.person

@@ -62,6 +62,21 @@ class NewOperationStateTest {
     }
 
     @Test
+    fun `WHEN the payee and the category are taken off EXPECT the debt told which ones`() {
+        // Prepare
+        state.toDebt(entry.copy(payeeId = shop, categoryId = food), base, accountChosen = false)
+        state.toEntry(edited = true)
+        val expected = listOf("", null, "Магазин", food.value.toString())
+
+        // Do
+        state.toDebt(entry, base, accountChosen = false)
+        val actual = state.debt?.let { listOf(it.person, it.categoryId, it.gonePerson, it.goneCategoryId) }
+
+        // Check
+        assertEquals<List<String?>?>(expected, actual)
+    }
+
+    @Test
     fun `WHEN a purchase is in another currency EXPECT the debt of what the account pays`() {
         // Prepare
         val purchase = entry.copy(currency = CurrencyCode("USD"), amount = AmountExpression(listOf("10")), toAmount = AmountExpression(listOf("3900")))
