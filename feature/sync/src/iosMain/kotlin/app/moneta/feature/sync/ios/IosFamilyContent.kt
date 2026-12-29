@@ -203,8 +203,13 @@ private fun Outside(model: SyncViewModel) {
 
 @Composable
 private fun Revoked(model: SyncViewModel) {
-    EmptyNote("person.2.slash.fill", REVOKED_TITLE)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SfSymbol("person.2.slash.fill", 36f, IosTheme.colors.tertiary)
+        IosText(REVOKED_TITLE, IosTheme.type.title3, IosTheme.colors.label)
         IosText(REVOKED_TEXT, IosTheme.type.body.copy(textAlign = TextAlign.Center), IosTheme.colors.secondary, Modifier.fillMaxWidth())
         CapsuleButton("Понятно", model::acknowledgeRevoked, prominent = true, wide = true)
     }
