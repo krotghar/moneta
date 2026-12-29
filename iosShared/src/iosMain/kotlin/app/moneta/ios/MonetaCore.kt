@@ -60,7 +60,9 @@ import kotlin.time.Duration.Companion.minutes
  * The database lies in [databaseDirectory]; by default in the app's own `Application Support`.
  * The name of the directory is a part of the name of the sync token in the Keychain.
  */
-class MonetaCore(databaseDirectory: String?, appVersion: String?) {
+class MonetaCore internal constructor(databaseDirectory: String?, appVersion: String?, replaced: Module) {
+    constructor(databaseDirectory: String?, appVersion: String?) : this(databaseDirectory, appVersion, module { })
+
     private val application = koinApplication {
         modules(
             databaseModule(databaseDirectory?.let(::IosDatabasePlatform) ?: IosDatabasePlatform()), newRatesModule(), newAnalyticsModule(), newSyncModule(), budgetModule(),
@@ -68,9 +70,10 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?) {
                 single<AppVersion> { AppVersion { appVersion } }
                 single<SyncTokenStore> { KeychainSyncTokenStore(tokenService(databaseDirectory)) }
             },
+            replaced,
         )
     }
-    private val koin = application.koin
+    internal val koin = application.koin
 
     val accounts: AccountRepository by koin.inject()
     val operations: OperationRepository by koin.inject()
