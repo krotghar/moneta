@@ -3,6 +3,11 @@ package app.moneta.ios.demo
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.account.LoanPaymentKind
+import app.moneta.core.model.account.LoanPlan
+import app.moneta.core.model.account.LoanTerms
+import app.moneta.core.model.account.PaymentSystem
+import app.moneta.core.model.account.goal.SavingsGoalInput
 import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
@@ -21,6 +26,7 @@ import app.moneta.core.model.rate.ExchangeRateInput
 import app.moneta.core.model.rate.RateSource
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.rate.Bank
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BudgetRepository
 import app.moneta.core.model.repository.CategoryRepository
@@ -28,10 +34,13 @@ import app.moneta.core.model.repository.ExchangeRateRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.core.model.repository.SettingsRepository
 import app.moneta.core.model.repository.TagRepository
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.model.tag.TagInput
+import kotlin.random.Random
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -43,14 +52,19 @@ import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
-import kotlin.random.Random
-import kotlin.time.Duration.Companion.minutes
 
 /** Operations in the database after [DemoFamily.fill], waiting payments not counted. */
 const val DEMO_OPERATIONS = 5_000
 
 private const val SEED = 20_261_229
 private const val MONTHS = 36
+private const val LOAN_MINOR = 300_000_000L
+private const val LOAN_PAYMENT = 6_980_500L
+private const val LOAN_RATE = 14
+private const val LOAN_DAY = 28
+
+/** The payments already made. */
+private const val LOAN_PAID = 11
 private val AMD = CurrencyCode("AMD")
 private val USD = CurrencyCode("USD")
 
@@ -92,6 +106,7 @@ class DemoFamily(
     private val recurring: RecurringOperationRepository,
     private val budget: BudgetRepository,
     private val rates: ExchangeRateRepository,
+    private val goals: SavingsGoalRepository,
 ) {
     /** Fills an empty database. */
     @Throws(Exception::class)
@@ -103,12 +118,24 @@ class DemoFamily(
         settings.setBudgetStartMonth(YearMonth(start.year, start.month))
         rates.upsert(ExchangeRateInput(start, USD, AMD, FixedDecimal.parse("390"), RateSource.CBA))
 
-        suspend fun account(name: String, type: AccountType, currency: CurrencyCode, inBudget: Boolean, minor: Long) =
-            inOrder { accounts.create(AccountInput(name, type, currency, inBudget, false, minor, start, null)) }
+        suspend fun account(name: String, type: AccountType, currency: CurrencyCode, inBudget: Boolean, minor: Long, terms: LoanTerms? = null, from: LocalDate = start) =
+            inOrder { accounts.create(AccountInput(name, type, currency, inBudget, false, minor, from, terms)) }
         val card = account("Общая карта", AccountType.CARD, AMD, true, amd(1_600_000))
         val cash = account("Наличные", AccountType.CASH, AMD, true, amd(150_000))
         val dollars = account("Карта USD", AccountType.CARD, USD, true, 300_000)
-        val deposit = account("Вклад", AccountType.DEPOSIT, AMD, false, amd(2_000_000))
+        val opened = LocalDate(today.year - 1, 6, 15)
+        val deposit = account(
+            "Вклад", AccountType.DEPOSIT, AMD, false, amd(2_000_000),
+            LoanTerms(FixedDecimal.parse("9"), opened, 24, PeriodUnit.MONTH, capitalization = true, payoffStep = 1, payoffUnit = PeriodUnit.MONTH),
+        )
+        val issued = LocalDate(today.year, today.month, LOAN_DAY).minus(LOAN_PAID + 1, DateTimeUnit.MONTH)
+        val loan = account(
+            "Кредит на машину", AccountType.LOAN, AMD, false, -LOAN_MINOR,
+            LoanTerms(FixedDecimal.parse(LOAN_RATE.toString()), issued, 60, PeriodUnit.MONTH, capitalization = false, payoffStep = null, payoffUnit = null), issued,
+        )
+        accounts.updatePlanning(loan, goal = null, loanPlan = LoanPlan(LOAN_MINOR, LoanPaymentKind.ANNUITY, null))
+        accounts.updateRateSettings(card, Bank.ARDSHINBANK, PaymentSystem.VISA)
+        inOrder { accounts.create(AccountInput("Старая карта", AccountType.CARD, AMD, true, true, 0, start, null)) }
 
         val named = mutableMapOf<String, CategoryId>()
         suspend fun category(name: String, parent: String?, icon: String, color: Int, kind: CategoryKind = CategoryKind.EXPENSE) {
@@ -134,11 +161,12 @@ class DemoFamily(
         category("Одежда", null, "checkroom", 5)
         category("Кот", null, "pets", 1)
         category("Подписки", null, "subscriptions", 4)
+        category("Кредит", null, "account_balance", 6)
         category("Зарплата", null, "payments", 0, CategoryKind.INCOME)
         category("Проценты", null, "savings", 0, CategoryKind.INCOME)
 
         val people = mutableMapOf<String, PayeeId>()
-        for (name in places.map { it.name } + listOf("Арендодатель", "Коммунальная служба", "Провайдер", "Работа", "Музыка онлайн", "Арам", "Лилит")) {
+        for (name in places.map { it.name } + listOf("Арендодатель", "Коммунальная служба", "Провайдер", "Работа", "Музыка онлайн", "Арам", "Лилит", "Нина", "Сурен")) {
             people[name] = inOrder { payees.create(name) }
         }
         val holiday = inOrder { tags.create(TagInput("Отпуск", false)) }
@@ -171,6 +199,12 @@ class DemoFamily(
         drafts += Draft(today.minus(70, DateTimeUnit.DAY), OperationDetails.Debt(card, amd(80_000), DebtDirection.GIVEN, people.getValue("Арам")))
         drafts += Draft(today.minus(20, DateTimeUnit.DAY), OperationDetails.Debt(card, amd(30_000), DebtDirection.RECEIVED, people.getValue("Арам")))
         drafts += Draft(today.minus(35, DateTimeUnit.DAY), OperationDetails.Debt(card, amd(45_000), DebtDirection.RECEIVED, people.getValue("Лилит")))
+        fun debt(daysAgo: Int, account: AccountId, minor: Long, direction: DebtDirection, person: String) =
+            Draft(today.minus(daysAgo, DateTimeUnit.DAY), OperationDetails.Debt(account, minor, direction, people.getValue(person)))
+        drafts += debt(90, card, amd(20_000), DebtDirection.GIVEN, "Нина")
+        drafts += debt(40, card, amd(20_000), DebtDirection.RECEIVED, "Нина")
+        drafts += debt(36, dollars, 15_000, DebtDirection.GIVEN, "Сурен")
+        drafts += loanPayments(issued, card, loan, named.getValue("Кредит"))
         drafts.removeAll { it.date > today }
 
         val days = start.daysUntil(today) + 1
@@ -200,15 +234,51 @@ class DemoFamily(
                 }
             },
         )
-        allocate(drafts, YearMonth(today.year, today.month), dollars, named.getValue("Кафе"))
+        allocate(drafts, YearMonth(today.year, today.month), dollars, loan, named.getValue("Кафе"))
         planPayments(today, card, cash, named, people)
+        payLoan(today, card, loan, named.getValue("Кредит"))
+        saveUp(today, deposit)
+    }
+
+    /** Every month the bank adds the interest and the family pays the annuity: the debt falls by the difference. */
+    private fun loanPayments(issued: LocalDate, card: AccountId, loan: AccountId, category: CategoryId): List<Draft> {
+        var left = LOAN_MINOR
+        return (1..LOAN_PAID).flatMap { index ->
+            val day = issued.plus(index, DateTimeUnit.MONTH)
+            val interest = left * LOAN_RATE / 1_200 / 100 * 100
+            left += interest - LOAN_PAYMENT
+            listOf(
+                Draft(day, OperationDetails.Expense(loan, interest, category, null), "проценты банка"),
+                Draft(day, OperationDetails.Transfer(card, LOAN_PAYMENT, loan, LOAN_PAYMENT, category)),
+            )
+        }
+    }
+
+    /** The payment of this month is not made yet. */
+    private suspend fun payLoan(today: LocalDate, card: AccountId, loan: AccountId, category: CategoryId) {
+        budget.setAllocations(listOf(AllocationChange(category, YearMonth(today.year, today.month), Money(LOAN_PAYMENT, AMD))))
+        val rule = RecurrenceRule(LocalDate(today.year, today.month, LOAN_DAY), null, PeriodUnit.MONTH, 1, monthDay = LOAN_DAY)
+        inOrder { recurring.create(RecurringOperationInput(OperationDetails.Transfer(card, LOAN_PAYMENT, loan, LOAN_PAYMENT, category), "Платёж по кредиту", rule)) }
+    }
+
+    /** Two goals of the deposit; a part of its money is laid out to none. */
+    private suspend fun saveUp(today: LocalDate, deposit: AccountId) {
+        val home = inOrder { goals.create(deposit, SavingsGoalInput("Первый взнос", amd(8_000_000), LocalDate(today.year + 1, 12, 31))) }
+        val trip = inOrder { goals.create(deposit, SavingsGoalInput("Отпуск", amd(600_000), LocalDate(today.year + 1, 6, 30))) }
+        goals.move(today.minus(8, DateTimeUnit.DAY), mapOf(home to amd(4_000_000), trip to amd(450_000)))
     }
 
     /** The past months cover what was spent; this month has round sums, and «Кафе» gets less than it has spent. */
-    private suspend fun allocate(drafts: List<Draft>, current: YearMonth, dollars: AccountId, cafe: CategoryId) {
+    private suspend fun allocate(drafts: List<Draft>, current: YearMonth, dollars: AccountId, loan: AccountId, cafe: CategoryId) {
         val spent = mutableMapOf<Pair<YearMonth, CategoryId>, Long>()
         drafts.forEach { draft ->
-            val expense = draft.details as? OperationDetails.Expense ?: return@forEach
+            val transfer = draft.details as? OperationDetails.Transfer
+            transfer?.categoryId?.let { category ->
+                val key = YearMonth(draft.date.year, draft.date.month) to category
+                spent[key] = (spent[key] ?: 0) + transfer.fromAmountMinor
+            }
+            // The interest is taken on the account of the loan, outside the budget.
+            val expense = (draft.details as? OperationDetails.Expense)?.takeIf { it.accountId != loan } ?: return@forEach
             val category = expense.categoryId ?: return@forEach
             val minor = if (expense.accountId == dollars) expense.amountMinor * 390 else expense.amountMinor
             val key = YearMonth(draft.date.year, draft.date.month) to category

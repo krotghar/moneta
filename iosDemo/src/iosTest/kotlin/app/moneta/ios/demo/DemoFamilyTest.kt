@@ -40,7 +40,7 @@ class DemoFamilyTest {
             modules(databaseModule(IosDatabasePlatform(directory)), module { single<TodaySource> { TodaySource { flowOf(today) } } })
         }
         try {
-            with(application.koin) { DemoFamily(get(), get(), get(), get(), get(), get(), get(), get(), get()).fill(today) }
+            with(application.koin) { DemoFamily(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()).fill(today) }
             return block(application.koin)
         } finally {
             application.close()
@@ -76,7 +76,8 @@ class DemoFamilyTest {
     @Test
     fun `WHEN filled EXPECT 5000 operations up to today and today not empty`() = runTest {
         // Prepare
-        val expected = listOf(lateDay, firstOfMonth).map { Triple(DEMO_OPERATIONS, it, 2) }
+        // On the 29th the payment of the loan waits too.
+        val expected = listOf(Triple(DEMO_OPERATIONS, lateDay, 3), Triple(DEMO_OPERATIONS, firstOfMonth, 2))
 
         // Do
         val actual = listOf(lateDay, firstOfMonth).map { today ->
@@ -91,9 +92,9 @@ class DemoFamilyTest {
     }
 
     @Test
-    fun `WHEN filled EXPECT money to assign and only cafes and the uncategorized overspent and no account below zero`() = runTest {
+    fun `WHEN filled EXPECT money to assign and only cafes and the uncategorized overspent and only the loan below zero`() = runTest {
         // Prepare
-        val expected = Triple(true, setOf("Кафе", "Uncategorized"), true)
+        val expected = Triple(true, setOf("Кафе", "Uncategorized"), setOf("Кредит на машину"))
 
         // Do
         val actual = withFamily(lateDay) { koin ->
@@ -104,9 +105,9 @@ class DemoFamilyTest {
             val month = (service.latestMonth(YearMonth(2026, 12)) as BudgetSnapshot.Ready).month as BudgetMonth.Active
             val names = koin.get<CategoryRepository>().observeCategories().first().associate { it.id to it.name }
             val overspent = month.envelopes.filter { it.available.total.amountMinor < 0 }.map { names[it.categoryId] }.toSet()
-            val balances = koin.get<AccountRepository>().observeBalances(lateDay).first().map { it.balance.amountMinor }
-            println("free ${month.free.total} balances $balances")
-            Triple(month.free.total.amountMinor > 0, overspent, balances.all { it > 0 })
+            val accounts = koin.get<AccountRepository>().observeAccounts(includeArchived = true).first().associate { it.id to it.name }
+            val below = koin.get<AccountRepository>().observeBalances(lateDay).first().filter { it.balance.amountMinor < 0 }.map { accounts[it.accountId] }.toSet()
+            Triple(month.free.total.amountMinor > 0, overspent, below)
         }
 
         // Check

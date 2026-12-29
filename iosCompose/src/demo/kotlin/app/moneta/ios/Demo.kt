@@ -35,6 +35,6 @@ internal val demoModules: List<Module> = listOf(
 /** The invented family, on the first start only. */
 internal fun fillDemo(koin: Koin) = runBlocking {
     if (koin.get<AccountRepository>().observeAccounts(includeArchived = true).first().isEmpty()) {
-        DemoFamily(koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get()).fill(today)
+        DemoFamily(koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get()).fill(today)
     }
 }

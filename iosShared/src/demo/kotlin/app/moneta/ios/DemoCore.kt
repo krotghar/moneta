@@ -17,7 +17,7 @@ suspend fun openDemoCore(databaseDirectory: String, today: LocalDate): MonetaCor
     core.open()
     if (core.accounts.observeAccounts(includeArchived = true).first().isEmpty()) {
         with(core) {
-            DemoFamily(settings, accounts, categories, payees, tags, operations, recurring, allocations, koin.get()).fill(today)
+            DemoFamily(settings, accounts, categories, payees, tags, operations, recurring, allocations, koin.get(), koin.get()).fill(today)
         }
     }
     return core
