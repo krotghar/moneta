@@ -1,0 +1,115 @@
+import MonetaCompose
+import Observation
+import SwiftUI
+
+/// The card of an account.
+struct AccountView: View {
+    let shell: Shell
+    let id: String
+    @StateObject private var kept: Kept<AccountModel>
+
+    init(shell: Shell, id: String) {
+        self.shell = shell
+        self.id = id
+        _kept = StateObject(wrappedValue: Kept(AccountModel(shell: shell, id: id)))
+    }
+
+    private var model: AccountModel { kept.value }
+
+    var body: some View {
+        @Bindable var model = kept.value
+        ComposeScreen(model.bar?.title ?? "\u{00A0}", model.host.screen)
+            .toolbar {
+                UndoItem(shell: shell)
+                ToolbarItem { actions }
+            }
+            .plus(id: model.bar?.takesTransfers) {
+                model.bar?.takesTransfers ?? false
+                    ? PlusAction("Перевод на счёт") { shell.newOperation(.transfer, to: id) }
+                    : PlusAction("Операция по счёту") { shell.newOperation(.expense, account: id) }
+            }
+            .deletesAccount($model.deletion, delete: model.host.screen.delete) { model.host.screen.setArchived(archived: true) }
+            .sheet(item: $model.sheet, onDismiss: model.sheetClosed) { sheet in
+                switch sheet {
+                case .form: AccountFormSheet(shell: shell, account: id)
+                case .goal(let goal): GoalSheet(shell: shell, account: id, goal: goal) { model.next = $0 }
+                case .split(let source, let takeBack): SplitSheet(shell: shell, account: id, source: source, takeBack: takeBack)
+                }
+            }
+    }
+
+    private var actions: some View {
+        Menu("Ещё", systemImage: "ellipsis") {
+            Button("Изменить счёт", systemImage: "pencil") { model.sheet = .form }
+            if let bar = model.bar {
+                if bar.archived {
+                    Button("Вернуть счёт", systemImage: "arrow.uturn.backward") { model.host.screen.setArchived(archived: false) }
+                } else {
+                    Button("Скрыть счёт", systemImage: "eye.slash") { model.host.screen.setArchived(archived: true) }
+                }
+                Button("Удалить счёт", systemImage: "trash", role: .destructive) { model.deletion = bar.hasOperations ? .refused : .asked }
+            }
+        }
+        .tint(.primary)
+    }
+}
+
+@Observable
+private final class AccountModel {
+    enum Sheet: Identifiable, Hashable {
+        case form, goal(String?), split(source: String?, takeBack: Bool)
+        var id: Self { self }
+    }
+
+    var bar: AccountsIosAccountBar?
+    var sheet: Sheet?
+    var deletion: AccountDeletion?
+    @ObservationIgnored var next: GoalModel.Next?
+    @ObservationIgnored private(set) var host: ScreenHost<AccountsIosAccountScreen>!
+    @ObservationIgnored private weak var shell: Shell?
+    @ObservationIgnored private let id: String
+
+    init(shell: Shell, id: String) {
+        self.shell = shell
+        self.id = id
+        host = ScreenHost { AccountsIos(moneta: shell.moneta).account(id: id, navigator: Navigator(shell: shell, model: self, id: id)) }
+    }
+
+    /// What was chosen in the sheet of a goal: one sheet cannot open over another one that is going away.
+    func sheetClosed() {
+        defer { next = nil }
+        switch next {
+        case .topUp(let goal): shell?.topUp(account: id, goal: goal)
+        case .moveOut(let goal): sheet = .split(source: goal, takeBack: false)
+        case nil: break
+        }
+    }
+
+    private final class Navigator: AccountsIosAccountNavigator {
+        private weak var shell: Shell?
+        private weak var model: AccountModel?
+        private let id: String
+
+        init(shell: Shell, model: AccountModel, id: String) {
+            self.shell = shell
+            self.model = model
+            self.id = id
+        }
+
+        func showAccount(account: AccountsIosAccountBar) { model?.bar = account }
+        func openOperation(id: String) { shell?.editOperation(id) }
+        func repeatOperation(id: String) { shell?.repeatOperation(id) }
+        func deleteOperation(id: String) { shell?.deleteOperation(id) }
+        func openOccurrence(ruleId: String, date: String) { shell?.openOccurrence(rule: ruleId, date: date) }
+        func postOccurrence(ruleId: String, date: String) { shell?.postOccurrence(rule: ruleId, date: date) }
+        func openRule(ruleId: String) { shell?.openRule(ruleId) }
+        func doNewLoanRule(accountId: String) { shell?.newLoanRule(account: accountId) }
+        func openSchedule() { shell?.push(SchedulePlace(account: id)) }
+        func openGoal(id: String?) { model?.sheet = .goal(id) }
+        func openSplit(takeBack: Bool) { model?.sheet = .split(source: nil, takeBack: takeBack) }
+        func showMessage(text: String) { shell?.message = text }
+
+        /// The stack is set and not left through its binding: the arrow of what was done here goes on to the list.
+        func close() { shell?.paths[.accounts] = NavigationPath() }
+    }
+}

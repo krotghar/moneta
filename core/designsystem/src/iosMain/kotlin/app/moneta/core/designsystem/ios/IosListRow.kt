@@ -44,6 +44,8 @@ fun IosListRow(
     subtitle: String? = null,
     amount: String? = null,
     second: String? = null,
+    /** What VoiceOver calls [second], when its place says it to the eye only. */
+    secondName: String? = null,
     fraction: Float? = null,
     chevron: Boolean = false,
     titleColor: Color = IosTheme.colors.label,
@@ -54,7 +56,7 @@ fun IosListRow(
 ) {
     val type = IosTheme.type
     val colors = IosTheme.colors
-    val spoken = listOfNotNull(title, amount?.let(::spokenAmount), second?.let(::spokenAmount), subtitle?.let(::spokenAmount)).joinToString(", ")
+    val spoken = listOfNotNull(title, amount?.let(::spokenAmount), second?.let { listOfNotNull(secondName, spokenAmount(it)).joinToString(" ") }, subtitle?.let(::spokenAmount)).joinToString(", ")
     val row = @Composable {
         PressableRow(onClick, Modifier.spokenRow(spoken, actions, onClick)) {
             sign?.invoke()
@@ -121,10 +123,16 @@ fun IosHero(caption: String, amount: String, modifier: Modifier = Modifier, alar
     }
 }
 
-/** The large figures: they do not grow with the text, a larger one would not fit the screen. */
+/** The large figures. They grow with the text only once it has outgrown them, and never past the width of the screen. */
 object IosHeroStyle {
-    val Large = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp).tabular()
-    val Medium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp).tabular()
+    val Large: TextStyle @Composable get() = style(34f)
+    val Medium: TextStyle @Composable get() = style(28f)
+
+    @Composable
+    private fun style(size: Float): TextStyle {
+        val grown = maxOf(size, IosTheme.type.body.fontSize.value * 1.2f)
+        return TextStyle(fontSize = grown.sp, lineHeight = (grown * 1.2f).sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp).tabular()
+    }
 }
 
 /** The first letter of a name in the circle of a person. */

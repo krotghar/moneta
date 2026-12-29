@@ -16,6 +16,8 @@ import app.moneta.feature.debts.logic.DebtPersonMapper
 import app.moneta.feature.debts.logic.DebtPersonUi
 import app.moneta.feature.debts.logic.DebtRowUi
 import app.moneta.feature.debts.logic.DebtsContent
+import app.moneta.feature.debts.logic.DebtsMapper
+import kotlinx.datetime.LocalDate
 
 private const val OWED = "Мне должны"
 private const val OWE = "Я должен"
@@ -56,23 +58,24 @@ private fun amount(money: Money) = formatAmount(money, AmountSign.None)
 
 private fun approx(money: Money) = "≈\u00A0${formatAmount(money, AmountSign.None, wholeUnits = true)}"
 
-internal fun iosDebts(state: DebtsUiState.Content): List<IosDebtsItem> = buildList {
+/** [today] tells whether a date needs its year. */
+internal fun iosDebts(state: DebtsUiState.Content, today: LocalDate): List<IosDebtsItem> = buildList {
     if (!state.hasDebts) {
         add(IosDebtsItem.Empty)
         return@buildList
     }
     val content = state.content
-    group(OWED, content.owedToMe)
-    group(OWE, content.iOwe)
+    group(OWED, content.owedToMe, today)
+    group(OWE, content.iOwe, today)
     if (content.missingRates.isNotEmpty()) {
         add(IosDebtsItem.Note("Нет курса ${content.missingRates.joinToString(", ") { it.value }}: в итог не вошло"))
     }
-    people("Рассчитались", null, content.settled)
+    people("Рассчитались", null, content.settled, today)
 }
 
-private fun MutableList<IosDebtsItem>.group(title: String, group: DebtGroupUi) = people(title, amount(group.total), group.rows)
+private fun MutableList<IosDebtsItem>.group(title: String, group: DebtGroupUi, today: LocalDate) = people(title, amount(group.total), group.rows, today)
 
-private fun MutableList<IosDebtsItem>.people(title: String, total: String?, rows: List<DebtRowUi>) {
+private fun MutableList<IosDebtsItem>.people(title: String, total: String?, rows: List<DebtRowUi>, today: LocalDate) {
     if (rows.isEmpty()) return
     add(IosDebtsItem.Header(title, total))
     rows.forEachIndexed { index, row ->
@@ -84,7 +87,8 @@ private fun MutableList<IosDebtsItem>.people(title: String, total: String?, rows
                 name = row.name,
                 initial = row.initial,
                 color = row.color,
-                subtitle = row.subtitle.ifEmpty { null },
+                // What was returned is in the history of the person.
+                subtitle = row.since?.let { "с ${DebtsMapper.date(it, today)}" } ?: row.subtitle.ifEmpty { null },
                 amount = row.amount?.let(::amount),
                 converted = row.converted?.let(::approx),
                 place = RowPlace.of(index, rows.size),

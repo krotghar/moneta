@@ -1,0 +1,153 @@
+import MonetaCompose
+import Observation
+import SwiftUI
+
+/// Makes `value` once for a view, as `@StateObject` does: `State` would make it anew with every update of the parent.
+final class Kept<Value>: ObservableObject {
+    let value: Value
+
+    init(_ value: Value) { self.value = value }
+}
+
+/// What the native part of a sheet with a form knows of it.
+@Observable
+class FormModel {
+    var bar: AccountsIosFormBar?
+    var date: DateRequest?
+    var message: String?
+    var leaving = false
+    private(set) var closed = false
+    @ObservationIgnored private var afterLeaving: () -> Void = {}
+
+    func close() { closed = true }
+
+    /// Leaves the form for `next`, after a question when something typed would be lost.
+    func leave(for next: @escaping () -> Void = {}) {
+        afterLeaving = next
+        if bar?.edited ?? false { leaving = true } else { discard() }
+    }
+
+    func discard() {
+        afterLeaving()
+        close()
+    }
+}
+
+/// Kotlin keeps the navigator and the model keeps the screen, so the model is held weakly here.
+class FormNavigator: AccountsIosFormNavigator {
+    private(set) weak var form: FormModel?
+
+    init(_ form: FormModel) { self.form = form }
+
+    func showForm(form bar: AccountsIosFormBar) { form?.bar = bar }
+    func openDate(request: AccountsIosDateRequest) { form?.date = DateRequest(request) }
+    func showMessage(text: String) { form?.message = text }
+    func close() { form?.close() }
+}
+
+/// A sheet with a form: ✕ on the left, ✓ on the right, a question before typed text is lost.
+struct FormSheet: View {
+    @Bindable var model: FormModel
+    let screen: IosScreen
+    let save: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ComposeScreen(model.bar?.title ?? "", screen)
+                // The scroll makes room for the keyboard itself: without this the corners of the keyboard show white.
+                .ignoresSafeArea(.keyboard)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Закрыть", systemImage: "xmark") { model.leave() }
+                            .tint(.primary)
+                            .disabled(model.bar?.saving ?? false)
+                            .confirmationDialog("Изменения не записаны", isPresented: $model.leaving, titleVisibility: .visible) {
+                                Button("Не сохранять", role: .destructive, action: model.discard)
+                                Button("Продолжить", role: .cancel) {}
+                            }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Сохранить", systemImage: "checkmark", role: .confirm, action: save)
+                            .disabled(!(model.bar?.canSave ?? false) || model.bar?.saving ?? false)
+                    }
+                }
+        }
+        .presentationBackground(Color(.systemGroupedBackground))
+        .interactiveDismissDisabled(model.bar.map { $0.edited || $0.saving } ?? false)
+        .sheet(item: $model.date) { DayPicker(request: $0) }
+        .alert(model.message ?? "", isPresented: Binding { model.message != nil && !model.closed } set: { if !$0 { model.message = nil } }) {}
+        .onChange(of: model.closed) { dismiss() }
+    }
+}
+
+struct DateRequest: Identifiable {
+    let id = UUID()
+    let title: String
+    let day: Date
+    let from: Date?
+    let clearLabel: String?
+    let pick: (AccountsIosDay?) -> Void
+
+    init(_ request: AccountsIosDateRequest) {
+        title = request.title
+        day = DayPicker.calendar.date(from: DateComponents(year: Int(request.year), month: Int(request.month), day: Int(request.day))) ?? .now
+        from = request.from.flatMap { DayPicker.parse($0) }
+        clearLabel = request.clearLabel
+        pick = { _ = request.onPick($0) }
+    }
+}
+
+/// The system calendar.
+struct DayPicker: View {
+    let request: DateRequest
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// The days are Gregorian whatever calendar the phone shows.
+    static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = .current
+        return calendar
+    }()
+
+    static func parse(_ iso: String) -> Date? {
+        let parts = iso.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+
+    var body: some View {
+        NavigationStack {
+            DatePicker(request.title, selection: day, in: (request.from ?? .distantPast)..., displayedComponents: .date)
+                .datePickerStyle(.graphical)
+                .labelsHidden()
+                .environment(\.calendar, Self.calendar)
+                .padding(.horizontal)
+                .navigationTitle(request.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Закрыть", systemImage: "xmark") { dismiss() }.tint(.primary) }
+                    if let clear = request.clearLabel {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button(clear.prefix(1).uppercased() + clear.dropFirst()) {
+                                request.pick(nil)
+                                dismiss()
+                            }
+                        }
+                    }
+                }
+        }
+        // The calendar does not scroll: with the largest text it needs the whole height.
+        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.medium])
+    }
+
+    private var day: Binding<Date> {
+        Binding { request.day } set: { chosen in
+            let day = Self.calendar.dateComponents([.year, .month, .day], from: chosen)
+            request.pick(AccountsIosDay(year: Int32(day.year!), month: Int32(day.month!), day: Int32(day.day!)))
+            dismiss()
+        }
+    }
+}

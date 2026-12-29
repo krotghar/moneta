@@ -107,7 +107,7 @@ class IosGoalScreen(koin: Koin, accountId: String, private val goalId: String?, 
             edited = form != ui.current,
             saving = saving,
         )
-        LaunchedEffect(bar) { navigator.showBar(bar) }
+        LaunchedEffect(bar) { navigator.showForm(bar) }
         FormColumn(link) {
             Fields(ui, form)
             if (goal != null) Saved(ui, goal)

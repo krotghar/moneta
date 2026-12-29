@@ -65,7 +65,7 @@ data class IosAccountBar(
 
 /** What the card asks of the native shell. The ids are UUID strings, the dates ISO. */
 interface IosAccountNavigator {
-    fun showBar(bar: IosAccountBar)
+    fun showAccount(account: IosAccountBar)
     fun openOperation(id: String)
     fun repeatOperation(id: String)
     fun deleteOperation(id: String)
@@ -102,7 +102,7 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
             card.state.first { state ->
                 val before = shown
                 if (state is AccountCardUiState.Content) {
-                    navigator.showBar(bar(state))
+                    navigator.showAccount(bar(state))
                     shown = state
                 }
                 // Hidden here or in its form: the card goes, as the row does. One that was hidden already stays.

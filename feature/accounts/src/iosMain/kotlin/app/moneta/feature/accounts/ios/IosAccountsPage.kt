@@ -1,45 +1,17 @@
 package app.moneta.feature.accounts.ios
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.uikit.OnFocusBehavior
-import androidx.compose.ui.window.ComposeUIViewController
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelStore
-import app.moneta.core.designsystem.ios.IosTheme
-import app.moneta.core.designsystem.ios.ScrollLink
+import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.model.account.AccountId
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import platform.UIKit.UIViewController
 import kotlin.uuid.Uuid
 
-/** A screen or a sheet of «Счета» for the native shell: the Compose content under a native scroll and its view models. */
-abstract class IosAccountsPage internal constructor(private val sheet: Boolean) {
-    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val store = ViewModelStore()
-
-    val link = ScrollLink()
-
-    internal fun <T : ViewModel> keep(key: String, model: T): T = model.also { store.put(key, it) }
-
+/** A screen or a sheet of «Счета» for the native shell. */
+abstract class IosAccountsPage internal constructor(sheet: Boolean) : IosScreen() {
     @Composable
     internal abstract fun Content()
 
-    @OptIn(ExperimentalComposeUiApi::class)
-    val controller: UIViewController by lazy {
-        ComposeUIViewController(configure = { opaque = false; onFocusBehavior = OnFocusBehavior.DoNothing }) {
-            IosTheme(sheet) { Content() }
-        }
-    }
-
-    /** The page has been left for good. */
-    fun dispose() {
-        scope.cancel()
-        store.clear()
-    }
+    override val controller: UIViewController by lazy { content(sheet) { Content() } }
 }
 
 /** The state of the native bar of a sheet with a form. */
@@ -70,7 +42,7 @@ class IosDay(val year: Int, val month: Int, val day: Int)
 
 /** What the sheets with a form ask of the native shell. */
 interface IosFormNavigator {
-    fun showBar(bar: IosFormBar)
+    fun showForm(form: IosFormBar)
     fun openDate(request: IosDateRequest)
     fun showMessage(text: String)
 

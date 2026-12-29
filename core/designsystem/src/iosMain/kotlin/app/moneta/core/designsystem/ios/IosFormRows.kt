@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -77,6 +78,9 @@ private val LocalFieldInView = staticCompositionLocalOf<FieldInView?> { null }
 
 private const val FIELD_GAP = 16f
 
+/** A long value leaves room for the name of its line. */
+private val VALUE_WIDTH = 210.dp
+
 @OptIn(ExperimentalComposeUiApi::class)
 private val control = UIKitInteropProperties(
     interactionMode = UIKitInteropInteractionMode.NonCooperative,
@@ -127,7 +131,7 @@ private fun TitleAndValue(title: String, subtitle: String?, value: String, value
             if (type.large && value.isNotEmpty()) WordsText(value, type.body.tabular(), valueColor)
         }
         if (!type.large && value.isNotEmpty()) {
-            IosText(value, type.body.tabular().copy(textAlign = TextAlign.End), valueColor, Modifier.weight(1f, fill = false), maxLines = 2)
+            IosText(value, type.body.tabular().copy(textAlign = TextAlign.End), valueColor, Modifier.widthIn(max = VALUE_WIDTH), maxLines = 2)
         }
         end()
     }
@@ -195,14 +199,12 @@ enum class FieldKeyboard { Text, Number, Decimal, Signed }
 @OptIn(ExperimentalComposeUiApi::class)
 private fun options(keyboard: FieldKeyboard): KeyboardOptions = when (keyboard) {
     FieldKeyboard.Text -> nativeKeyboard(ImeAction.Done)
-    FieldKeyboard.Number -> nativeKeyboard(ImeAction.Done).copy(keyboardType = KeyboardType.Number)
-    FieldKeyboard.Decimal -> nativeKeyboard(ImeAction.Done).copy(keyboardType = KeyboardType.Decimal)
+    // The native caret does not know of the spaces between the thousands and stands one digit off.
+    FieldKeyboard.Number -> KeyboardOptions(imeAction = ImeAction.Done, keyboardType = KeyboardType.Number)
+    FieldKeyboard.Decimal -> KeyboardOptions(imeAction = ImeAction.Done, keyboardType = KeyboardType.Decimal)
     FieldKeyboard.Signed -> KeyboardOptions(
         imeAction = ImeAction.Done,
-        platformImeOptions = PlatformImeOptions {
-            usingNativeTextInput(true)
-            keyboardType(UIKeyboardTypeNumbersAndPunctuation)
-        },
+        platformImeOptions = PlatformImeOptions { keyboardType(UIKeyboardTypeNumbersAndPunctuation) },
     )
 }
 

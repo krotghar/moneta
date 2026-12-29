@@ -134,7 +134,7 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
             edited = open.draft.dirty(open.initial),
             saving = saving,
         )
-        LaunchedEffect(bar) { navigator.showBar(bar) }
+        LaunchedEffect(bar) { navigator.showForm(bar) }
         Fields(open, form)
     }
 
@@ -160,7 +160,7 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
                         MenuRow("Валюта", form.currency, (currencies + form.currency).distinct().map { code -> MenuChoice(code, code == form.currency) { set { copy(currency = code) } } })
                     }
                 },
-                { Balance(form, wrong, ::set) },
+                { Balance(form, open.initial, wrong, ::set) },
                 { ValueRow("Дата начала", RuDates.dateChip(form.startDate, open.today), { date("Дата начала", form.startDate) { day -> day?.let { set { copy(startDate = it) } } } }) },
             )
             when (form.type) {
@@ -191,12 +191,14 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
     }
 
     @Composable
-    private fun Balance(form: AccountForm, wrong: Set<String>, set: (AccountForm.() -> AccountForm) -> Unit) {
+    private fun Balance(form: AccountForm, initial: AccountForm, wrong: Set<String>, set: (AccountForm.() -> AccountForm) -> Unit) {
         val bad = AccountField.BALANCE in wrong
+        // A saved balance comes with its zeros: «5000,00».
+        val shown = if (form.startBalance == initial.startBalance) form.startBalance.removeSuffix(",00") else form.startBalance
         if (form.owes()) {
             FieldRow(
                 "Долг на начало",
-                form.startBalance.removePrefix("-"),
+                shown.removePrefix("-"),
                 { text -> set { copy(startBalance = if (text.isBlank()) "" else "-$text") } },
                 placeholder = newDebt(form) ?: "0",
                 keyboard = FieldKeyboard.Decimal,
@@ -206,7 +208,7 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
         } else {
             FieldRow(
                 "Начальный остаток",
-                form.startBalance,
+                shown,
                 { text -> set { copy(startBalance = text.replace('\u2212', '-')) } },
                 placeholder = "0",
                 // An overdraft starts below zero: the plain keypad of digits has no minus.
@@ -308,7 +310,7 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
                 )
             },
             {
-                val month = RuDates.monthName(form.issued, today.year)
+                val month = RuDates.monthName(form.issued, today.year).lowercase()
                 ValueRow("Выдан", month, {
                     val day = LocalDate(form.issued.year, form.issued.month, form.payDay)
                     date("Выдан", day) { picked -> picked?.let { set { copy(issued = YearMonth(it.year, it.month)) } } }

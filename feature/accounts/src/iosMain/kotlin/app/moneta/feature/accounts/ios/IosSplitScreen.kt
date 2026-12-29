@@ -106,7 +106,7 @@ class IosSplitScreen(koin: Koin, accountId: String, source: String?, private val
             edited = texts.values.any { it.isNotBlank() },
             saving = saving,
         )
-        LaunchedEffect(bar) { navigator.showBar(bar) }
+        LaunchedEffect(bar) { navigator.showForm(bar) }
         FormColumn(link) { if (takeBack) TakeBack(ui) else Split(ui) }
     }
 

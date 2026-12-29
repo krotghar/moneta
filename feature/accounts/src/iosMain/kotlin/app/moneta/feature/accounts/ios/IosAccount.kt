@@ -186,7 +186,7 @@ private fun goal(ui: AccountGoalsUi, row: GoalRowUi, place: RowPlace): IosCardIt
         name = row.name,
         saved = formatAmount(Money(state.savedMinor, ui.account.currency), AmountSign.Auto),
         // The shared line starts with «saved из target»: the saved money stands on the right here.
-        line = "из $target · ${row.line.substringAfter(" · ")}",
+        line = "из $target · ${row.line.substringAfter(" · ").replace("≈ ", "≈\u00A0").replace("в месяц", "в\u00A0месяц")}",
         fraction = row.percent / 100f,
         place = place,
     )
@@ -239,7 +239,7 @@ private fun MutableList<IosCardItem>.addPlanned(state: AccountCardUiState.Conten
                 val row = item.row
                 add(
                     IosCardItem.Planned(
-                        item.key, shortTitle(row.title), if (row.overdue) row.badge else RuDates.dayMonth(row.date), amount, income,
+                        item.key, plannedTitle(row.title, income), if (row.overdue) row.badge else RuDates.dayMonth(row.date), amount, income,
                         late = row.overdue, due = row.actionable, icon = row.icon, color = row.color, occurrence = row.key, operation = null, place = place,
                     ),
                 )
@@ -277,6 +277,13 @@ private fun operation(row: AccountOperationRow, place: RowPlace): IosCardItem.Op
 }
 
 internal fun colorOf(avatar: OperationAvatar): CategoryColor = (avatar as? OperationAvatar.Category)?.color ?: CategoryColor.Blue
+
+/** «Карта → Кредит» of a transfer: on the card of an account one of the two is known. */
+private fun plannedTitle(title: String, income: Boolean): String {
+    val sides = title.split(" → ")
+    if (sides.size != 2) return shortTitle(title)
+    return if (income) "Перевод: ${sides.first()}" else "Перевод: ${sides.last()}"
+}
 
 /** The name of the envelope alone: its group is a level above. */
 private fun shortTitle(title: String): String = title.substringAfterLast(" / ")

@@ -10,34 +10,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.ComposeUIViewController
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelStore
 import app.moneta.core.designsystem.ios.CapsuleButton
 import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.GroupHeader
 import app.moneta.core.designsystem.ios.GroupNote
 import app.moneta.core.designsystem.ios.IosHero
 import app.moneta.core.designsystem.ios.IosListRow
+import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.LetterAvatar
 import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.RowAction
-import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.spokenAmount
+import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.feature.debts.list.DebtsUiState
 import app.moneta.feature.debts.list.DebtsViewModel
 import app.moneta.feature.debts.person.DebtPersonUiState
 import app.moneta.feature.debts.person.DebtPersonViewModel
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
@@ -45,39 +37,26 @@ import org.koin.core.parameter.parametersOf
 import platform.UIKit.UIViewController
 import kotlin.uuid.Uuid
 
-/** A screen of the debts for the native shell: the Compose content under a native scroll and its view models. */
-abstract class IosDebtsPage internal constructor() {
-    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val store = ViewModelStore()
-
-    val link = ScrollLink()
-
-    internal fun <T : ViewModel> keep(key: String, model: T): T = model.also { store.put(key, it) }
-
+/** A screen of the debts for the native shell. */
+abstract class IosDebtsPage internal constructor() : IosScreen() {
     @Composable
     internal abstract fun Content()
 
-    @OptIn(ExperimentalComposeUiApi::class)
-    val controller: UIViewController by lazy {
-        ComposeUIViewController(configure = { opaque = false; onFocusBehavior = OnFocusBehavior.DoNothing }) { IosTheme { Content() } }
-    }
-
-    /** The screen has been left for good. */
-    fun dispose() {
-        scope.cancel()
-        store.clear()
-    }
+    override val controller: UIViewController by lazy { content { Content() } }
 }
 
 /** «Долги»: who owes the user, whom the user owes, who is settled. */
 class IosDebtsScreen(koin: Koin, private val openPerson: (id: String) -> Unit) : IosDebtsPage() {
     private val model: DebtsViewModel = keep("debts", koin.get())
+    private val today: TodaySource = koin.get()
 
     @Composable
     override fun Content() {
         val state by model.state.collectAsState()
+        val day by remember { today.observeToday() }.collectAsState(null)
         val content = state as? DebtsUiState.Content ?: return
-        val rows = remember(content) { iosDebts(content) }
+        val now = day ?: return
+        val rows = remember(content, now) { iosDebts(content, now) }
         LinkedList(link, rows) {
             items(rows, key = { it.key }, contentType = { it::class }) { item ->
                 when (item) {
@@ -167,6 +146,7 @@ class IosPersonScreen(koin: Koin, private val personId: String, private val navi
                 subtitle = item.subtitle,
                 amount = item.amount,
                 second = item.left,
+                secondName = "осталось",
                 amountColor = if (item.income) colors.income else colors.label,
                 actions = actions(item),
             )
