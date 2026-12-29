@@ -17,6 +17,7 @@ import app.moneta.core.model.recurring.toInput
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
 import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.feature.operations.table.Added
 import app.moneta.feature.operations.table.UndoTurns
 import app.moneta.feature.operations.table.toInput
 import app.moneta.feature.operations.table.goneText
@@ -32,6 +33,7 @@ internal class LineJournal(
     private val payees: PayeeRepository,
     private val turns: UndoTurns,
     private val tell: (String) -> Unit,
+    private val onAdded: (Added) -> Unit,
 ) {
     /**
      * Never suspends: the caller goes on to the next line in the same key event. [onFailed] gets [line] back when
@@ -72,6 +74,7 @@ internal class LineJournal(
 
     private suspend fun create(input: OperationInput): suspend () -> Unit {
         val id = operations.create(input)
+        onAdded(Added.Operation(id))
         return {
             val deleted = operations.deleteAll(setOf(id)) { it.toInput() == input && !it.reconciled }
             if (deleted.isEmpty()) throw UndoRefused("Не вернуть: операцию с тех пор изменили")
@@ -82,6 +85,7 @@ internal class LineJournal(
     private suspend fun plan(input: OperationInput): suspend () -> Unit {
         val rule = OneTimePlan.input(input)
         val id = recurring.create(rule)
+        onAdded(Added.Plan(id))
         return {
             if (recurring.observeRecurringOperation(id).first()?.toInput() != rule) throw UndoRefused("Не вернуть: платёж с тех пор изменили")
             if (recurring.observeHandled().first().any { it.recurringOperationId == id }) {

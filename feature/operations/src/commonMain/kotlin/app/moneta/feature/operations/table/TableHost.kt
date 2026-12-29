@@ -44,7 +44,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -216,6 +220,32 @@ internal class TableHost(
             if (table.current == key || table.editing != null) return
             table.select(key)
         }
+    }
+
+    /**
+     * Scrolls to what the user has just added, unless the filter hides it. Only scrolls: the current row and the keys
+     * stay where they are, and the next line is typed on.
+     */
+    suspend fun showAdded(added: Added) {
+        val asked = filter ?: return
+        // «Разнести» lists it once the budget has named it. Later than that, or under another filter, the table is left alone.
+        val key = withTimeoutOrNull(ADDED_WAIT) {
+            model.state.mapNotNull { it as? TableUiState.Content }
+                .takeWhile { it.filter == asked }
+                .mapNotNull { content -> content.base.keyOf(added)?.takeIf { key -> content.rows.any { it.key == key } } }
+                .firstOrNull()
+        } ?: return
+        // The table gets the rows with the next composition.
+        repeat(FOLLOW_FRAMES) {
+            withFrameNanos {}
+            if (table.editing != null) return
+            if (table.boundsOf(key, TableColumn.AMOUNT) != null) return table.reveal(key)
+        }
+    }
+
+    private fun TableBase.keyOf(added: Added): String? = when (added) {
+        is Added.Operation -> row(added.id)?.key
+        is Added.Plan -> planned.firstOrNull { it.occurrence?.key?.recurringOperationId == added.id }?.key
     }
 
     fun onHit(hit: MtTableHit<String>) {
@@ -520,6 +550,8 @@ internal class TableHost(
 private val REPEAT_GAP = 1.seconds
 
 private const val FOLLOW_FRAMES = 5
+
+private val ADDED_WAIT = 2.seconds
 
 private val commandKeys = setOf(Key.MetaLeft, Key.MetaRight, Key.CtrlLeft, Key.CtrlRight)
 
