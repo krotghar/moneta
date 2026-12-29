@@ -39,7 +39,7 @@ class FeedDetailTest {
     }
 
     @Test
-    fun `WHEN the text is null, unknown or broken EXPECT no detail`() {
+    fun `WHEN the text is null unknown or broken EXPECT no detail`() {
         // Prepare
         val texts = listOf(null, "", "op", "form", "form:1", "op:not-a-uuid", "planned:${occurrence.recurringOperationId.value}", "post:x:2026-12-10", "new:1", "other:1")
         val expected = List(texts.size) { null }

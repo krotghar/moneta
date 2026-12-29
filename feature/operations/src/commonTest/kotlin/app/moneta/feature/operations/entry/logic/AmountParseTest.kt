@@ -66,7 +66,7 @@ class AmountParseTest {
     }
 
     @Test
-    fun `WHEN text is empty, zero or comes to less EXPECT no value`() {
+    fun `WHEN text is empty zero or comes to less EXPECT no value`() {
         // Prepare
         val expected = listOf<AmountResult?>(AmountResult.Empty, AmountResult.Empty, AmountResult.NotPositive, AmountResult.NotPositive, AmountResult.NotPositive)
 

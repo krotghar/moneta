@@ -80,7 +80,7 @@ private val anotherGivenDebtFromFood = Operation(
 class EntryDefaultsTest {
 
     @Test
-    fun `WHEN accounts ordered EXPECT most used first, ties by name, archived dropped`() {
+    fun `WHEN accounts ordered EXPECT most used first ties by name archived dropped`() {
         // Prepare
         val expected = listOf(card, cash, deposit)
 
@@ -104,7 +104,7 @@ class EntryDefaultsTest {
     }
 
     @Test
-    fun `WHEN expense categories ranked EXPECT used first, then by name, without system and archived`() {
+    fun `WHEN expense categories ranked EXPECT used first then by name without system and archived`() {
         // Prepare
         val expected = listOf(taxi, both, food)
 

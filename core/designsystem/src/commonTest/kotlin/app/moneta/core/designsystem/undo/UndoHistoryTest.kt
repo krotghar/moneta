@@ -100,7 +100,7 @@ class UndoHistoryTest {
     }
 
     @Test
-    fun `WHEN an older message is undone EXPECT that edit and not the last one, and not again`() = runTest {
+    fun `WHEN an older message is undone EXPECT that edit and not the last one and not again`() = runTest {
         // Prepare
         val history = UndoHistory()
         val undone = mutableListOf<String>()
