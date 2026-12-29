@@ -142,6 +142,7 @@ class SyncEngine(
                 val s = stamps()
                 replica(s).stageEverything(session.deviceId)
                 local.appliedFieldsRevision = FieldRevisions.CURRENT
+                local.repairLeft = emptySet()
                 saveHlc(s)
             }
             problem = null
@@ -163,6 +164,7 @@ class SyncEngine(
                 wipe()
                 adopt(url, session)
                 local.appliedFieldsRevision = FieldRevisions.CURRENT
+                local.repairLeft = emptySet()
             }
             problem = null
             publish()
@@ -181,6 +183,7 @@ class SyncEngine(
                 wipe()
                 adopt(normalize(server), session)
                 local.appliedFieldsRevision = FieldRevisions.CURRENT
+                local.repairLeft = emptySet()
             }
             problem = null
             outdated = false
@@ -455,7 +458,10 @@ class SyncEngine(
         } while (page.hasMore)
         val result = db {
             val s = stamps()
-            val applied = replica(s).applyInbox(local.memberId.orEmpty(), clock.now().toEpochMilliseconds())
+            val left = local.repairLeft
+            val repair = if (left?.isEmpty() == true) null else Repair(local.deviceId.orEmpty(), left)
+            val applied = replica(s).applyInbox(local.memberId.orEmpty(), clock.now().toEpochMilliseconds(), repair)
+            if (repair != null) local.repairLeft = repair.left(applied.skipped)
             val revision = local.appliedFieldsRevision
             if (revision < FieldRevisions.CURRENT && applied.skipped.none { FieldRevisions.hasFields(it.type) }) {
                 replica(s).restagePending(revision)
@@ -656,6 +662,7 @@ class SyncEngine(
         const val REVOKED = "REVOKED"
         const val DEFAULT_VACUUM_MIN_FREE_BYTES = 4L * 1024 * 1024
         val PULL_SCOPE = "${SyncLimits.PROTOCOL_VERSION}:" + app.moneta.sync.protocol.merge.EntityType.entries.joinToString(",") { it.name } +
-            ":f${FieldRevisions.CURRENT}"
+            // The last part is a repair: what the server silently refused from versions up to 1.3.1 is found by a full load.
+            ":s1:f${FieldRevisions.CURRENT}"
     }
 }

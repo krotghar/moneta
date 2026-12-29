@@ -131,9 +131,6 @@ internal class PayeeKeys(
     /** Fields of the group may carry different stamps: the group is as late as its latest field, as in [RecordMerge]. */
     private fun FieldMap.keyStamp(): Hlc = KEY_FIELDS.maxOf { getValue(it).t }
 
-    /** Right after this stamp and before any other one of the same device, whose next stamp has a bigger counter. */
-    private fun Hlc.next(): Hlc = copy(node = "$node-0")
-
     private companion object {
         val KEY_FIELDS = setOf("externalSource", "externalId")
     }
