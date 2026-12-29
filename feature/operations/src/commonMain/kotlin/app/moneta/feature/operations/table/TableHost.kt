@@ -44,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import org.koin.compose.koinInject
@@ -216,6 +217,27 @@ internal class TableHost(
             if (table.current == key || table.editing != null) return
             table.select(key)
         }
+    }
+
+    /**
+     * Scrolls to what the user has just added, unless the filter hides it. Only scrolls: the current row and the keys
+     * stay where they are, and the next line is typed on.
+     */
+    suspend fun showAdded(added: Added) {
+        val content = model.state.mapNotNull { it as? TableUiState.Content }.first { it.base.keyOf(added) != null }
+        val key = content.base.keyOf(added) ?: return
+        if (content.rows.none { it.key == key }) return
+        // The table gets the rows with the next composition.
+        repeat(FOLLOW_FRAMES) {
+            withFrameNanos {}
+            if (table.editing != null) return
+            if (table.boundsOf(key, TableColumn.AMOUNT) != null) return table.reveal(key)
+        }
+    }
+
+    private fun TableBase.keyOf(added: Added): String? = when (added) {
+        is Added.Operation -> row(added.id)?.key
+        is Added.Plan -> planned.firstOrNull { it.occurrence?.key?.recurringOperationId == added.id }?.key
     }
 
     fun onHit(hit: MtTableHit<String>) {

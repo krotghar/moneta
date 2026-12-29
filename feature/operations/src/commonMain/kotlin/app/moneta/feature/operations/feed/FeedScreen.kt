@@ -96,6 +96,7 @@ import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.RecurringFormRoute
 import app.moneta.core.navigation.RecurringRoute
 import app.moneta.core.navigation.SyncRoute
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.LocalLeaveGuard
@@ -203,6 +204,7 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
             start.line?.let { launch { lines.preview(it) } }
             // The side panel changes the account by itself.
             launch { requests.account.collect { host.leaveField() } }
+            launch { host.edits.added.collectLatest(host::showAdded) }
             host.edits.messages.collect { launch { snackbar.showSnackbar(it) } }
         }
         val asking = LocalLeaveGuard.current?.asking == true

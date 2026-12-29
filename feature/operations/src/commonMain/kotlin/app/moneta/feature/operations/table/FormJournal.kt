@@ -33,6 +33,7 @@ internal class FormJournal(
     private val turns: UndoTurns,
     private val undoneText: suspend (Operation) -> String?,
     private val onDelete: (OperationId) -> Unit,
+    private val onAdded: (Added) -> Unit,
 ) {
     /** The goal of an operation before a save and after it: the form links the goal once the operation is written. */
     private class GoalChange(val id: OperationId, val before: SavingsGoalId?, var after: SavingsGoalId? = before)
@@ -63,6 +64,7 @@ internal class FormJournal(
     val recurring: RecurringOperationRepository = object : RecurringOperationRepository by realRecurring {
         override suspend fun create(input: RecurringOperationInput, externalRef: ExternalRef?): RecurringOperationId = turns.write {
             val id = realRecurring.create(input, externalRef)
+            onAdded(Added.Plan(id))
             val written = rule(id) ?: return@write id
             turns.record("Платёж запланирован") {
                 undoOnlyIf(rule(id) == written) { CHANGED }
@@ -162,6 +164,7 @@ internal class FormJournal(
 
     private fun recordNew(id: OperationId, written: OperationInput, text: String, also: suspend () -> Unit = {}) {
         goalChange = GoalChange(id, before = null)
+        onAdded(Added.Operation(id))
         turns.record(text) {
             realOperations.deleteUnchanged(id, written)
             also()
