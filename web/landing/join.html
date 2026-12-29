@@ -39,6 +39,7 @@ main { width: 100%; max-width: 440px; }
 h1 { margin: 0; font-size: 48px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; }
 h1 span { color: var(--tertiary); }
 .lead { margin: 12px 0 32px; font-size: 18px; color: var(--on-variant); }
+[hidden] { display: none !important; }
 .download {
   display: flex; align-items: center; justify-content: center; gap: 10px;
   width: 100%; min-height: 56px; padding: 14px 24px;
@@ -72,10 +73,11 @@ h1 span { color: var(--tertiary); }
     <path d="M32.88 69.84V48.72a7.92 7.92 0 0 1 15.84 0V69.84M48.72 48.72a7.92 7.92 0 0 1 15.84 0V69.84" fill="none" stroke="var(--icon-fg)" stroke-width="7.04" stroke-linecap="round" stroke-linejoin="round"/>
     <circle cx="73.36" cy="39.92" r="5.28" fill="var(--icon-dot)"/>
   </svg>
-  <h1>Установите moneta<span>.</span></h1>
-  <p class="lead">Вас пригласили в семейный бюджет. Установите приложение и вступите в семью по коду приглашения.</p>
+  <h1 id="title">Установите moneta<span>.</span></h1>
+  <p class="lead" id="lead">Вас пригласили в семейный бюджет. Установите приложение и вступите в семью по коду приглашения.</p>
 
-  <a class="download" href="updates/moneta.apk">
+  <a class="download" id="iphone" hidden>Открыть в приложении</a>
+  <a class="download" id="android" href="updates/moneta.apk">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     Скачать для Android
   </a>
@@ -85,7 +87,7 @@ h1 span { color: var(--tertiary); }
     <p class="code-hint">Код приглашения</p>
   </div>
 
-  <section class="howto">
+  <section class="howto" id="howto">
     <h2>Как вступить</h2>
     <ol>
       <li>Скачайте файл и установите его. Если телефон спросит — разрешите браузеру установку неизвестных приложений.</li>
@@ -93,7 +95,7 @@ h1 span { color: var(--tertiary); }
       <li id="codeStep">Введите код из сообщения с приглашением.</li>
     </ol>
   </section>
-  <p class="code-hint" style="margin-top:24px">Если приложение уже установлено, ссылка из приглашения откроет его сама.</p>
+  <p class="code-hint" id="installed" style="margin-top:24px">Если приложение уже установлено, ссылка из приглашения откроет его сама.</p>
 </main>
 <script>
 var code = (new URLSearchParams(location.search).get("c") || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
@@ -101,6 +103,15 @@ if (code.length === 8) {
   document.getElementById("code").textContent = code.slice(0, 4) + "-" + code.slice(4);
   document.getElementById("codeBlock").hidden = false;
   document.getElementById("codeStep").textContent = "Введите код приглашения, он выше.";
+}
+// На iPhone https-ссылка приложение не открывает: нужна кнопка со ссылкой приложения. Сервер — рядом с сайтом, как у Android.
+if (/iPhone|iPod/.test(navigator.userAgent) && code.length === 8) {
+  var open = document.getElementById("iphone");
+  open.href = "moneta://join?server=https://sync." + location.hostname + "&code=" + code;
+  open.hidden = false;
+  document.getElementById("title").firstChild.textContent = "Вступите в семью moneta";
+  document.getElementById("lead").textContent = "Вас пригласили в семейный бюджет.";
+  ["android", "howto", "installed"].forEach(function (id) { document.getElementById(id).hidden = true; });
 }
 </script>
 </body>
