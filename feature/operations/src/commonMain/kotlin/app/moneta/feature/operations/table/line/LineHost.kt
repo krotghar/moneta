@@ -386,6 +386,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
         commit: (String) -> Boolean,
         options: ((String) -> List<MtMenuEntry>)? = null,
         ranked: Boolean = false,
+        quiet: Boolean = false,
         end: Boolean = false,
         enabled: () -> Boolean = { true },
         isAction: (MtMenuEntry.Item) -> Boolean = { false },
@@ -402,6 +403,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
         },
         options = options,
         ranked = ranked,
+        quiet = quiet,
         enabled = enabled,
         isAction = isAction,
         draw = { draft?.let { draw(it) } },
@@ -416,7 +418,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
         field(LineField.DATE, { "Дата" }, ::dateText, ::commitDate) { text(dateText(it)) },
         field(
             LineField.PAYEE, { "Кому или от кого" }, { it.payee }, ::setPayee,
-            options = ::payees, ranked = true, enabled = { !isTransfer },
+            options = ::payees, ranked = true, quiet = true, enabled = { !isTransfer },
         ) { line ->
             when {
                 // Without the column the comment of a transfer is seen here.

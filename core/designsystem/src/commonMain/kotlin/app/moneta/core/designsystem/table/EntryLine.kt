@@ -137,6 +137,8 @@ class MtLineField(
     val free: Boolean = false,
     /** [options] has chosen and ordered the items for the typed text itself: the first one is the best match. */
     val ranked: Boolean = false,
+    /** The list stays closed until something is typed, Down is pressed or the field is clicked. */
+    val quiet: Boolean = false,
     /** Tab goes past the field while `false`. */
     val enabled: () -> Boolean = { true },
     /** An item that does something instead of filling the field: not taken when the field is merely left. */
@@ -198,6 +200,9 @@ class MtLineState internal constructor(private val table: MtTableState<*>) {
 
     /** The arrows have chosen the item under the [cursor]. */
     private var chosen = false
+
+    /** The list of a [MtLineField.quiet] field has been asked for since the field opened. */
+    private var asked = false
 
     /** The text that was not accepted, and the opening it was typed in. */
     private var rejected by mutableStateOf<Pair<MtCellEdit, String>?>(null)
@@ -344,10 +349,15 @@ class MtLineState internal constructor(private val table: MtTableState<*>) {
 
     private fun list(now: OpenCell<String>) {
         val field = fieldOf(now.cell.column)
+        chosen = false
+        if (!isListed(now)) {
+            entries = emptyList()
+            cursor = -1
+            return
+        }
         val query = if (isEdited(now)) now.value.text else ""
         val offered = field?.options?.invoke(query).orEmpty()
         entries = if (field?.ranked == true) offered else menuEntries(offered, query)
-        chosen = false
         cursor = when {
             !isEdited(now) -> items.indexOfFirst { it.selected }
             field?.free == true || query.isBlank() || items.isEmpty() -> -1
@@ -356,13 +366,37 @@ class MtLineState internal constructor(private val table: MtTableState<*>) {
         }
     }
 
+    private fun isListed(now: OpenCell<String>): Boolean =
+        fieldOf(now.cell.column)?.quiet != true || asked || isEdited(now) && now.value.text.isNotBlank()
+
+    /** Opens the list of the open field; `false` — it is there already. */
+    private fun askList(): Boolean {
+        val now = input.open ?: return false
+        if (isListed(now)) {
+            asked = true
+            return false
+        }
+        asked = true
+        list(now)
+        return true
+    }
+
+    /** A click on the field, open or not. */
+    internal fun click(key: String) {
+        if (open != key) open(key)
+        if (open == key) askList()
+    }
+
     private fun step(delta: Int) {
+        // The press that opens the list chooses nothing: nobody has seen the items yet.
+        if (delta > 0 && askList()) return
         if (items.isEmpty()) return
         cursor = menuStep(cursor, delta, items.size)
         chosen = true
     }
 
     private fun show(key: String, typed: String = "") {
+        asked = false
         input.open(MtCell(LINE, key), typed)
         input.open?.let(::list)
     }
@@ -592,7 +626,7 @@ private fun ClosedField(state: MtLineState, field: MtLineField, slot: ColumnSlot
                 contentDescription = listOf(edit.description, edit.initial).filter { it.isNotEmpty() }.joinToString(": ")
                 if (enabled) {
                     onClick {
-                        state.open(field.key)
+                        state.click(field.key)
                         true
                     }
                 }
@@ -603,7 +637,7 @@ private fun ClosedField(state: MtLineState, field: MtLineField, slot: ColumnSlot
                     if (!enabled || !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
                     down.consume()
                     state.clicked(down.uptimeMillis)
-                    state.open(field.key)
+                    state.click(field.key)
                 }
             }
             .drawBehind { drawField(field, painter, edit.end) },
@@ -629,11 +663,12 @@ private fun OpenField(state: MtLineState, field: MtLineField, slot: ColumnSlot, 
         Modifier.offset { IntOffset(slot.x.roundToInt(), 0) }
             .size(width, FieldHeight)
             .onPreviewKeyEvent(state::takes)
-            .pointerInput(state) {
+            .pointerInput(state, field.key) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (!state.isExtraClick(down.uptimeMillis)) {
                         state.input.touch()
+                        state.click(field.key)
                         return@awaitEachGesture
                     }
                     down.consume()
@@ -665,7 +700,14 @@ private fun LineText(state: MtLineState, open: OpenCell<String>, hint: Modifier)
             .fillMaxWidth()
             .focusRequester(requester)
             .onFocusChanged { state.focused(it.isFocused) }
-            .semantics { contentDescription = edit.description },
+            .semantics {
+                contentDescription = edit.description
+                onClick {
+                    requester.requestFocus()
+                    state.click(open.cell.column)
+                    true
+                }
+            },
         textStyle = cellTextStyle().copy(
             color = colors.onSurface,
             textAlign = if (edit.end) TextAlign.End else TextAlign.Start,

@@ -192,6 +192,12 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
     /** The text of the open field, or `null`. */
     fun field(description: String): String? = fieldNode(description)?.config?.getOrNull(SemanticsProperties.EditableText)?.text
 
+    /** As a screen reader does. */
+    fun press(description: String) {
+        checkNotNull(fieldNode(description)) { "No field «$description»" }.config[SemanticsActions.OnClick].action?.invoke()
+        frames()
+    }
+
     fun fieldBounds(description: String): Rect = checkNotNull(fieldNode(description)) { "No field «$description»" }.boundsInWindow
 
     /** The window becomes [width] dp wide, not wider than it was at first. */

@@ -92,6 +92,9 @@ class EntryLineTest {
 
     /** Enter with everything filled leaves the line, as for a form. */
     private var toForm = false
+
+    /** The list of the payee waits to be asked for. */
+    private var quiet by mutableStateOf(false)
     private var sections by mutableStateOf(true)
     private var shownLine by mutableStateOf(false)
     private var rows by mutableStateOf(listOf("r0", "r1", "r2"))
@@ -140,7 +143,7 @@ class EntryLineTest {
             edit = {
                 MtCellEdit(draft.getValue(key), key, { commit(key, it) }, end = end, onClose = { outcome, text -> closes += "$key $outcome $text" })
             },
-            options = options, free = free,
+            options = options, free = free, quiet = quiet && key == PAYEE,
             enabled = { key != PAYEE || draft[KIND] != "Перевод" },
             isAction = { it.text == ACTION },
         ) { text(draft.getValue(key)) }
@@ -191,7 +194,7 @@ class EntryLineTest {
                                 MtTableColumn(PAYEE, "Кому", 200.dp) { text(it) },
                                 MtTableColumn(AMOUNT, "Сумма", 120.dp, end = true, edit = { row -> MtCellEdit("100", "cell", { cells += "$row $it"; true }, end = true) }) { text("100") },
                             )
-                            val line = remember(narrow) { line(!narrow) }
+                            val line = remember(narrow, quiet) { line(!narrow) }
                             SideEffect { state.bind(line) }
                             Column {
                                 MtTable(
@@ -919,6 +922,7 @@ class EntryLineTest {
         repeat(500) { seed ->
             val random = Random(seed)
             hide()
+            quiet = seed % 2 == 1
             frames()
             draft.putAll(blank)
             listOf(saved, cells).forEach { it.clear() }
@@ -926,7 +930,7 @@ class EntryLineTest {
             table.focus()
             table.select("r1")
             frames()
-            val paper = Paper()
+            val paper = Paper(quiet)
             val done = mutableListOf<String>()
             repeat(random.nextInt(4, 40)) {
                 val step = paper.next(random)
@@ -963,7 +967,7 @@ class EntryLineTest {
     }
 
     /** The line as a person has it in mind. */
-    private class Paper {
+    private class Paper(private val quiet: Boolean) {
         val draft = blank.toMutableMap()
         val saved = mutableListOf<String>()
         var undone = 0
@@ -982,6 +986,7 @@ class EntryLineTest {
         private var closed = false
         private var cursor = -1
         private var chosen = false
+        private var asked = false
 
         fun next(random: Random): String {
             val steps = when {
@@ -996,7 +1001,7 @@ class EntryLineTest {
         private fun items(): List<String> {
             val all = when (open) {
                 KIND -> kinds
-                PAYEE -> payees
+                PAYEE -> if (listed) payees else return emptyList()
                 else -> return emptyList()
             }
             return if (edited && text.isNotBlank()) all.filter { it.contains(text, ignoreCase = true) } else all
@@ -1004,7 +1009,10 @@ class EntryLineTest {
 
         private val edited: Boolean get() = steps.isNotEmpty() || text != draft.getValue(open!!)
 
+        private val listed: Boolean get() = !quiet || open != PAYEE || asked || edited && text.isNotBlank()
+
         private fun open(field: String) {
+            asked = false
             open = field
             text = draft.getValue(field)
             steps.clear()
@@ -1085,6 +1093,11 @@ class EntryLineTest {
                 }
                 "N" -> if (leave(byKey = false)) open(PAYEE)
                 "ArrowUp", "ArrowDown" -> {
+                    if (step == "ArrowDown" && !listed) {
+                        asked = true
+                        return
+                    }
+                    if (step == "ArrowDown") asked = true
                     val size = items().size
                     if (size == 0) return
                     chosen = true
