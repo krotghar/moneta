@@ -254,7 +254,7 @@ internal class EntryViewModel(
 
     /** The month of the draft and what saving it changes; a draft without a valid amount changes nothing yet. */
     private val budgetRequest: StateFlow<BudgetRequest?> = combine(draft, data) { current, loaded ->
-        if (current == null || loaded == null || post != null) {
+        if (current == null || loaded == null) {
             null
         } else {
             val input = (current.toInput(loaded.accounts, editId != null) as? EntryResult.Valid)?.input
@@ -279,14 +279,17 @@ internal class EntryViewModel(
 
     private val loadedMeta = MutableStateFlow<RecordMeta?>(null)
 
-    private val goalPick = MutableStateFlow<GoalPick?>(null)
+    /** The goal the entry was opened for: not something the user has typed. */
+    private val firstGoal: GoalPick? = (target as? EntryTarget.NewOfKind)?.run { goalId?.let { goal -> toAccountId?.let { GoalPick(it, goal) } } }
+
+    private val goalPick = MutableStateFlow(firstGoal)
 
     /** The draft as loaded, defaults included: [edited] is the difference from it. */
     private val loadedDraft = MutableStateFlow<EntryDraft?>(null)
 
     /** Something typed or chosen would be lost on leaving. */
     val edited: StateFlow<Boolean> = combine(draft, loadedDraft, goalPick) { current, loaded, goal ->
-        current != null && loaded != null && (current.typed() != loaded.typed() || goal != null)
+        current != null && loaded != null && (current.typed() != loaded.typed() || goal != firstGoal)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** The goal the edited operation was linked to when the screen opened. */
@@ -381,7 +384,7 @@ internal class EntryViewModel(
                 stored == null -> closedChannel.send(Unit)
                 stored != known -> {
                     load.value = Load.Loading
-                    goalPick.value = null
+                    goalPick.value = firstGoal
                     initialize()
                 }
             }
@@ -485,7 +488,7 @@ internal class EntryViewModel(
 
     /** «Не сохранять»: back to what was loaded. */
     fun discard() {
-        goalPick.value = null
+        goalPick.value = firstGoal
         rememberAmount.value = false
         draft.value = loadedDraft.value ?: return
     }

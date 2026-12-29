@@ -14,11 +14,20 @@ struct EntryView: View {
                 .animation(.snappy(duration: 0.25), value: model.bar?.keypadVisible)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { bars }
-                .navigationDestination(for: EntryModel.Step.self) { PickView(screen: model.pick($0), step: $0) }
+                .navigationDestination(for: EntryModel.Step.self) { step in PickView(title: step.title, screen: model.pick(step), search: model.pick(step).search) }
         }
         .interactiveDismissDisabled(model.bar.map { $0.edited || $0.saving } ?? false)
-        .sheet(isPresented: $model.choosingDate) { DateSheet(model: model) }
+        .sheet(isPresented: $model.choosingDate) {
+            if let bar = model.bar {
+                DateSheet(title: "Дата", day: bar.day, last: bar.lastDay, today: model.screen.setToday, pick: model.screen.setDate)
+            }
+        }
         .alert(model.message ?? "", isPresented: Binding { model.message != nil && !model.closed } set: { if !$0 { model.message = nil } }) {}
+        .alert("Новый человек", isPresented: $model.askingPerson) {
+            TextField("Имя", text: $model.person)
+            Button("Отмена", role: .cancel) {}
+            Button("Добавить") { model.screen.addPerson(name: model.person) }
+        }
         .onChange(of: model.closed) { dismiss() }
     }
 
@@ -67,12 +76,24 @@ extension Color {
 
 @Observable
 final class EntryModel {
-    enum Step: Hashable { case categories, payee, tags }
+    enum Step: Hashable {
+        case categories, payee, tags
+
+        var title: String {
+            switch self {
+            case .categories: "Категория"
+            case .payee: "Получатель"
+            case .tags: "Метки"
+            }
+        }
+    }
 
     var path: [Step] = []
     var bar: OperationsIosEntryBar?
     var choosingDate = false
     var leaving = false
+    var askingPerson = false
+    var person = ""
     var message: String?
     var closed = false
 
@@ -113,64 +134,25 @@ private final class EntryNavigator: OperationsIosEntryNavigator {
     func openCategories() { model?.open(.categories) }
     func openPayee() { model?.open(.payee) }
     func openTags() { model?.open(.tags) }
+    func askPerson() {
+        model?.person = ""
+        model?.askingPerson = true
+    }
     func showMessage(text: String) { model?.message = text }
     func close() { model?.closed = true }
 }
 
-/// The system calendar.
-private struct DateSheet: View {
-    let model: EntryModel
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            DatePicker("Дата", selection: date, displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .environment(\.calendar, Self.calendar)
-                .padding(.horizontal)
-                .navigationTitle("Дата")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Закрыть", systemImage: "xmark") { dismiss() } }
-                    ToolbarItem(placement: .primaryAction) { Button("Сегодня") {
-                        model.screen.setToday()
-                        dismiss()
-                    } }
-                }
-        }
-        .presentationDetents([.medium])
-    }
-
-    /// The days are Gregorian whatever calendar the phone shows.
-    private static let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = .current
-        return calendar
-    }()
-
-    private var date: Binding<Date> {
-        Binding {
-            guard let bar = model.bar else { return .now }
-            return Self.calendar.date(from: DateComponents(year: Int(bar.year), month: Int(bar.month), day: Int(bar.day))) ?? .now
-        } set: { chosen in
-            let day = Self.calendar.dateComponents([.year, .month, .day], from: chosen)
-            model.screen.setDate(year: Int32(day.year!), month: Int32(day.month!), day: Int32(day.day!))
-            dismiss()
-        }
-    }
-}
-
-/// A list pushed over the form: categories, payees or tags.
-private struct PickView: View {
-    let screen: OperationsIosPickScreen
-    let step: EntryModel.Step
+/// A list to choose from in a sheet, with the native search field.
+struct PickView: View {
+    let title: String
+    let screen: IosScreen
+    let search: (String) -> Void
     @State private var text = ""
 
     var body: some View {
-        ComposeScreen(step == .categories ? "Категория" : step == .payee ? "Получатель" : "Метки", screen)
+        ComposeScreen(title, screen)
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Название")
-            .onChange(of: text) { screen.search(text: text) }
+            .onChange(of: text) { search(text) }
     }
 }

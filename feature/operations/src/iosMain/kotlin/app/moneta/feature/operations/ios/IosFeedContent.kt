@@ -1,11 +1,8 @@
 package app.moneta.feature.operations.ios
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -13,14 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -35,17 +30,16 @@ import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.CapsuleButton
 import app.moneta.core.designsystem.ios.EmptyNote
+import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
-import app.moneta.core.designsystem.ios.IosAvatar
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.LinkedList
-import app.moneta.core.designsystem.ios.MenuAnchor
-import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowAction
+import app.moneta.core.designsystem.ios.RowAvatar
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.SearchField
@@ -57,7 +51,6 @@ import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.tabular
 import app.moneta.core.designsystem.theme.CategoryColor
-import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.feature.operations.feed.FeedRow
@@ -79,7 +72,7 @@ internal class FeedActions(
     val search: (String) -> Unit,
     val closeSearch: () -> Unit,
     val searchTakesFocus: () -> Boolean,
-    val account: (AccountId?) -> Unit,
+    val filters: FilterActions,
 )
 
 /** How many rows before the end the next page of days is asked for: a fast fling must not run into the end. */
@@ -132,11 +125,11 @@ private fun FeedItemView(item: IosFeedItem, link: ScrollLink, swipes: SwipeState
             actions.search,
             "Название или сумма",
             actions.closeSearch,
-            Modifier.padding(horizontal = IosMetrics.Margin).padding(bottom = 12.dp),
+            Modifier.padding(horizontal = IosMetrics.Margin).padding(bottom = 7.dp),
             takesFocus = actions.searchTakesFocus,
         )
         is IosFeedItem.Uncategorized -> UncategorizedRow(item, actions.uncategorized)
-        is IosFeedItem.Filters -> FilterRow(item, actions.account)
+        is IosFeedItem.Filters -> FilterRow(item, actions.filters)
         is IosFeedItem.Found -> IosText(
             item.text,
             IosTheme.type.subheadline.tabular(),
@@ -155,43 +148,11 @@ private fun FeedItemView(item: IosFeedItem, link: ScrollLink, swipes: SwipeState
 @Composable
 private fun UncategorizedRow(item: IosFeedItem.Uncategorized, onClick: () -> Unit) {
     val title = "Без категории:\u00A0${item.count}"
-    GroupCell(RowPlace.Single, Modifier.padding(bottom = 12.dp)) {
+    GroupCell(RowPlace.Single, Modifier.padding(bottom = 7.dp)) {
         PressableRow(onClick, Modifier.spokenRow("$title, ${spokenAmount(item.total)}", onClick = onClick)) {
-            Row(Modifier.padding(horizontal = 5.dp)) { SfSymbol("questionmark.circle.fill", 19f, IosTheme.colors.orange) }
+            if (!IosTheme.type.huge) Row(Modifier.padding(horizontal = 5.dp)) { SfSymbol("questionmark.circle.fill", 19f, IosTheme.colors.orange) }
             Amounts(Modifier.weight(1f), title, null, item.total, amountColor = IosTheme.colors.secondary)
             SfSymbol("chevron.right", 13f, IosTheme.colors.tertiary, bold = true)
-        }
-    }
-}
-
-@Composable
-private fun FilterRow(item: IosFeedItem.Filters, onAccount: (AccountId?) -> Unit) {
-    val colors = IosTheme.colors
-    val style = IosTheme.type.subheadline
-    val height = if (IosTheme.type.large) 44.dp else 34.dp
-    val on = item.chosen != null
-    val ink = if (on) colors.onTint else colors.label
-    val chip = Modifier.clip(CircleShape).background(if (on) colors.tint else colors.fill).heightIn(min = height).padding(horizontal = 12.dp)
-    Row(Modifier.padding(horizontal = IosMetrics.Margin).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (on) {
-            Box(
-                Modifier.clip(CircleShape).background(colors.fill).size(height)
-                    .clickable(interactionSource = null, indication = null) { onAccount(null) }
-                    .clearAndSetSemantics {
-                        role = Role.Button
-                        contentDescription = "Сбросить фильтры"
-                        onClick { onAccount(null); true }
-                    },
-                contentAlignment = Alignment.Center,
-            ) { SfSymbol("xmark", 12f, colors.label) }
-        }
-        val choices = listOf(MenuChoice("Все счета", !on) { onAccount(null) }) +
-            item.accounts.map { account -> MenuChoice(account.label, account.value == item.chosen) { onAccount(account.value) } }
-        MenuAnchor("Счёт, ${item.account}", choices) {
-            Row(chip, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                IosText(item.account, style, ink, maxLines = 1)
-                SfSymbol("chevron.up.chevron.down", 9f, if (on) colors.onTint else colors.secondary, bold = true)
-            }
         }
     }
 }
@@ -219,7 +180,7 @@ private fun PlannedToggle(item: IosFeedItem.PlannedToggle, onClick: () -> Unit) 
 
 /** The title and the amount in one line; with a large text the amount goes under the title. */
 @Composable
-private fun Amounts(
+internal fun Amounts(
     modifier: Modifier,
     title: String,
     subtitle: String?,
@@ -229,13 +190,14 @@ private fun Amounts(
     amountColor: Color = IosTheme.colors.label,
     second: String? = null,
     secondColor: Color = IosTheme.colors.secondary,
+    subtitleLines: Int = 1,
 ) {
     val type = IosTheme.type
     if (type.large) {
         Column(modifier) {
             IosText(title, type.body, titleColor)
             if (subtitle != null) IosText(subtitle, type.subheadline, subtitleColor)
-            IosText(amount, type.body.tabular(), amountColor, maxLines = 1)
+            FittedText(amount, type.body.tabular(), amountColor)
             if (second != null) IosText(second, type.subheadline.tabular(), secondColor)
         }
         return
@@ -243,7 +205,7 @@ private fun Amounts(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             IosText(title, type.body, titleColor, maxLines = 2)
-            if (subtitle != null) IosText(subtitle, type.subheadline.tabular(), subtitleColor, maxLines = 1)
+            if (subtitle != null) IosText(subtitle, type.subheadline.tabular(), subtitleColor, maxLines = subtitleLines)
         }
         Column(horizontalAlignment = Alignment.End) {
             IosText(amount, type.body.tabular(), amountColor, maxLines = 1)
@@ -294,16 +256,19 @@ private fun FeedRow.spoken(): String =
     listOfNotNull(shortTitle(title), spokenAmount(amountText(amount, amountKind)), details(), alert?.let(::spokenAmount)).joinToString(", ")
 
 @Composable
-private fun Sign(avatar: OperationAvatar) {
+internal fun Sign(avatar: OperationAvatar) {
     val color = if (avatar is OperationAvatar.Category) avatar.color else CategoryColor.Blue
-    IosAvatar(sfSymbolOf(avatar.iconName), IosTheme.colors.category(color))
+    RowAvatar(sfSymbolOf(avatar.iconName), IosTheme.colors.category(color))
 }
+
+/** The gap of «27 дек»: the two stay in one line. */
+internal val dayAndMonth = Regex("(?<=\\d) ")
 
 @Composable
 private fun AwaitingRow(row: PlannedRowUi, place: RowPlace, actions: FeedActions) {
     val colors = IosTheme.colors
     val amount = amountText(row.amount, row.amountKind)
-    val subtitle = if (row.overdue) "$amount · ${row.badge}" else amount
+    val subtitle = if (row.overdue) "$amount · ${row.badge.replace(dayAndMonth, "\u00A0")}" else amount
     val post = { actions.post(row.key) }
     val open = { actions.openPlanned(row.key) }
     val large = IosTheme.type.large
@@ -317,7 +282,7 @@ private fun AwaitingRow(row: PlannedRowUi, place: RowPlace, actions: FeedActions
                     open,
                 ),
             ) {
-                IosAvatar(sfSymbolOf(row.icon), colors.category(row.color))
+                RowAvatar(sfSymbolOf(row.icon), colors.category(row.color))
                 Column(Modifier.weight(1f)) {
                     IosText(shortTitle(row.title), IosTheme.type.body, colors.label)
                     IosText(subtitle, IosTheme.type.subheadline.tabular(), if (row.overdue) colors.red else colors.secondary)
@@ -355,7 +320,7 @@ private fun PlannedRow(
     val colors = IosTheme.colors
     GroupCell(place, separatorInset = IosMetrics.TextInset) {
         PressableRow(onClick, Modifier.spokenRow(listOf(shortTitle(title), spokenAmount(amount), subtitle).joinToString(", "), onClick = onClick)) {
-            IosAvatar(sfSymbolOf(icon), colors.category(color))
+            RowAvatar(sfSymbolOf(icon), colors.category(color))
             Amounts(Modifier.weight(1f), shortTitle(title), subtitle, amount, amountColor = if (kind.isIncome) colors.income else colors.secondary)
         }
     }

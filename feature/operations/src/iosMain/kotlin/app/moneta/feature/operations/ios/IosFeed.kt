@@ -6,11 +6,13 @@ import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.LinkedItem
 import app.moneta.core.designsystem.ios.RowPlace
+import app.moneta.core.designsystem.ios.sign
 import app.moneta.core.designsystem.mapping.PlannedRowUi
-import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.money.Money
 import app.moneta.feature.operations.feed.FeedItem
-import app.moneta.feature.operations.feed.FilterItem
+import app.moneta.feature.operations.feed.FeedChips
+import app.moneta.feature.operations.feed.FeedFilter
+import app.moneta.feature.operations.feed.FeedMenus
 import app.moneta.feature.operations.feed.FeedRow
 import app.moneta.feature.operations.feed.FeedUiState
 import app.moneta.feature.operations.feed.PlannedOperation
@@ -32,8 +34,7 @@ internal sealed interface IosFeedItem : LinkedItem {
         override val height = 64f
     }
 
-    /** The filters of the feed: [chosen] — an account narrows it, and the cross is shown first. */
-    data class Filters(val account: String, val accounts: List<FilterItem<AccountId>>, val chosen: AccountId?) : IosFeedItem {
+    data class Filters(val chips: FeedChips, val menus: FeedMenus, val chosen: FeedFilter) : IosFeedItem {
         override val key = "filters"
         override val height = 46f
     }
@@ -91,15 +92,17 @@ internal fun iosFeed(
     if (search == null && uncategorized.count > 0 && total != null) {
         add(IosFeedItem.Uncategorized(uncategorized.count, formatAmount(total, AmountSign.Minus)))
     }
-    add(IosFeedItem.Filters(content.chips.account, content.menus.accounts, content.filter.accountId))
+    add(IosFeedItem.Filters(content.chips, content.menus, content.filter))
+    val items = content.timeline.items
+    // Under a filter what is only planned is hidden: without an operation there is nothing to show.
+    val empty = if (narrowed) items.none { it is FeedItem.Operation } else content.isEmpty
     val found = content.found
-    if (found != null && !content.isEmpty) {
+    if (found != null && !empty) {
         add(IosFeedItem.Found(listOfNotNull(found.title.replace("Найдено ", "Найдено:\u00A0"), found.amounts).joinToString(" · ")))
     }
-    val items = content.timeline.items
     if (!narrowed) addExpected(items, plannedOpen)
     addDays(items, today)
-    if (content.isEmpty) add(IosFeedItem.Empty(content.emptyTitle, content.filter.query.isNotBlank()))
+    if (empty) add(IosFeedItem.Empty(content.emptyTitle, content.filter.query.isNotBlank()))
 }
 
 private fun MutableList<IosFeedItem>.addExpected(items: List<FeedItem>, plannedOpen: Boolean) {
@@ -149,15 +152,7 @@ internal fun dayTitle(date: LocalDate, today: LocalDate): String = when {
 /** «29 декабря» of a coming payment. */
 internal fun plannedDate(date: LocalDate): String = RuDates.dayMonth(date)
 
-internal fun amountText(money: Money, kind: AmountKind): String = formatAmount(
-    money,
-    when (kind) {
-        AmountKind.Expense, AmountKind.PlannedExpense -> AmountSign.Minus
-        AmountKind.Income, AmountKind.PlannedIncome -> AmountSign.Plus
-        AmountKind.Transfer -> AmountSign.None
-        AmountKind.Balance -> AmountSign.Auto
-    },
-)
+internal fun amountText(money: Money, kind: AmountKind): String = formatAmount(money, kind.sign)
 
 internal val AmountKind.isIncome: Boolean get() = this == AmountKind.Income || this == AmountKind.PlannedIncome
 

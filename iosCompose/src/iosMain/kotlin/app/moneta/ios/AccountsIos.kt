@@ -14,7 +14,6 @@ import app.moneta.feature.accounts.ios.IosSplitScreen
 import app.moneta.feature.debts.ios.IosDebtsScreen
 import app.moneta.feature.debts.ios.IosPersonNavigator
 import app.moneta.feature.debts.ios.IosPersonScreen
-import app.moneta.feature.operations.ios.IosEntryTarget
 
 /** The section «Счета» with the debts for the native shell; the ids are UUID strings. */
 class AccountsIos(moneta: MonetaIos) {
@@ -38,10 +37,4 @@ class AccountsIos(moneta: MonetaIos) {
     fun debts(openPerson: (String) -> Unit) = IosDebtsScreen(koin, openPerson)
 
     fun person(id: String, navigator: IosPersonNavigator) = IosPersonScreen(koin, id, navigator)
-
-    /** A new operation like this one, for the entry sheet. */
-    fun repeatOf(operationId: String): IosEntryTarget = IosEntryTarget.Repeat(operationId)
-
-    /** «Провести» with the entry sheet; [date] is ISO. */
-    fun posting(ruleId: String, date: String): IosEntryTarget = IosEntryTarget.Post(ruleId, date)
 }

@@ -78,6 +78,8 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         }
         addChild(content)
         content.view.backgroundColor = .clear
+        // A field that takes the cursor at once is painted before Compose gives it a colour.
+        content.view.tintColor = UIColor(named: "AccentColor")
         scroll.addSubview(content.view)
         content.didMove(toParent: self)
         setContentScrollView(scroll)

@@ -112,6 +112,29 @@ class DebtEntryViewModelTest {
     }
 
     @Test
+    fun `WHEN comment typed with spaces around EXPECT it saved without them`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val viewModel = viewModel(DebtEntryTarget.New(person, DebtEntryKind.GIVE))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = "за обед " to "за обед"
+
+        // Do
+        viewModel.type(1, 0)
+        viewModel.setComment("за обед ")
+        advanceUntilIdle()
+        val shown = (viewModel.state.value as DebtEntryUiState.Ready).comment
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = shown to operations.observeOperations().first().single().comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the user owes and return is saved EXPECT a given debt`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
