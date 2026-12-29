@@ -28,6 +28,7 @@ import app.moneta.feature.operations.entry.logic.SaveWay
 import app.moneta.feature.operations.entry.logic.debtAmountDiffers
 import app.moneta.feature.operations.entry.logic.debtPostDraft
 import app.moneta.feature.operations.entry.logic.postDate
+import app.moneta.feature.operations.entry.logic.postedOn
 import app.moneta.feature.operations.entry.logic.recordedText
 import app.moneta.feature.operations.entry.logic.withAmountsOf
 import app.moneta.feature.operations.deletion.OperationDeletion
@@ -35,19 +36,31 @@ import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.positionIn
+import app.moneta.feature.operations.entry.logic.AccountMoney
+import app.moneta.feature.operations.entry.logic.MoneyCarry
+import app.moneta.feature.operations.entry.logic.RATE_SEARCH_MESSAGE
+import app.moneta.feature.operations.entry.logic.RecountRequest
+import app.moneta.feature.operations.entry.logic.carriedTo
+import app.moneta.feature.operations.entry.logic.recounted
+import app.moneta.core.rates.AmountPrefill
+import app.moneta.core.rates.PrefillDirection
 import app.moneta.feature.operations.table.TAG_DROPPED
 import app.moneta.feature.operations.table.goneText
 import app.moneta.core.model.account.DefaultAccount
 import app.moneta.core.model.common.DefaultAccountPreference
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -69,6 +82,7 @@ internal class DebtEntryViewModel(
     private val payees: PayeeRepository,
     private val todaySource: TodaySource,
     private val deletion: OperationDeletion,
+    private val amountPrefill: AmountPrefill,
     private val defaultAccount: DefaultAccountPreference = DefaultAccountPreference.None,
 ) : ViewModel() {
 
@@ -109,7 +123,7 @@ internal class DebtEntryViewModel(
     private val loadedDraft = MutableStateFlow<DebtDraft?>(null)
 
     /** Something typed or chosen would be lost on leaving. */
-    val edited: StateFlow<Boolean> = combine(draft, loadedDraft) { current, loaded -> current != null && loaded != null && current.copy(caret = null) != loaded.copy(caret = null) }
+    val edited: StateFlow<Boolean> = combine(draft, loadedDraft) { current, loaded -> current != null && loaded != null && current.typed() != loaded.typed() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val data: StateFlow<DebtEntryData?> = combine(
@@ -152,7 +166,10 @@ internal class DebtEntryViewModel(
 
     init {
         viewModelScope.launch { initialize() }
+        trackRecount()
     }
+
+    private fun DebtDraft.typed(): DebtDraft = copy(caret = null, carry = MoneyCarry())
 
     /**
      * The edit is shown again after another screen (the right column of a wide window keeps it): an operation changed
@@ -274,8 +291,40 @@ internal class DebtEntryViewModel(
     }
 
     fun selectAccount(id: AccountId) = change { old ->
-        val digits = data.value?.accounts?.firstOrNull { it.id == id }?.let { CurrencyMinorUnits.of(it.currency) } ?: 2
-        old.copy(accountId = id, amount = old.amount.truncated(digits))
+        val accounts = data.value?.accounts.orEmpty()
+        val currency = accounts.firstOrNull { it.id == id }?.currency
+        val previous = accounts.firstOrNull { it.id == old.accountId }?.currency
+        // The amount of a new debt is typed next to its account; a ready one is the same money on any account.
+        val carried = if (target !is DebtEntryTarget.New && currency != null && previous != null) {
+            AccountMoney(previous, null, old.amount, AmountExpression()).carriedTo(currency, null, old.carry)
+        } else {
+            null
+        }
+        if (carried != null) {
+            old.copy(accountId = id, amount = carried.amount, carry = carried.carry, caret = null)
+        } else {
+            old.copy(accountId = id, amount = old.amount.truncated(currency?.let { CurrencyMinorUnits.of(it) } ?: 2))
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun trackRecount() {
+        viewModelScope.launch {
+            draft.map { it?.recountRequest() }.distinctUntilChanged()
+                .mapLatest { request -> request?.let { it to amountPrefill.recounted(it) } }
+                .collect { result ->
+                    val (request, counted) = result ?: return@collect
+                    draft.update { old ->
+                        if (old == null || old.recountRequest() != request) old else old.copy(amount = counted, carry = old.carry.copy(recount = null))
+                    }
+                }
+        }
+    }
+
+    private fun DebtDraft.recountRequest(): RecountRequest? {
+        val recount = carry.recount ?: return null
+        val gives = kind.direction(iReturn) == DebtDirection.GIVEN
+        return RecountRequest(recount, accountId ?: return null, date, if (gives) PrefillDirection.EXPENSE else PrefillDirection.INCOME)
     }
 
     /** The switch «Новая сумма для следующих». */
@@ -299,7 +348,7 @@ internal class DebtEntryViewModel(
         old.copy(amount = edit.amount, caret = edit.caret?.let { AmountCaret(AmountSlot.From, edit.amount, it) })
     }
 
-    fun clearAmount() = change { it.copy(amount = it.amount.cleared(), caret = null) }
+    fun clearAmount() = change { it.copy(amount = it.amount.cleared(), caret = null, carry = MoneyCarry()) }
 
     fun openKeypad() {
         keypad.value = true
@@ -321,15 +370,19 @@ internal class DebtEntryViewModel(
         val loaded = data.value ?: return
         val day = today.value ?: return
         if (busy) return
+        if (current.carry.recount != null) {
+            viewModelScope.launch { messageChannel.send(RATE_SEARCH_MESSAGE) }
+            return
+        }
         val error = current.validate(loaded.accounts)
         if (error != null) {
             viewModelScope.launch { messageChannel.send(error.text) }
             return
         }
-        val editingPosted = loaded.operations.firstOrNull { it.id == editId }?.recurringOperationId != null
-        val way = SaveWay.of(current.date, day, editing = editId != null, posting = rule.takeIf { post != null }, editingPosted)
-        if (way == SaveWay.FuturePostRefused) {
-            viewModelScope.launch { messageChannel.send(SaveWay.FUTURE_POST_MESSAGE) }
+        val postedOn = loaded.operations.firstOrNull { it.id == editId }?.postedOn
+        val way = SaveWay.of(current.date, day, editing = editId != null, posting = rule.takeIf { post != null }, postedOn)
+        way.refusal?.let { text ->
+            viewModelScope.launch { messageChannel.send(text) }
             return
         }
         busy = true
@@ -346,7 +399,7 @@ internal class DebtEntryViewModel(
                         recurring.post(it.recurringId, it.occurrenceDate, input, ruleUpdate(input))
                     }
                     SaveWay.Reschedule -> recurring.update(requireNotNull(post).recurringId, OneTimePlan.input(input))
-                    SaveWay.FuturePostRefused -> Unit
+                    SaveWay.FuturePostRefused, SaveWay.FutureMoveRefused -> Unit
                 }
                 closedChannel.send(Unit)
             } catch (error: CancellationException) {
@@ -405,7 +458,12 @@ internal class DebtEntryViewModel(
         data.value?.accounts?.firstOrNull { it.id == current.accountId }?.let { CurrencyMinorUnits.of(it.currency) } ?: 2
 
     private fun change(transform: (DebtDraft) -> DebtDraft) {
-        draft.update { old -> if (old == null) null else transform(old) }
+        draft.update { old ->
+            if (old == null) return@update null
+            val next = transform(old)
+            // Typed over: the amount from before the change of account no longer comes back.
+            if (next.accountId == old.accountId && next.amount != old.amount) next.copy(carry = MoneyCarry()) else next
+        }
     }
 }
 

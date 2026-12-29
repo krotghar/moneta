@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetWarning
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
+import app.moneta.core.designsystem.component.MtFormSheet
 import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.component.SheetWideStyle
 import app.moneta.core.designsystem.component.isWideLayout
@@ -92,6 +93,7 @@ import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.BudgetViewModel
 import app.moneta.feature.budget.state.EnvelopeGroupUi
 import app.moneta.feature.budget.state.EnvelopeMove
+import app.moneta.feature.budget.state.EnvelopeEditor
 import app.moneta.feature.budget.state.EnvelopeMover
 import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeSection
@@ -212,7 +214,7 @@ internal fun BudgetScreen(
     fun saveMove(from: MoveEnd, to: MoveEnd, amount: Money) {
         if (saving) return
         saving = true
-        viewModel.move((from as? MoveEnd.Envelope)?.categoryId, (to as? MoveEnd.Envelope)?.categoryId, amount, ::closeMove)
+        viewModel.move((from as? MoveEnd.Envelope)?.categoryId, (to as? MoveEnd.Envelope)?.categoryId, amount) { closeMove(); closeEdit() }
     }
     fun save(categoryId: CategoryId, amount: Money) {
         if (saving) return
@@ -273,7 +275,6 @@ internal fun BudgetScreen(
                 },
                 onMove = { cover ->
                     leave()
-                    closeEdit()
                     move = EnvelopeMover.open(budget, openSheet.categoryId, cover)
                 },
             )
@@ -358,7 +359,12 @@ internal fun BudgetScreen(
         val free = ready?.free?.total
         if (ready != null && opened != null && opened.month == ready.month && editedEnvelope != null && free != null) {
             val lastMonthSpent by viewModel.lastMonthSpent.collectAsStateWithLifecycle()
-            MtAdaptiveSheet(onDismissRequest = ::closeEdit, wideStyle = SheetWideStyle.SidePanel, showDragHandle = false) {
+            MtFormSheet(
+                dirty = { !saving && edit?.let { EnvelopeEditor.typed(it.text, editedEnvelope.allocated.total) } == true },
+                onDismissRequest = ::closeEdit,
+                wideStyle = SheetWideStyle.SidePanel,
+                showDragHandle = false,
+            ) {
                 EnvelopeEditSheet(
                     envelope = editedEnvelope,
                     month = ready.month,
@@ -379,7 +385,12 @@ internal fun BudgetScreen(
 
         val moving = move
         if (ready != null && moving != null && moving.month == ready.month) {
-            MtAdaptiveSheet(onDismissRequest = ::closeMove, wideStyle = SheetWideStyle.SidePanel, showDragHandle = false) {
+            MtFormSheet(
+                dirty = { !saving && move?.let { EnvelopeMover.typed(it, ready.mainCurrency) } == true },
+                onDismissRequest = ::closeMove,
+                wideStyle = SheetWideStyle.SidePanel,
+                showDragHandle = false,
+            ) {
                 EnvelopeMoveSheet(state = ready, move = moving, onMove = { change -> move = move?.let(change) }, onSave = ::saveMove, latest = { move })
             }
         }

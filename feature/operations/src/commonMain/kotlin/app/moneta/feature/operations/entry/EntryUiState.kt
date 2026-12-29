@@ -80,6 +80,8 @@ internal sealed interface EntryUiState {
         val title: String,
         val date: LocalDate,
         val dateChip: String,
+        /** The last day the calendar offers; `null` — any. */
+        val lastDay: LocalDate? = null,
         val kind: EntryKind,
         val kindIndex: Int,
         val isFx: Boolean,

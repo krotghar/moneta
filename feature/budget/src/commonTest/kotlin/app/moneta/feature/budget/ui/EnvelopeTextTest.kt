@@ -202,7 +202,7 @@ class EnvelopeTextTest {
     }
 
     @Test
-    fun `WHEN counts pluralised EXPECT russian forms for one, few and many`() {
+    fun `WHEN counts pluralised EXPECT russian forms for one few and many`() {
         // Prepare
         val expected = listOf("1 операция", "3 операции", "11 операций", "22 операции", "25 операций")
 

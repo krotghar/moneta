@@ -19,6 +19,7 @@ import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.app.navigation.AppShell
 import app.moneta.core.model.account.goal.AccountGoalAdopter
 import app.moneta.core.model.recurring.FutureOperationConverter
+import app.moneta.core.model.recurring.KeptPayments
 import app.moneta.core.rates.RatesRefresher
 import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.analytics.state.AnalyticsSession
@@ -90,6 +91,8 @@ private fun AppWork() {
     PlatformWork()
     val futureOperations = koinInject<FutureOperationConverter>()
     LaunchedEffect(futureOperations) { futureOperations.run() }
+    val keptPayments = koinInject<KeptPayments>()
+    LaunchedEffect(keptPayments) { keptPayments.run() }
     val accountGoals = koinInject<AccountGoalAdopter>()
     LaunchedEffect(accountGoals) { accountGoals.run() }
     val analytics = koinInject<AnalyticsSession>()

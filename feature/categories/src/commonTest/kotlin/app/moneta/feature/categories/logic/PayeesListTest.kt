@@ -111,7 +111,7 @@ class PayeesListTest {
     }
 
     @Test
-    fun `WHEN expenses of the half year counted EXPECT main currency sum without old, planned and unknown rate ones`() {
+    fun `WHEN expenses of the half year counted EXPECT main currency sum without old planned and unknown rate ones`() {
         // Prepare
         val dollars = AccountId(Uuid.fromLongs(3, 10))
         val euros = AccountId(Uuid.fromLongs(3, 11))

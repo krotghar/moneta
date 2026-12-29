@@ -1,5 +1,6 @@
 package app.moneta.feature.accounts.editor
 
+import app.moneta.core.designsystem.component.rememberMtDone
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,10 +38,11 @@ fun AccountFormScreen(
     val snackbar = remember { SnackbarHostState() }
     val formState = rememberMtFormState()
     LaunchedEffect(viewModel) { viewModel.messages.collect { launch { snackbar.showSnackbar(it) } } }
+    val done = rememberMtDone(navigator::navigateBack)
     LaunchedEffect(viewModel) {
         viewModel.saveResults.collect { result ->
             when (result) {
-                is SaveResult.Saved -> formState.saved { onCreated?.invoke(result.id) ?: navigator.navigateBack() }
+                is SaveResult.Saved -> formState.saved { onCreated?.invoke(result.id) ?: done() }
                 is SaveResult.Failed -> formState.failed(result.field)
             }
         }
@@ -54,8 +56,13 @@ fun AccountFormScreen(
                 today = current.today,
                 onSave = viewModel::save,
                 onBack = {
-                    viewModel.draft.clear()
-                    onClose?.invoke() ?: navigator.navigateBack()
+                    // Going back asks about what was typed, so it is dropped by the answer.
+                    if (onClose == null) {
+                        navigator.navigateBack()
+                    } else {
+                        viewModel.draft.clear()
+                        onClose()
+                    }
                 },
                 draft = viewModel.draft,
                 formState = formState,

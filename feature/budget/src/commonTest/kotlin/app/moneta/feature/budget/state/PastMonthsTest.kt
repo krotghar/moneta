@@ -148,7 +148,7 @@ class PastMonthsTest {
     }
 
     @Test
-    fun `WHEN month has refunds and an archived subcategory EXPECT net and gross spending by envelope, group and total`() {
+    fun `WHEN month has refunds and an archived subcategory EXPECT net and gross spending by envelope group and total`() {
         // Prepare
         val rentFigures = PastFigures(Money(0, AMD), Money(150, AMD), Money(150, AMD), Money(-150, AMD))
         val utilitiesFigures = PastFigures(Money(0, AMD), Money(150, AMD), Money(350, AMD), Money(-150, AMD))
@@ -165,7 +165,7 @@ class PastMonthsTest {
     }
 
     @Test
-    fun `WHEN group averaged EXPECT the average of its sum, not the sum of rounded averages`() {
+    fun `WHEN group averaged EXPECT the average of its sum not the sum of rounded averages`() {
         // Prepare
         val past = listOf(pastMonth(activeOctober, categories))
         val expected = Money(300, AMD)

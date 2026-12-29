@@ -44,7 +44,7 @@ private fun name(row: DirectoryRow) = when (row) {
 class DirectoryRowsTest {
 
     @Test
-    fun `WHEN rows built EXPECT expenses with subcategories then incomes, tags and the closed archive`() {
+    fun `WHEN rows built EXPECT expenses with subcategories then incomes tags and the closed archive`() {
         // Prepare
         val expected = listOf("Food", "- Cafe", "Gift", "Transport", "# Доходы", "Salary", "# Метки", "tag Trip", "# Архив · 1")
 

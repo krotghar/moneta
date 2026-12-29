@@ -2,6 +2,7 @@ package app.moneta.core.budget
 
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.budget.BudgetAllocation
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
@@ -123,6 +124,7 @@ object BudgetCalculator {
                 original = original,
                 rate = converted.rate,
                 amount = if (outflow) -converted.money else converted.money,
+                fromSavings = !outflow && (operation.details as? OperationDetails.Transfer)?.let { accounts[it.fromAccountId]?.type != AccountType.LOAN } == true,
             )
             if (toEnvelope) {
                 target.activity.getOrPut(categoryId ?: CategoryId.UNCATEGORIZED) { mutableListOf() } += line

@@ -11,7 +11,7 @@ import org.koin.dsl.module
 internal val entryModule: Module = module {
     viewModel { parameters ->
         val journal = parameters.getOrNull<FormJournal>()
-        DebtEntryViewModel(parameters.get(), journal?.operations ?: get(), journal?.recurring ?: get(), get(), get(), get(), get(), journal?.deletion ?: get(), get())
+        DebtEntryViewModel(parameters.get(), journal?.operations ?: get(), journal?.recurring ?: get(), get(), get(), get(), get(), journal?.deletion ?: get(), get(), get())
     }
     viewModel { parameters ->
         val journal = parameters.getOrNull<FormJournal>()

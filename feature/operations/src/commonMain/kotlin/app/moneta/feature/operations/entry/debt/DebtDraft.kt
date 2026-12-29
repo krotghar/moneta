@@ -12,6 +12,7 @@ import app.moneta.core.model.tag.TagId
 import app.moneta.feature.operations.entry.logic.AmountCaret
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountResult
+import app.moneta.feature.operations.entry.logic.MoneyCarry
 import app.moneta.feature.operations.table.ACCOUNT_GONE
 import kotlinx.datetime.LocalDate
 
@@ -60,6 +61,8 @@ internal data class DebtDraft(
     val caret: AmountCaret? = null,
     /** The side of a return, settled when it is chosen: another account must not turn the money. */
     val iReturn: Boolean = false,
+    /** Of a debt whose account changed for one in another currency. */
+    val carry: MoneyCarry = MoneyCarry(),
 ) {
 
     /** Taking or returning has no envelope: the category goes. */

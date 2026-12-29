@@ -13,5 +13,5 @@ val recurringModule: Module = module {
     single { RuleEdits(get(), get()) }
     viewModel { MonthlyLoadViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { RecurringListViewModel(get(), get(), get(), get(), get()) }
-    viewModel { (route: RecurringFormRoute) -> RecurringFormViewModel(route, get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { (route: RecurringFormRoute) -> RecurringFormViewModel(route, get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 }

@@ -29,7 +29,7 @@ private val everySignIn = SignInActions(toSite = {}, toWeb = {}, assistant = {})
 class SettingsRowsTest {
 
     @Test
-    fun `WHEN shown in a web tab EXPECT no copies, import, reminders or sign-ins`() {
+    fun `WHEN shown in a web tab EXPECT no copies import reminders or sign-ins`() {
         // Prepare
         val expected = listOf(Theme, DefaultAccount, MainCurrency, Keys, AppCaption, Report, Family, PhoneNote)
 

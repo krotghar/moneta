@@ -68,6 +68,12 @@ internal data class EntryDraft(
     val categoryOrder: List<CategoryId>? = null,
     /** `null` — the keypad types at the end of the amount. */
     val caret: AmountCaret? = null,
+    /** Of a transfer whose account changed for one in another currency. */
+    val carry: MoneyCarry = MoneyCarry(),
+    /** The amounts of an expense or income before its account changed for one in another currency. */
+    val purchaseBefore: PurchaseMoney? = null,
+    /** What the account paid before another currency was chosen for the purchase by hand. */
+    val paidBefore: AccountPaid? = null,
 ) {
 
     fun amountOf(slot: AmountSlot): AmountExpression = if (slot == AmountSlot.From) amount else toAmount

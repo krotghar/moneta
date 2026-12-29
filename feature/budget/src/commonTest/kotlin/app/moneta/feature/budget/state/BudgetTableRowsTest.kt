@@ -199,7 +199,7 @@ private val allRows = listOf(
 class BudgetTableRowsTest {
 
     @Test
-    fun `WHEN rows built EXPECT total, then groups by name with own money first and uncategorized last`() {
+    fun `WHEN rows built EXPECT total then groups by name with own money first and uncategorized last`() {
         // Prepare
         val expected = allRows
 
@@ -211,7 +211,7 @@ class BudgetTableRowsTest {
     }
 
     @Test
-    fun `WHEN rows built EXPECT every key different, as a string too`() {
+    fun `WHEN rows built EXPECT every key different as a string too`() {
         // Prepare
         val expected = allRows.size
 
@@ -235,7 +235,7 @@ class BudgetTableRowsTest {
     }
 
     @Test
-    fun `WHEN group folded EXPECT only its row, marked folded`() {
+    fun `WHEN group folded EXPECT only its row marked folded`() {
         // Prepare
         val expected = listOf<Pair<BudgetRowKey, Boolean?>>(
             BudgetRowKey.Total to null,
@@ -341,7 +341,7 @@ class BudgetTableRowsTest {
     }
 
     @Test
-    fun `WHEN there were refunds EXPECT spending net of them with both parts in row, group and total`() {
+    fun `WHEN there were refunds EXPECT spending net of them with both parts in row group and total`() {
         // Prepare
         val expected = listOf(
             Triple(Money(4_000, AMD), Money(5_000, AMD), Money(1_000, AMD)),

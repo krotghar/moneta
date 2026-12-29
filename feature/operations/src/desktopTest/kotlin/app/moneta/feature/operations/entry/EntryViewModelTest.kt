@@ -2558,7 +2558,7 @@ class EntryViewModelTest {
     }
 
     @Test
-    fun `WHEN operation posted from a rule moved after today EXPECT it stays an operation and the occurrence stays posted`() = runTest(dispatcher) {
+    fun `WHEN operation posted from a rule moved after today EXPECT refusal and it stays as it was`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
         val rule = recurring.create(RecurringOperationInput(OperationDetails.Expense(card, 1_200_000, null, null), null, rentRule))
@@ -2566,14 +2566,14 @@ class EntryViewModelTest {
         val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
         backgroundScope.launch { viewModel.state.collect {} }
         advanceUntilIdle()
-        val expected = Triple(listOf(rule), futureDate, setOf(OccurrenceKey(rule, planDate)))
+        val expected = Triple(SaveWay.FUTURE_MOVE_MESSAGE, planDate, setOf(OccurrenceKey(rule, planDate)))
 
         // Do
         viewModel.setDate(futureDate)
         viewModel.save()
         advanceUntilIdle()
         val actual = Triple(
-            recurring.observeRecurringOperations().first().map { it.id },
+            viewModel.messages.first(),
             operations.observeOperation(id).first()?.date,
             recurring.observeHandled().first(),
         )

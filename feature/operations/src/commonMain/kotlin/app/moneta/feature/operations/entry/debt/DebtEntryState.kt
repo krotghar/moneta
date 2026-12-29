@@ -49,6 +49,8 @@ internal sealed interface DebtEntryUiState {
         val isEdit: Boolean,
         val date: LocalDate,
         val dateChip: String,
+        /** The last day the calendar offers; `null` — any. */
+        val lastDay: LocalDate? = null,
         val segments: List<String>,
         val segmentIndex: Int,
         val people: List<PersonChipUi>,

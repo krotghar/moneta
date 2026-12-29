@@ -47,7 +47,7 @@ private val twoGoals: AccountGoals =
 class GoalsLogicTest {
 
     @Test
-    fun `WHEN goals block built EXPECT saved of target, month and need, no date and unassigned`() {
+    fun `WHEN goals block built EXPECT saved of target month and need no date and unassigned`() {
         // Prepare
         val expected = listOf(
             "${plainAmount(90_000_000, AMD)} из ${plainAmount(150_000_000, AMD)} · к июню · ≈ ${plainAmount(12_000_000, AMD)} в месяц",
@@ -116,7 +116,7 @@ class GoalsLogicTest {
     }
 
     @Test
-    fun `WHEN unassigned money laid out in two goals EXPECT no error, nothing left and both moves`() {
+    fun `WHEN unassigned money laid out in two goals EXPECT no error nothing left and both moves`() {
         // Prepare
         val typed = mapOf<SavingsGoalId?, Long>(tripId to 5_000_000, repairId to 3_000_000)
         val expected = Triple(null, 0L, mapOf(tripId to 5_000_000L, repairId to 3_000_000L))

@@ -7,6 +7,7 @@ import app.moneta.core.database.MonetaDatabase
 import app.moneta.core.database.databaseModule
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.navigation.RecurringFormRoute
+import app.moneta.core.rates.di.ratesModule
 import app.moneta.feature.operations.recurring.RecurringFormViewModel
 import app.moneta.feature.operations.recurring.RecurringListViewModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -31,7 +32,7 @@ class RecurringModuleTest {
                 MonetaDatabase.Schema,
             )
         }
-        val application = koinApplication { modules(databaseModule(platform), recurringModule, module { single { UndoHistory() } }) }
+        val application = koinApplication { modules(databaseModule(platform), ratesModule, recurringModule, module { single { UndoHistory() } }) }
         val koin = application.koin
         val expected = 2
 

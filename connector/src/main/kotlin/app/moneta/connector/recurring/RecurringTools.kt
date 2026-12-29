@@ -13,6 +13,8 @@ import app.moneta.connector.tool.readTool
 import app.moneta.connector.tool.writeTool
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.recurring.ScheduleChange
+import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
@@ -126,8 +128,9 @@ private val updateRecurring = writeTool(
     name = "update_recurring",
     title = "Изменить регулярный платёж",
     description = "Изменить регулярный платёж по id из list_recurring. Передавай только то, что меняется. Уже проведённые операции не " +
-        "меняются; ждущие «Провести» и будущие пойдут с новыми значениями. Если по платежу уже что-то проводили или пропускали, новое " +
-        "расписание действует с завтрашнего дня, а прежние ждущие даты пропадают. " +
+        "меняются; ждущие «Провести» и будущие пойдут с новыми значениями. Новое расписание действует с завтрашнего дня (а если ждать ещё было нечего — с сегодняшнего), а то, что уже " +
+        "ждёт «Провести», остаётся ждать на своих датах с прежними суммой, счётом и категорией: каждая такая дата становится " +
+        "отдельной one_time, даты — в kept_awaiting. Лишнюю отменяет disable_recurring. " +
         "dropped_awaiting — даты, которых больше не ждут (что ждут теперь — after.awaiting): скажи о них человеку. Вид (расход, доход, перевод) не меняется: отключи этот и создай новый. " +
         "У one_time из расписания меняется только start_date. Ответ — before и after с ближайшими датами.",
     destructive = true,
@@ -151,19 +154,24 @@ private val updateRecurring = writeTool(
     val rule = if (old.isOneTime) old.rule.copy(startDate = args.date("start_date") ?: old.rule.startDate) else schedule(args, old.rule)
     if (old.isOneTime && rule.startDate != old.rule.startDate) checkFree(old.id, rule.startDate)
     val (payeeId, newPayee) = resolve(draft.payee)
-    val handled = rules.observeHandled().first().filter { it.recurringOperationId == old.id }.map { it.date }.toSet()
+    val handled = rules.observeHandled().first()
     val input = RecurringOperationInput(
         draft.build(payeeId), comment(args, old.comment), rule,
         // У одной даты сдвиг ожидания на завтра снял бы её с «Провести».
         if (old.isOneTime && rule != old.rule) null else trackFrom(old, rule, handled, today()),
     )
-    if (input != old.toInput()) rules.update(old.id, input)
+    val kept = if (old.isOneTime) emptyList() else ScheduleChange.waiting(old, rule, handled, today())
+    if (input != old.toInput()) rules.update(old.id, input, keepWaiting = kept)
     val saved = checkNotNull(rules.observeRecurringOperation(old.id).first())
     buildJsonObject {
         put("before", before.json(old))
         val after = ruleView()
         put("after", after.json(saved))
-        val dropped = before.awaiting(old) - after.awaiting(saved).toSet()
+        val dropped = before.awaiting(old) - after.awaiting(saved).toSet() - kept.toSet()
+        if (kept.isNotEmpty()) {
+            put("kept_awaiting_count", kept.size)
+            putJsonArray("kept_awaiting") { kept.take(MAX_AWAITING).forEach { add(it.toString()) } }
+        }
         if (dropped.isNotEmpty()) {
             put("dropped_awaiting_count", dropped.size)
             putJsonArray("dropped_awaiting") { dropped.take(MAX_AWAITING).forEach { add(it.toString()) } }
@@ -215,21 +223,12 @@ private fun RecurringOperation.endingOn(end: LocalDate): RecurringOperationInput
     return input.copy(rule = rule.copy(endDate = rule.startDate, count = null), trackFrom = maxOf(trackFrom ?: after, after))
 }
 
-/** Повторяет `RecurringFormState.toInput`: новое расписание не трогает то, что уже проводили или пропускали. */
-private fun trackFrom(old: RecurringOperation, new: RecurrenceRule, handled: Set<LocalDate>, today: LocalDate): LocalDate? {
+/** Как `ScheduleChange.trackFrom`, но правило, отключённое до начала, возвращается вместе со своим сдвигом. */
+private fun trackFrom(old: RecurringOperation, new: RecurrenceRule, handled: Set<OccurrenceKey>, today: LocalDate): LocalDate? {
     val start = old.rule.startDate
-    // Так disable_recurring отключает ещё не начавшееся правило: вместе с окончанием уходит и этот сдвиг.
-    val neverBegan = start !in handled && old.rule.endDate == start && old.trackFrom == start.plus(1, DateTimeUnit.DAY)
-    val was = old.trackFrom.takeUnless { neverBegan && new.endDate != old.rule.endDate }
-    if (handled.isEmpty() && was == null || !scheduleChanged(old.rule, new)) return was
-    val tomorrow = today.plus(1, DateTimeUnit.DAY)
-    return maxOf(was ?: tomorrow, tomorrow)
+    val neverBegan = OccurrenceKey(old.id, start) !in handled && old.rule.endDate == start && old.trackFrom == start.plus(1, DateTimeUnit.DAY)
+    return ScheduleChange.trackFrom(if (neverBegan && new.endDate != old.rule.endDate) old.copy(trackFrom = null) else old, new, handled, today)
 }
-
-private fun scheduleChanged(old: RecurrenceRule, new: RecurrenceRule): Boolean =
-    old.unit != new.unit || old.step != new.step || old.startDate != new.startDate ||
-        new.unit == PeriodUnit.WEEK && old.effectiveWeekdays != new.effectiveWeekdays ||
-        new.unit == PeriodUnit.MONTH && old.effectiveMonthDay != new.effectiveMonthDay
 
 private fun Args.changes(): List<String> = CHANGEABLE.filter(::has)
 

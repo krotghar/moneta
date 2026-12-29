@@ -4,6 +4,7 @@ import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOneOrNull
 import app.moneta.core.database.MonetaDatabase
+import app.moneta.core.database.SelectWithLiveOperation
 import app.moneta.core.database.internal.ChangeType
 import app.moneta.core.database.internal.EntityType
 import app.moneta.core.database.internal.RecordWriter
@@ -18,12 +19,14 @@ import app.moneta.core.model.common.IdGenerator
 import app.moneta.core.model.operation.NewOperation
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.recurring.KeptPayments
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.model.recurring.OccurrenceState
 import app.moneta.core.model.recurring.OneTimePlan
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringOperationInput
+import app.moneta.core.model.recurring.ScheduleChange
 import app.moneta.core.model.repository.RecurringOperationRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -96,13 +99,7 @@ internal class SqlRecurringOperationRepository(
         writer.write {
             val operation = database.operationQueries.selectById(key).executeAsOneOrNull() ?: throw DomainException.NotFound("Operation", key)
             if (operation.recurring_operation_id != null) throw DomainException.Conflict("Operation $key was posted from a rule")
-            val existing = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
-            if (existing == null) {
-                insertRule(key, rule, null)
-            } else {
-                if (existing.deleted_at != null) queries.restore(now, key)
-                updateRule(key, rule)
-            }
+            writeRule(key, rule)
             leaves(operation.outcome_account_id, operation.income_account_id)
             database.operationQueries.softDelete(now, now, key)
             logChange(EntityType.OPERATION, key, ChangeType.DELETE)
@@ -110,8 +107,41 @@ internal class SqlRecurringOperationRepository(
         return RecurringOperationId(id.value)
     }
 
-    override suspend fun update(id: RecurringOperationId, input: RecurringOperationInput, putBack: Boolean) {
-        writer.write { updateRule(id.value.toString(), input, putBack) }
+    /** A record with an id known beforehand: another device may have written it, or it was deleted here. */
+    private fun WriteScope.writeRule(key: String, input: RecurringOperationInput) {
+        val existing = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+        if (existing == null) {
+            insertRule(key, input, null)
+        } else {
+            if (existing.deleted_at != null) queries.restore(now, key)
+            updateRule(key, input)
+        }
+    }
+
+    override suspend fun update(
+        id: RecurringOperationId,
+        input: RecurringOperationInput,
+        putBack: Boolean,
+        keepWaiting: List<LocalDate>,
+    ) {
+        writer.write {
+            keepWaiting.forEach { keepPayment(id, it) }
+            updateRule(id.value.toString(), input, putBack)
+        }
+    }
+
+    private fun WriteScope.keepPayment(id: RecurringOperationId, date: LocalDate) {
+        val key = id.value.toString()
+        val rule = queries.selectById(key).executeAsOneOrNull()?.toDomain() ?: throw DomainException.NotFound("RecurringOperation", key)
+        if (isHandled(key, date)) return
+        writeRule(ScheduleChange.keptId(id, date).value.toString(), RecurringOperationInput(rule.details, rule.comment, OneTimePlan.rule(date)))
+    }
+
+    private fun isHandled(ruleKey: String, date: LocalDate): Boolean = try {
+        checkNotHandled(ruleKey, date, skipConflicts = true)
+        false
+    } catch (_: DomainException.Conflict) {
+        true
     }
 
     private fun WriteScope.updateRule(key: String, input: RecurringOperationInput, putBack: Boolean = false) {
@@ -152,28 +182,30 @@ internal class SqlRecurringOperationRepository(
     }
 
     override suspend fun delete(id: RecurringOperationId) {
-        val key = id.value.toString()
-        writer.write {
-            val row = queries.selectById(key).executeAsOneOrNull()
-                ?: throw DomainException.NotFound("RecurringOperation", key)
-            leaves(row.outcome_account_id, row.income_account_id)
-            queries.softDelete(now, now, key)
-            logChange(EntityType.RECURRING_OPERATION, key, ChangeType.DELETE)
-        }
+        writer.write { deleteRule(id.value.toString()) }
+    }
+
+    private fun WriteScope.deleteRule(key: String) {
+        val row = queries.selectById(key).executeAsOneOrNull()
+            ?: throw DomainException.NotFound("RecurringOperation", key)
+        leaves(row.outcome_account_id, row.income_account_id)
+        queries.softDelete(now, now, key)
+        logChange(EntityType.RECURRING_OPERATION, key, ChangeType.DELETE)
     }
 
     override suspend fun restore(id: RecurringOperationId) {
-        val key = id.value.toString()
-        writer.write {
-            val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
-                ?: throw DomainException.NotFound("RecurringOperation", key)
-            if (row.deleted_at == null) return@write
-            database.validateDetails(row.toDomain().details, putBack = true)
-            database.payeeInsteadOf(row.payee_id)?.let { database.payeeQueries.reassignRecurring(it, now, key) }
-            returnsTo(row.outcome_account_id, row.income_account_id)
-            queries.restore(now, key)
-            logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
-        }
+        writer.write { restoreRule(id.value.toString()) }
+    }
+
+    private fun WriteScope.restoreRule(key: String) {
+        val row = queries.selectByIdIncludingDeleted(key).executeAsOneOrNull()
+            ?: throw DomainException.NotFound("RecurringOperation", key)
+        if (row.deleted_at == null) return
+        database.validateDetails(row.toDomain().details, putBack = true)
+        database.payeeInsteadOf(row.payee_id)?.let { database.payeeQueries.reassignRecurring(it, now, key) }
+        returnsTo(row.outcome_account_id, row.income_account_id)
+        queries.restore(now, key)
+        logChange(EntityType.RECURRING_OPERATION, key, ChangeType.UPDATE)
     }
 
     override suspend fun findByExternalRef(ref: ExternalRef): RecurringOperation? = withContext(dispatcher) {
@@ -185,11 +217,31 @@ internal class SqlRecurringOperationRepository(
             withContext(dispatcher) {
                 val rows = query.executeAsList()
                 val posted = database.postedOperations(rows)
-                rows.filter { it.isSkipped || it.id in posted }.mapTo(mutableSetOf()) {
-                    OccurrenceKey(RecurringOperationId(it.recurring_operation_id.toUuid()), it.date.toLocalDate())
-                }
+                rows.filter { it.isSkipped || it.id in posted }.mapTo(mutableSetOf()) { it.occurrenceKey() }
             }
         }
+
+    private fun SelectWithLiveOperation.occurrenceKey() =
+        OccurrenceKey(RecurringOperationId(recurring_operation_id.toUuid()), date.toLocalDate())
+
+    override suspend fun settleKept(today: LocalDate) = writer.write {
+        val rows = occurrenceQueries.selectWithLiveOperation().executeAsList()
+        val live = database.postedOperations(rows)
+        val posted = rows.filter { it.id in live }.mapTo(mutableSetOf()) { it.occurrenceKey() }
+        val skipped = rows.filter { it.isSkipped }.map { it.occurrenceKey() }
+        val reopened = rows.filter { it.deleted_at == null && !it.isSkipped && it.id !in live }.mapTo(mutableSetOf()) { it.occurrenceKey() }
+        val rules = (queries.selectAll().executeAsList() + queries.selectOneTimeIncludingDeleted().executeAsList()).distinctBy { it.id }.map { it.toDomain() }
+        val doubles = KeptPayments.doubles(rules, posted + skipped, posted, reopened, today)
+        doubles.drop.forEach { deleteRule(it.value.toString()) }
+        doubles.skip.forEach { writeOccurrence(it.recurringOperationId.value.toString(), it.date, OccurrenceState.SKIPPED, null) }
+        doubles.restore.forEach {
+            try {
+                restoreRule(it.value.toString())
+            } catch (_: DomainException) {
+                // Its accounts have changed so that it can no longer be posted.
+            }
+        }
+    }
 
     override suspend fun post(
         id: RecurringOperationId,

@@ -31,6 +31,7 @@ import app.moneta.core.model.common.ReminderStore
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.account.goal.AccountGoalAdopter
 import app.moneta.core.model.recurring.FutureOperationConverter
+import app.moneta.core.model.recurring.KeptPayments
 import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.BankRateRepository
@@ -61,6 +62,7 @@ fun databaseModule(platform: DatabasePlatform): Module = module {
     single { RecordWriter(get(), get(), get(), platform.dispatcher) }
     single { RecurringPlanner(get(), get()) }
     single { FutureOperationConverter(get(), get(), get()) }
+    single { KeptPayments(get(), get()) }
     single<AccountRepository> { SqlAccountRepository(get(), get(), get(), platform.dispatcher) }
     single<CategoryRepository> { SqlCategoryRepository(get(), get(), get(), platform.dispatcher) }
     single<PayeeRepository> { SqlPayeeRepository(get(), get(), get(), platform.dispatcher) }

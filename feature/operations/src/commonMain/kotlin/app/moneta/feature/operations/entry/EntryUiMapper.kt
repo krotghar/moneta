@@ -29,6 +29,7 @@ import app.moneta.core.model.tag.Tag
 import app.moneta.core.rates.PrefillDirection
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.positionIn
+import app.moneta.feature.operations.entry.logic.postedOn
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryGrid
@@ -91,7 +92,7 @@ internal object EntryUiMapper {
         val from = data.accounts.firstOrNull { it.id == draft.accountId }
         val to = if (draft.kind == EntryKind.Transfer) data.accounts.firstOrNull { it.id == draft.toAccountId } else null
         val isFx = from != null && to != null && from.currency != to.currency
-        val waits = SaveWay.of(draft.date, today, isEdit, post?.rule, editingPosted = stored?.recurringOperationId != null).waits
+        val waits = SaveWay.of(draft.date, today, isEdit, post?.rule, stored?.postedOn).waits
         val mode = CategoryRule.modeFor(draft.kind, from, to)
         val keep = setOfNotNull(draft.accountId, draft.toAccountId)
         val ordered = EntryDefaults.orderedAccounts(data.accounts, data.operations, keep)
@@ -111,7 +112,7 @@ internal object EntryUiMapper {
         }
         val foreignCurrency = PrefillKey.foreignCurrency(draft, from)
         val foreign = if (from != null && foreignCurrency != null) foreignAmount(draft, from, foreignCurrency, prefill, today, balance(from)) else null
-        val hasChip = from != null && from.type == AccountType.CARD && draft.kind != EntryKind.Transfer
+        val hasChip = from != null && (from.type == AccountType.CARD || foreignCurrency != null) && draft.kind != EntryKind.Transfer
         val categoryId = if (mode == CategoryMode.None) null else draft.categoryId
         // The row goes to the field of the budget account: the account amount of a purchase in another currency, the
         // receiving field of a transfer into the budget between currencies, otherwise the first field.
@@ -136,6 +137,7 @@ internal object EntryUiMapper {
             },
             date = draft.date,
             dateChip = RuDates.dateChip(draft.date, today),
+            lastDay = today.takeIf { stored?.postedOn != null },
             kind = draft.kind,
             kindIndex = draft.kind.ordinal,
             isFx = isFx,

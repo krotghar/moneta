@@ -555,7 +555,7 @@ class BudgetCalculatorTest {
                 cardOpening,
                 BreakdownLine.OperationLine(
                     octoberFromDeposit.id, octoberFromDeposit.date, OperationKind.TRANSFER, card, null,
-                    Money(50_000, AMD), null, Money(50_000, AMD),
+                    Money(50_000, AMD), null, Money(50_000, AMD), fromSavings = true,
                 ),
             ),
         )

@@ -210,7 +210,7 @@ class AccountWidgetModelTest {
     }
 
     @Test
-    fun `WHEN the balance is in dollars with cents EXPECT minor units, six-per-em space and no-break sign gap`() {
+    fun `WHEN the balance is in dollars with cents EXPECT minor units six-per-em space and no-break sign gap`() {
         // Prepare
         val expected = "1 ⁠240,15 $"
 
@@ -283,7 +283,7 @@ class AccountWidgetModelTest {
     }
 
     @Test
-    fun `WHEN the balance is hidden EXPECT dots, the currency sign and the show hint`() {
+    fun `WHEN the balance is hidden EXPECT dots the currency sign and the show hint`() {
         // Prepare
         val expected = AccountWidgetUi.Shown(
             accountId = idB,

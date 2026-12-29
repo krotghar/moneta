@@ -261,7 +261,7 @@ private val uncategorizedLines = listOf(
 class BudgetUiMapperTest {
 
     @Test
-    fun `WHEN active month mapped EXPECT envelopes grouped by top category without the parent's own envelope, empty uncategorized hidden and groups without subcategories marked`() {
+    fun `WHEN active month mapped EXPECT envelopes grouped by top category without the parent's own envelope empty uncategorized hidden and groups without subcategories marked`() {
         // Prepare
         val expected = BudgetUiState.Ready(
             month = october,
@@ -394,7 +394,7 @@ class BudgetUiMapperTest {
     }
 
     @Test
-    fun `WHEN month mapped with its operations EXPECT notes with payee, counterparty and transfer accounts`() {
+    fun `WHEN month mapped with its operations EXPECT notes with payee counterparty and transfer accounts`() {
         // Prepare
         val shop = PayeeId(Uuid.parse("00000000-0000-0000-0000-000000000041"))
         val friend = PayeeId(Uuid.parse("00000000-0000-0000-0000-000000000042"))
@@ -520,7 +520,7 @@ class BudgetUiMapperTest {
     }
 
     @Test
-    fun `WHEN a transfer and a received debt without category are expected EXPECT their titles, captions and icons`() {
+    fun `WHEN a transfer and a received debt without category are expected EXPECT their titles captions and icons`() {
         // Prepare
         val expected = listOf(
             ExpectedRowUi(transferOperation.id, "Перевод с «Savings»", "Card", "currency_exchange", expectedDay, Money(20_000, AMD)),

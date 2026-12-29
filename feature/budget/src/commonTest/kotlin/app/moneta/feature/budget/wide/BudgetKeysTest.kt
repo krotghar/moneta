@@ -44,7 +44,7 @@ class BudgetKeysTest {
     }
 
     @Test
-    fun `WHEN an amount character typed EXPECT the field on an envelope, nothing without a row and swallowed elsewhere`() {
+    fun `WHEN an amount character typed EXPECT the field on an envelope nothing without a row and swallowed elsewhere`() {
         // Prepare
         val expected = listOf(
             BudgetKeyAction.Edit("5"), BudgetKeyAction.Edit("+"), BudgetKeyAction.Edit("-"), null,

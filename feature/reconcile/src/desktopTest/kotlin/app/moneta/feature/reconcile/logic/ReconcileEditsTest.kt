@@ -494,6 +494,24 @@ class ReconcileEditsTest {
     }
 
     @Test
+    fun `WHEN the target account is in another currency EXPECT nothing written`() = runTest(dispatcher) {
+        // Prepare
+        val card = card()
+        val dollars = card("Доллары", USD)
+        val shown = expense(card)
+        val edits = edits()
+        val expected = shown
+
+        // Do
+        edits.move(shown, card, dollars)
+        advanceUntilIdle()
+        val actual = read(shown.id)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the move is undone EXPECT the account and the mark back`() = runTest(dispatcher) {
         // Prepare
         val card = card()
