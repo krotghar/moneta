@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PlatformImeOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
@@ -163,10 +162,12 @@ fun StepperRow(title: String, spoken: String, onStep: (Int) -> Unit) {
 private val StepperWidth = 94.dp
 private val StepperHeight = 32.dp
 
-/** Text input with the caret, the selection and the menus of iOS. */
-@OptIn(ExperimentalComposeUiApi::class)
-fun nativeKeyboard(action: ImeAction): KeyboardOptions =
-    KeyboardOptions(imeAction = action, platformImeOptions = PlatformImeOptions { usingNativeTextInput(true) })
+/**
+ * The keyboard of a text field. Not `usingNativeTextInput`, and no autocorrection: in Compose 1.12.2 both can run a queue of tasks inside
+ * itself, and the app ends in the middle of typing, a hardware keyboard does it at once
+ * (https://youtrack.jetbrains.com/issue/CMP-10674).
+ */
+fun nativeKeyboard(action: ImeAction): KeyboardOptions = KeyboardOptions(imeAction = action, autoCorrectEnabled = false)
 
 /** The search field of a list with «Отмена»; [takesFocus] — it has just been opened, not scrolled back into view. */
 @Composable

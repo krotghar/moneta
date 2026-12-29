@@ -20,6 +20,7 @@ import app.moneta.feature.sync.SyncViewModel
 import app.moneta.feature.sync.defaultDeviceName
 import app.moneta.feature.sync.formatInviteCode
 import app.moneta.feature.sync.inviteExpiryText
+import app.moneta.feature.sync.inviteLink
 import app.moneta.feature.sync.inviteShareText
 import app.moneta.feature.sync.leaveDialogTexts
 import app.moneta.feature.sync.normalizeInviteCode
@@ -182,7 +183,7 @@ class IosFamily(private val koin: Koin) {
         return IosInvite(
             code = formatInviteCode(invite.code),
             expires = inviteExpiryText(invite.expiresAt, now, zone),
-            shareText = inviteShareText(invite.code, invite.link, invite.expiresAt, now, zone),
+            shareText = inviteShareText(invite.code, sharedLink(invite), invite.expiresAt, now, zone),
         )
     }
 
@@ -253,6 +254,15 @@ class IosFamily(private val koin: Koin) {
 
 private class FamilyScreen(sheet: Boolean, content: @Composable (ScrollLink) -> Unit) : IosScreen() {
     override val controller: UIViewController = content(sheet) { content(link) }
+}
+
+/**
+ * This app knows no server but that of the family. One at `sync.<domain>` has the site with the page of invitations beside it: its link
+ * is seen by messengers as a link, `moneta://` is not.
+ */
+internal fun sharedLink(invite: InviteUi): String {
+    val server = parseJoinLink(invite.link)?.server ?: return invite.link
+    return inviteLink(server, invite.code, ourServer = server)
 }
 
 /** What the red cloud says; `null` — no cloud. */
