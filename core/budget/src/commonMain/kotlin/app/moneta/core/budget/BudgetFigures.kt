@@ -34,6 +34,8 @@ sealed interface BreakdownLine {
         val original: Money,
         val rate: FixedDecimal?,
         override val amount: Money,
+        /** Money brought back from savings: a transfer from an account outside the budget that is not a loan. */
+        val fromSavings: Boolean = false,
     ) : BreakdownLine
 
     /** Balance of a budget account before the budget start month (P6 clean start). */

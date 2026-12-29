@@ -1,5 +1,7 @@
 package app.moneta.feature.operations.entry
 
+import app.moneta.core.designsystem.component.rememberMtDone
+import app.moneta.core.designsystem.component.MtLeaveEditor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.background
@@ -9,8 +11,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import app.moneta.core.designsystem.component.KeypadFocus
-import app.moneta.core.designsystem.component.LocalLeaveGuard
-import app.moneta.core.designsystem.component.MtLeaveQuestion
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.keypadHardwareKeys
 import app.moneta.core.designsystem.component.rememberKeypadFocus
@@ -46,7 +46,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
@@ -107,7 +106,6 @@ import app.moneta.feature.operations.picker.CategoryPickMode
 import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
 import app.moneta.feature.operations.picker.PayeePickerPage
 import app.moneta.feature.operations.picker.TagPickerPage
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -163,8 +161,8 @@ internal fun EntryScreen(
         return
     }
     val edited by viewModel.edited.collectAsState()
-    LeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null }, viewModel.saving)
-    val done = rememberDone(close)
+    MtLeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null }, viewModel.saving)
+    val done = rememberMtDone(close)
     var page by rememberSaveable { mutableStateOf(EntryPage.Main) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
@@ -274,37 +272,6 @@ private fun EntryMain(
         }
         if (state !is EntryUiState.Ready) SnackbarHost(snackbar)
     }
-}
-
-/**
- * The leave question of an editor on a wide window. [onBack] — the editor is a screen of its own: the system «back»
- * with something typed goes through it (and so asks) instead of popping the screen silently.
- */
-@Composable
-internal fun LeaveEditor(edited: Boolean, onDiscard: () -> Unit, onBack: (() -> Unit)?, saving: StateFlow<Boolean>) {
-    MtLeaveQuestion(edited, writing = { saving.value }, onDiscard = onDiscard)
-    val guard = LocalLeaveGuard.current
-    // A failed write: the user stays with the error, the move that waited is dropped.
-    LaunchedEffect(guard, saving) {
-        var was = saving.value
-        saving.collect { now ->
-            if (was && !now) guard?.stay()
-            was = now
-        }
-    }
-    NavigationBackHandler(
-        state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = guard != null && edited && onBack != null,
-        onBackCompleted = { onBack?.invoke() },
-    )
-}
-
-/** [close] after a save or a deletion: there is nothing left to ask about. */
-@Composable
-internal fun rememberDone(close: () -> Unit): () -> Unit {
-    val guard by rememberUpdatedState(LocalLeaveGuard.current)
-    val current by rememberUpdatedState(close)
-    return remember { { guard?.written(current) ?: current() } }
 }
 
 /**
@@ -460,7 +427,7 @@ private fun ColumnScope.ReadyContent(
             }
         }
     }
-    if (datePicker) RuDatePickerDialog(state.date, onPick = viewModel::setDate, onDismiss = { datePicker = false })
+    if (datePicker) RuDatePickerDialog(state.date, onPick = viewModel::setDate, onDismiss = { datePicker = false }, maxDate = state.lastDay)
 }
 
 @Composable

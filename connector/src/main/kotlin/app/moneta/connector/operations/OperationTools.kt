@@ -56,7 +56,7 @@ private const val UPDATE_DESCRIPTION =
         "описание подходит несколько операций — спроси, какую. $EXACT_NAMES " +
         "В ответе changed — «было» и «стало»: покажи их пользователю, по «было» можно вернуть прежнее. Пустая строка или null " +
         "очищает category, payee, comment, goal, original_amount; у tags — []. Дата в будущем превращает операцию в " +
-        "запланированную: метки, цель и исходная сумма пропадут. Запланированную проводит только переданная date не позже " +
+        "запланированную: метки, цель и исходная сумма пропадут; у проведённого платежа такая дата — ошибка. Запланированную проводит только переданная date не позже " +
         "сегодняшней, id при этом меняется. Если ответа не было, проверь операцию через search_operations, " +
         "прежде чем повторять."
 
@@ -305,7 +305,10 @@ private suspend fun WriteContext.editLive(args: Args, operation: Operation): Jso
     val before = directory()
     val was = before.fieldsOf(shownOf(Stored.Live(operation))!!, fullComment = true)
     val draft = editedDraft(args, operation.input())
-    // Проведённая из правила остаётся операцией: новое разовое правило заставило бы тот же платёж ждать ещё раз.
+    // Проведённая из правила осталась бы операцией: деньги вернулись бы на счёт до новой даты.
+    if (draft.date > today() && draft.date != operation.date && operation.recurringOperationId != null) {
+        throw ToolError("Это проведённый платёж: его дата — не позже сегодняшней")
+    }
     val plans = draft.date > today() && operation.recurringOperationId == null
     val linked = goals.goalOf(operation.id)
     val goal = if (args.has("goal") && !plans) namedGoal(args, draft) else null

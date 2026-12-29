@@ -190,5 +190,5 @@ fun MtTypedText(typed: () -> Boolean) {
     DisposableEffect(guard) { onDispose(guard.watch { current() }) }
 }
 
-/** `null` — no shell around (the phone layout, previews): moves are not guarded. */
+/** `null` — no shell around (previews): moves are not guarded. */
 val LocalLeaveGuard = staticCompositionLocalOf<MtLeaveGuard?> { null }

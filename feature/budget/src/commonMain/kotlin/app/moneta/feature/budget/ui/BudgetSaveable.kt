@@ -73,22 +73,23 @@ private fun moveEndOf(saved: String): MoveEnd? = if (saved == FREE) MoveEnd.Free
 internal val EnvelopeMoveStateSaver: Saver<MutableState<EnvelopeMove?>, String> = Saver(
     save = { state ->
         state.value?.let {
-            listOf(it.month, it.from.saved(), it.to.saved(), if (it.fresh) 1 else 0, it.picking?.name.orEmpty(), if (it.attempted) 1 else 0, it.text)
+            listOf(it.month, it.from.saved(), it.to.saved(), if (it.fresh) 1 else 0, it.picking?.name.orEmpty(), if (it.attempted) 1 else 0, it.seed, it.text)
                 .joinToString(SEPARATOR.toString())
         }
     },
     restore = { saved ->
-        val parts = saved.split(SEPARATOR, limit = 7)
+        val parts = saved.split(SEPARATOR, limit = 8)
         val month = parts.getOrNull(0)?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
-        val move = if (parts.size == 7 && month != null) {
+        val move = if (parts.size == 8 && month != null) {
             EnvelopeMove(
                 month = month,
                 from = moveEndOf(parts[1]),
                 to = moveEndOf(parts[2]),
-                text = parts[6],
+                text = parts[7],
                 fresh = parts[3] == "1",
                 picking = MoveSide.entries.firstOrNull { it.name == parts[4] },
                 attempted = parts[5] == "1",
+                seed = parts[6],
             )
         } else {
             null

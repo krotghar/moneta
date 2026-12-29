@@ -62,12 +62,16 @@ class SaveWayTest {
     }
 
     @Test
-    fun `WHEN operation posted from a rule is moved after today EXPECT update, not replan`() {
+    fun `WHEN operation posted from a rule is moved after today EXPECT refusal, but not when it is there already`() {
         // Prepare
-        val expected = SaveWay.Update
+        val expected = listOf(SaveWay.FutureMoveRefused, SaveWay.Update, SaveWay.Update)
 
         // Do
-        val actual = SaveWay.of(tomorrow, today, editing = true, posting = null, editingPosted = true)
+        val actual = listOf(
+            SaveWay.of(tomorrow, today, editing = true, posting = null, postedOn = today),
+            SaveWay.of(tomorrow, today, editing = true, posting = null, postedOn = tomorrow),
+            SaveWay.of(today, today, editing = true, posting = null, postedOn = tomorrow),
+        )
 
         // Check
         assertEquals(expected, actual)
