@@ -34,7 +34,7 @@ internal val demoModules: List<Module> = listOf(
 /** The invented family, on the first start only. */
 internal suspend fun fillDemo(koin: Koin) {
     if (koin.get<AccountRepository>().observeAccounts(includeArchived = true).first().isEmpty()) {
-        DemoFamily(koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get()).fill(today)
+        DemoFamily(koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get()).fill(today)
     }
 }
 
