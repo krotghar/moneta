@@ -427,7 +427,7 @@ class DeletedAccountInUseTest {
     }
 
     @Test
-    fun `WHEN deleted tag is on a live operation EXPECT it alive, editable and found by its import key`() = runTest(dispatcher) {
+    fun `WHEN deleted tag is on a live operation EXPECT it alive editable and found by its import key`() = runTest(dispatcher) {
         // Prepare
         val trip = tags.create(TagInput("trip", archived = false), tripRef)
         val id = operations.create(input(expense(card)).copy(tagIds = setOf(trip)))

@@ -1,15 +1,5 @@
 package app.moneta.sync.client
 
-import app.cash.sqldelight.db.SqlDriver
-import app.moneta.core.database.DesktopDatabasePlatform
-import app.moneta.core.database.MonetaDatabase
-import app.moneta.core.database.databaseModule
-import app.moneta.core.model.common.UpdateGate
-import app.moneta.core.model.repository.AccountRepository
-import app.moneta.core.model.repository.CategoryRepository
-import app.moneta.core.model.repository.OperationRepository
-import app.moneta.core.model.repository.PayeeRepository
-import app.moneta.core.model.repository.TagRepository
 import app.moneta.server.ServerConfig
 import app.moneta.server.ServerDeps
 import app.moneta.server.auth.TokenGenerator
@@ -19,27 +9,15 @@ import app.moneta.server.module
 import app.moneta.server.rates.RatesJob
 import app.moneta.server.rates.RatesRepository
 import app.moneta.server.rates.RatesSources
-import app.moneta.sync.client.api.KtorSyncApi
-import app.moneta.sync.client.api.syncHttpClient
-import app.moneta.sync.client.api.SyncApi
-import app.moneta.sync.client.engine.SyncEngine
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import org.koin.core.Koin
-import org.koin.dsl.koinApplication
-import org.koin.dsl.module
-import java.io.File
-import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration
-import kotlin.time.Instant
 
 /** One embedded Postgres per JVM; every [TestServer] gets its own database and a real Netty port. */
 private object Postgres {
@@ -80,51 +58,3 @@ class TestServer(connectorUrl: String = "", clock: Clock = Clock.System) : AutoC
 
     override fun close() = server.stop(100, 1_000)
 }
-
-/** A settable clock shared by the repositories and the sync engine of one client. */
-class MutableClock(var millis: Long) : Clock {
-    override fun now(): Instant = Instant.fromEpochMilliseconds(millis)
-}
-
-/** One device: its own database file, repositories, token store and engine. */
-class TestClient(
-    val name: String,
-    startMillis: Long,
-    vacuumMinFreeBytes: Long = SyncEngine.DEFAULT_VACUUM_MIN_FREE_BYTES,
-    updateGate: UpdateGate = UpdateGate.None,
-    val tokens: SyncTokenStore = InMemorySyncTokenStore(),
-    lock: Mutex = SyncEngine.processLock,
-    wrapApi: (SyncApi) -> SyncApi = { it },
-) : AutoCloseable {
-    private val dir: File = Files.createTempDirectory("moneta-sync-$name").toFile()
-    val clock = MutableClock(startMillis)
-    val koin: Koin = koinApplication {
-        modules(databaseModule(DesktopDatabasePlatform(File(dir, "moneta.db"))), module { single<Clock> { clock } })
-    }.koin
-    private val http = syncHttpClient()
-    val database: MonetaDatabase = koin.get()
-    val accounts: AccountRepository = koin.get()
-    val categories: CategoryRepository = koin.get()
-    val payees: PayeeRepository = koin.get()
-    val tags: TagRepository = koin.get()
-    val operations: OperationRepository = koin.get()
-    val api: SyncApi = wrapApi(KtorSyncApi(http))
-    val engine = SyncEngine(database, koin.get<SqlDriver>(), api, tokens, clock, Dispatchers.IO, vacuumMinFreeBytes = vacuumMinFreeBytes, updateGate = updateGate, lock = lock)
-
-    inline fun <reified T : Any> get(): T = koin.get()
-
-    fun advance(minutes: Int) {
-        clock.millis += minutes * 60_000L
-    }
-
-    override fun close() {
-        http.close()
-        koin.close()
-        dir.deleteRecursively()
-    }
-}
-
-internal fun TestClient.syncedState(): List<app.moneta.sync.client.codec.LocalRecord> =
-    database.transactionWithResult {
-        app.moneta.sync.client.codec.Codecs.all.flatMap { it.readAll(database.syncQueries) }.sortedBy { "${it.type}|${it.id}" }
-    }

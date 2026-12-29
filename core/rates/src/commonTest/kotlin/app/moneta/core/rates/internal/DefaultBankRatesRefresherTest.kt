@@ -133,7 +133,7 @@ class DefaultBankRatesRefresherTest {
     }
 
     @Test
-    fun `WHEN values exactly 5 percent off, just beyond and huge EXPECT only bounds kept`() = runTest {
+    fun `WHEN values exactly 5 percent off just beyond and huge EXPECT only bounds kept`() = runTest {
         // Prepare
         val repository = FakeBankRateRepository()
         val acba = StubBankSource(setOf(Bank.ACBA), listOf(acbaUsdOnBounds, acbaUsdJustOutside, acbaUsdHuge))
