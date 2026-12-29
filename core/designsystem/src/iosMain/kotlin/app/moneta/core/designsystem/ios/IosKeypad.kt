@@ -26,11 +26,14 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.moneta.core.designsystem.component.CalcKey
 import app.moneta.core.designsystem.component.KeypadKey
 
 private val KeyHeight = 46.dp
+private val CalcKeyHeight = 40.dp
 private val Gap = 6.dp
 
 /** The height of the keypad without the home indicator, in points: the native side reserves it. */
@@ -61,6 +64,48 @@ fun IosKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Uni
     }
 }
 
+/** The height of [IosCalcKeypad] without the home indicator, in points. */
+const val IOS_CALC_KEYPAD_HEIGHT: Double = 5 * 40.0 + 4 * 6.0 + 8.0 + 6.0
+
+/** The keypad of the currency calculator, a row more: `1 2 3 ⌫ / 4 5 6 + / 7 8 9 − / , 0 00 × / C ÷ =`. */
+@Composable
+fun IosCalcKeypad(onKey: (CalcKey) -> Unit, modifier: Modifier = Modifier) {
+    @Composable
+    fun RowScope.Sign(label: String, sign: String, key: CalcKey) = Key(label, { onKey(key) }, plain = true, height = CalcKeyHeight) { KeyText(sign) }
+
+    @Composable
+    fun RowScope.Number(value: Int) = Key(value.toString(), { onKey(CalcKey.Digit(value)) }, height = CalcKeyHeight) { KeyText(value.toString()) }
+    Column(modifier.fillMaxWidth().padding(start = Gap, end = Gap, top = 8.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(Gap)) {
+        Line {
+            Number(1); Number(2); Number(3)
+            Key("Стереть", { onKey(CalcKey.Backspace) }, plain = true, onLongClick = { onKey(CalcKey.Clear) }, height = CalcKeyHeight) {
+                SfSymbol("delete.left", 21f, IosTheme.colors.label)
+            }
+        }
+        Line {
+            Number(4); Number(5); Number(6)
+            Sign("Плюс", "+", CalcKey.Plus)
+        }
+        Line {
+            Number(7); Number(8); Number(9)
+            Sign("Минус", "\u2212", CalcKey.Minus)
+        }
+        Line {
+            Key("Запятая", { onKey(CalcKey.Comma) }, height = CalcKeyHeight) { KeyText(",") }
+            Number(0)
+            Key("Два нуля", { onKey(CalcKey.DoubleZero) }, height = CalcKeyHeight) { KeyText("00") }
+            Sign("Умножить", "×", CalcKey.Times)
+        }
+        Line {
+            Sign("Очистить", "C", CalcKey.Clear)
+            Sign("Разделить", "÷", CalcKey.Divide)
+            Key("Равно", { onKey(CalcKey.Equals) }, accent = true, height = CalcKeyHeight, share = 2f) {
+                IosText("=", TextStyle(fontSize = 25.sp, lineHeight = 30.sp), IosTheme.colors.onTint)
+            }
+        }
+    }
+}
+
 @Composable
 private fun Line(content: @Composable RowScope.() -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(Gap), content = content)
 
@@ -79,6 +124,8 @@ private fun RowScope.Key(
     accent: Boolean = false,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
+    height: Dp = KeyHeight,
+    share: Float = 1f,
     content: @Composable () -> Unit,
 ) {
     val colors = IosTheme.colors
@@ -93,8 +140,8 @@ private fun RowScope.Key(
     }
     Box(
         Modifier
-            .weight(1f)
-            .height(KeyHeight)
+            .weight(share)
+            .height(height)
             .clip(RoundedCornerShape(9.dp))
             .background(face)
             .combinedClickable(touches, indication = null, enabled = enabled, role = Role.Button, onLongClick = onLongClick, onClick = onClick)

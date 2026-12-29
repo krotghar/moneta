@@ -144,7 +144,7 @@ private struct PageView: View {
     }
 
     var body: some View {
-        ComposeScreen(host.bar?.title ?? "", host.page, bottom: keypadShown ? KeypadView.height : 0)
+        ComposeScreen(host.bar?.title ?? "", host.page, bottom: keypadShown ? keypadHeight + 8 : 0)
             .safeAreaBar(edge: .top) {
                 if step.place == .assign {
                     FreeBar(free: host.bar?.free).onGeometryChange(for: Double.self) { $0.size.height } action: { barHeight = $0 }
@@ -152,7 +152,7 @@ private struct PageView: View {
             }
             .overlay(alignment: .bottom) {
                 if keypadShown, let keypad = host.page.keypad {
-                    KeypadView(controller: keypad).accessibilitySortPriority(-1).transition(.move(edge: .bottom))
+                    KeypadView(controller: keypad, height: keypadHeight).accessibilitySortPriority(-1).transition(.move(edge: .bottom))
                 }
             }
             // The list fills the whole sheet and does not learn of a bar of SwiftUI by itself.
@@ -194,29 +194,9 @@ private struct PageView: View {
     /// A move typed over another page: going back would lose it.
     private var asksBack: Bool { step.place == .move && step != sheet.root && (host.bar?.edited ?? false) }
 
+    private var keypadHeight: Double { BudgetIos.companion.KEYPAD_HEIGHT }
+
     private var keypadShown: Bool { host.bar?.keypadVisible ?? false }
-}
-
-/// The keypad of a form. Compose tells VoiceOver where its keys are when it lays them out and does not notice that a sheet
-/// or an animation has moved the whole of it: once it stands still, a hair of height makes it lay them out anew.
-private struct KeypadView: View {
-    static let height = BudgetIos.companion.KEYPAD_HEIGHT + 8
-
-    let controller: UIViewController
-    @State private var place = 0.0
-    @State private var nudged = false
-
-    var body: some View {
-        ComposeView(controller: controller)
-            .frame(height: BudgetIos.companion.KEYPAD_HEIGHT + (nudged ? 0.4 : 0))
-            .padding(.bottom, nudged ? 7.6 : 8)
-            .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.keyboard).ignoresSafeArea() }
-            .onGeometryChange(for: Double.self) { $0.frame(in: .global).minY } action: { place = $0 }
-            .task(id: place.rounded()) {
-                try? await Task.sleep(for: .milliseconds(600))
-                if !Task.isCancelled { nudged.toggle() }
-            }
-    }
 }
 
 /// What is free to assign, always over the list of «Распределить», with the names of its columns.

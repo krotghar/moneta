@@ -31,6 +31,7 @@ kotlin {
             api(projects.feature.budget)
             api(projects.feature.analytics)
             api(projects.feature.sync)
+            api(projects.feature.backup)
             implementation(projects.sync.client)
             implementation(project.dependencies.platform(libs.koin.bom))
             implementation(libs.koin.core)

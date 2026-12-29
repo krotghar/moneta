@@ -95,7 +95,7 @@ private val symbols = mapOf(
     "local_cafe" to "cup.and.saucer.fill",
     "local_gas_station" to "fuelpump.fill",
     "local_hospital" to "cross.case.fill",
-    "local_taxi" to "car.fill",
+    "local_taxi" to "car.side.fill",
     "medication" to "pills.fill",
     "menu_book" to "book.fill",
     "movie" to "film.fill",

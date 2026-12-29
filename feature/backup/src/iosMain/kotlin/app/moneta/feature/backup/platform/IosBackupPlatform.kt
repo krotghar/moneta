@@ -5,11 +5,11 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
 import app.cash.sqldelight.driver.native.NativeSqliteDriver
 import app.cash.sqldelight.driver.native.wrapConnection
+import app.moneta.feature.backup.internal.SqliteHeader
 import app.moneta.feature.backup.model.ExportTarget
 import app.moneta.feature.backup.model.RestoreSource
 import co.touchlab.sqliter.DatabaseConfiguration
 import co.touchlab.sqliter.JournalMode
-import co.touchlab.sqliter.NO_VERSION
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -65,8 +65,9 @@ internal class IosBackupPlatform(private val directory: String, override val dis
 
     override fun openDatabase(path: String): SqlDriver {
         check(exists(path)) { "No database" }
-        // SQLiter neither creates nor migrates a database asked for without a version.
-        return NativeSqliteDriver(configuration(path, NO_VERSION))
+        // SQLiter migrates a database of another version than asked for: it is asked for its own.
+        val version = checkNotNull(SqliteHeader.parse(readPrefix(path, SqliteHeader.SIZE))) { "Not a database" }.userVersion
+        return NativeSqliteDriver(configuration(path, version.toInt()))
     }
 
     /** One file without a WAL beside it: it is copied as a file. */
