@@ -217,11 +217,9 @@ enum class FieldKeyboard { Text, Number, Decimal, Signed }
 @OptIn(ExperimentalComposeUiApi::class)
 private fun options(keyboard: FieldKeyboard): KeyboardOptions = when (keyboard) {
     FieldKeyboard.Text -> nativeKeyboard(ImeAction.Done).copy(capitalization = KeyboardCapitalization.Sentences)
-    // The native caret does not know of the spaces between the thousands and stands one digit off.
-    FieldKeyboard.Number -> KeyboardOptions(imeAction = ImeAction.Done, keyboardType = KeyboardType.Number)
-    FieldKeyboard.Decimal -> KeyboardOptions(imeAction = ImeAction.Done, keyboardType = KeyboardType.Decimal)
-    FieldKeyboard.Signed -> KeyboardOptions(
-        imeAction = ImeAction.Done,
+    FieldKeyboard.Number -> nativeKeyboard(ImeAction.Done).copy(keyboardType = KeyboardType.Number)
+    FieldKeyboard.Decimal -> nativeKeyboard(ImeAction.Done).copy(keyboardType = KeyboardType.Decimal)
+    FieldKeyboard.Signed -> nativeKeyboard(ImeAction.Done).copy(
         platformImeOptions = PlatformImeOptions { keyboardType(UIKeyboardTypeNumbersAndPunctuation) },
     )
 }
