@@ -744,6 +744,24 @@ class AppShellTest {
         assertEquals(expected, actual)
     }
 
+    @Test
+    fun `WHEN the form of the next operation is open EXPECT the message of the undo beside it`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        koin.get<UndoHistory>().record("Шаг") {}
+        await("the message") { has("Шаг") }
+        fun box(text: String) = nodes().last { text in it.strings() }.boundsInWindow
+        val expected = true
+
+        // Do
+        openNewForm()
+        val actual = box("Вернуть").right < box("Сумма расхода").left
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     private fun <T> onDatabase(block: suspend () -> T): T {
         val job = CoroutineScope(dispatcher).async { block() }
         while (!job.isCompleted) dispatcher.scheduler.runCurrent()

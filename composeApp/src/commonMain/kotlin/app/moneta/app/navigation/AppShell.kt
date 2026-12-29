@@ -134,6 +134,9 @@ private val fabRoutes = listOf(OperationsRoute::class)
 
 private const val TAKE_BACK = "Вернуть"
 
+/** The widest card. */
+private val FORM_CARD = 380.dp
+
 /** Screens with a FAB of their own: the shell snackbar stands above it, not over it. */
 private val ownFabRoutes = listOf(DebtsRoute::class, DebtPersonRoute::class)
 
@@ -441,16 +444,12 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                             }
                             if (wide) {
                                 val barShown by feedRequests.barShown.collectAsState()
-                                // Above the buttons of a form and of its question.
-                                val bottom = when {
-                                    guard.asking -> 124.dp
-                                    barShown && onFeed -> 84.dp
-                                    guard.formOpen -> 74.dp
-                                    else -> 20.dp
-                                }
+                                val bottom = if (barShown && onFeed) 84.dp else 20.dp
+                                // Beside the card of a form: over it the message would lie on its keys and buttons.
+                                val end = if (guard.formOpen) FORM_CARD + 16.dp else 20.dp
                                 MtUndoToast(
                                     undo,
-                                    Modifier.align(Alignment.BottomEnd).padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = bottom),
+                                    Modifier.align(Alignment.BottomEnd).padding(start = 20.dp, top = 20.dp, end = end, bottom = bottom),
                                 )
                             }
                             if (wide) ShellOverlays(overlays, actions)
