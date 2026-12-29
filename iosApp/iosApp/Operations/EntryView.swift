@@ -10,7 +10,7 @@ struct EntryView: View {
     var body: some View {
         NavigationStack(path: $model.path) {
             ComposeScreen(model.bar?.title ?? "", model.screen, bottom: model.keypadHeight)
-                .overlay(alignment: .bottom) { if model.bar?.keypadVisible ?? true { keypad.accessibilitySortPriority(-1).transition(.move(edge: .bottom)) } }
+                .overlay(alignment: .bottom) { if model.bar?.keypadVisible ?? true { KeypadView(controller: model.screen.keypad).accessibilitySortPriority(-1).transition(.move(edge: .bottom)) } }
                 .animation(.snappy(duration: 0.25), value: model.bar?.keypadVisible)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { bars }
@@ -29,13 +29,6 @@ struct EntryView: View {
             Button("Добавить") { model.screen.addPerson(name: model.person) }
         }
         .onChange(of: model.closed) { dismiss() }
-    }
-
-    private var keypad: some View {
-        ComposeView(controller: model.screen.keypad)
-            .frame(height: model.screen.keypadHeight)
-            .padding(.bottom, 8)
-            .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.keyboard).ignoresSafeArea() }
     }
 
     @ToolbarContentBuilder private var bars: some ToolbarContent {
@@ -70,10 +63,6 @@ struct EntryView: View {
     }
 }
 
-extension Color {
-    static let keyboard = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(red: 0.843, green: 0.851, blue: 0.871, alpha: 1) })
-}
-
 @Observable
 final class EntryModel {
     enum Step: Hashable {
@@ -100,7 +89,7 @@ final class EntryModel {
     @ObservationIgnored private var picks: [Step: OperationsIosPickScreen] = [:]
     @ObservationIgnored private(set) var screen: OperationsIosEntryScreen!
 
-    var keypadHeight: CGFloat { bar?.keypadVisible ?? true ? screen.keypadHeight + 8 : 0 }
+    var keypadHeight: CGFloat { bar?.keypadVisible ?? true ? KeypadView.height : 0 }
 
     init(operations: OperationsIos, target: any OperationsIosEntryTarget) {
         screen = operations.entry(target: target, navigator: EntryNavigator(model: self))

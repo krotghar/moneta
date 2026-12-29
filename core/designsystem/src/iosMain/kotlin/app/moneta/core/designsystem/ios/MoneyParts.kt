@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -36,7 +35,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -148,25 +146,8 @@ fun ScrollLink.reveal(index: Int, state: LazyListState, density: Density, fromTo
 }
 
 /** The five largest sizes of the system: a row has no room for anything beside its text. */
-val IosType.accessibility: Boolean get() = body.fontSize.value > ACCESSIBILITY_FROM
+val IosType.accessibility: Boolean get() = huge
 
-private const val ACCESSIBILITY_FROM = 24f
-
-/** [IosText] that never breaks a word: the text gets smaller until its longest word fits. */
+/** [IosText] that never breaks a word at any size of the text, see [WordFit]. */
 @Composable
-fun WholeWords(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
-    val words = remember(text) { text.split(' ', '-', '\n') }
-    // The usual words fit any row at the usual sizes: nothing to measure.
-    if (!IosTheme.type.large && words.all { it.length < LONG_WORD }) return IosText(text, style, color, modifier)
-    val measurer = rememberTextMeasurer()
-    BoxWithConstraints(modifier, propagateMinConstraints = true) {
-        val widest = remember(words, style) { words.maxOf { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width } }
-        val scale = if (widest > constraints.maxWidth) constraints.maxWidth * FITTED / widest else 1f
-        IosText(text, style.copy(fontSize = style.fontSize * scale, lineHeight = style.lineHeight * scale), color)
-    }
-}
-
-private const val LONG_WORD = 10
-
-/** The widths of glyphs do not shrink exactly with the size. */
-private const val FITTED = 0.98f
+fun WholeWords(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) = IosText(text, style, color, modifier, keepsWords = true)
