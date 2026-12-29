@@ -25,12 +25,13 @@ final class Shell {
     var showsUncategorized = false
     var message: String?
 
-    @ObservationIgnored let moneta = MonetaIos()
+    @ObservationIgnored let moneta: MonetaIos
     @ObservationIgnored private(set) lazy var feed: OperationsIosFeedScreen = moneta.feed(navigator: FeedNavigator(shell: self)) { Launch.firstRows() }
 
     @ObservationIgnored private(set) lazy var uncategorized = moneta.uncategorized { [weak self] in self?.open($0) }
 
-    init() {
+    init(moneta: MonetaIos) {
+        self.moneta = moneta
         moneta.observeBudget { [weak self] in self?.strip = $0 }
     }
 

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct FeedScreen: View {
     @Environment(Shell.self) private var shell
+    @Environment(Family.self) private var family
 
     var body: some View {
         @Bindable var shell = shell
@@ -18,6 +19,7 @@ struct FeedScreen: View {
                         .navigationTitle("Без категории")
                 }
                 .toolbar {
+                    SyncProblemItem(family: family)
                     if let undo = shell.undo {
                         ToolbarItem { Button("Вернуть: \(undo)", systemImage: "arrow.uturn.backward", action: shell.feed.undoLast).tint(.primary) }
                         ToolbarSpacer(.fixed)

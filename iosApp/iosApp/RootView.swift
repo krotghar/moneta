@@ -13,7 +13,7 @@ struct RootView: View {
             Tab("Бюджет", systemImage: "wallet.bifold.fill", value: Shell.Section.budget) { EmptyScreen(title: "Бюджет") }
                 .badge(Int(shell.strip?.overspentCount ?? 0))
             Tab("Аналитика", systemImage: "chart.bar.fill", value: Shell.Section.analytics) { EmptyScreen(title: "Аналитика") }
-            Tab("Ещё", systemImage: "ellipsis", value: Shell.Section.more) { EmptyScreen(title: "Ещё") }
+            Tab("Ещё", systemImage: "ellipsis", value: Shell.Section.more) { FamilyMore() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewBottomAccessory { BudgetAccessory(large: textSize >= .xxLarge) }

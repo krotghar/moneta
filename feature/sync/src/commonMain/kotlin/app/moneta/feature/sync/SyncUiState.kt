@@ -18,6 +18,8 @@ internal data class SyncUiState(
     val busy: Boolean = false,
     val error: String? = null,
     val invite: InviteUi? = null,
+    /** Records of the family received while joining; `null` — the server has not let in yet. */
+    val received: Int? = null,
 )
 
 internal sealed interface SyncScreenState {

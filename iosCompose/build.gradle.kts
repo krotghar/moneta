@@ -16,12 +16,14 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(projects.iosShared)
             implementation(projects.core.model)
             implementation(projects.core.database)
             implementation(projects.core.rates)
             implementation(projects.core.budget)
             api(projects.core.designsystem)
             api(projects.feature.operations)
+            api(projects.feature.sync)
             implementation(project.dependencies.platform(libs.koin.bom))
             implementation(libs.koin.core)
         }

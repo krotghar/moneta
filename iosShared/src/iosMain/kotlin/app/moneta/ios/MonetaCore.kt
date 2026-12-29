@@ -48,6 +48,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import org.koin.core.Koin
+import org.koin.core.context.startKoin
 import org.koin.core.module.Module
 import org.koin.dsl.bind
 import org.koin.dsl.koinApplication
@@ -58,11 +60,10 @@ import kotlin.time.Duration.Companion.minutes
 /**
  * The shared code of the iOS app: one instance per process, made before any screen or background task.
  * The database lies in [databaseDirectory]; by default in the app's own `Application Support`.
- * The name of the directory is a part of the name of the sync token in the Keychain.
+ * The name of the directory is a part of the name of the sync token in the Keychain. [screens] — the modules of the screens, which may
+ * replace what is here.
  */
-class MonetaCore internal constructor(databaseDirectory: String?, appVersion: String?, replaced: Module) {
-    constructor(databaseDirectory: String?, appVersion: String?) : this(databaseDirectory, appVersion, module { })
-
+class MonetaCore(databaseDirectory: String?, appVersion: String?, screens: List<Module> = emptyList()) {
     private val application = koinApplication {
         modules(
             databaseModule(databaseDirectory?.let(::IosDatabasePlatform) ?: IosDatabasePlatform()), newRatesModule(), newAnalyticsModule(), newSyncModule(), budgetModule(),
@@ -70,10 +71,10 @@ class MonetaCore internal constructor(databaseDirectory: String?, appVersion: St
                 single<AppVersion> { AppVersion { appVersion } }
                 single<SyncTokenStore> { KeychainSyncTokenStore(tokenService(databaseDirectory)) }
             },
-            replaced,
         )
+        modules(screens)
     }
-    internal val koin = application.koin
+    val koin: Koin = application.koin
 
     val accounts: AccountRepository by koin.inject()
     val operations: OperationRepository by koin.inject()
@@ -107,6 +108,12 @@ class MonetaCore internal constructor(databaseDirectory: String?, appVersion: St
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var work: Job? = null
+    private var parking: Job? = null
+
+    /** The graph for the Compose screens that ask for it by themselves; once per process. */
+    fun shareGraph() {
+        startKoin(application)
+    }
 
     /** Opens the database, migrating it first; the repositories do the same on first use, but a failure there ends the process. */
     @Throws(Exception::class)
@@ -114,16 +121,45 @@ class MonetaCore internal constructor(databaseDirectory: String?, appVersion: St
         accounts.observeAccounts(includeArchived = true).first()
     }
 
-    /** Sync, rates and the local writers until [close]; called again, does nothing. */
+    /** Sync, rates and the local writers until [park] or [close]; called again, does nothing. */
     fun start() {
+        val leaving = parking
+        parking = null
+        leaving?.cancel()
         if (work != null) return
         work = scope.launch {
+            leaving?.join()
             launch { keepRunning { sync.forgetOrphanToken() } }
             launch { keepRunning { syncScheduler.run() } }
             launch { keepRunning { ratesRefresher.refreshIfStale() } }
             launch { keepRunning { koin.get<FutureOperationConverter>().run() } }
             launch { keepRunning { koin.get<AccountGoalAdopter>().run() } }
         }
+    }
+
+    /**
+     * The app leaves the screen: stops the work and sends the edits that wait. iOS ends a process it suspends while the file of the shared
+     * database is locked, so the app asks for time until [onEnd]. [onEnd] is always called once, also when [start] or [Parking.cancel] cuts
+     * this short; it may come on any thread.
+     */
+    fun park(onEnd: () -> Unit): Parking {
+        val running = work
+        work = null
+        val before = parking
+        val job = scope.launch {
+            before?.join()
+            running?.cancelAndJoin()
+            try {
+                if (sync.hasUnsentChanges()) sync.sync()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The edits stay in the queue for the next start.
+            }
+        }
+        parking = job
+        job.invokeOnCompletion { onEnd() }
+        return Parking(job)
     }
 
     /**
@@ -173,6 +209,11 @@ class MonetaCore internal constructor(databaseDirectory: String?, appVersion: St
 
 /** A running [MonetaCore.syncInBackground]: iOS gives the background a limited time. */
 class BackgroundSync internal constructor(private val job: Job) {
+    fun cancel() = job.cancel()
+}
+
+/** A running [MonetaCore.park]. */
+class Parking internal constructor(private val job: Job) {
     fun cancel() = job.cancel()
 }
 
