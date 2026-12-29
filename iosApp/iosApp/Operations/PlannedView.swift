@@ -44,7 +44,16 @@ struct PlannedView: View {
             ForEach(Array(payment.lines.enumerated()), id: \.offset) { index, line in
                 row(line.label, line.value, late: line.late, last: index == payment.lines.count - 1 && payment.repeats == nil)
             }
-            if let repeats = payment.repeats { row("Повтор", repeats, late: false, last: true) }
+            if let repeats = payment.repeats {
+                Button { act { shell.editRule(payment.ruleId) } } label: {
+                    HStack(spacing: 0) {
+                        row("Повтор", repeats, late: false, last: true)
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary).padding(.trailing, 16)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
         }
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26))
     }

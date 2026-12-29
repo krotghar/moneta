@@ -30,7 +30,7 @@ class IosPlanned(
                 amount = amount,
                 spokenAmount = spokenAmount(amount),
                 lines = sheet.lines.mapIndexed { index, line -> IosPlannedLine(line.label, line.value, late = index == 0 && key.date < today) },
-                repeats = sheet.ruleText,
+                repeats = sheet.ruleText?.let(::wholeOrdinals),
                 movable = sheet.ruleText == null && key.date > today,
             )
         }

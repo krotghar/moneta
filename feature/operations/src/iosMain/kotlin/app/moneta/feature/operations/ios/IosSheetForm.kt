@@ -71,7 +71,8 @@ internal class OperationForm(val model: EntryViewModel) : SheetForm {
     }
 }
 
-internal class DebtSheetForm(val model: DebtEntryViewModel, override val left: Flow<Map<String, Money>>) : SheetForm {
+internal class DebtSheetForm(val model: DebtEntryViewModel) : SheetForm {
+    override val left get() = model.envelopesLeft
     override val bar = combine(model.state, model.edited, model.saving) { state, edited, saving ->
         (state as? DebtEntryUiState.Ready)?.let {
             val title = if (it.isEdit) "Изменить долг" else if (it.post != null) "Провести" else "Долг"

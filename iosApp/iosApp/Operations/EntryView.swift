@@ -17,7 +17,11 @@ struct EntryView: View {
                 .navigationDestination(for: EntryModel.Step.self) { step in PickView(title: step.title, screen: model.pick(step), search: model.pick(step).search) }
         }
         .interactiveDismissDisabled(model.bar.map { $0.edited || $0.saving } ?? false)
-        .sheet(isPresented: $model.choosingDate) { DateSheet(model: model) }
+        .sheet(isPresented: $model.choosingDate) {
+            if let bar = model.bar {
+                DateSheet(title: "Дата", day: bar.day, last: bar.lastDay, today: model.screen.setToday, pick: model.screen.setDate)
+            }
+        }
         .alert(model.message ?? "", isPresented: Binding { model.message != nil && !model.closed } set: { if !$0 { model.message = nil } }) {}
         .alert("Новый человек", isPresented: $model.askingPerson) {
             TextField("Имя", text: $model.person)
@@ -136,53 +140,6 @@ private final class EntryNavigator: OperationsIosEntryNavigator {
     }
     func showMessage(text: String) { model?.message = text }
     func close() { model?.closed = true }
-}
-
-/// The system calendar.
-private struct DateSheet: View {
-    let model: EntryModel
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            DatePicker("Дата", selection: date, in: .distantPast ... (model.bar?.lastDay.map(Self.start) ?? .distantFuture), displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .environment(\.calendar, Self.calendar)
-                .padding(.horizontal)
-                .navigationTitle("Дата")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Закрыть", systemImage: "xmark") { dismiss() } }
-                    ToolbarItem(placement: .primaryAction) { Button("Сегодня") {
-                        model.screen.setToday()
-                        dismiss()
-                    } }
-                }
-        }
-        .presentationDetents([.medium])
-    }
-
-    /// The days are Gregorian whatever calendar the phone shows.
-    private static let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = .current
-        return calendar
-    }()
-
-    private static func start(_ day: OperationsIosDay) -> Date {
-        calendar.date(from: DateComponents(year: Int(day.year), month: Int(day.month), day: Int(day.day))) ?? .now
-    }
-
-    private var date: Binding<Date> {
-        Binding {
-            model.bar.map { Self.start($0.day) } ?? .now
-        } set: { chosen in
-            let day = Self.calendar.dateComponents([.year, .month, .day], from: chosen)
-            model.screen.setDate(year: Int32(day.year!), month: Int32(day.month!), day: Int32(day.day!))
-            dismiss()
-        }
-    }
 }
 
 /// A list to choose from in a sheet, with the native search field.

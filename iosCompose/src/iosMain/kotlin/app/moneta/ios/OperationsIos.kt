@@ -10,6 +10,11 @@ import app.moneta.feature.operations.ios.IosEntryTarget
 import app.moneta.feature.operations.ios.IosFeedNavigator
 import app.moneta.feature.operations.ios.IosFeedScreen
 import app.moneta.feature.operations.ios.IosPlannedActions
+import app.moneta.feature.operations.ios.IosRecurringScreen
+import app.moneta.feature.operations.ios.IosRuleNavigator
+import app.moneta.feature.operations.ios.IosRuleScreen
+import app.moneta.feature.operations.ios.IosRuleTarget
+import app.moneta.feature.operations.ios.IosRuleUnit
 import app.moneta.feature.operations.ios.IosUncategorizedNavigator
 import app.moneta.feature.operations.ios.IosUncategorizedScreen
 
@@ -33,6 +38,17 @@ class OperationsIos(moneta: MonetaIos) {
     fun planned(planned: IosPlanned): IosEntryTarget = IosEntryTarget.Post(planned.ruleId, planned.date, planned = planned.repeats == null)
 
     fun entry(target: IosEntryTarget, navigator: IosEntryNavigator) = IosEntryScreen(koin, target, navigator)
+
+    fun recurring(open: (IosRuleTarget) -> Unit) = IosRecurringScreen(koin, open)
+
+    fun rule(target: IosRuleTarget, navigator: IosRuleNavigator) = IosRuleScreen(koin, target, navigator)
+
+    /** The ids are UUID strings; [loanAccountId] — the payment of this loan. */
+    fun newRule(loanAccountId: String?): IosRuleTarget = IosRuleTarget.New(loanAccountId)
+
+    fun ruleFrom(operationId: String, unit: IosRuleUnit, step: Int): IosRuleTarget = IosRuleTarget.FromOperation(operationId, unit, step)
+
+    fun editRule(id: String): IosRuleTarget = IosRuleTarget.Edit(id)
 
     /** The target of a new operation; the ids are UUID strings. */
     fun newOperation(kind: IosEntryKind?, accountId: String?, toAccountId: String?, categoryId: String?): IosEntryTarget =

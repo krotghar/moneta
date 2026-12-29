@@ -8,7 +8,6 @@ import app.moneta.core.designsystem.ios.IOS_KEYPAD_HEIGHT
 import app.moneta.core.designsystem.ios.IosKeypad
 import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
@@ -145,7 +144,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
     private suspend fun debtForm(target: DebtEntryTarget): SheetForm? {
         val model = keep("debt", koin.get<DebtEntryViewModel> { parametersOf(target, edits.forms) })
         val known = model.state.first { it !is DebtEntryUiState.Loading } is DebtEntryUiState.Ready
-        return if (known) DebtSheetForm(model, envelopesLeft(koin)) else null
+        return if (known) DebtSheetForm(model) else null
     }
 
     private suspend fun show(opened: SheetForm?) {
@@ -259,23 +258,8 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
         val kind = if (ready?.kind == EntryKind.Income) OperationKind.INCOME else OperationKind.EXPENSE
         val payees = keep("payees", koin.get<PayeePickerViewModel> { parametersOf(PayeePickerArgs(kind, ready?.selectedCategoryId)) })
         val rows = payees.state.map { list ->
-            val create = list.createName?.let { name ->
-                listOf(
-                    PickItem.Row("create", "Добавить «$name»", RowPlace.Single, accent = true) {
-                        scope.launch { payees.create(name)?.let { made -> picked { operation?.model?.applyPayee(made) } } }
-                    },
-                    PickItem.Gap("gap"),
-                )
-            }.orEmpty()
-            create + list.items.mapIndexed { index, item ->
-                val visual = item.categoryVisual
-                PickItem.Row(
-                    key = item.id.value.toString(),
-                    title = item.name,
-                    place = RowPlace.of(index, list.items.size),
-                    symbol = visual?.let { sfSymbolOf(it.icon) } ?: "storefront.fill",
-                    color = visual?.color ?: app.moneta.core.designsystem.theme.CategoryColor.Graphite,
-                ) { picked { operation?.model?.applyPayee(payees.pickOf(item)) } }
+            payeeItems(payees, list, ready?.hasPayee == true, scope) { chosen ->
+                picked { if (chosen == null) operation?.model?.clearPayee() else operation?.model?.applyPayee(chosen) }
             }
         }
         return IosPickScreen(rows, payees::setQuery)

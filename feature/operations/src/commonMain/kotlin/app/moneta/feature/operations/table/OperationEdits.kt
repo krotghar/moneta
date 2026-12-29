@@ -108,11 +108,12 @@ internal class OperationEdits(
         tell("Не записано: ${cellTextInMessage(text)} \u2014 $title")
     }
 
-    fun apply(id: OperationId, edit: FieldEdit) = launchEdit(EDIT_NOT_FOUND) {
+    fun apply(id: OperationId, edit: FieldEdit, onWritten: () -> Unit = {}) = launchEdit(EDIT_NOT_FOUND) {
         val asked = edit.normalized()
         val references = references(id, asked)
         val previous = write(id, asked, references) ?: return@launchEdit
         turns.record(textOf(asked, previous, references), undoneText(asked, previous, references)) { takeBack(id, asked, previous) }
+        onWritten()
     }
 
     /** Blank — no payee; a name nobody has yet makes a new one, which goes away with the undo. */

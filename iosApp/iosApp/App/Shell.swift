@@ -19,6 +19,8 @@ final class Shell {
     /// The open entry sheet.
     var entry: EntrySheet?
     @ObservationIgnored private var opened: [EntrySheet] = []
+    /// The open sheet of a recurring rule.
+    var rule: RuleSheet?
     /// The open sheet of a planned payment.
     var planned: PlannedSheet?
     /// What its button does once the sheet has gone: another sheet may come next.
@@ -76,6 +78,20 @@ final class Shell {
         entry = sheet
     }
 
+    // MARK: A recurring rule, over any section
+
+    /// `loan` — the payment of this loan account.
+    func newRule(loan: String? = nil) { openRule(operations.doNewRule(loanAccountId: loan)) }
+
+    /// «Сделать регулярной»: filled from an operation, with the period found by the report.
+    func newRule(from operation: String, unit: OperationsIosRuleUnit, step: Int) {
+        openRule(operations.ruleFrom(operationId: operation, unit: unit, step: Int32(step)))
+    }
+
+    func editRule(_ id: String) { openRule(operations.editRule(id: id)) }
+
+    func openRule(_ target: any OperationsIosRuleTarget) { rule = RuleSheet(target: target) }
+
     // MARK: A planned payment, over any section
 
     func openPlanned(_ planned: DesignsystemIosPlanned) { self.planned = PlannedSheet(payment: planned) }
@@ -105,6 +121,11 @@ final class Shell {
             .init(title: "Долг", symbol: "person.2") { self.newDebt() },
         ]
     }
+}
+
+struct RuleSheet: Identifiable {
+    let id = UUID()
+    let target: any OperationsIosRuleTarget
 }
 
 struct PlannedSheet: Identifiable {

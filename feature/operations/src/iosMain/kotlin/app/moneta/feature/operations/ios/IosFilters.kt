@@ -47,7 +47,7 @@ internal class FilterActions(
 @Composable
 internal fun FilterRow(item: IosFeedItem.Filters, actions: FilterActions) {
     val chosen = item.chosen
-    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 7.dp)) {
         if (chosen.hasChips) ResetFilters(actions.reset, Modifier.padding(start = IosMetrics.Margin))
         Row(
             Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = if (chosen.hasChips) 8.dp else IosMetrics.Margin, end = IosMetrics.Margin),
@@ -111,16 +111,21 @@ internal fun categoryChoices(categories: List<FilterItem<CategoryId>>, chosen: C
 
 @Composable
 private fun FilterChip(name: String, value: String, on: Boolean, choices: List<MenuChoice>) {
-    val colors = IosTheme.colors
     MenuAnchor("$name, $value", choices, scrolled = true) {
-        Row(
-            Modifier.clip(CircleShape).background(if (on) colors.tint else colors.fill).heightIn(min = chipHeight()).widthIn(max = if (IosTheme.type.large) LargeChipWidth else ChipWidth).padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IosText(value, IosTheme.type.subheadline, if (on) colors.onTint else colors.label, Modifier.weight(1f, fill = false), maxLines = 1)
-            SfSymbol("chevron.up.chevron.down", 9f, if (on) colors.onTint else colors.secondary, bold = true)
-        }
+        Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) { Chip(value, on) }
+    }
+}
+
+@Composable
+private fun Chip(value: String, on: Boolean) {
+    val colors = IosTheme.colors
+    Row(
+        Modifier.clip(CircleShape).background(if (on) colors.tint else colors.fill).heightIn(min = chipHeight()).widthIn(max = if (IosTheme.type.large) LargeChipWidth else ChipWidth).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IosText(value, IosTheme.type.subheadline, if (on) colors.onTint else colors.label, Modifier.weight(1f, fill = false), maxLines = 1)
+        SfSymbol("chevron.up.chevron.down", 9f, if (on) colors.onTint else colors.secondary, bold = true)
     }
 }
 
@@ -128,7 +133,7 @@ private fun FilterChip(name: String, value: String, on: Boolean, choices: List<M
 private fun ResetFilters(onReset: () -> Unit, modifier: Modifier) {
     val colors = IosTheme.colors
     Box(
-        modifier.clip(CircleShape).background(colors.fill).size(chipHeight())
+        modifier.heightIn(min = 44.dp)
             .clickable(interactionSource = null, indication = null, onClick = onReset)
             .clearAndSetSemantics {
                 role = Role.Button
@@ -136,7 +141,9 @@ private fun ResetFilters(onReset: () -> Unit, modifier: Modifier) {
                 onClick { onReset(); true }
             },
         contentAlignment = Alignment.Center,
-    ) { SfSymbol("xmark", 12f, colors.label) }
+    ) {
+        Box(Modifier.clip(CircleShape).background(colors.fill).size(chipHeight()), contentAlignment = Alignment.Center) { SfSymbol("xmark", 12f, colors.label) }
+    }
 }
 
 private val ChipWidth = 230.dp

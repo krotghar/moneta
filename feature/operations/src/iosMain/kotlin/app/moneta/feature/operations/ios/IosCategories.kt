@@ -16,6 +16,8 @@ import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.OperationId
+import app.moneta.core.model.repository.OperationRepository
 import app.moneta.feature.operations.picker.CategoryAllState
 import app.moneta.feature.operations.picker.CategoryAllViewModel
 import app.moneta.feature.operations.picker.CategoryPickMode
@@ -29,7 +31,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.datetime.YearMonth
+import kotlinx.datetime.yearMonth
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
 import platform.UIKit.UIViewController
@@ -61,11 +63,10 @@ private fun CategoryNode.row(category: Category, place: RowPlace, left: Money?, 
 /** The category of one written operation, chosen from the list without opening its form. */
 class IosCategoryPickScreen(koin: Koin, operationId: String, onPicked: () -> Unit) : IosScreen() {
     private val all: CategoryAllViewModel = keep("categories", koin.get { parametersOf(CategoryPickMode.Expense) })
-    private val rows = combine(all.state, envelopesLeft(koin)) { list, left ->
+    private val rows = combine(all.state, envelopesLeft(koin, operationId(operationId))) { list, left ->
         if (list.isLoading) return@combine null
         list.items(left, selected = null) { id ->
-            koin.get<OperationEdits>().apply(operationId(operationId), FieldEdit.SetCategory(id))
-            Haptics.success()
+            koin.get<OperationEdits>().apply(operationId(operationId), FieldEdit.SetCategory(id), onWritten = Haptics::success)
             onPicked()
         }
     }
@@ -78,11 +79,12 @@ class IosCategoryPickScreen(koin: Koin, operationId: String, onPicked: () -> Uni
     }
 }
 
-/** What is left this month in every envelope, by the text of its id; empty while the budget is counted. */
-internal fun envelopesLeft(koin: Koin): Flow<Map<String, Money>> = flow {
+/** What is left in every envelope in the month of [operation] or in this one, by the text of its id; empty while the budget is counted. */
+internal fun envelopesLeft(koin: Koin, operation: OperationId? = null): Flow<Map<String, Money>> = flow {
     emit(emptyMap())
-    val today = koin.get<TodaySource>().observeToday().first()
-    emitAll(koin.get<BudgetService>().observeMonth(YearMonth(today.year, today.month)).map(::envelopesLeft).catch { emit(emptyMap()) })
+    val written = operation?.let { koin.get<OperationRepository>().observeOperation(it).first() }?.date
+    val day = written ?: koin.get<TodaySource>().observeToday().first()
+    emitAll(koin.get<BudgetService>().observeMonth(day.yearMonth).map(::envelopesLeft).catch { emit(emptyMap()) })
 }
 
 private fun envelopesLeft(budget: BudgetSnapshot): Map<String, Money> =

@@ -1,5 +1,16 @@
 package app.moneta.feature.operations.entry.debt
 
+import app.moneta.core.budget.BudgetService
+import app.moneta.core.budget.DraftChange
+import app.moneta.core.model.money.Money
+import app.moneta.feature.operations.entry.logic.BudgetState
+import app.moneta.feature.operations.entry.logic.EnvelopeLine
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.datetime.yearMonth
+import kotlin.uuid.Uuid
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.designsystem.component.KeypadKey
@@ -84,6 +95,7 @@ internal class DebtEntryViewModel(
     private val deletion: OperationDeletion,
     private val amountPrefill: AmountPrefill,
     private val defaultAccount: DefaultAccountPreference = DefaultAccountPreference.None,
+    private val budget: BudgetService? = null,
 ) : ViewModel() {
 
     private sealed interface Load {
@@ -158,6 +170,25 @@ internal class DebtEntryViewModel(
                 }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), DebtEntryUiState.Loading)
+
+    /** What is left in the envelopes in the month of the debt with it counted in, by the text of the id; counted only while collected. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val envelopesLeft: Flow<Map<String, Money>> = if (budget == null) {
+        flowOf(emptyMap())
+    } else {
+        val changes = combine(draft.filterNotNull(), data.filterNotNull()) { current, loaded -> current.date.yearMonth to current.change(loaded) }.distinctUntilChanged()
+        changes.map { it.first }.distinctUntilChanged()
+            .flatMapLatest { month -> budget.observeDraft(month, changes.filter { it.first == month }.map { it.second }) }
+            .map { EnvelopeLine.left(BudgetState.Counted(it)) }
+            .catch { emit(emptyMap()) }
+    }
+
+    /** A person who is not written yet does not matter to the budget. */
+    private fun DebtDraft.change(loaded: DebtEntryData): DraftChange {
+        val known = if (personId == null) copy(personId = PayeeId(Uuid.NIL)) else this
+        val input = if (known.validate(loaded.accounts) == null) known.toInput(loaded.accounts, requireNotNull(known.personId), iReturn) else null
+        return if (input == null) DraftChange.NONE else DraftChange(editId, input)
+    }
 
     val messages: Flow<String> = messageChannel.receiveAsFlow()
 

@@ -1,11 +1,8 @@
 package app.moneta.feature.operations.ios
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -13,14 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,8 +36,6 @@ import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.LinkedList
-import app.moneta.core.designsystem.ios.MenuAnchor
-import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowAction
 import app.moneta.core.designsystem.ios.RowAvatar
@@ -57,7 +50,6 @@ import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.tabular
 import app.moneta.core.designsystem.theme.CategoryColor
-import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.feature.operations.feed.FeedRow
@@ -132,7 +124,7 @@ private fun FeedItemView(item: IosFeedItem, link: ScrollLink, swipes: SwipeState
             actions.search,
             "Название или сумма",
             actions.closeSearch,
-            Modifier.padding(horizontal = IosMetrics.Margin).padding(bottom = 12.dp),
+            Modifier.padding(horizontal = IosMetrics.Margin).padding(bottom = 7.dp),
             takesFocus = actions.searchTakesFocus,
         )
         is IosFeedItem.Uncategorized -> UncategorizedRow(item, actions.uncategorized)
@@ -155,7 +147,7 @@ private fun FeedItemView(item: IosFeedItem, link: ScrollLink, swipes: SwipeState
 @Composable
 private fun UncategorizedRow(item: IosFeedItem.Uncategorized, onClick: () -> Unit) {
     val title = "Без категории:\u00A0${item.count}"
-    GroupCell(RowPlace.Single, Modifier.padding(bottom = 12.dp)) {
+    GroupCell(RowPlace.Single, Modifier.padding(bottom = 7.dp)) {
         PressableRow(onClick, Modifier.spokenRow("$title, ${spokenAmount(item.total)}", onClick = onClick)) {
             if (!IosTheme.type.huge) Row(Modifier.padding(horizontal = 5.dp)) { SfSymbol("questionmark.circle.fill", 19f, IosTheme.colors.orange) }
             Amounts(Modifier.weight(1f), title, null, item.total, amountColor = IosTheme.colors.secondary)
@@ -187,7 +179,7 @@ private fun PlannedToggle(item: IosFeedItem.PlannedToggle, onClick: () -> Unit) 
 
 /** The title and the amount in one line; with a large text the amount goes under the title. */
 @Composable
-private fun Amounts(
+internal fun Amounts(
     modifier: Modifier,
     title: String,
     subtitle: String?,
@@ -197,13 +189,14 @@ private fun Amounts(
     amountColor: Color = IosTheme.colors.label,
     second: String? = null,
     secondColor: Color = IosTheme.colors.secondary,
+    subtitleLines: Int = 1,
 ) {
     val type = IosTheme.type
     if (type.large) {
         Column(modifier) {
             IosText(title, type.body, titleColor)
             if (subtitle != null) IosText(subtitle, type.subheadline, subtitleColor)
-            IosText(amount, type.body.tabular(), amountColor, maxLines = 1)
+            IosText(amount, type.body.tabular(), amountColor, maxLines = 1, whole = true)
             if (second != null) IosText(second, type.subheadline.tabular(), secondColor)
         }
         return
@@ -211,7 +204,7 @@ private fun Amounts(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             IosText(title, type.body, titleColor, maxLines = 2)
-            if (subtitle != null) IosText(subtitle, type.subheadline.tabular(), subtitleColor, maxLines = 1)
+            if (subtitle != null) IosText(subtitle, type.subheadline.tabular(), subtitleColor, maxLines = subtitleLines)
         }
         Column(horizontalAlignment = Alignment.End) {
             IosText(amount, type.body.tabular(), amountColor, maxLines = 1)
@@ -262,13 +255,13 @@ private fun FeedRow.spoken(): String =
     listOfNotNull(shortTitle(title), spokenAmount(amountText(amount, amountKind)), details(), alert?.let(::spokenAmount)).joinToString(", ")
 
 @Composable
-private fun Sign(avatar: OperationAvatar) {
+internal fun Sign(avatar: OperationAvatar) {
     val color = if (avatar is OperationAvatar.Category) avatar.color else CategoryColor.Blue
     RowAvatar(sfSymbolOf(avatar.iconName), IosTheme.colors.category(color))
 }
 
 /** The gap of «27 дек»: the two stay in one line. */
-private val dayAndMonth = Regex("(?<=\\d) ")
+internal val dayAndMonth = Regex("(?<=\\d) ")
 
 @Composable
 private fun AwaitingRow(row: PlannedRowUi, place: RowPlace, actions: FeedActions) {

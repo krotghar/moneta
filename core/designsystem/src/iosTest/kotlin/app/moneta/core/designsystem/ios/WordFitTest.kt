@@ -15,6 +15,7 @@ class WordFitTest {
     fun `a line that ends after a space or a hyphen keeps the words`() {
         assertFalse(tornAt("Общественный транспорт", end = 13))
         assertFalse(tornAt("Санкт-Петербург", end = 6))
+        assertFalse(tornAt("Кафе/ресторан", end = 5))
     }
 
     @Test

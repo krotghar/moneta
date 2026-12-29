@@ -19,10 +19,16 @@ import app.moneta.core.designsystem.ios.RowAvatar
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.SfSymbol
+import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.tabular
 import app.moneta.core.designsystem.theme.CategoryColor
+import app.moneta.feature.operations.picker.PayeePick
+import app.moneta.feature.operations.picker.PayeePickerState
+import app.moneta.feature.operations.picker.PayeePickerViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -93,6 +99,37 @@ private fun PickRow(item: PickItem.Row) {
 @Composable
 private fun PickValue(item: PickItem.Row) {
     if (item.value.isNotEmpty()) {
-        IosText(item.value, IosTheme.type.body.tabular(), if (item.negative) IosTheme.colors.red else IosTheme.colors.secondary, maxLines = 1)
+        IosText(item.value, IosTheme.type.body.tabular(), if (item.negative) IosTheme.colors.red else IosTheme.colors.secondary, maxLines = 1, whole = IosTheme.type.large)
+    }
+}
+
+/** «Nothing» as the first choice of a list. */
+internal fun noneRow(title: String, checked: Boolean, onPick: () -> Unit): List<PickItem> =
+    listOf(PickItem.Row("none", title, RowPlace.Single, symbol = "circle.slash", checked = checked, onPick = onPick), PickItem.Gap("gap-none"))
+
+/** The payees by the search: a new name first, then the known ones. */
+internal fun payeeItems(
+    payees: PayeePickerViewModel,
+    list: PayeePickerState,
+    hasPayee: Boolean,
+    scope: CoroutineScope,
+    onPick: (PayeePick?) -> Unit,
+): List<PickItem> {
+    val none = if (hasPayee && list.query.isBlank()) noneRow("Без получателя", checked = false) { onPick(null) } else emptyList()
+    val create = list.createName?.let { name ->
+        listOf(
+            PickItem.Row("create", "Добавить «$name»", RowPlace.Single, accent = true) { scope.launch { payees.create(name)?.let(onPick) } },
+            PickItem.Gap("gap"),
+        )
+    }.orEmpty()
+    return none + create + list.items.mapIndexed { index, item ->
+        val visual = item.categoryVisual
+        PickItem.Row(
+            key = item.id.value.toString(),
+            title = item.name,
+            place = RowPlace.of(index, list.items.size),
+            symbol = visual?.let { sfSymbolOf(it.icon) } ?: "storefront.fill",
+            color = visual?.color ?: CategoryColor.Graphite,
+        ) { onPick(payees.pickOf(item)) }
     }
 }

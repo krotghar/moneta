@@ -1,5 +1,7 @@
 package app.moneta.feature.operations.entry
 
+import app.moneta.feature.operations.entry.debt.DebtEntryViewModel
+import app.moneta.feature.operations.entry.debt.DebtEntryTarget
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.budget.BudgetService
@@ -2705,6 +2707,57 @@ class EntryViewModelTest {
         listOf(3, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
         advanceUntilIdle()
         val actual = (viewModel.state.value as EntryUiState.Ready).from.envelope
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN rule posted EXPECT the envelopes with its amount counted in`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(november)
+        allocations.setAllocations(listOf(AllocationChange(food, november, Money(1_000_000, AMD))))
+        val rule = recurring.create(RecurringOperationInput(OperationDetails.Expense(card, 300_000, food, null), null, rentRule))
+        val viewModel = EntryViewModel(
+            EntryTarget.Post(rule, planDate), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill,
+            noBankRefresher, budget = budget,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        val expected = Money(700_000, AMD) to null
+
+        // Do
+        advanceUntilIdle()
+        val ready = viewModel.state.value as EntryUiState.Ready
+        val actual = ready.envelopes[food.value.toString()] to ready.from.envelope
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN debt is given from an envelope EXPECT the envelope after it`() = runTest(dispatcher) {
+        // Prepare
+        accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(november)
+        allocations.setAllocations(listOf(AllocationChange(food, november, Money(1_000_000, AMD))))
+        val viewModel = DebtEntryViewModel(
+            DebtEntryTarget.New(), operations, recurring, accounts, categories, payees, { flowOf(today) }, deletion, noPrefill, budget = budget,
+        )
+        val left = mutableListOf<Map<String, Money>>()
+        backgroundScope.launch { viewModel.envelopesLeft.collect { left += it } }
+        advanceUntilIdle()
+        val expected = Money(-500_000, AMD)
+
+        // Do
+        viewModel.selectCategory(food)
+        listOf(1, 5, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val actual = left.last()[food.value.toString()]
 
         // Check
         assertEquals(expected, actual)

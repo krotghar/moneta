@@ -1,7 +1,9 @@
 package app.moneta.ios
 
 import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.account.goal.SavingsGoalInput
 import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.SavingsGoalRepository
 import app.moneta.ios.demo.DemoFamily
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -37,4 +39,14 @@ internal fun fillDemo(koin: Koin) = runBlocking {
     if (koin.get<AccountRepository>().observeAccounts(includeArchived = true).first().isEmpty()) {
         DemoFamily(koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get()).fill(today)
     }
+    addGoals(koin)
+}
+
+/** Two goals on the first savings account: the family itself has none. */
+private suspend fun addGoals(koin: Koin) {
+    val goals = koin.get<SavingsGoalRepository>()
+    if (goals.observeGoals().first().isNotEmpty()) return
+    val savings = koin.get<AccountRepository>().observeAccounts(includeArchived = false).first().firstOrNull { !it.inBudget } ?: return
+    goals.create(savings.id, SavingsGoalInput("Отпуск", 80_000_000, null))
+    goals.create(savings.id, SavingsGoalInput("Подушка", 200_000_000, null))
 }

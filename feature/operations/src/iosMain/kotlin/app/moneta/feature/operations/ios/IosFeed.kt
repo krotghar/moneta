@@ -93,14 +93,16 @@ internal fun iosFeed(
         add(IosFeedItem.Uncategorized(uncategorized.count, formatAmount(total, AmountSign.Minus)))
     }
     add(IosFeedItem.Filters(content.chips, content.menus, content.filter))
+    val items = content.timeline.items
+    // Under a filter what is only planned is hidden: without an operation there is nothing to show.
+    val empty = if (narrowed) items.none { it is FeedItem.Operation } else content.isEmpty
     val found = content.found
-    if (found != null && !content.isEmpty) {
+    if (found != null && !empty) {
         add(IosFeedItem.Found(listOfNotNull(found.title.replace("Найдено ", "Найдено:\u00A0"), found.amounts).joinToString(" · ")))
     }
-    val items = content.timeline.items
     if (!narrowed) addExpected(items, plannedOpen)
     addDays(items, today)
-    if (content.isEmpty) add(IosFeedItem.Empty(content.emptyTitle, content.filter.query.isNotBlank()))
+    if (empty) add(IosFeedItem.Empty(content.emptyTitle, content.filter.query.isNotBlank()))
 }
 
 private fun MutableList<IosFeedItem>.addExpected(items: List<FeedItem>, plannedOpen: Boolean) {

@@ -2,6 +2,7 @@ package app.moneta.core.designsystem.ios
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -48,6 +50,7 @@ import platform.UIKit.UIMenuElement
 import platform.UIKit.UIMenuElementState.UIMenuElementStateOff
 import platform.UIKit.UIMenuElementState.UIMenuElementStateOn
 import platform.UIKit.UISegmentedControl
+import platform.UIKit.UIStepper
 import platform.UIKit.UISwitch
 import platform.UIKit.setAccessibilityLabel
 
@@ -136,7 +139,9 @@ fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val change by rememberUpdatedState(onChange)
     val action = remember { UIAction.actionWithHandler { action -> (action?.sender as? UISwitch)?.let { change(it.on) } } }
     val tint = IosTheme.colors.tint
-    PressableRow({ onChange(!checked) }) {
+    val on by rememberUpdatedState(checked)
+    // VoiceOver has the switch itself.
+    PressableRow(onClick = null, Modifier.pointerInput(Unit) { detectTapGestures { change(!on) } }) {
         IosText(title, IosTheme.type.body, IosTheme.colors.label, Modifier.weight(1f).clearAndSetSemantics {})
         UIKitView(
             factory = { UISwitch().apply { addAction(action, forControlEvents = UIControlEventValueChanged) } },
@@ -153,6 +158,46 @@ fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
 
 private val SwitchWidth = 63.dp
 private val SwitchHeight = 28.dp
+
+/** A row whose value is chosen in a system menu. */
+@Composable
+fun MenuRow(title: String, value: String, choices: List<MenuChoice>) = MenuAnchor("$title, $value", choices, Modifier.fillMaxWidth()) {
+    ValueRow(title, value, symbol = "chevron.up.chevron.down", onClick = null)
+}
+
+/** A row with «−» and «+» of the system; [spoken] — what they change. */
+@Composable
+fun StepperRow(title: String, spoken: String, onStep: (Int) -> Unit) {
+    val step by rememberUpdatedState(onStep)
+    val action = remember {
+        UIAction.actionWithHandler { action ->
+            (action?.sender as? UIStepper)?.let { stepper ->
+                val delta = stepper.value.toInt()
+                stepper.value = 0.0
+                if (delta != 0) step(delta)
+            }
+        }
+    }
+    PressableRow(onClick = null) {
+        IosText(title, IosTheme.type.body, IosTheme.colors.label, Modifier.weight(1f))
+        UIKitView(
+            // It counts from zero every time: the value and its bounds are the form's.
+            factory = {
+                UIStepper().apply {
+                    minimumValue = -1.0
+                    maximumValue = 1.0
+                    addAction(action, forControlEvents = UIControlEventValueChanged)
+                }
+            },
+            modifier = Modifier.size(StepperWidth, StepperHeight),
+            update = { it.setAccessibilityLabel(spoken) },
+            properties = overlay,
+        )
+    }
+}
+
+private val StepperWidth = 94.dp
+private val StepperHeight = 32.dp
 
 /** Text input with the caret, the selection and the menus of iOS. */
 @OptIn(ExperimentalComposeUiApi::class)

@@ -12,20 +12,30 @@ import androidx.compose.ui.unit.sp
 internal data class WordFit(private val largest: TextUnit) : TextAutoSize {
 
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
-        var size = largest.value
-        while (size > SMALLEST && performLayout(constraints, text, size.sp).tearsWord()) size -= STEP
-        return size.sp
+        fun fits(size: Int) = !performLayout(constraints, text, size.sp).tearsWord()
+        if (!performLayout(constraints, text, largest).tearsWord()) return largest
+        var low = SMALLEST
+        // A link longer than the line: smaller letters would not help it.
+        if (!fits(low)) return largest
+        var high = largest.value.toInt()
+        while (high - low > 1) {
+            val middle = (low + high) / 2
+            if (fits(middle)) low = middle else high = middle
+        }
+        return low.sp
     }
 
     private companion object {
-        const val SMALLEST = 11f
-        const val STEP = 1f
+        const val SMALLEST = 11
     }
 }
 
 private fun TextLayoutResult.tearsWord(): Boolean = (0 until lineCount - 1).any { line -> tornAt(layoutInput.text.text, getLineEnd(line)) }
 
-/** Whether a line that ends at [end] cuts what belongs together: a line may end after a space, not a non-breaking one, or a hyphen. */
+/** «27-го» stays in one line. */
+fun wholeOrdinals(text: String): String = text.replace("-го", "\u2011го")
+
+/** Whether a line that ends at [end] cuts what belongs together: a line may end after a space, not a non-breaking one, a hyphen or a slash. */
 internal fun tornAt(text: String, end: Int): Boolean = end in 1 until text.length && text[end - 1] !in lineEnds
 
-private const val lineEnds = " \n-\u2013\u2014"
+private const val lineEnds = " \n/-\u2013\u2014"

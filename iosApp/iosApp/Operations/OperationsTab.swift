@@ -30,7 +30,7 @@ private struct FeedView: View {
             .navigationDestination(for: Place.self) { place in
                 switch place {
                 case .uncategorized: UncategorizedView(shell: shell)
-                default: SectionStub(title: "Регулярные платежи")
+                default: RecurringView(shell: shell)
                 }
             }
     }

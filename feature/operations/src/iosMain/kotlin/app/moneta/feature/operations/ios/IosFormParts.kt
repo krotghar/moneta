@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +66,7 @@ import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.SwitchRow
+import app.moneta.core.designsystem.ios.ValueRow
 import app.moneta.core.designsystem.ios.nativeKeyboard
 import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
@@ -262,7 +264,7 @@ private fun TileRows(items: List<CategoryPickerItem>, selectedKey: String?, left
                 Column(Modifier.weight(1f)) {
                     IosText(item.name, IosTheme.type.body, IosTheme.colors.label)
                     if (text != null) {
-                        IosText(text, IosTheme.type.subheadline.tabular(), if (amount.amountMinor < 0) IosTheme.colors.red else IosTheme.colors.secondary, maxLines = 1)
+                        IosText(text, IosTheme.type.subheadline.tabular(), if (amount.amountMinor < 0) IosTheme.colors.red else IosTheme.colors.secondary, maxLines = 1, whole = true)
                     }
                 }
                 SfSymbol("checkmark", 18f, if (on) IosTheme.colors.tint else Color.Transparent, bold = true)
@@ -299,48 +301,105 @@ internal fun Fields(link: ScrollLink, fields: List<FormField>, comment: CommentF
             GroupCell(RowPlace(first = index == 0, last = false)) { LinkRow(field.title, field.value) { onStep(field.step) } }
         }
         GroupCell(RowPlace(first = fields.isEmpty(), last = true)) {
-            val focus = LocalFocusManager.current
-            val requester = remember { FocusRequester() }
-            val stacked = IosTheme.type.large
-            val place = Modifier
-                .fillMaxWidth()
-                // A touch anywhere in the row; VoiceOver goes to the field itself.
-                .pointerInput(requester) { detectTapGestures { requester.requestFocus() } }
-                .heightIn(min = IosMetrics.RowHeight)
-                .padding(horizontal = IosMetrics.Margin, vertical = if (stacked) 8.dp else 0.dp)
-            val title = @Composable { IosText("Комментарий", IosTheme.type.body, IosTheme.colors.label, Modifier.clearAndSetSemantics {}) }
-            val field = @Composable { width: Modifier ->
-                BasicTextField(
-                    comment.text,
-                    comment.onText,
-                    width
-                        .focusRequester(requester)
-                        .semantics { contentDescription = "Комментарий" }
-                        .onFocusChanged {
-                            link.revealsEnd = it.hasFocus
-                            comment.onFocus(it.hasFocus)
-                        },
-                    textStyle = IosTheme.type.body.copy(color = IosTheme.colors.secondary, textAlign = if (stacked) TextAlign.Start else TextAlign.End),
-                    singleLine = true,
-                    cursorBrush = SolidColor(IosTheme.colors.tint),
-                    keyboardOptions = nativeKeyboard(ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = {
-                        focus.clearFocus()
-                        comment.onDone()
-                    }),
-                )
-            }
-            if (stacked) {
-                Column(place) {
-                    title()
-                    field(Modifier.fillMaxWidth())
+            TextRow(
+                "Комментарий",
+                comment.text,
+                comment.onText,
+                onFocus = {
+                    link.revealsEnd = it
+                    comment.onFocus(it)
+                },
+                onDone = comment.onDone,
+            )
+        }
+    }
+}
+
+/**
+ * What the field shows. The model answers a letter later than the next one is typed: its answers to what is typed here
+ * are passed by, and only a text of its own replaces the field.
+ */
+private class Typed(text: String) {
+    var shown by mutableStateOf(text)
+        private set
+    private val unanswered = mutableListOf<String>()
+
+    fun type(text: String) {
+        shown = text
+        unanswered += text
+    }
+
+    fun answer(text: String) {
+        if (text == shown) unanswered.clear() else if (text !in unanswered) shown = text
+    }
+}
+
+@Composable
+private fun rememberTyped(text: String): Typed {
+    val typed = remember { Typed(text) }
+    LaunchedEffect(text) { typed.answer(text) }
+    return typed
+}
+
+/** A row with a text field: a touch anywhere in it starts the typing. */
+@Composable
+internal fun TextRow(
+    title: String,
+    text: String,
+    onText: (String) -> Unit,
+    keyboard: KeyboardType = KeyboardType.Text,
+    placeholder: String = "",
+    takesFocus: () -> Boolean = { false },
+    onFocus: (Boolean) -> Unit = {},
+    onDone: () -> Unit = {},
+) {
+    val colors = IosTheme.colors
+    val focus = LocalFocusManager.current
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(requester) { if (takesFocus()) requester.requestFocus() }
+    val stacked = IosTheme.type.large
+    val style = IosTheme.type.body.copy(textAlign = if (stacked) TextAlign.Start else TextAlign.End)
+    val place = Modifier
+        .fillMaxWidth()
+        // VoiceOver goes to the field itself.
+        .pointerInput(requester) { detectTapGestures { requester.requestFocus() } }
+        .heightIn(min = IosMetrics.RowHeight)
+        .padding(horizontal = IosMetrics.Margin, vertical = if (stacked) 8.dp else 0.dp)
+    val name = @Composable { IosText(title, IosTheme.type.body, colors.label, Modifier.clearAndSetSemantics {}) }
+    val typed = rememberTyped(text)
+    val field = @Composable { width: Modifier ->
+        BasicTextField(
+            typed.shown,
+            {
+                typed.type(it)
+                onText(it)
+            },
+            width.focusRequester(requester).semantics { contentDescription = title }.onFocusChanged { onFocus(it.hasFocus) },
+            textStyle = style.copy(color = colors.secondary),
+            singleLine = true,
+            cursorBrush = SolidColor(colors.tint),
+            keyboardOptions = nativeKeyboard(ImeAction.Done).copy(keyboardType = keyboard),
+            keyboardActions = KeyboardActions(onDone = {
+                focus.clearFocus()
+                onDone()
+            }),
+            decorationBox = { input ->
+                Box(propagateMinConstraints = true) {
+                    if (typed.shown.isEmpty() && placeholder.isNotEmpty()) IosText(placeholder, style, colors.tertiary, Modifier.fillMaxWidth().clearAndSetSemantics {}, maxLines = 1)
+                    input()
                 }
-            } else {
-                Row(place, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    title()
-                    field(Modifier.weight(1f))
-                }
-            }
+            },
+        )
+    }
+    if (stacked) {
+        Column(place) {
+            name()
+            field(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(place, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            name()
+            field(Modifier.weight(1f))
         }
     }
 }
@@ -362,17 +421,4 @@ internal fun RememberAmount(on: Boolean, onChange: (Boolean) -> Unit) =
     GroupCell(RowPlace.Single, Modifier.padding(bottom = 12.dp)) { SwitchRow("Запомнить сумму", on, onChange) }
 
 @Composable
-private fun LinkRow(title: String, value: String, onClick: () -> Unit) {
-    PressableRow(onClick, Modifier.spokenRow(listOf(title, value).filter { it.isNotEmpty() }.joinToString(", "), onClick = onClick)) {
-        if (IosTheme.type.large) {
-            Column(Modifier.weight(1f)) {
-                IosText(title, IosTheme.type.body, IosTheme.colors.label)
-                if (value.isNotEmpty()) IosText(value, IosTheme.type.subheadline, IosTheme.colors.secondary)
-            }
-        } else {
-            IosText(title, IosTheme.type.body, IosTheme.colors.label)
-            IosText(value, IosTheme.type.body.copy(textAlign = TextAlign.End), IosTheme.colors.secondary, Modifier.weight(1f), maxLines = 1)
-        }
-        SfSymbol("chevron.right", 13f, IosTheme.colors.tertiary, bold = true)
-    }
-}
+internal fun LinkRow(title: String, value: String, onClick: () -> Unit) = ValueRow(title, value, onClick = onClick)
