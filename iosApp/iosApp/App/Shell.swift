@@ -12,6 +12,8 @@ final class Shell {
     var paths: [Section: NavigationPath] = [:]
     var plus: [Section: PlusAction] = [:]
     private(set) var strip: BudgetStrip?
+    /// Payments that wait for «Провести».
+    private(set) var awaiting = 0
     /// What the arrow in the bar takes back.
     private(set) var undo: String?
     /// Shown in an alert over everything.
@@ -33,6 +35,7 @@ final class Shell {
         self.moneta = moneta
         operations = OperationsIos(moneta: moneta)
         moneta.observeBudget { [weak self] in self?.strip = $0 }
+        moneta.observeAwaiting { [weak self] in self?.awaiting = $0.intValue }
         moneta.observeUndo { [weak self] in self?.undo = $0 } onRefused: { [weak self] in self?.message = $0 }
     }
 

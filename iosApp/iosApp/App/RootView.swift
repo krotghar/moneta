@@ -7,7 +7,7 @@ struct RootView: View {
     var body: some View {
         @Bindable var shell = shell
         TabView(selection: section) {
-            tab(.operations) { OperationsTab() }
+            tab(.operations) { OperationsTab() }.badge(shell.awaiting)
             tab(.accounts) { AccountsTab() }
             tab(.budget) { BudgetTab() }.badge(Int(shell.strip?.overspentCount ?? 0))
             tab(.analytics) { AnalyticsTab() }

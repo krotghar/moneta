@@ -28,7 +28,6 @@ import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.iconName
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
-import app.moneta.core.designsystem.ios.CapsuleButton
 import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.GroupCell
@@ -67,7 +66,7 @@ internal class FeedActions(
     val post: (OccurrenceKey) -> Unit,
     val skip: (OccurrenceKey) -> Unit,
     val uncategorized: () -> Unit,
-    val togglePlanned: () -> Unit,
+    val toPlanned: () -> Unit,
     val more: () -> Unit,
     val search: (String) -> Unit,
     val closeSearch: () -> Unit,
@@ -90,7 +89,7 @@ internal fun FeedList(link: ScrollLink, items: List<IosFeedItem>, hasMore: Boole
             actions.more()
         }
     }
-    LinkedList(link, items, state = state, menu = { it.menu(actions) }) {
+    LinkedList(link, items, state = state, menu = { it.menu(actions) }, anchor = remember(items) { feedAnchor(items) }) {
         items(items, key = { it.key }, contentType = { it::class }) { item ->
             FeedItemView(item, link, swipes, actions)
         }
@@ -107,10 +106,7 @@ private fun IosFeedItem.menu(actions: FeedActions): List<RowAction> = when (this
         )
     }
     is IosFeedItem.Occurrence -> if (due) {
-        listOf(
-            RowAction("Провести", "checkmark") { actions.post(row.key) },
-            RowAction("Пропустить", "forward.end") { actions.skip(row.key) },
-        )
+        dueActions(row, actions)
     } else {
         emptyList()
     }
@@ -136,7 +132,7 @@ private fun FeedItemView(item: IosFeedItem, link: ScrollLink, swipes: SwipeState
             IosTheme.colors.secondary,
             Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 4.dp).clearAndSetSemantics { contentDescription = spokenAmount(item.text) },
         )
-        is IosFeedItem.PlannedToggle -> PlannedToggle(item, actions.togglePlanned)
+        is IosFeedItem.Above -> AboveLine(item.title, actions.toPlanned)
         is IosFeedItem.Header -> GroupHeader(item.title, item.total, item.total?.let(::spokenAmount))
         is IosFeedItem.Occurrence -> if (item.due) AwaitingRow(item.row, item.place, actions) else ComingRow(item.row, item.place) { actions.openPlanned(item.row.key) }
         is IosFeedItem.Future -> FutureRow(item.row, item.place) { actions.open(item.row.operationId) }
@@ -158,7 +154,7 @@ private fun UncategorizedRow(item: IosFeedItem.Uncategorized, onClick: () -> Uni
 }
 
 @Composable
-private fun PlannedToggle(item: IosFeedItem.PlannedToggle, onClick: () -> Unit) {
+private fun AboveLine(title: String, onClick: () -> Unit) {
     val tint = IosTheme.colors.tint
     Row(
         Modifier
@@ -167,14 +163,14 @@ private fun PlannedToggle(item: IosFeedItem.PlannedToggle, onClick: () -> Unit) 
             .clickable(interactionSource = null, indication = null, onClick = onClick)
             .clearAndSetSemantics {
                 role = Role.Button
-                contentDescription = "Запланировано: ${item.count}, ${if (item.open) "развёрнуто" else "свёрнуто"}"
+                contentDescription = title
                 onClick { onClick(); true }
             },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SfSymbol(if (item.open) "chevron.down" else "chevron.right", 11f, tint, bold = true)
-        IosText("Запланировано:\u00A0${item.count}", IosTheme.type.subheadline, tint)
+        SfSymbol("chevron.up", 11f, tint, bold = true)
+        IosText(title, IosTheme.type.subheadline, tint)
     }
 }
 
@@ -264,47 +260,30 @@ internal fun Sign(avatar: OperationAvatar) {
 /** The gap of «27 дек»: the two stay in one line. */
 internal val dayAndMonth = Regex("(?<=\\d) ")
 
+/** «Провести» and «Пропустить» are in the sheet it opens, in the menu of the held row and in the actions of VoiceOver. */
 @Composable
 private fun AwaitingRow(row: PlannedRowUi, place: RowPlace, actions: FeedActions) {
-    val colors = IosTheme.colors
-    val amount = amountText(row.amount, row.amountKind)
-    val subtitle = if (row.overdue) "$amount · ${row.badge.replace(dayAndMonth, "\u00A0")}" else amount
-    val post = { actions.post(row.key) }
-    val open = { actions.openPlanned(row.key) }
-    val large = IosTheme.type.large
-    GroupCell(place, separatorInset = IosMetrics.TextInset) {
-        Column {
-            PressableRow(
-                open,
-                Modifier.spokenRow(
-                    listOf(shortTitle(row.title), spokenAmount(subtitle)).joinToString(", "),
-                    listOf(RowAction("Провести", "checkmark", run = post), RowAction("Пропустить", "forward.end") { actions.skip(row.key) }),
-                    open,
-                ),
-            ) {
-                RowAvatar(sfSymbolOf(row.icon), colors.category(row.color))
-                Column(Modifier.weight(1f)) {
-                    IosText(shortTitle(row.title), IosTheme.type.body, colors.label)
-                    IosText(subtitle, IosTheme.type.subheadline.tabular(), if (row.overdue) colors.red else colors.secondary)
-                }
-                if (!large) CapsuleButton("Провести", post, small = true)
-            }
-            if (large) {
-                CapsuleButton("Провести", post, Modifier.fillMaxWidth().padding(start = IosMetrics.TextInset, end = IosMetrics.Margin, bottom = 10.dp), small = true, wide = true)
-            }
-        }
-    }
+    val late = row.badge.replace(dayAndMonth, "\u00A0").takeIf { row.overdue }
+    PlannedRow(
+        row.title, listOfNotNull(late, row.subtitle).joinPresent(), row.icon, row.color, amountText(row.amount, row.amountKind), row.amountKind, place,
+        { actions.openPlanned(row.key) }, late = row.overdue, actions = dueActions(row, actions),
+    )
 }
 
+private fun dueActions(row: PlannedRowUi, actions: FeedActions): List<RowAction> = listOf(
+    RowAction("Провести", "checkmark") { actions.post(row.key) },
+    RowAction("Пропустить", "forward.end") { actions.skip(row.key) },
+)
+
+private fun List<String>.joinPresent(): String = filter { it.isNotEmpty() }.joinToString(" · ")
+
 @Composable
-private fun ComingRow(row: PlannedRowUi, place: RowPlace, onClick: () -> Unit) {
-    val subtitle = listOf(plannedDate(row.date), row.subtitle).filter { it.isNotEmpty() }.joinToString(" · ")
-    PlannedRow(row.title, subtitle, row.icon, row.color, amountText(row.amount, row.amountKind), row.amountKind, place, onClick)
-}
+private fun ComingRow(row: PlannedRowUi, place: RowPlace, onClick: () -> Unit) =
+    PlannedRow(row.title, row.subtitle, row.icon, row.color, amountText(row.amount, row.amountKind), row.amountKind, place, onClick)
 
 @Composable
 private fun FutureRow(row: PlannedOperation, place: RowPlace, onClick: () -> Unit) =
-    PlannedRow(row.title, listOf(plannedDate(row.date), row.subtitle).joinToString(" · "), row.icon, CategoryColor.Graphite, amountText(row.amount, row.amountKind), row.amountKind, place, onClick)
+    PlannedRow(row.title, row.subtitle, row.icon, CategoryColor.Graphite, amountText(row.amount, row.amountKind), row.amountKind, place, onClick)
 
 @Composable
 private fun PlannedRow(
@@ -316,12 +295,18 @@ private fun PlannedRow(
     kind: AmountKind,
     place: RowPlace,
     onClick: () -> Unit,
+    late: Boolean = false,
+    actions: List<RowAction> = emptyList(),
 ) {
     val colors = IosTheme.colors
     GroupCell(place, separatorInset = IosMetrics.TextInset) {
-        PressableRow(onClick, Modifier.spokenRow(listOf(shortTitle(title), spokenAmount(amount), subtitle).joinToString(", "), onClick = onClick)) {
+        PressableRow(onClick, Modifier.spokenRow(listOf(shortTitle(title), spokenAmount(amount), subtitle).filter { it.isNotEmpty() }.joinToString(", "), actions, onClick)) {
             RowAvatar(sfSymbolOf(icon), colors.category(color))
-            Amounts(Modifier.weight(1f), shortTitle(title), subtitle, amount, amountColor = if (kind.isIncome) colors.income else colors.secondary)
+            Amounts(
+                Modifier.weight(1f), shortTitle(title), subtitle.takeIf { it.isNotEmpty() }, amount,
+                subtitleColor = if (late) colors.red else colors.secondary,
+                amountColor = if (kind.isIncome) colors.income else colors.secondary,
+            )
         }
     }
 }

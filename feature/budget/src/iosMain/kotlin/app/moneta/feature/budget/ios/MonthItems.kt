@@ -10,14 +10,10 @@ import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeSection
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.envelopeSections
-import app.moneta.feature.budget.state.isHiddenArchived
-import app.moneta.feature.budget.state.isZero
 import app.moneta.feature.budget.ui.RuDates
 import app.moneta.feature.budget.ui.expectedSubline
 import app.moneta.feature.budget.ui.minusOf
 import kotlinx.datetime.YearMonth
-
-internal const val OWN_MONEY = "Свои деньги"
 
 /** What the rows of the month do. */
 internal class MonthActions(
@@ -94,11 +90,12 @@ private fun overspentRow(state: BudgetUiState.Ready, actions: MonthActions): Lin
         val title = "Перерасход:\u00A0${state.overspent.size}"
         return LineUi(title, spoken = phrase(title, total), subtitle = total, sign = sign, subtitleTone = Tone.Over, button = RowAction("Покрыть", "plus", run = open), onClick = open)
     }
-    val name = envelopeName(single)
+    val name = single.name
+    val note = "${overspending(single)} $total"
     return LineUi(
         title = name,
-        spoken = phrase(name, "перерасход $total"),
-        subtitle = "перерасход $total",
+        spoken = phrase(name, note),
+        subtitle = note,
         sign = sign,
         subtitleTone = Tone.Over,
         button = RowAction("Покрыть", "plus") { actions.open(IosBudgetStep.move(single.categoryId)) },
@@ -131,7 +128,7 @@ private fun sectionItems(
     fun flush() {
         if (plain.isEmpty()) return
         add(BudgetItem.Gap("gap-${plain.first().key}", 22f))
-        addAll(card(plain.map { it.key to envelopeRow(it, it.name, state, current, actions) }))
+        addAll(card(plain.map { it.key to envelopeRow(it, state, current, actions) }))
         plain = mutableListOf()
     }
     sections.forEach { (group, envelopes) ->
@@ -143,16 +140,15 @@ private fun sectionItems(
         val total = group.available ?: (group.allocated - group.spent)
         val key = if (quiet) "quiet" else "group"
         add(BudgetItem.Header("$key-${group.categoryId.value}", group.name, total.shown().takeIf { !quiet }) { actions.open(IosBudgetStep.details(group.categoryId)) })
-        val own = group.own?.takeIf { !quiet && !it.isZero() && !it.isHiddenArchived() }
-        val rows = listOfNotNull(own?.let { it to OWN_MONEY }) + envelopes.map { it to it.name }
-        addAll(card(rows.map { (envelope, name) -> envelope.key to envelopeRow(envelope, name, state, current, actions) }))
+        addAll(card(envelopes.map { it.key to envelopeRow(it, state, current, actions) }))
     }
     flush()
 }
 
 private val EnvelopeUi.key: String get() = "env-${categoryId.value}"
 
-private fun envelopeRow(envelope: EnvelopeUi, name: String, state: BudgetUiState.Ready, current: YearMonth, actions: MonthActions): LineUi {
+private fun envelopeRow(envelope: EnvelopeUi, state: BudgetUiState.Ready, current: YearMonth, actions: MonthActions): LineUi {
+    val name = envelope.name
     val left = leftOf(envelope)
     // Before the start there is a plan, and no money to overspend.
     val over = left.amountMinor < 0 && !state.isBeforeStart
@@ -177,12 +173,12 @@ private fun envelopeRow(envelope: EnvelopeUi, name: String, state: BudgetUiState
     )
 }
 
-/** «ждёт 10 900 ֏ · покрыто группой 5 000 ֏». */
+/** «ждёт 10 900 ֏ · покрыто родителем 5 000 ֏». */
 internal fun envelopeNote(envelope: EnvelopeUi): String {
     val covered = envelope.covered?.total
     return listOfNotNull(
         envelope.expected?.total?.takeIf { it.amountMinor > 0 }?.let { "ждёт ${it.shown()}" },
-        covered?.takeIf { envelope.role == EnvelopeRole.Child && it.amountMinor > 0 }?.let { "покрыто группой ${it.shown()}" },
+        covered?.takeIf { envelope.role == EnvelopeRole.Child && it.amountMinor > 0 }?.let { "покрыто родителем ${it.shown()}" },
         covered?.takeIf { it.amountMinor < 0 }?.let { "покрыли перерасход ${(-it).shown()}" },
     ).joinToString(" · ")
 }
@@ -201,5 +197,5 @@ internal fun levelOf(left: Money, activity: Money): Float {
 /** Money is not moved out of an archived envelope, it is returned; its overspending can be covered. */
 internal fun canMove(envelope: EnvelopeUi): Boolean = !envelope.archived || leftOf(envelope).amountMinor < 0
 
-/** The parent's own money is told apart from the group. */
-internal fun envelopeName(envelope: EnvelopeUi): String = if (envelope.role == EnvelopeRole.Pool) "${envelope.name}: свои деньги" else envelope.name
+/** The minus of a parent is its own, its subcategories have theirs. */
+internal fun overspending(envelope: EnvelopeUi): String = if (envelope.role == EnvelopeRole.Pool) "перерасход напрямую" else "перерасход"

@@ -9,6 +9,7 @@ import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.common.TodaySource
+import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.feature.sync.ios.IosFamily
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +68,12 @@ class MonetaIos(directory: String, version: String?) {
             .flatMapLatest { budget.observeMonth(it.yearMonth) }
             .onEach { onChange(strip(it)) }
             .launchIn(scope)
+    }
+
+    /** Calls [onChange] with the number of the payments that wait for «Провести». */
+    fun observeAwaiting(onChange: (Int) -> Unit) {
+        if (failure != null) return
+        koin.get<RecurringPlanner>().observeAwaiting().onEach { onChange(it.size) }.launchIn(scope)
     }
 
     /** [onChange] — what the arrow in the bar takes back, `null` when there is nothing; [onRefused] — why it could not. */

@@ -195,7 +195,6 @@ private fun assignItems(state: AssignUiState): List<AssignItem> = buildList {
                 EnvelopeRole.Pool -> {
                     flush()
                     add(AssignItem.Title("title-${item.categoryId.value}", item.name))
-                    card += item to OWN_MONEY
                     plain = false
                 }
                 EnvelopeRole.Child -> card += item to item.name

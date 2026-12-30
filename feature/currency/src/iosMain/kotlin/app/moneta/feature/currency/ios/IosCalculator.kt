@@ -19,7 +19,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.ios.FormColumn
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IosCalcKeypad
@@ -55,7 +54,7 @@ class IosCalculatorScreen(koin: Koin) : IosScreen() {
         val state by model.state.collectAsState()
         FormColumn(link) {
             Amount(state)
-            Menus(state)
+            RateSource(state)
             if (!IosTheme.type.huge) Source(state)
             Box(Modifier.padding(top = 12.dp))
             state.rows.forEachIndexed { index, row ->
@@ -84,6 +83,7 @@ class IosCalculatorScreen(koin: Koin) : IosScreen() {
         val number = state.valueText.any { it.isDigit() }
         val text = if (number && state.sourceSign.isNotEmpty()) "${state.valueText}\u00a0${state.sourceSign}" else state.valueText
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            IosText(state.sourceLabel, IosTheme.type.subheadline.copy(textAlign = TextAlign.Center), IosTheme.colors.secondary)
             TypedAmountLine(text, state.valueText == "0" && state.expressionText == null, listOfNotNull(spokenAmount(text), state.expressionText?.let(::spokenAmount)).joinToString(", "), least = 40f)
             // The line keeps its place: the list does not jump at the first sign.
             if (state.expressionText != null || !IosTheme.type.huge) IosText(
@@ -95,20 +95,13 @@ class IosCalculatorScreen(koin: Koin) : IosScreen() {
         }
     }
 
+    /** Whose rate; the currency is changed by a touch of a row below. */
     @Composable
-    private fun Menus(state: CalculatorState) {
+    private fun RateSource(state: CalculatorState) {
         if (state.loading) return
-        val currencies = (listOf(state.source) + state.rows.filter { it.enabled }.map { it.currency }).sortedBy { it.value }
         val sources = state.sourceOptions.map { option -> MenuChoice("${option.name}, ${option.sub}", option.checked) { model.selectRateSource(option.source) } }
-        val place = Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(top = 6.dp)
-        val menus = @Composable {
-            Pick("Валюта, ${state.source.value}", state.source.value, currencies.map { MenuChoice("${it.value}, ${currencySymbol(it)}", it == state.source) { select(it) } })
+        Box(Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(top = 6.dp), contentAlignment = Alignment.Center) {
             Pick("Источник курса, ${state.sourceName}", state.sourceName, sources)
-        }
-        if (IosTheme.type.large) {
-            Column(place, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) { menus() }
-        } else {
-            Row(place, Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { menus() }
         }
     }
 

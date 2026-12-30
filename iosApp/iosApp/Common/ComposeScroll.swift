@@ -92,12 +92,14 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         }
         link.onScrollRequest = { [weak self] offset, animated in
             guard let self else { return }
+            link.standing = false
             scroll.setContentOffset(CGPoint(x: 0, y: offset.doubleValue - restingTop), animated: animated.boolValue)
         }
         link.onAdjust = { [weak self] offset in
             guard let self else { return }
             scroll.contentOffset.y = offset.doubleValue - restingTop
         }
+        link.onStand = { [weak self] in self?.stand() }
         link.onHold = { [weak self] hold in
             self?.scroll.panGestureRecognizer.isEnabled = !hold.boolValue
         }
@@ -107,6 +109,7 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         super.viewDidLayoutSubviews()
         pin()
         resize()
+        if link.standing { stand() }
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -120,8 +123,19 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
     }
 
     private func resize() {
-        let size = CGSize(width: scroll.bounds.width, height: contentHeight)
+        // A short list still lets its anchor come to the top.
+        let least = link.anchorTop > 0 ? link.anchorTop + scroll.bounds.height - scroll.adjustedContentInset.top - scroll.adjustedContentInset.bottom : 0
+        let size = CGSize(width: scroll.bounds.width, height: max(contentHeight, least))
         if scroll.contentSize != size { scroll.contentSize = size }
+    }
+
+    /// Right under the bar, whose large title has gone by then.
+    private var anchorOffset: Double { link.anchorTop > 0 ? link.anchorTop - scroll.adjustedContentInset.top : -restingTop }
+
+    private func stand() {
+        guard scroll.bounds.height > 0 else { return }
+        resize()
+        if abs(scroll.contentOffset.y - anchorOffset) > 0.5 { scroll.contentOffset.y = anchorOffset }
     }
 
     private func updateInsets() {
@@ -130,6 +144,7 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         if top > restingTop || scroll.contentOffset.y <= -top { restingTop = top }
         link.insets(top: restingTop, bottom: scroll.adjustedContentInset.bottom)
         report()
+        if link.standing { stand() }
     }
 
     private func updateBottom() {
@@ -155,7 +170,19 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         report()
     }
 
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { link.onDragStart() }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        link.standing = false
+        link.onDragStart()
+    }
+
+    /// The first touch of the status bar goes to the anchor, one more to the very top.
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        let stood = link.standing || abs(scroll.contentOffset.y - anchorOffset) < 1
+        link.standing = false
+        guard link.anchorTop > 0, !stood else { return true }
+        scroll.setContentOffset(CGPoint(x: 0, y: anchorOffset), animated: true)
+        return false
+    }
 
     func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) { updateInsets() }
 }

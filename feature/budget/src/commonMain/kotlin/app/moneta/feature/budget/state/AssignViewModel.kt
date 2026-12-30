@@ -41,7 +41,7 @@ internal data class AssignUiState(
     val lastMonth: BulkChip?,
     val cover: BulkChip?,
 ) {
-    val isLast: Boolean get() = AllocateEditor.isLast(budget.rows, focus)
+    val isLast: Boolean get() = AllocateEditor.isLast(budget.typedRows(), focus)
 
     /** The amount in the field of [row], without the currency. */
     fun fieldText(row: AllocateRow): String {
@@ -50,6 +50,9 @@ internal data class AssignUiState(
         return AmountExpression(shown, digits).display()
     }
 }
+
+/** The money of a group itself is changed in its card only. */
+private fun AllocateUiState.Ready.typedRows(): List<AllocateRow> = rows.filter { it.role != EnvelopeRole.Pool }
 
 /**
  * «Распределить» as a form: nothing is written until the caller saves [typed], so closing it takes everything back. Unlike
@@ -107,7 +110,7 @@ internal class AssignViewModel(
 
     init {
         viewModelScope.launch {
-            val rows = counted.filterNotNull().first().budget.rows
+            val rows = counted.filterNotNull().first().budget.typedRows()
             input.update { if (it.focus == null) it.copy(focus = AllocateEditor.startFocus(rows)) else it }
         }
     }
@@ -128,7 +131,7 @@ internal class AssignViewModel(
 
     /** The arrow of the keypad: the next row, or no keypad after the last one. */
     fun next() {
-        val rows = counted.value?.budget?.rows ?: return
+        val rows = counted.value?.budget?.typedRows() ?: return
         when (val done = AllocateEditor.done(rows, input.value.focus)) {
             is AllocateDone.Next -> focus(done.id)
             AllocateDone.HideKeypad -> hideKeypad()

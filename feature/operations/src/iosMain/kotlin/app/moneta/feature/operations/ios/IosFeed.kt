@@ -44,8 +44,9 @@ internal sealed interface IosFeedItem : LinkedItem {
         override val height = 28f
     }
 
-    data class PlannedToggle(val count: Int, val open: Boolean) : IosFeedItem {
-        override val key = "planned"
+    /** The line at the anchor: what is planned lies above. */
+    data class Above(val title: String) : IosFeedItem {
+        override val key = "anchor"
         override val height = 44f
     }
 
@@ -76,56 +77,70 @@ internal sealed interface IosFeedItem : LinkedItem {
 }
 
 /**
- * The feed of the iPhone from the shared one: what is planned is folded into one line instead of lying above the anchor,
- * the awaited payments come next, then the days. [search] — the text of the open search field.
+ * The feed of the iPhone from the shared one: the planned days first, then what the list opens at, see [feedAnchor].
+ * [search] — the text of the open search field.
  */
 internal fun iosFeed(
     content: FeedUiState.Content,
     uncategorized: UncategorizedUiState,
     today: LocalDate,
-    plannedOpen: Boolean,
     search: String?,
 ): List<IosFeedItem> = buildList {
-    if (search != null) add(IosFeedItem.Search(search))
     val narrowed = content.filter.isActive
+    val items = content.timeline.items
+    val anchor = items.indexOfFirst { it is FeedItem.Anchor }
+    val plannedShown = !narrowed && search == null
+    if (search != null) add(IosFeedItem.Search(search))
+    if (plannedShown && anchor > 0) addPlanned(items.subList(0, anchor))
     val total = uncategorized.total
     if (search == null && uncategorized.count > 0 && total != null) {
         add(IosFeedItem.Uncategorized(uncategorized.count, formatAmount(total, AmountSign.Minus)))
     }
     add(IosFeedItem.Filters(content.chips, content.menus, content.filter))
-    val items = content.timeline.items
     // Under a filter what is only planned is hidden: without an operation there is nothing to show.
     val empty = if (narrowed) items.none { it is FeedItem.Operation } else content.isEmpty
     val found = content.found
     if (found != null && !empty) {
         add(IosFeedItem.Found(listOfNotNull(found.title.replace("Найдено ", "Найдено:\u00A0"), found.amounts).joinToString(" · ")))
     }
-    if (!narrowed) addExpected(items, plannedOpen)
+    if (plannedShown) {
+        (items.getOrNull(anchor) as? FeedItem.Anchor)?.let { add(IosFeedItem.Above(it.title)) }
+        addPlanned(items.subList(anchor + 1, items.size))
+    }
+    if (!narrowed) addAwaited(items)
     addDays(items, today)
     if (empty) add(IosFeedItem.Empty(content.emptyTitle, content.filter.query.isNotBlank()))
 }
 
-private fun MutableList<IosFeedItem>.addExpected(items: List<FeedItem>, plannedOpen: Boolean) {
-    val coming = items.filter { it is FeedItem.Recurring && !it.row.actionable || it is FeedItem.Future }.asReversed()
-    if (coming.isNotEmpty()) {
-        add(IosFeedItem.PlannedToggle(coming.size, plannedOpen))
-        if (plannedOpen) {
-            coming.forEachIndexed { index, item ->
-                val place = RowPlace.of(index, coming.size)
-                when (item) {
-                    is FeedItem.Recurring -> add(IosFeedItem.Occurrence(item.row, place, due = false))
-                    is FeedItem.Future -> add(IosFeedItem.Future(item.row, place))
-                    else -> Unit
-                }
+/** The item the list opens at when planned days lie above it. */
+internal fun feedAnchor(items: List<IosFeedItem>): String? =
+    items.firstOrNull { it is IosFeedItem.Uncategorized || it is IosFeedItem.Filters }?.takeIf { it != items.first() }?.key
+
+private fun FeedItem.isPlanned(): Boolean = this is FeedItem.Recurring && !row.actionable || this is FeedItem.Future
+
+private fun MutableList<IosFeedItem>.addPlanned(items: List<FeedItem>) {
+    items.forEachIndexed { index, header ->
+        if (header !is FeedItem.Header) return@forEachIndexed
+        val rows = items.subList(index + 1, items.size).takeWhile { it.isPlanned() }
+        if (rows.isEmpty()) return@forEachIndexed
+        add(IosFeedItem.Header(header.key, header.title, header.total))
+        rows.forEachIndexed { row, item ->
+            val place = RowPlace.of(row, rows.size)
+            when (item) {
+                is FeedItem.Recurring -> add(IosFeedItem.Occurrence(item.row, place, due = false))
+                is FeedItem.Future -> add(IosFeedItem.Future(item.row, place))
+                else -> Unit
             }
         }
     }
+}
+
+private fun MutableList<IosFeedItem>.addAwaited(items: List<FeedItem>) {
     val awaited = items.filterIsInstance<FeedItem.Recurring>().filter { it.row.actionable }
-    if (awaited.isNotEmpty()) {
-        val spending = items.filterIsInstance<FeedItem.Awaiting>().firstOrNull()?.total
-        add(IosFeedItem.Header("awaiting", "Ждут «Провести»:\u00A0${awaited.size}", spending))
-        awaited.forEachIndexed { index, item -> add(IosFeedItem.Occurrence(item.row, RowPlace.of(index, awaited.size), due = true)) }
-    }
+    if (awaited.isEmpty()) return
+    val spending = items.filterIsInstance<FeedItem.Awaiting>().firstOrNull()?.total
+    add(IosFeedItem.Header("awaiting", "Ждут «Провести»:\u00A0${awaited.size}", spending))
+    awaited.forEachIndexed { index, item -> add(IosFeedItem.Occurrence(item.row, RowPlace.of(index, awaited.size), due = true)) }
 }
 
 private fun MutableList<IosFeedItem>.addDays(items: List<FeedItem>, today: LocalDate) {
@@ -148,9 +163,6 @@ internal fun dayTitle(date: LocalDate, today: LocalDate): String = when {
     date.year == today.year -> RuDates.dayWithWeekday(date)
     else -> "${RuDates.dayMonth(date)} ${date.year}, ${RuDates.weekdayShort(date.dayOfWeek)}"
 }
-
-/** «29 декабря» of a coming payment. */
-internal fun plannedDate(date: LocalDate): String = RuDates.dayMonth(date)
 
 internal fun amountText(money: Money, kind: AmountKind): String = formatAmount(money, kind.sign)
 

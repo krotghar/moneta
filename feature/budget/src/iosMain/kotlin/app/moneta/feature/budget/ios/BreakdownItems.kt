@@ -107,13 +107,13 @@ internal fun monthName(month: YearMonth, shown: YearMonth): String = RuDates.nom
 /** The envelopes below zero: a touch covers one. */
 internal fun overspentItems(state: BudgetUiState.Ready, open: (IosBudgetStep) -> Unit): List<BudgetItem> = card(
     state.overspent.map { envelope ->
-        val name = envelopeName(envelope)
+        val name = envelope.name
         val left = leftOf(envelope)
         "over-${envelope.categoryId.value}" to LineUi(
             title = name,
             value = left.shown(),
-            spoken = phrase(name, "перерасход ${(-left).shown()}"),
-            subtitle = envelope.groupName.orEmpty().takeIf { envelope.role == EnvelopeRole.Child }.orEmpty(),
+            spoken = phrase(name, "${overspending(envelope)} ${(-left).shown()}"),
+            subtitle = if (envelope.role == EnvelopeRole.Pool) overspending(envelope) else envelope.groupName.orEmpty(),
             sign = envelope.visual.sign(),
             valueTone = Tone.Over,
             alarm = true,
@@ -183,8 +183,8 @@ internal fun detailsItems(state: BudgetUiState.Ready, id: CategoryId, current: Y
             if (buttons.isNotEmpty()) add(BudgetItem.Buttons("buttons", buttons))
         }
         if (group != null) {
-            addAll(card(groupRows(own, children, state.isBeforeStart, actions)))
-            if (own != null && !own.isZero()) add(BudgetItem.Header("own", OWN_MONEY, leftOf(own).shown()))
+            addAll(card(groupRows(children, state.isBeforeStart, actions)))
+            if (own != null && !own.isZero()) add(BudgetItem.Header("own", "Свои деньги группы", leftOf(own).shown()))
         }
         if (own != null && (group == null || !own.isZero())) addAll(keyed("figure", figures(own, state)))
         addAll(awaited(members, state, current, actions))
@@ -208,25 +208,23 @@ private fun buttons(own: EnvelopeUi, group: EnvelopeGroupUi?, canRelease: Boolea
     return listOf(move, ButtonUi("Изменить сумму") { actions.open(IosBudgetStep.envelope(id)) })
 }
 
-private fun groupRows(own: EnvelopeUi?, children: List<EnvelopeUi>, planOnly: Boolean, actions: DetailsActions): List<Pair<String, LineUi>> {
-    fun row(envelope: EnvelopeUi, name: String, onClick: (() -> Unit)?): Pair<String, LineUi> {
+private fun groupRows(children: List<EnvelopeUi>, planOnly: Boolean, actions: DetailsActions): List<Pair<String, LineUi>> {
+    return children.map { envelope ->
         val left = leftOf(envelope)
         val over = left.amountMinor < 0 && !planOnly
         val note = envelopeNote(envelope)
-        return "member-${envelope.categoryId.value}" to LineUi(
-            title = name,
+        "member-${envelope.categoryId.value}" to LineUi(
+            title = envelope.name,
             value = left.shown(),
-            spoken = phrase(name, if (over) "перерасход ${(-left).shown()}" else "осталось ${left.shown()}", note),
+            spoken = phrase(envelope.name, if (over) "перерасход ${(-left).shown()}" else "осталось ${left.shown()}", note),
             subtitle = note,
             sign = envelope.visual.sign(),
             valueTone = if (over) Tone.Over else Tone.Quiet,
             alarm = over,
-            chevron = onClick != null,
-            onClick = onClick,
+            chevron = true,
+            onClick = { actions.open(IosBudgetStep.details(envelope.categoryId)) },
         )
     }
-    return listOfNotNull(own?.takeIf { !it.isZero() }?.let { row(it, OWN_MONEY, null) }) +
-        children.map { child -> row(child, child.name) { actions.open(IosBudgetStep.details(child.categoryId)) } }
 }
 
 private fun figures(envelope: EnvelopeUi, state: BudgetUiState.Ready): List<LineUi> {
@@ -242,7 +240,7 @@ private fun figures(envelope: EnvelopeUi, state: BudgetUiState.Ready): List<Line
         figure("Расход", amounts.filter { it.amountMinor < 0 }.sum(main)),
         refunds.takeIf { !it.isZero }?.let { figure("Возвраты", it, AmountSign.Plus, Tone.Income) },
         covered.filterIsInstance<BreakdownLine.CoveredFromGroupLine>().map { it.amount }.sum(main).takeIf { !it.isZero }
-            ?.let { figure("Покрыто группой", it, AmountSign.Plus, subtitle = envelope.groupName.orEmpty()) },
+            ?.let { figure("Покрыто родителем", it, AmountSign.Plus, subtitle = envelope.groupName.orEmpty()) },
     ) + covered.filterIsInstance<BreakdownLine.CoveredChildLine>().map {
         figure("Покрыли перерасход", it.amount, subtitle = state.names.categories[it.childId].orEmpty())
     }
@@ -286,8 +284,7 @@ private fun operations(members: List<EnvelopeUi>, state: BudgetUiState.Ready, gr
         val id = line.operationId.value.toString()
         val row = operationRow(line, state, title, sign, if (actions.inSheet) null else ({ actions.operation(id) }))
         // In a group the sign tells the envelope; VoiceOver has to be told.
-        val name = if (envelope.role == EnvelopeRole.Pool) OWN_MONEY else envelope.name
-        "op-$id" to if (grouped && title != name) row.copy(spoken = phrase(title, row.value, name, row.subtitle)) else row
+        "op-$id" to if (grouped && title != envelope.name) row.copy(spoken = phrase(title, row.value, envelope.name, row.subtitle)) else row
     }
     return listOf<BudgetItem>(BudgetItem.Header("operations", "Операции", null)) + card(rows)
 }

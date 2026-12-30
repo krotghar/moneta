@@ -96,7 +96,7 @@ class BudgetItemsTest {
     fun `WHEN month shown EXPECT groups titled and categories without a group in one card`() {
         // Prepare
         val expected = listOf(
-            "Свободно 1 000 ֏ [Распределить]", "# Еда 540 ֏", "Свои деньги 500 ֏", "Кафе 40 ֏", "Книги 15 ֏", "Кот 50 ֏",
+            "Свободно 1 000 ֏ [Распределить]", "# Еда 540 ֏", "Кафе 40 ֏", "Книги 15 ֏", "Кот 50 ֏",
         )
 
         // Do
@@ -155,7 +155,7 @@ class BudgetItemsTest {
             envelope(food, 500, 0, BreakdownLine.CoveredChildLine(food, cafe, december, drams(-30))),
             envelope(cafe, 100, 130, BreakdownLine.CoveredFromGroupLine(cafe, food, december, drams(30))),
         )
-        val expected = listOf("покрыто группой 30 ֏", "Покрыто группой +30 ֏", "Покрыли перерасход −30 ֏")
+        val expected = listOf("покрыто родителем 30 ֏", "Покрыто родителем +30 ֏", "Покрыли перерасход −30 ֏")
 
         // Do
         val row = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Envelope>().single { it.ui.title == "Кафе" }.ui.subtitle
@@ -171,8 +171,8 @@ class BudgetItemsTest {
     fun `WHEN group opened EXPECT its envelopes then its own money and all the operations`() {
         // Prepare
         val expected = listOf(
-            "Осталось на декабрь 540 ֏", "[Перевести] [Изменить сумму]", "Свои деньги 500 ֏", "Кафе 40 ֏",
-            "# Свои деньги 500 ֏", "Перенос 0 ֏", "Распределено +500 ֏", "Расход 0 ֏", "# Операции", "Кафе −60 ֏",
+            "Осталось на декабрь 540 ֏", "[Перевести] [Изменить сумму]", "Кафе 40 ֏",
+            "# Свои деньги группы 500 ֏", "Перенос 0 ֏", "Распределено +500 ֏", "Расход 0 ֏", "# Операции", "Кафе −60 ֏",
         )
 
         // Do
