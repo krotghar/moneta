@@ -9,7 +9,8 @@ struct AnalyticsTab: View {
 
     var body: some View {
         ReportView(shell: shell, report: AnalyticsIos(moneta: shell.moneta).summary())
-            .navigationDestination(for: Report.self) { ReportView(shell: shell, report: $0) }
+            // A link of a widget may put another report in the place of the open one: it needs a screen of its own.
+            .navigationDestination(for: Report.self) { ReportView(shell: shell, report: $0).id($0) }
     }
 }
 
@@ -67,4 +68,14 @@ private final class ReportNavigator: AnalyticsIosAnalyticsNavigator {
     func openReport(report: Report) { shell?.push(report) }
     func openOperation(id: String) { shell?.editOperation(id) }
     func doNewOperation() { shell?.newOperation() }
+    func openRule(id: String) { shell?.openRule(id) }
+    func close() {
+        guard let path = shell?.paths[.analytics], !path.isEmpty else { return }
+        shell?.paths[.analytics]?.removeLast()
+    }
+
+    func makeRegular(operationId: String, unit: String) {
+        guard let shell else { return }
+        shell.showRule(AnalyticsIos(moneta: shell.moneta).rule(operationId: operationId, unit: unit))
+    }
 }

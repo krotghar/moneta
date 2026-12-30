@@ -12,12 +12,14 @@ import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.model.account.AccountId
+import app.moneta.core.model.recurring.RecurringPatternKey
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.ReportState
 import app.moneta.feature.analytics.state.ReportViewModel
 import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.canGoNext
 import app.moneta.feature.analytics.state.canGoPrevious
+import app.moneta.feature.analytics.state.yearsWithData
 import app.moneta.feature.analytics.ui.shiftedBy
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
@@ -45,7 +47,8 @@ internal class ReportLines {
 
 /**
  * One report: the shared model of the Android screen and the lines made of its data. [months] — the report is of the month of the
- * tab, its bar stands first; [onPeriod] — what another month does to the params; [title] — for a report named by its data.
+ * tab, its bar stands first; [onPeriod] — what another month does to the params; [title] — for a report named by its data;
+ * [years] — the bar goes by years.
  */
 internal class ReportPage<P, T>(
     koin: Koin,
@@ -54,6 +57,7 @@ internal class ReportPage<P, T>(
     compute: (book: AnalyticsBook, period: AnalyticsPeriod, params: P) -> T,
     private val months: Boolean = true,
     title: ((ReportData<T>) -> String)? = null,
+    private val years: (P) -> Boolean = { false },
     private val onPeriod: ((P, AnalyticsPeriod) -> P)? = null,
     private val build: ReportLines.(data: ReportData<T>, params: P, page: ReportPage<P, T>) -> Unit,
 ) : IosReportScreen() {
@@ -71,6 +75,10 @@ internal class ReportPage<P, T>(
 
     fun setCountInSavings(id: AccountId, value: Boolean) = model.setCountInSavings(id, value)
 
+    fun hidePattern(key: RecurringPatternKey) = model.hidePattern(key)
+
+    fun unhidePattern(key: RecurringPatternKey) = model.unhidePattern(key)
+
     fun choose(change: (P) -> P) {
         Haptics.selection()
         update(change)
@@ -87,7 +95,7 @@ internal class ReportPage<P, T>(
         is ReportState.Ready -> ReportLines().apply {
             val data = state.data
             if (data.book.isEmpty) return@apply +nothing()
-            if (months) +periodBar(data)
+            if (months) +if (years(params)) yearBar(data) else periodBar(data)
             build(data, params, this@ReportPage)
         }.items
     }
@@ -105,6 +113,22 @@ internal class ReportPage<P, T>(
             next = { setMonth(shown.shiftedBy(1)) }.takeIf { period.canGoNext(data.today) },
             choices = generateSequence(current) { it.shiftedBy(-1) }.takeWhile { it >= first }
                 .map { month -> MenuChoice("${RuMonths.nominative(month)} ${month.year}", month == shown) { setMonth(month) } }.toList(),
+        )
+    }
+
+    /** The year of the month of the tab: another one keeps the month, inside the history. */
+    private fun yearBar(data: ReportData<T>): ReportItem.Period {
+        val shown = data.period.lastMonth
+        val current = data.today.yearMonth
+        val years = data.book.yearsWithData()
+        val first = data.book.historyStart?.yearMonth ?: current
+        fun go(year: Int) = { setMonth(YearMonth(year, shown.month).coerceIn(first, current)) }
+        return ReportItem.Period(
+            label = "${shown.year}",
+            previous = go(shown.year - 1).takeIf { shown.year - 1 in years },
+            next = go(shown.year + 1).takeIf { shown.year + 1 in years },
+            choices = years.reversed().map { year -> MenuChoice("$year", year == shown.year, run = go(year)) },
+            unit = "год",
         )
     }
 
