@@ -26,8 +26,8 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
-private val transferSign = RowSign("currency_exchange", CategoryColor.Blue)
-private val debtSign = RowSign("handshake", CategoryColor.Blue)
+private val transferSign = RowSign("currency_exchange", CategoryColor.Graphite)
+private val debtSign = RowSign("handshake", CategoryColor.Graphite)
 
 private fun figure(title: String, amount: Money, sign: AmountSign = AmountSign.Auto, tone: Tone = Tone.Quiet, subtitle: String = ""): LineUi {
     val value = amount.shown(sign)

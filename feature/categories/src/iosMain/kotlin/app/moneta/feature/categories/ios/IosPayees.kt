@@ -113,7 +113,7 @@ private fun PayeeList(link: ScrollLink, rows: List<PayeeRowUi>, empty: PayeeItem
                     actions = menu(item.row),
                     sign = {
                         val visual = item.row.visual
-                        RowAvatar(visual?.icon ?: "storefront", IosTheme.colors.category(visual?.color ?: CategoryColor.Graphite))
+                        RowAvatar(visual?.icon ?: "storefront", visual?.color ?: CategoryColor.Graphite)
                     },
                 )
                 is PayeeItem.Empty -> EmptyNote(item.symbol, item.title)

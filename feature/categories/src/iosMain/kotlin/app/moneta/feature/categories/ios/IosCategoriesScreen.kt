@@ -257,7 +257,7 @@ private fun archive(title: String, count: Int, open: Boolean, toggle: () -> Unit
 
 @Composable
 private fun Row(item: CategoryItem.Row) {
-    val color = item.visual?.let { IosTheme.colors.category(it.color) }
+    val color = item.visual?.color
     val count = item.count?.takeIf { it > 0 }
     IosListRow(
         item.place,

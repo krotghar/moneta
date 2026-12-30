@@ -154,7 +154,7 @@ internal fun Chevron() = MtIcon("chevron_right", size = 20.dp, tint = IosTheme.c
 @Composable
 internal fun Sign(sign: RowSign) {
     if (sign.color != null) {
-        IosAvatar(sign.symbol, IosTheme.colors.category(sign.color))
+        IosAvatar(sign.symbol, sign.color)
     } else {
         Box(Modifier.size(IosMetrics.Avatar), contentAlignment = Alignment.Center) { MtIcon(sign.symbol, size = 24.dp, tint = sign.tone.color()) }
     }

@@ -168,9 +168,8 @@ object IosHeroStyle {
 @Composable
 fun LetterAvatar(letter: String, color: CategoryColor) {
     if (IosTheme.type.huge) return
-    val ink = IosTheme.colors.category(color)
-    Box(Modifier.size(IosMetrics.Avatar).background(ink.copy(alpha = IosColors.CIRCLE_ALPHA), CircleShape), contentAlignment = Alignment.Center) {
-        IosText(letter, TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), ink)
+    Box(Modifier.size(IosMetrics.Avatar).background(IosTheme.colors.circle(color), CircleShape), contentAlignment = Alignment.Center) {
+        IosText(letter, TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), IosTheme.colors.onCircle)
     }
 }
 

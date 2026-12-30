@@ -164,7 +164,7 @@ class IosCategoryPage(
         val parent = parents.firstOrNull { it.id == form.parentId }?.let { categoryVisualOf(it, emptyMap()) }
         val color = parent?.color ?: CategoryColor.entries[form.colorIndex]
         Box(Modifier.fillMaxWidth().padding(top = 8.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-            IosAvatar(form.icon ?: parent?.icon ?: PLACEHOLDER_ICON, IosTheme.colors.category(color), 76.dp)
+            IosAvatar(form.icon ?: parent?.icon ?: PLACEHOLDER_ICON, color, 76.dp)
         }
     }
 
@@ -175,7 +175,7 @@ class IosCategoryPage(
                 val color = IosTheme.colors.category(slot)
                 Box(Modifier.weight(1f).height(44.dp).choice("Цвет ${slot.ordinal + 1}", slot.ordinal == chosen) { model.setColor(slot.ordinal) }, contentAlignment = Alignment.Center) {
                     if (slot.ordinal == chosen) Box(Modifier.size(40.dp).border(2.5.dp, color, CircleShape))
-                    Box(Modifier.size(31.dp).background(color, CircleShape))
+                    Box(Modifier.size(31.dp).background(IosTheme.colors.circle(slot), CircleShape))
                 }
             }
         }

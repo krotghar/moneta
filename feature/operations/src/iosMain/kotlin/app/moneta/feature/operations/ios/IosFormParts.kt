@@ -207,7 +207,7 @@ internal fun Tiles(items: List<CategoryPickerItem>, selectedKey: String?, left: 
 @Composable
 private fun Tile(modifier: Modifier, name: String, symbol: String, item: CategoryPickerItem?, left: Money?, selected: Boolean, onClick: () -> Unit) {
     val colors = IosTheme.colors
-    val color = if (item == null) colors.category(app.moneta.core.designsystem.theme.CategoryColor.Graphite) else colors.category(item.color)
+    val color = item?.color ?: app.moneta.core.designsystem.theme.CategoryColor.Graphite
     val amount = left?.let(::tileAmount)
     val negative = left != null && left.amountMinor < 0
     Column(
