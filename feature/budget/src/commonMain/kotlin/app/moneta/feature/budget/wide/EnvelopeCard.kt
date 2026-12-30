@@ -10,19 +10,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.moneta.core.budget.BreakdownLine
-import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.MtCardHeader
-import app.moneta.core.designsystem.component.WideButton
-import app.moneta.core.designsystem.component.WideButtonStyle
-import app.moneta.core.designsystem.component.WideSize
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.category.CategoryId
 import app.moneta.feature.budget.state.AllocateEditor
@@ -34,7 +27,6 @@ import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.MoveEnd
 import app.moneta.feature.budget.state.PartKind
 import app.moneta.feature.budget.state.QuickKind
-import app.moneta.feature.budget.state.SpendingWindow
 import app.moneta.feature.budget.state.envelopeParts
 import app.moneta.feature.budget.state.quickAmountsOf
 import app.moneta.feature.budget.ui.RuDates
@@ -44,9 +36,6 @@ import app.moneta.feature.budget.ui.overspentName
 import app.moneta.feature.budget.ui.overspentWarning
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
-
-private const val FIRST_OPERATIONS = 7
-private const val FIRST_OPERATIONS_WIDEST = 16
 
 /** «Взять из другого конверта» of [categoryId] asked for from the menu of a row. */
 internal class TakeRequest(val categoryId: CategoryId?, val onDone: () -> Unit)
@@ -95,15 +84,13 @@ internal fun LazyListScope.plannedOperations(
     item { CardNote("Справочно: из «Доступно» не вычитаются") }
 }
 
-/** The operations of [envelopes] in the month, the newest first: a few, then by hundreds. */
+/** The operations of [envelopes] in the month, the newest first. */
 @Composable
 internal fun operationsBlock(
     state: BudgetUiState.Ready,
     envelopes: List<EnvelopeUi>,
     openTable: () -> Unit,
 ): LazyListScope.() -> Unit {
-    val first = if (LocalWindowLayout.current.size == WideSize.ExtraLarge) FIRST_OPERATIONS_WIDEST else FIRST_OPERATIONS
-    var more by remember { mutableIntStateOf(0) }
     val lines = remember(envelopes) {
         envelopes.flatMap { it.activity.lines }.filterIsInstance<BreakdownLine.OperationLine>().sortedByDescending { it.date }
     }
@@ -118,23 +105,13 @@ internal fun operationsBlock(
                     onAction = openTable,
                 )
             }
-            items(SpendingWindow.shown(lines, first + more)) { line ->
+            items(lines) { line ->
                 val incoming = line.amount.amountMinor > 0
                 CardOperation(
                     RuDates.shortDate(line.date),
                     operationTitle(line, state.names, incoming = incoming, refund = incoming),
                     (if (incoming) "+" else "") + AllocateEditor.plain(line.amount),
                 )
-            }
-            if (SpendingWindow.hasMore(lines.size, first + more)) {
-                item {
-                    WideButton(
-                        "Показать ещё",
-                        { more += SpendingWindow.PAGE_SIZE },
-                        Modifier.padding(horizontal = CardSide),
-                        style = WideButtonStyle.Text,
-                    )
-                }
             }
         }
     }

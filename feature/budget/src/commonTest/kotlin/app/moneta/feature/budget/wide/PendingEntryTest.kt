@@ -39,7 +39,7 @@ class PendingEntryTest {
 
     private fun press(key: Key, shift: Boolean = false) = entry.press(key, null, shift)
 
-    private fun resolve(abandoned: Boolean = false) = entry.resolve(null, 0, abandoned) { rows }
+    private fun resolve(abandoned: Boolean = false) = entry.resolve(null, 0, abandoned, rows)
 
     @Test
     fun `WHEN fields finished by every finishing key EXPECT each amount in the row the key leads to`() {

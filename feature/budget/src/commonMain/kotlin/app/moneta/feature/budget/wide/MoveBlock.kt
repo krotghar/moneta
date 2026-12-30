@@ -44,6 +44,7 @@ import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.AllocationInput
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.EnvelopeMover
+import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.MoveEnd
 import app.moneta.feature.budget.state.MoveEndUi
 
@@ -137,6 +138,52 @@ internal fun MoveBlock(
         }
     }
     MtAnchoredMenu(anchor, entries, { choosing = null }, searchHint = "Найти конверт", width = MENU_WIDTH)
+}
+
+/** «Изменить сумму» of an envelope the table has no row for: the group's own one. The text is read as in a cell of the table. */
+@Composable
+internal fun AmountBlock(state: BudgetUiState.Ready, envelope: EnvelopeUi, onWrite: (EnvelopeUi, AllocationInput) -> Unit) {
+    val digits = CurrencyMinorUnits.of(state.mainCurrency)
+    var expanded by remember(state.month) { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    var invalid by remember { mutableStateOf(false) }
+
+    fun save() {
+        val typed = AllocationInput.parse(text, digits)
+        invalid = typed == null
+        if (typed == null) return
+        expanded = false
+        onWrite(envelope, typed)
+    }
+
+    CardAction("edit", "Изменить сумму", AllocateEditor.plain(envelope.allocated.total)) {
+        text = AllocateEditor.seed(envelope.allocated.total, digits)
+        invalid = false
+        expanded = !expanded
+    }
+    if (!expanded) return
+    Column(
+        Modifier.fillMaxWidth().padding(start = CardSide, end = CardSide, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            AmountField(
+                value = text,
+                onValueChange = {
+                    text = it
+                    invalid = false
+                },
+                description = "Распределено",
+                invalid = invalid,
+                onDone = ::save,
+                modifier = Modifier.weight(1f),
+            )
+            WideButton("Сохранить", ::save, style = WideButtonStyle.Outlined)
+        }
+        if (invalid) {
+            Text("Введите сумму", style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.error)
+        }
+    }
 }
 
 /** The amount of a move, as high as the button beside it: the field of a sheet is too heavy for a card. */

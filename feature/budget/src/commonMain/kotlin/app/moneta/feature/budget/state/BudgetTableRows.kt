@@ -46,14 +46,13 @@ internal data class BudgetRow(
 )
 
 /**
- * The rows of the month: the total, then every group with its own money and subcategories. [collapsed] holds the ids of
- * folded groups; [openedOwn] — the groups whose own money is shown even when empty.
+ * The rows of the month: the total, then every group with its subcategories; its own money is in its sums and in its card
+ * only. [collapsed] holds the ids of folded groups.
  */
 internal fun budgetRows(
     state: BudgetUiState.Ready,
     collapsed: Set<String>,
     currentMonth: YearMonth,
-    openedOwn: Set<CategoryId>,
     /** The past months are on the screen: a row with figures there is listed too, without edits if only for them. */
     showsPast: Boolean = false,
 ): List<BudgetRow> {
@@ -150,15 +149,6 @@ internal fun budgetRows(
             usual { it.groups[id]?.spent }, state.past.map { it.groups[id] },
         ).copy(note = groupNote(group, folded)?.text, archived = group.own?.archived == true, collapsed = folded)
         if (folded) continue
-        val own = group.own
-        // An archived parent takes no new money: its own row is there only as any archived one, with something in the month.
-        if (own != null) {
-            val listed = own.isOfMonth() && (own.archived || id in openedOwn || own.hasMonthFigures())
-            if (listed || hadFigures(own)) {
-                // Once on the screen it takes amounts as any live row of the month, whatever put it there.
-                rows += envelopeRow(own, BudgetRowKey.Envelope(id), "Свои деньги", null, child = true, ofThisMonth = own.isOfMonth())
-            }
-        }
         group.envelopes.filter { it.isOfMonth() || hadFigures(it) }.forEach {
             rows += envelopeRow(it, BudgetRowKey.Envelope(it.categoryId), it.name, it.visual, child = true, ofThisMonth = it.isOfMonth())
         }
@@ -171,11 +161,6 @@ internal fun budgetRows(
 }
 
 private fun EnvelopeUi.isHiddenRow(): Boolean = archived && isZero()
-
-/** Any non-zero figure of the month, or money expected to go out of the envelope. */
-private fun EnvelopeUi.hasMonthFigures(): Boolean =
-    listOf(carryover, allocated, available, covered, expected).any { it != null && !it.total.isZero } ||
-        activity.lines.any { !it.amount.isZero }
 
 private fun expenseOf(envelopes: List<EnvelopeUi>, currency: CurrencyCode): Money =
     -envelopes.flatMap { it.activity.lines }.map { it.amount }.filter { it.amountMinor < 0 }.sum(currency)
