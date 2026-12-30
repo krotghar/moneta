@@ -198,6 +198,19 @@ class BudgetItemsTest {
     }
 
     @Test
+    fun `WHEN the group itself has nothing EXPECT no word of its own money and the uncovered minus still there`() {
+        // Prepare
+        val state = month(1_000, envelope(food, 0, 0), envelope(cafe, 100, 130))
+        val expected = listOf("Перерасход 30 ֏", "[Покрыть] [Изменить сумму]", "Кафе −30 ֏", "# Операции", "Кафе −130 ֏")
+
+        // Do
+        val actual = detailsItems(state, food, december, details).read()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN breakdown lies over a form EXPECT no buttons and no way out of it`() {
         // Prepare
         val state = month(1_000, envelope(cat, 50, 80))

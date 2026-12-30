@@ -17,7 +17,6 @@ import app.moneta.feature.budget.state.FreeKind
 import app.moneta.feature.budget.state.FreePart
 import app.moneta.feature.budget.state.freeSummary
 import app.moneta.feature.budget.state.isHiddenArchived
-import app.moneta.feature.budget.state.isZero
 import app.moneta.feature.budget.ui.FROM_SAVINGS_TITLE
 import app.moneta.feature.budget.ui.OVERDUE_BADGE
 import app.moneta.feature.budget.ui.RuDates
@@ -184,14 +183,18 @@ internal fun detailsItems(state: BudgetUiState.Ready, id: CategoryId, current: Y
         }
         if (group != null) {
             addAll(card(groupRows(children, state.isBeforeStart, actions)))
-            if (own != null && !own.isZero()) add(BudgetItem.Header("own", "Свои деньги группы", leftOf(own).shown()))
+            if (own != null && own.hasOwnMoney()) add(BudgetItem.Header("own", "Свои деньги группы", leftOf(own).shown()))
         }
-        if (own != null && (group == null || !own.isZero())) addAll(keyed("figure", figures(own, state)))
+        if (own != null && (group == null || own.hasOwnMoney())) addAll(keyed("figure", figures(own, state)))
         addAll(awaited(members, state, current, actions))
         addAll(operations(members, state, grouped = group != null, actions))
         add(BudgetItem.Gap("end", 24f))
     }
 }
+
+/** The parent itself has money, spending of the month or a rest of the last one; else its card says nothing of it. */
+private fun EnvelopeUi.hasOwnMoney(): Boolean =
+    activity.lines.isNotEmpty() || listOf(carryover, allocated, available).any { it != null && !it.total.isZero }
 
 private fun buttons(own: EnvelopeUi, group: EnvelopeGroupUi?, canRelease: Boolean, actions: DetailsActions): List<ButtonUi> {
     val id = own.categoryId
