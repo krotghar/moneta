@@ -73,7 +73,7 @@ class IosCategoryPage(
     parentId: String?,
     private val income: Boolean,
     host: IosPageHost,
-    private val onSaved: () -> Unit = {},
+    private val onSaved: (id: String) -> Unit = {},
 ) : IosFormPage(host) {
     private val id = categoryId?.let { CategoryId(Uuid.parse(it)) }
     private val model: CategoryEditorViewModel = keep(
@@ -95,7 +95,7 @@ class IosCategoryPage(
             when (outcome) {
                 is CategoryOutcome.Saved -> {
                     Haptics.success()
-                    onSaved()
+                    onSaved(outcome.id.value.toString())
                     host.close()
                 }
                 is CategoryOutcome.Invalid -> host.showMessage(outcome.text)

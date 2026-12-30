@@ -45,7 +45,7 @@ struct NewCategorySheet: View {
     let onMessageLeft: (String) -> Void
 
     var body: some View {
-        PageSheet(onMessageLeft: onMessageLeft) { MoreIos(moneta: shell.moneta).addCategory(host: $0, onSaved: screen.showNewCategory) }
+        PageSheet(onMessageLeft: onMessageLeft) { MoreIos(moneta: shell.moneta).addCategory(host: $0, onSaved: screen.showNewCategory(id:)) }
     }
 }
 

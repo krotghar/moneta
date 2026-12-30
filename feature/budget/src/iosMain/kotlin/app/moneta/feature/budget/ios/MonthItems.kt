@@ -152,7 +152,9 @@ private fun sectionItems(
     flush()
 }
 
-private val EnvelopeUi.key: String get() = "env-${categoryId.value}"
+private val EnvelopeUi.key: String get() = envelopeKey(categoryId)
+
+internal fun envelopeKey(id: CategoryId): String = "env-${id.value}"
 
 private fun envelopeRow(envelope: EnvelopeUi, state: BudgetUiState.Ready, current: YearMonth, actions: MonthActions): LineUi {
     val name = envelope.name

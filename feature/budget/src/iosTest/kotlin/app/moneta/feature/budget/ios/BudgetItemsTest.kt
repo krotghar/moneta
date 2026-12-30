@@ -138,7 +138,7 @@ class BudgetItemsTest {
         // Prepare
         val state = month(1_000, envelope(cat, 50, 80))
         val expected = listOf(IosBudgetStep.envelope(cat), IosBudgetStep.move(cat))
-        val row = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Line>().single().ui
+        val row = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Line>().first { it.key == "over" }.ui
 
         // Do
         row.onClick!!()
@@ -156,7 +156,7 @@ class BudgetItemsTest {
         val expected = "Перерасход: 2, 35 драмов"
 
         // Do
-        val actual = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Line>().single().ui.spoken.replace('\u00A0', ' ')
+        val actual = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Line>().first { it.key == "over" }.ui.spoken.replace('\u00A0', ' ')
 
         // Check
         assertEquals(expected, actual)

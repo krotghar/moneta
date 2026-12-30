@@ -31,7 +31,7 @@ class MoreIos(moneta: MonetaIos) {
     fun category(id: String?, parentId: String?, income: Boolean, host: IosPageHost) = IosCategoryPage(koin, id, parentId, income, host)
 
     /** From the budget: [onSaved] — it is written, not just closed. */
-    fun addCategory(host: IosPageHost, onSaved: () -> Unit) = IosCategoryPage(koin, null, null, income = false, host, onSaved)
+    fun addCategory(host: IosPageHost, onSaved: (id: String) -> Unit) = IosCategoryPage(koin, null, null, income = false, host, onSaved)
 
     fun tag(id: String?, host: IosPageHost) = IosTagPage(koin, id, host)
 
