@@ -301,7 +301,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
             accountId = base.refs.accounts.firstOrNull { it.id == line.accountId && !it.archived }?.id?.value?.toString(),
             person = if (existing(line, base) == null) line.payee.trim() else "",
             comment = line.comment.trim(),
-            categoryId = line.categoryId?.takeIf { line.categoryChosen && base.fitsDebt(it, line.accountId) }?.value?.toString(),
+            categoryId = line.categoryId?.takeIf { base.fitsDebt(it, line.accountId) }?.value?.toString(),
             onWritten = ::saved,
         )
     }
@@ -329,7 +329,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
 
     private fun commitCategory(text: String): Boolean = when {
         isTransfer -> text == target(draft)?.name.orEmpty()
-        text.isBlank() -> change { line, _ -> if (line.categoryId == null) line else LineOptions.withCategory(line, null) }
+        text.isBlank() -> change { line, _ -> line.copy(categoryId = null) }
         else -> text == category(draft)?.name
     }
 
@@ -362,7 +362,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
     }
 
     private fun setPayee(name: String): Boolean =
-        change { line, base -> LineOptions.withPayee(line, name.trim(), base.refs, base.allOperations) }
+        change { line, _ -> line.copy(payee = name.trim()) }
 
     private fun accounts(transferTarget: Boolean): List<MtMenuEntry> {
         val line = draft ?: return emptyList()
@@ -384,7 +384,7 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
         val line = draft ?: return emptyList()
         val base = model.base.value ?: return emptyList()
         fun pick(id: CategoryId?) {
-            change { now, _ -> LineOptions.withCategory(now, id) }
+            change { now, _ -> now.copy(categoryId = id) }
         }
         val likely = if (typed.isBlank()) LineOptions.byAmount(line, base.refs, base.allOperations) else emptyList()
         val byId = base.refs.names.categories
@@ -396,7 +396,6 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
             mode = CategoryRule.modeFor(line.kind, account(line), null),
             categories = base.refs.categories,
             current = line.categoryId,
-            guess = LineOptions.usualCategory(line, base.refs, base.allOperations),
             envelopes = envelopes.mapValues { it.value.available.total },
             colorOf = { colors.category(it) },
             onPick = ::pick,
@@ -486,12 +485,11 @@ internal class LineHost(private val host: TableHost, val state: MtLineState, pri
         text(target?.name ?: "На счёт", if (target == null) muted else content)
     }
 
-    /** One the line has put itself is paler than a chosen one. */
     private fun MtCellScope.categoryOf(line: LineDraft, colors: ExtendedColors) {
         val category = category(line) ?: return text("Категория", muted)
         val visual = categoryVisualOf(category, model.base.value?.refs?.names?.categories.orEmpty())
         avatar(visual.icon, colors.category(visual.color))
-        text(category.name, if (line.categoryChosen) content else muted)
+        text(category.name)
     }
 
     fun line(fields: List<MtLineField>) = MtEntryLine(

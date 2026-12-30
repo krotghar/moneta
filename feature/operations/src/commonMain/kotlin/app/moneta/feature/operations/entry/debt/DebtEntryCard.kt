@@ -411,7 +411,6 @@ private fun DebtForm(
                         mode = CategoryMode.Expense,
                         categories = categories,
                         current = envelope.selectedId,
-                        guess = null,
                         envelopes = emptyMap(),
                         colorOf = { colors.category(it) },
                         noneTitle = NO_CATEGORY,

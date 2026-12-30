@@ -9,7 +9,6 @@ import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.categoryId
 import app.moneta.core.model.operation.payeeId
 import app.moneta.core.model.operation.OperationDetails
-import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
@@ -79,19 +78,6 @@ internal object PayeeStats {
             )
             .map { it.item }
     }
-
-    /** The category of the last operation of the payee, [PayeeItem.category]; [except] — the operation being sorted out. */
-    fun usualCategory(
-        payeeId: PayeeId,
-        kind: OperationKind,
-        operations: List<Operation>,
-        categories: List<Category>,
-        except: OperationId? = null,
-    ): Category? = categoryOf(
-        newestFirstOperations = operations.filter { it.id != except && it.details.payeeId() == payeeId }.sortedWith(newestFirst),
-        wanted = if (kind == OperationKind.INCOME) OperationKind.INCOME else OperationKind.EXPENSE,
-        categoriesById = categories.associateBy { it.id },
-    )
 
     private class Ranked(val item: PayeeItem, val recentCount: Int, val allTimeCount: Int)
 
