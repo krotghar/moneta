@@ -39,6 +39,15 @@ main { width: 100%; max-width: 440px; }
 h1 { margin: 0; font-size: 48px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; }
 h1 span { color: var(--tertiary); }
 .lead { margin: 12px 0 32px; font-size: 18px; color: var(--on-variant); }
+[hidden] { display: none !important; }
+.download {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  width: 100%; min-height: 56px; padding: 14px 24px;
+  border-radius: 16px; background: var(--primary); color: var(--on-primary);
+  font-weight: 600; font-size: 18px; text-decoration: none;
+}
+.download:hover { filter: brightness(1.08); }
+.download:focus-visible { outline: 3px solid var(--tertiary); outline-offset: 3px; }
 .meta { margin: 10px 0 0; text-align: center; font-size: 14px; color: var(--on-variant); font-variant-numeric: tabular-nums; }
 .howto {
   margin-top: 32px; padding: 20px 20px 20px 16px;
@@ -71,6 +80,8 @@ h1 span { color: var(--tertiary); }
     <p class="code-hint">Код для входа</p>
   </div>
 
+  <a class="download" id="iphone" hidden>Открыть в приложении</a>
+
   <section class="howto">
     <h2>Как войти</h2>
     <ol>
@@ -79,7 +90,7 @@ h1 span { color: var(--tertiary); }
       <li>Проверьте имя браузера и разрешите вход.</li>
     </ol>
   </section>
-  <p class="code-hint" style="margin-top:24px"><a href="updates/moneta.apk" style="color:inherit">Скачать или обновить приложение для Android</a></p>
+  <p class="code-hint" id="android" style="margin-top:24px"><a href="updates/moneta.apk" style="color:inherit">Скачать или обновить приложение для Android</a></p>
 </main>
 <script>
 var match = /[#&]c=([0-9a-z]{6})(?:&|$)/i.exec(location.hash);
@@ -88,6 +99,15 @@ if (match) {
   document.getElementById("code").textContent = code.slice(0, 3) + " " + code.slice(3);
   document.getElementById("codeBlock").hidden = false;
   document.getElementById("codeStep").textContent = "Введите код, он выше.";
+}
+// На iPhone и iPad https-ссылка приложение не открывает: нужна кнопка со ссылкой приложения. iPad называет себя Маком.
+if (/iPhone|iPod|iPad/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) {
+  document.getElementById("android").hidden = true;
+  if (match) {
+    var open = document.getElementById("iphone");
+    open.href = "moneta://weblogin?c=" + code;
+    open.hidden = false;
+  }
 }
 </script>
 </body>
