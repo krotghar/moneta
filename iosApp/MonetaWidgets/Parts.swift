@@ -22,11 +22,11 @@ struct Amount: View {
     var size: CGFloat = 27
 
     var body: some View {
-        (alarm ? Text("\(Image(systemName: "exclamationmark.circle.fill")) \(text)") : Text(text))
-            .font(.system(size: size, weight: .semibold))
-            .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.4)
+        HStack(spacing: 5) {
+            // Its own size: a sign inside of the text does not shrink with it.
+            if alarm { Image(systemName: "exclamationmark.circle.fill").font(.system(size: size > 20 ? size * 0.7 : size * 0.9)) }
+            Text(text).font(.system(size: size, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
+        }
             .foregroundStyle(alarm ? Color.overspent : .primary)
             .widgetAccentable()
             .privacySensitive()

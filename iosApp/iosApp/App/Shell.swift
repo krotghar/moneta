@@ -62,6 +62,10 @@ final class Shell {
         case .budget:
             section = .budget
             paths[.budget] = NavigationPath()
+        case .pace:
+            moneta.dropUndo()
+            section = .analytics
+            paths[.analytics] = NavigationPath([AnalyticsIos(moneta: moneta).pace()])
         case .envelope(let id): show(.envelope(category: id, month: nil))
         case .account(let id): show(.account(id))
         case .newExpense(let account): newOperation(.expense, account: account)

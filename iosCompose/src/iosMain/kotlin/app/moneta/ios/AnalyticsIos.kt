@@ -12,5 +12,8 @@ class AnalyticsIos(moneta: MonetaIos) {
     /** The root of the tab. */
     fun summary() = IosReport(IosReportKind.Summary)
 
+    /** «Темп месяца». */
+    fun pace() = IosReport(IosReportKind.Pace)
+
     fun screen(report: IosReport, navigator: IosAnalyticsNavigator) = iosReportScreen(koin, report, navigator)
 }

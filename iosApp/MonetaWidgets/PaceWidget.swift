@@ -5,7 +5,7 @@ import WidgetKit
 struct PaceWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "pace", provider: MoneyProvider(turn: .day)) { entry in
-            PaceView(entry: entry).widgetBackground().widgetURL(AppLink.budget.url)
+            PaceView(entry: entry).widgetBackground().widgetURL(AppLink.pace.url)
         }
         .configurationDisplayName("Темп месяца")
         .description("Сколько осталось и сколько можно тратить в день")
