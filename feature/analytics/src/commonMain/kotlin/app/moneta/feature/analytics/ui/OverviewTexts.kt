@@ -20,6 +20,7 @@ import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.plus
+import kotlinx.datetime.yearMonth
 import kotlinx.datetime.DateTimeUnit
 
 // Texts of the summary, pace, trends, categories and category screens: pure, by the domain numbers.
@@ -39,7 +40,7 @@ internal fun paceSummaryNote(report: PaceReport): String {
     return "$head · ${moreOrLess(delta.diff)}, ${paceBaseReference(report)}"
 }
 
-/** «чем к 18 октября» / «чем обычно к 18-му» (the month is not over) or «чем в октябре» / «чем обычно». */
+/** «чем к 18 октября» / «чем обычно к 18-му» / «чем к 18 ноября 2025» (the month is not over) or «чем в октябре» / «чем обычно» / «чем в ноябре 2025». */
 internal fun paceBaseReference(report: PaceReport): String {
     val partial = report.through < report.month.lastDay
     return when (report.base) {
@@ -48,6 +49,11 @@ internal fun paceBaseReference(report: PaceReport): String {
             if (partial && date != null) "чем к ${RuMonths.day(date)}" else "чем в ${RuMonths.prepositional(report.month.shiftedBy(-1))}"
         }
         PaceBase.AVERAGE_3 -> if (partial) "чем обычно к ${report.through.day}-му" else "чем обычно"
+        PaceBase.YEAR_AGO -> {
+            val ago = report.month.shiftedBy(-12)
+            val date = report.baseDate
+            if (partial && date != null) "чем к ${RuMonths.day(date)} ${ago.year}" else "чем в ${RuMonths.prepositional(ago)} ${ago.year}"
+        }
     }
 }
 
@@ -58,7 +64,15 @@ internal fun paceHeadNote(report: PaceReport): String? {
     return "${moreOrLess(delta.diff)}, ${paceBaseReference(report)}$percent"
 }
 
-/** Legend of the base line: «октябрь», «среднее за авг – окт» (only the months the base used). */
+/** Why there is nothing to compare the pace with; `null` — there is. */
+internal fun paceNoBaseNote(report: PaceReport, historyStart: LocalDate?): String? = when {
+    report.baseMonthsUsed > 0 -> null
+    report.base == PaceBase.YEAR_AGO -> "Год назад записей нет" +
+        historyStart?.let { " — история начинается с ${RuMonths.genitive(it.yearMonth)} ${it.year}" }.orEmpty()
+    else -> "Сравнить не с чем — истории меньше месяца"
+}
+
+/** Legend of the base line: «октябрь», «среднее за авг – окт» (only the months the base used), «ноябрь 2025». */
 internal fun paceBaseName(month: YearMonth, base: PaceBase, monthsUsed: Int): String = when (base) {
     PaceBase.PREVIOUS_MONTH -> RuMonths.lowerNominative(month.shiftedBy(-1))
     PaceBase.AVERAGE_3 -> {
@@ -66,6 +80,7 @@ internal fun paceBaseName(month: YearMonth, base: PaceBase, monthsUsed: Int): St
         val last = month.shiftedBy(-1)
         if (first == last) "среднее за ${RuMonths.lowerNominative(last)}" else "среднее за ${shortRange(first, last)}"
     }
+    PaceBase.YEAR_AGO -> month.shiftedBy(-12).let { "${RuMonths.lowerNominative(it)} ${it.year}" }
 }
 
 /** «авг – окт», across years «дек 2025 – фев 2026». */
