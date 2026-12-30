@@ -5,6 +5,7 @@ import app.moneta.core.designsystem.component.MtShortcut
 import androidx.compose.ui.input.key.Key
 import app.moneta.core.model.common.AppCalendar
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.FeedRequests
 import app.moneta.testing.SwingThreadRule
 import kotlinx.datetime.todayIn
@@ -33,7 +34,7 @@ class NewOperationCardTest {
         stand.close()
     }
 
-    private fun show(width: Int = 1440) {
+    private fun show(width: Int = 1440, touch: Boolean = false) {
         // The forms take the day from the clock of the device.
         val today = Clock.System.todayIn(AppCalendar.timeZone)
         stand.day.value = today
@@ -42,7 +43,7 @@ class NewOperationCardTest {
             stand.payee("Арам")
             stand.add(today, OperationDetails.Expense(accounts.first(), 100_000, stand.category("Кафе"), null), "first")
         }
-        screen = TableScreen(stand, width)
+        screen = TableScreen(stand, width, touch = touch)
     }
 
     private fun ask() {
@@ -546,6 +547,81 @@ class NewOperationCardTest {
         screen.click(screen.cardLine("Кафе"))
         choose("Долг")
         val actual = given to shown()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the form opens on a wide window EXPECT buttons in place of the keypad, and the keypad under a finger`() {
+        // Prepare
+        val expected = listOf(true to false, false to true)
+
+        // Do
+        val actual = listOf(false, true).map { touch ->
+            show(touch = touch)
+            ask()
+            val shown = screen.has("Отмена") to screen.has("00")
+            screen.close()
+            shown
+        }
+        show()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Enter follows a click on the account and the category EXPECT the operation with both`() {
+        // Prepare
+        show()
+        ask()
+        screen.press(Key.Seven)
+        val category = (stand.all().single().details as OperationDetails.Expense).categoryId
+        val expected = listOf<OperationDetails>(OperationDetails.Expense(cash, 700, category, null))
+
+        // Do
+        screen.click("Наличные")
+        screen.click(screen.cardLine("Кафе"))
+        screen.press(Key.Enter)
+        val actual = added()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an operation is edited EXPECT the digit in its amount and one change by Enter`() {
+        // Prepare
+        show()
+        val id = stand.all().single().id
+        screen.close()
+        screen = TableScreen(stand, 1440, start = FeedDetail.Edit(id))
+        screen.frames(60)
+        val expected = Triple(false, 1, 1_000_700L)
+
+        // Do
+        val keypad = screen.has("00")
+        screen.press(Key.Seven)
+        screen.press(Key.Enter)
+        val actual = Triple(keypad, stand.all().size, (stand.all().single().details as OperationDetails.Expense).amountMinor)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN saving is refused EXPECT the digits after it in the amount`() {
+        // Prepare
+        show()
+        ask()
+        val expected = listOf<OperationDetails>(OperationDetails.Expense(card, 700, null, null))
+
+        // Do
+        screen.click("Сохранить")
+        screen.press(Key.Seven)
+        screen.press(Key.Enter)
+        val actual = added()
 
         // Check
         assertEquals(expected, actual)

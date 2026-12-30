@@ -2,7 +2,6 @@ package app.moneta.core.database
 
 import app.cash.sqldelight.db.SqlDriver
 import app.moneta.core.database.internal.LocalAuthorProvider
-import app.moneta.core.database.internal.LocalBudgetTreeNotice
 import app.moneta.core.database.internal.LocalDefaultAccountPreference
 import app.moneta.core.database.internal.LocalReminderStore
 import app.moneta.core.database.internal.OperationJournal
@@ -23,7 +22,6 @@ import app.moneta.core.database.repository.SqlSettingsRepository
 import app.moneta.core.database.repository.SqlTagRepository
 import app.moneta.core.model.common.AppCalendar
 import app.moneta.core.model.common.AuthorProvider
-import app.moneta.core.model.common.BudgetTreeNotice
 import app.moneta.core.model.common.ClockTodaySource
 import app.moneta.core.model.common.DefaultAccountPreference
 import app.moneta.core.model.common.IdGenerator
@@ -78,5 +76,4 @@ fun databaseModule(platform: DatabasePlatform): Module = module {
     single<SettingsRepository> { SqlSettingsRepository(get(), get(), platform.dispatcher) }
     single<DefaultAccountPreference> { LocalDefaultAccountPreference(get(), platform.dispatcher) }
     single<ReminderStore> { LocalReminderStore(get(), platform.dispatcher) }
-    single<BudgetTreeNotice> { LocalBudgetTreeNotice(get(), platform.dispatcher) }
 }

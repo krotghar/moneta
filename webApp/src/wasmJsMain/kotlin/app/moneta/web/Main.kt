@@ -1,8 +1,10 @@
 package app.moneta.web
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import app.moneta.app.App
@@ -10,6 +12,7 @@ import app.moneta.app.OpenWork
 import app.moneta.app.startAppKoin
 import app.moneta.core.database.SqlJsDriver
 import app.moneta.core.database.WebDatabasePlatform
+import app.moneta.core.designsystem.component.LocalFingerOnly
 import app.moneta.core.designsystem.theme.rememberFontsLoaded
 import app.moneta.core.model.common.AppVersion
 import app.moneta.core.model.common.loadTimeZones
@@ -62,7 +65,7 @@ fun main() {
 private fun WebApp(flow: WebSignInFlow?, work: OpenWork) {
     if (!rememberFontsLoaded()) return
     val state = flow?.state?.collectAsState()?.value ?: WebTabState.Ready
-    if (state == WebTabState.Ready) App(openWork = work) else WebGate(state, onRetry = { flow?.retry() })
+    if (state == WebTabState.Ready) CompositionLocalProvider(LocalFingerOnly provides remember { fingerOnly() }) { App(openWork = work) } else WebGate(state, onRetry = { flow?.retry() })
     LaunchedEffect(Unit) { hideLoadingScreen() }
     // Compose focuses its canvas on a click only: without this the keys of a just opened page go to <body>. Again on
     // the way from the sign-in screen to the app.
@@ -71,6 +74,9 @@ private fun WebApp(flow: WebSignInFlow?, work: OpenWork) {
 
 // The API is on the same site as the page: Caddy proxies /v1/* to the sync server.
 private fun pageOrigin(): String = js("window.location.origin")
+
+/** By the main pointer: a pen or a keyboard one can take off a tablet leaves it a tablet. */
+private fun fingerOnly(): Boolean = js("matchMedia('(pointer: coarse)').matches")
 
 private fun userAgent(): String = js("window.navigator.userAgent")
 

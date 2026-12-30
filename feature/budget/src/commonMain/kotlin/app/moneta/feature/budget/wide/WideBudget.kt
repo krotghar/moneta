@@ -49,7 +49,6 @@ import app.moneta.feature.budget.state.budgetRows
 import app.moneta.feature.budget.state.rowsOf
 import app.moneta.feature.budget.ui.BudgetSheet
 import app.moneta.feature.budget.ui.InfoPlate
-import app.moneta.feature.budget.ui.TREE_NOTICE
 import app.moneta.feature.budget.ui.WarningsPlate
 import app.moneta.feature.budget.ui.beforeStartText
 import androidx.compose.ui.geometry.Offset
@@ -93,8 +92,6 @@ internal fun WideBudget(
     snackbar: SnackbarHostState,
     collapsed: Set<String>,
     onToggleGroup: (CategoryId) -> Unit,
-    treeNoticeShown: Boolean,
-    onDismissTreeNotice: () -> Unit,
     onBack: (() -> Unit)?,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -411,13 +408,10 @@ internal fun WideBudget(
                     onNewCategory = { leaveCell(); onNewCategory() },
                     onEditCategories = { leaveCell(); onEditCategories() },
                 )
-                if (state.warnings.isNotEmpty() || treeNoticeShown || state.isBeforeStart) {
+                if (state.warnings.isNotEmpty() || state.isBeforeStart) {
                     Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp)) {
                         if (state.isBeforeStart) InfoPlate(beforeStartText(state.startMonth), inset = 0.dp)
                         if (state.warnings.isNotEmpty()) WarningsPlate(state.warnings)
-                        if (treeNoticeShown) {
-                            InfoPlate(TREE_NOTICE, inset = 0.dp, actionLabel = "Понятно", onAction = onDismissTreeNotice)
-                        }
                     }
                 }
                 FreeStrip(

@@ -635,6 +635,27 @@ class WideBudgetTest {
         assertEquals(expected, actual)
     }
 
+    @Test
+    fun `WHEN a group has no money of its own EXPECT its card silent about it, and one line once it has`() {
+        // Prepare
+        seed()
+        allocate(december, rent, 20_000)
+        show()
+        click("Home")
+        fun mentions() = texts().filter { it.contains("свои деньги", ignoreCase = true) }
+        val expected = Triple(emptyList<String>(), true, listOf("Свои деньги"))
+
+        // Do
+        val without = mentions()
+        val editable = label("Изменить сумму") != null
+        allocate(december, home, 10_000)
+        frames()
+        val actual = Triple(without, editable, mentions())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     /** Opens «Изменить сумму» of «Home», 100 of its own, and types [text] there. */
     private fun typeOwn(text: String): SemanticsNode {
         seed()
@@ -698,7 +719,7 @@ class WideBudgetTest {
 
         // Do
         press(Key.Escape)
-        val open = label("Свои деньги группы") != null
+        val open = label("Изменить сумму") != null
         click("Food")
         val actual = Triple(allocations(december)[home], open, label("Сохранить") != null)
 
