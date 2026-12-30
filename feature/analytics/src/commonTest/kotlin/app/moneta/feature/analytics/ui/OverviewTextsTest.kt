@@ -52,6 +52,19 @@ private val paceNovember = PaceReport(
 class OverviewTextsTest {
 
     @Test
+    fun `WHEN today is the last day of the month EXPECT the pace named against whole months`() {
+        // Prepare
+        val lastDay = paceNovember.copy(through = LocalDate(2026, 11, 30), baseDate = LocalDate(2026, 10, 31))
+        val expected = listOf("чем в октябре", "чем обычно", "чем в ноябре 2025")
+
+        // Do
+        val actual = PaceBase.entries.map { paceBaseReference(lastDay.copy(base = it)) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the period is a year EXPECT base options named by the year`() {
         // Prepare
         val expected = listOf("Прошлый год", "Среднее 3 периодов", "Год назад")
