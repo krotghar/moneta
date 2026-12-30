@@ -11,7 +11,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosTheme
-import app.moneta.core.designsystem.ios.LinkedColumn
 import app.moneta.core.designsystem.ios.NativeSegments
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.tabular
@@ -21,19 +20,23 @@ import app.moneta.feature.operations.entry.debt.DebtEntryViewModel
 
 /** A debt: given, taken or returned; the person, the account and, for a given one, the envelope. */
 @Composable
-internal fun DebtForm(link: ScrollLink, state: DebtEntryUiState.Ready, left: Map<String, Money>, model: DebtEntryViewModel, onStep: (EntryStep) -> Unit) {
+internal fun DebtForm(link: ScrollLink, state: DebtEntryUiState.Ready, left: Map<String, Money>, model: DebtEntryViewModel, look: IosEntryLook, onStep: (EntryStep) -> Unit) {
     val focus = LocalFocusManager.current
-    LinkedColumn(link) {
+    FormOf(look, link) {
         Column(Modifier.padding(bottom = 24.dp)) {
             if (state.post == null) {
                 NativeSegments(state.segments, state.segmentIndex, model::setSegment, Modifier.padding(horizontal = IosMetrics.Margin))
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                AmountLine(state.amount, state.keypadVisible, 46f) {
-                    focus.clearFocus()
-                    model.openKeypad()
+            if (look == IosEntryLook.Current) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    AmountLine(state.amount, state.keypadVisible, 46f) {
+                        focus.clearFocus()
+                        model.openKeypad()
+                    }
+                    UnderDebt(state)
                 }
-                UnderDebt(state)
+            } else {
+                DebtAmountCard(state, model::placeCaret)
             }
             state.post?.takeIf { it.switchVisible }?.let { RememberAmount(it.switchOn, model::setRememberAmount) }
             ChipRow {

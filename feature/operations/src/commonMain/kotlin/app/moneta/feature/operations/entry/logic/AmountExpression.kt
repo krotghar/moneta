@@ -16,6 +16,8 @@ internal sealed interface AmountResult {
 internal enum class AmountOperator(val symbol: Char) {
     Plus('+'),
     Minus('−'),
+    Times('×'),
+    Divide('÷'),
 }
 
 /** What a key changed: [caret] is a position in the raw text of [amount], `null` — at the end. */
@@ -31,7 +33,7 @@ internal fun AmountCaret?.positionIn(slot: AmountSlot, amount: AmountExpression)
     this?.takeIf { it.slot == slot && it.amount == amount }?.position
 
 /**
- * Amount typed on the keypad: operands with `+` and `−` between them, evaluated left to right. Always
+ * Amount typed on the keypad: operands with operators between them, `×` and `÷` before `+` and `−`. Always
  * `operands.size == operators.size + 1`; the last operand is empty while an operator hangs at the end. Editing in the
  * middle may also empty another operand, which then counts as nothing.
  *
@@ -101,6 +103,8 @@ internal data class AmountExpression(
             KeypadKey.Comma -> insertComma(minorDigits, caret)
             KeypadKey.Plus -> insertOperator(AmountOperator.Plus, caret)
             KeypadKey.Minus -> insertOperator(AmountOperator.Minus, caret)
+            KeypadKey.Times -> insertOperator(AmountOperator.Times, caret)
+            KeypadKey.Divide -> insertOperator(AmountOperator.Divide, caret)
             KeypadKey.Backspace -> backspaceAt(minorDigits, caret)
         }
     }
@@ -177,22 +181,34 @@ internal data class AmountExpression(
         KeypadKey.Comma -> appendComma(minorDigits)
         KeypadKey.Plus -> appendOperator(AmountOperator.Plus)
         KeypadKey.Minus -> appendOperator(AmountOperator.Minus)
+        KeypadKey.Times -> appendOperator(AmountOperator.Times)
+        KeypadKey.Divide -> appendOperator(AmountOperator.Divide)
         KeypadKey.Backspace -> backspace().orEmptyIfNoNumbers()
     }
 
+    /** Exact until the end; the result is rounded to the minor unit, a half goes up. */
     fun evaluate(minorDigits: Int): AmountResult {
-        var total: Long? = null
+        var one = 1L
+        repeat(minorDigits) { one *= 10 }
+        var sum: Fraction? = null
+        var term: Fraction? = null
         operands.forEachIndexed { index, operand ->
             if (operand.isEmpty()) return@forEachIndexed
             val minor = parseOperand(operand, minorDigits)
-            val previous = total ?: 0
-            total = when {
-                index == 0 -> minor
-                operators[index - 1] == AmountOperator.Plus -> addOrNull(previous, minor) ?: return AmountResult.TooLarge
-                else -> addOrNull(previous, -minor) ?: return AmountResult.TooLarge
+            val operator = operators.getOrNull(index - 1)
+            val last = term
+            if (last != null && operator == AmountOperator.Times) {
+                term = last.times(minor, one) ?: return AmountResult.TooLarge
+            } else if (last != null && operator == AmountOperator.Divide) {
+                if (minor == 0L) return AmountResult.NotPositive
+                term = last.times(one, minor) ?: return AmountResult.TooLarge
+            } else {
+                if (last != null) sum = sum.plus(last) ?: return AmountResult.TooLarge
+                term = Fraction(if (operator == AmountOperator.Minus) -minor else minor, 1)
             }
         }
-        val result = total ?: return AmountResult.Empty
+        val last = term ?: return AmountResult.Empty
+        val result = (sum.plus(last) ?: return AmountResult.TooLarge).rounded()
         return if (result > 0) AmountResult.Value(result) else AmountResult.NotPositive
     }
 
@@ -271,7 +287,7 @@ internal data class AmountExpression(
 
         private val MEANT = mapOf('.' to ',', '-' to AmountOperator.Minus.symbol, '–' to AmountOperator.Minus.symbol)
 
-        private fun isParsed(char: Char): Boolean = char in '0'..'9' || char == ',' || isOperator(char)
+        private fun isParsed(char: Char): Boolean = char in '0'..'9' || char == ',' || char == AmountOperator.Plus.symbol || char == AmountOperator.Minus.symbol
 
         private fun isWholeNumber(operand: String, minorDigits: Int): Boolean {
             val parts = operand.split(',')
@@ -301,10 +317,52 @@ internal data class AmountExpression(
             val scaledFraction = fraction.take(minorDigits).padEnd(minorDigits, '0')
             return (whole + scaledFraction).ifEmpty { "0" }.toLong()
         }
-
-        private fun addOrNull(a: Long, b: Long): Long? {
-            val sum = a + b
-            return if (((a xor sum) and (b xor sum)) < 0) null else sum
-        }
     }
+}
+
+/** Of minor units, with the numerator and the denominator in a `Long`; `null` from its functions — they do not fit. */
+private class Fraction(val top: Long, val bottom: Long) {
+    fun times(by: Long, over: Long): Fraction? {
+        val first = gcd(top, over)
+        val second = gcd(by, bottom)
+        return Fraction(
+            productOrNull(top / first, by / second) ?: return null,
+            productOrNull(bottom / second, over / first) ?: return null,
+        )
+    }
+
+    fun rounded(): Long {
+        val whole = top / bottom
+        val rest = top % bottom
+        return if (rest >= bottom - rest) whole + 1 else whole
+    }
+}
+
+private fun Fraction?.plus(other: Fraction): Fraction? {
+    if (this == null) return other
+    val common = gcd(bottom, other.bottom)
+    val left = productOrNull(top, other.bottom / common) ?: return null
+    val right = productOrNull(other.top, bottom / common) ?: return null
+    return Fraction(sumOrNull(left, right) ?: return null, productOrNull(bottom, other.bottom / common) ?: return null)
+}
+
+private fun gcd(a: Long, b: Long): Long {
+    var first = if (a < 0) -a else a
+    var second = if (b < 0) -b else b
+    while (second != 0L) {
+        val rest = first % second
+        first = second
+        second = rest
+    }
+    return if (first == 0L) 1 else first
+}
+
+private fun sumOrNull(a: Long, b: Long): Long? {
+    val sum = a + b
+    return if (((a xor sum) and (b xor sum)) < 0) null else sum
+}
+
+private fun productOrNull(a: Long, b: Long): Long? {
+    val product = a * b
+    return if (a != 0L && product / a != b) null else product
 }

@@ -50,31 +50,31 @@ const val IOS_COMPACT_KEYPAD_UNDER: Double = 8.0
 private const val PRESSED_MILLIS = 80L
 
 /**
- * Probe: [IosKeypad] made lower. The cells touch each other, so there is no dead room between the keys, and a key is typed
+ * Probe: [IosKeypad] made lower: `1 2 3 ÷ ⌫ / 4 5 6 × ⌫ / 7 8 9 − ✓ / , 0 00 + ✓`. The cells touch each other, so there is no dead room between the keys, and a key is typed
  * when the finger comes down: a sheet takes a touch that slides down by ten points for its own swipe.
  */
 @Composable
 fun IosCompactKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Unit, doneEnabled: Boolean, doneLabel: String, modifier: Modifier = Modifier) {
     @Composable
     fun RowScope.Digit(value: Int) = Cell(value.toString(), { onKey(KeypadKey.Digit(value)) }) { Sign(value.toString()) }
-    Column(modifier.fillMaxWidth().padding(top = Top)) {
-        Row {
-            Digit(1); Digit(2); Digit(3)
-            Cell("Стереть", { onKey(KeypadKey.Backspace) }, plain = true, onHold = onClear) { MtIcon("backspace", size = 24.dp, tint = IosTheme.colors.label) }
+
+    @Composable
+    fun RowScope.Operator(label: String, sign: String, key: KeypadKey) = Cell(label, { onKey(key) }, plain = true) { Sign(sign) }
+    Row(modifier.fillMaxWidth().padding(top = Top)) {
+        Column(Modifier.weight(4f)) {
+            Row { Digit(1); Digit(2); Digit(3); Operator("Разделить", "÷", KeypadKey.Divide) }
+            Row { Digit(4); Digit(5); Digit(6); Operator("Умножить", "×", KeypadKey.Times) }
+            Row { Digit(7); Digit(8); Digit(9); Operator("Минус", "\u2212", KeypadKey.Minus) }
+            Row {
+                Cell("Запятая", { onKey(KeypadKey.Comma) }) { Sign(",") }
+                Digit(0)
+                Cell("Два нуля", { onKey(KeypadKey.DoubleZero) }) { Sign("00") }
+                Operator("Плюс", "+", KeypadKey.Plus)
+            }
         }
-        Row {
-            Digit(4); Digit(5); Digit(6)
-            Cell("Плюс", { onKey(KeypadKey.Plus) }, plain = true) { Sign("+") }
-        }
-        Row {
-            Digit(7); Digit(8); Digit(9)
-            Cell("Минус", { onKey(KeypadKey.Minus) }, plain = true) { Sign("\u2212") }
-        }
-        Row {
-            Cell("Запятая", { onKey(KeypadKey.Comma) }) { Sign(",") }
-            Digit(0)
-            Cell("Два нуля", { onKey(KeypadKey.DoubleZero) }) { Sign("00") }
-            Cell(doneLabel, onDone, accent = true, enabled = doneEnabled) { MtIcon("check", size = 24.dp, tint = IosTheme.colors.onTint) }
+        Column(Modifier.weight(1f)) {
+            Row { Cell("Стереть", { onKey(KeypadKey.Backspace) }, onHold = onClear, rows = 2) { MtIcon("backspace", size = 24.dp, tint = IosTheme.colors.label) } }
+            Row { Cell(doneLabel, onDone, accent = true, enabled = doneEnabled, rows = 2) { MtIcon("check", size = 28.dp, tint = IosTheme.colors.onTint) } }
         }
     }
 }
@@ -82,7 +82,7 @@ fun IosCompactKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: ()
 @Composable
 private fun Sign(text: String) = IosText(text, TextStyle(fontSize = 25.sp, lineHeight = 30.sp), IosTheme.colors.label)
 
-/** [accent] — the key that saves: it waits for the finger to go up. */
+/** [rows] — how many rows it takes; [accent] — the key that saves: it waits for the finger to go up. */
 @Composable
 private fun RowScope.Cell(
     label: String,
@@ -91,6 +91,7 @@ private fun RowScope.Cell(
     accent: Boolean = false,
     enabled: Boolean = true,
     onHold: (() -> Unit)? = null,
+    rows: Int = 1,
     content: @Composable () -> Unit,
 ) {
     val colors = IosTheme.colors
@@ -107,7 +108,7 @@ private fun RowScope.Cell(
     Box(
         Modifier
             .weight(1f)
-            .height(CellHeight)
+            .height(CellHeight * rows)
             .pointerInput(enabled, accent) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {

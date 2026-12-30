@@ -19,6 +19,7 @@ internal data class AmountExpression(val text: String = "", val minorDigits: Int
         }
         KeypadKey.Plus -> operator('+')
         KeypadKey.Minus -> operator('-')
+        KeypadKey.Times, KeypadKey.Divide -> this
         KeypadKey.Backspace -> copy(text = text.dropLast(1))
     }
 

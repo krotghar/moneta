@@ -19,14 +19,12 @@ struct ComposeScroll: UIViewControllerRepresentable {
     let link: ScrollLink
     /// Room at the bottom taken by a native bar over the content.
     var bottom: CGFloat = 0
-    var ridesKeyboard = false
 
     func makeUIViewController(context: Context) -> ComposeScrollController {
         ComposeScrollController(content: controller, link: link)
     }
 
     func updateUIViewController(_ controller: ComposeScrollController, context: Context) {
-        controller.ridesKeyboard = ridesKeyboard
         controller.bottom = bottom
     }
 }
@@ -51,16 +49,10 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         didSet { if bottom != oldValue { updateBottom() } }
     }
 
-    var ridesKeyboard = false {
-        didSet {
-            guard ridesKeyboard != oldValue else { return }
-            scroll.keyboardDismissMode = ridesKeyboard ? .onDrag : .interactive
-            updateBottom()
-        }
-    }
-
     /// The system keyboard over the content, without the home indicator.
     private var keyboard: CGFloat = 0
+    /// Where it stands on the screen; the view under it may still change its height.
+    private var keyboardFrame: CGRect?
 
     init(content: UIViewController, link: ScrollLink) {
         self.content = content
@@ -119,6 +111,7 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         super.viewDidLayoutSubviews()
         pin()
         resize()
+        coverByKeyboard()
         if link.standing { stand() }
     }
 
@@ -159,15 +152,23 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
     }
 
     private func updateBottom() {
-        let inset = ridesKeyboard ? bottom + keyboard : max(bottom, keyboard)
+        let inset = max(bottom, keyboard)
         scroll.contentInset.bottom = inset
         scroll.verticalScrollIndicatorInsets.bottom = inset
     }
 
     @objc private func keyboardMoved(_ notification: Notification) {
-        guard let window = view.window, let frame = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+        guard let frame = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+        keyboardFrame = frame
+        coverByKeyboard()
+    }
+
+    private func coverByKeyboard() {
+        guard let window = view.window, let frame = keyboardFrame else { return }
         let covered = view.convert(view.bounds, to: window).maxY - window.convert(frame, from: window.screen.coordinateSpace).minY
-        keyboard = max(0, covered - view.safeAreaInsets.bottom)
+        let height = max(0, covered - view.safeAreaInsets.bottom)
+        guard height != keyboard else { return }
+        keyboard = height
         updateBottom()
         guard keyboard > 0, link.revealsEnd else { return }
         let end = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height

@@ -29,9 +29,6 @@ internal interface SheetForm {
     val categoryMode: CategoryPickMode
     val categoryId: CategoryId?
 
-    /** Probe; a debt has only the entry as it was. */
-    val look: IosEntryLook get() = IosEntryLook.Current
-
     fun selectCategory(id: CategoryId)
     fun save()
     fun onKey(key: KeypadKey)
@@ -43,13 +40,12 @@ internal interface SheetForm {
 }
 
 internal class OperationForm(val model: EntryViewModel) : SheetForm {
-    override val look = IosEntryLook.chosen()
-    val input = if (look == IosEntryLook.Native) AmountInputs(model) else null
+    private val look = IosEntryLook.chosen()
     val ready: EntryUiState.Ready? get() = model.state.value as? EntryUiState.Ready
 
     override val bar = combine(model.state, model.edited, model.saving) { state, edited, saving ->
         (state as? EntryUiState.Ready)?.let {
-            IosEntryBar(it.title, it.dateChip, IosDay(it.date), it.lastDay?.let(::IosDay), it.isEdit, it.canSave, it.keypadVisible, edited, saving, doneLabel(it.post != null, it.futureNote != null), look)
+            IosEntryBar(it.title, it.dateChip, IosDay(it.date), it.lastDay?.let(::IosDay), it.isEdit, it.canSave, it.keypadVisible, edited, saving, doneLabel(it.post != null, it.futureNote != null))
         }
     }
     override val messages get() = model.messages
@@ -72,11 +68,12 @@ internal class OperationForm(val model: EntryViewModel) : SheetForm {
     @Composable
     override fun Content(link: ScrollLink, onStep: (EntryStep) -> Unit) {
         val state by model.state.collectAsState()
-        (state as? EntryUiState.Ready)?.let { EntryForm(link, it, model, look, input, onStep) }
+        (state as? EntryUiState.Ready)?.let { EntryForm(link, it, model, look, onStep) }
     }
 }
 
 internal class DebtSheetForm(val model: DebtEntryViewModel) : SheetForm {
+    private val look = IosEntryLook.chosen()
     override val left get() = model.envelopesLeft
     override val bar = combine(model.state, model.edited, model.saving) { state, edited, saving ->
         (state as? DebtEntryUiState.Ready)?.let {
@@ -99,7 +96,7 @@ internal class DebtSheetForm(val model: DebtEntryViewModel) : SheetForm {
     override fun Content(link: ScrollLink, onStep: (EntryStep) -> Unit) {
         val state by model.state.collectAsState()
         val envelopes by left.collectAsState(emptyMap())
-        (state as? DebtEntryUiState.Ready)?.let { DebtForm(link, it, envelopes, model, onStep) }
+        (state as? DebtEntryUiState.Ready)?.let { DebtForm(link, it, envelopes, model, look, onStep) }
     }
 }
 

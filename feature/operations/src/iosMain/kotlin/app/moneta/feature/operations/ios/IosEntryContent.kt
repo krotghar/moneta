@@ -26,6 +26,7 @@ import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.LinkedColumn
+import app.moneta.core.designsystem.ios.LinkedWholeColumn
 import app.moneta.core.designsystem.ios.MenuAnchor
 import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.NativeSegments
@@ -44,14 +45,19 @@ import app.moneta.feature.operations.entry.logic.GoalRowUi
 
 private val kinds = listOf("Расход", "Доход", "Перевод")
 
+/** The old form lies under its keypad, the new one ends over it. */
 @Composable
-internal fun EntryForm(link: ScrollLink, state: EntryUiState.Ready, model: EntryViewModel, look: IosEntryLook, input: AmountInputs?, onStep: (EntryStep) -> Unit) {
-    LinkedColumn(link) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+internal fun FormOf(look: IosEntryLook, link: ScrollLink, content: @Composable () -> Unit) =
+    if (look == IosEntryLook.Current) LinkedColumn(link, content = content) else LinkedWholeColumn(link, content)
+
+@Composable
+internal fun EntryForm(link: ScrollLink, state: EntryUiState.Ready, model: EntryViewModel, look: IosEntryLook, onStep: (EntryStep) -> Unit) {
+    FormOf(look, link) {
+        Column(Modifier.padding(bottom = if (look == IosEntryLook.Current) 24.dp else 12.dp)) {
             if (state.post == null) {
                 NativeSegments(kinds, state.kindIndex, { model.setKind(EntryKind.entries[it]) }, Modifier.padding(horizontal = IosMetrics.Margin))
             }
-            if (look == IosEntryLook.Current) Amount(state, model) else AmountCards(state, model, input)
+            if (look == IosEntryLook.Current) Amount(state, model) else AmountCards(state, model)
             state.post?.takeIf { it.switchVisible }?.let { RememberAmount(it.switchOn, model::setRememberAmount) }
             if (state.kind == EntryKind.Transfer) {
                 Caption("Откуда")

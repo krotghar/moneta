@@ -276,6 +276,10 @@ sealed interface KeypadKey {
     data object DoubleZero : KeypadKey
     data object Plus : KeypadKey
     data object Minus : KeypadKey
+
+    /** Only the keypad of the iPhone has them. */
+    data object Times : KeypadKey
+    data object Divide : KeypadKey
     data object Backspace : KeypadKey
 }
 

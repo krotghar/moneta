@@ -8,7 +8,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.moneta.core.designsystem.ios.Haptics
-import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.designsystem.ios.IosCompactKeypad
 import app.moneta.core.designsystem.ios.IosKeypad
 import app.moneta.core.designsystem.ios.IosScreen
@@ -97,7 +96,6 @@ class IosEntryBar(
     val saving: Boolean,
     /** What the key of the keypad does. */
     val doneLabel: String,
-    val look: IosEntryLook = IosEntryLook.Current,
 )
 
 /** What the entry asks of the native shell. */
@@ -122,8 +120,8 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
     private val form = MutableStateFlow<SheetForm?>(null)
     private val edits: OperationEdits = koin.get()
 
-    /** Probe: the look before the form is read. */
-    val firstLook: IosEntryLook = if (target is IosEntryTarget.Debt) IosEntryLook.Current else IosEntryLook.chosen()
+    /** Probe. */
+    val look: IosEntryLook = IosEntryLook.chosen()
 
     /** The last save was answered with a message. */
     private var refused = false
@@ -233,7 +231,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
         val bar by remember { form.flatMapLatest { it?.bar ?: flowOf(null) } }.collectAsState(null)
         // At the bottom of its view: the keys move with its height, see `KeypadView`.
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            if (shown?.look == IosEntryLook.Compact) {
+            if (look == IosEntryLook.Compact) {
                 IosCompactKeypad(
                     onKey = { shown?.onKey(it) },
                     onDone = ::save,
@@ -251,11 +249,6 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
                 doneLabel = bar?.doneLabel ?: "Записать",
             )
         }
-    }
-
-    /** «+» and «−» of the bar over the system keyboard. */
-    fun typeSign(plus: Boolean) {
-        operation?.input?.type(if (plus) KeypadKey.Plus else KeypadKey.Minus)
     }
 
     private val operation: OperationForm? get() = form.value as? OperationForm

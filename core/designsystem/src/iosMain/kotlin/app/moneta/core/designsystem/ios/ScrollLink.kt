@@ -3,6 +3,7 @@ package app.moneta.core.designsystem.ios
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /** An action of a row: a swipe button, a line of its menu and an action of VoiceOver. [symbol] — a name of Material Symbols. */
@@ -66,6 +67,8 @@ class ScrollLink {
 
     internal var offset by mutableFloatStateOf(0f)
         private set
+    /** Nothing moves the content now. */
+    internal var resting by mutableStateOf(true)
     internal var topInset by mutableFloatStateOf(0f)
         private set
     internal var bottomInset by mutableFloatStateOf(0f)

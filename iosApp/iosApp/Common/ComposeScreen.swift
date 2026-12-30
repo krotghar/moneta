@@ -18,18 +18,15 @@ struct ComposeScreen: View {
     let screen: IosScreen
     /// Room at the bottom taken by a native bar over the content.
     var bottom: CGFloat = 0
-    /// The bar stands on the system keyboard too, and the keyboard goes when the form is scrolled.
-    var ridesKeyboard = false
 
-    init(_ title: String, _ screen: IosScreen, bottom: CGFloat = 0, ridesKeyboard: Bool = false) {
+    init(_ title: String, _ screen: IosScreen, bottom: CGFloat = 0) {
         self.title = title
         self.screen = screen
         self.bottom = bottom
-        self.ridesKeyboard = ridesKeyboard
     }
 
     var body: some View {
-        ComposeScroll(controller: screen.controller, link: screen.link, bottom: bottom, ridesKeyboard: ridesKeyboard)
+        ComposeScroll(controller: screen.controller, link: screen.link, bottom: bottom)
             .ignoresSafeArea()
             .background { Color(.systemGroupedBackground).ignoresSafeArea() }
             .navigationTitle(title)
