@@ -10,7 +10,7 @@ struct EntryView: View {
     var body: some View {
         NavigationStack(path: $model.path) {
             ComposeScreen(model.bar?.title ?? "", model.screen, bottom: model.keypadHeight)
-                .overlay(alignment: .bottom) { if model.bar?.keypadVisible ?? true { KeypadView(controller: model.screen.keypad).accessibilitySortPriority(-1).transition(.move(edge: .bottom)) } }
+                .overlay(alignment: .bottom) { if model.bar?.keypadVisible ?? true { KeypadView(controller: model.screen.keypad, holdsSheet: true).accessibilitySortPriority(-1).transition(.move(edge: .bottom)) } }
                 .animation(.snappy(duration: 0.25), value: model.bar?.keypadVisible)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { bars }

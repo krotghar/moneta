@@ -180,9 +180,19 @@ private fun AmountCard(
     val large = maxOf(size, IosTheme.type.body.fontSize.value * 1.1f)
     val shape = RoundedCornerShape(IosMetrics.Corner)
     // Of two cards the one the keypad types into has an outline.
+    val focus = LocalFocusManager.current
+    val value by rememberUpdatedState(field.value)
+    val place by rememberUpdatedState(onPlace)
+    // The whole card takes the keypad, as on Android; the number itself also places the caret.
+    val taps = Modifier.pointerInput(Unit) {
+        detectTapGestures {
+            focus.clearFocus()
+            place(value, value.length)
+        }
+    }
     val outline = if (focused && size == SMALL) Modifier.border(2.dp, colors.tint, shape) else Modifier
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(colors.cell).then(outline).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(shape).background(colors.cell).then(outline).then(taps).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         // The result of an expression takes the place of the label: the envelope under it stays, and nothing moves.
@@ -268,7 +278,7 @@ private fun DrawnAmount(field: AmountFieldUi, focused: Boolean, size: Float, col
             onTextLayout = { layout = it },
             maxLines = 1,
             softWrap = false,
-            autoSize = TextAutoSize.StepBased(minFontSize = 17.sp, maxFontSize = size.sp, stepSize = 1.sp),
+            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = size.sp, stepSize = 1.sp),
         )
     }
 }
