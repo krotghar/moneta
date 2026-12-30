@@ -91,7 +91,11 @@ internal fun patternPage(koin: Koin, id: String, navigator: IosAnalyticsNavigato
     koin, Unit, navigator, { book, _, _ -> book.recurring().patterns.firstOrNull { it.id == id } }, months = false,
     title = { data -> data.report?.let { patternTitle(it, data.refs).substringAfterLast(" / ").replaceFirstChar(Char::uppercase) } ?: "\u00A0" },
 ) { data, _, page ->
-    val pattern = data.report ?: return@ReportPage
+    val pattern = data.report
+    if (pattern == null) {
+        +ReportItem.Empty("none", "repeat", "Повторов пока не видно")
+        return@ReportPage
+    }
     val refs = data.refs
     val now = formatAmount(pattern.lastAmount, AmountSign.None)
     +ReportItem.Hero(

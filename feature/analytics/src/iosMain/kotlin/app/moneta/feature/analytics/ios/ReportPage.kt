@@ -116,12 +116,13 @@ internal class ReportPage<P, T>(
         )
     }
 
-    /** The year of the month of the tab: another one keeps the month, up to the current. */
+    /** The year of the month of the tab: another one keeps the month, inside the history. */
     private fun yearBar(data: ReportData<T>): ReportItem.Period {
         val shown = data.period.lastMonth
         val current = data.today.yearMonth
         val years = data.book.yearsWithData()
-        fun go(year: Int) = { setMonth(minOf(YearMonth(year, shown.month), current)) }
+        val first = data.book.historyStart?.yearMonth ?: current
+        fun go(year: Int) = { setMonth(YearMonth(year, shown.month).coerceIn(first, current)) }
         return ReportItem.Period(
             label = "${shown.year}",
             previous = go(shown.year - 1).takeIf { shown.year - 1 in years },
