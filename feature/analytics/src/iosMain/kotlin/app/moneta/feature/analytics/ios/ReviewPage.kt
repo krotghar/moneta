@@ -42,7 +42,6 @@ import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.tabular
-import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.ui.ReviewSlide
 import app.moneta.feature.analytics.ui.dayText
@@ -51,7 +50,6 @@ import app.moneta.feature.analytics.ui.percentText
 import app.moneta.feature.analytics.ui.reviewPeriod
 import app.moneta.feature.analytics.ui.reviewSlides
 import app.moneta.feature.analytics.ui.text
-import app.moneta.feature.analytics.ui.toDeltaValue
 import kotlinx.coroutines.launch
 import kotlinx.datetime.yearMonth
 import org.koin.core.Koin

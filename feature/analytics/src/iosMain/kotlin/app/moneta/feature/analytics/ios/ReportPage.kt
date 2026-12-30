@@ -22,9 +22,7 @@ import app.moneta.feature.analytics.state.canGoNext
 import app.moneta.feature.analytics.state.canGoPrevious
 import app.moneta.feature.analytics.state.label
 import app.moneta.feature.analytics.state.toPeriod
-import app.moneta.feature.analytics.state.yearsWithData
 import app.moneta.feature.analytics.ui.noun
-import app.moneta.feature.analytics.ui.shiftedBy
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
