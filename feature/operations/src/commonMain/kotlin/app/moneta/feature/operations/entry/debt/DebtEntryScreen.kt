@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.entry.debt
 
+import androidx.compose.foundation.layout.offset
 import app.moneta.core.designsystem.component.rememberMtDone
 import app.moneta.core.designsystem.component.MtLeaveEditor
 import androidx.compose.foundation.background
@@ -61,10 +62,13 @@ import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.navigation.CategoriesRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.feature.operations.entry.AccountChips
+import app.moneta.feature.operations.entry.DeleteOperationButton
+import app.moneta.feature.operations.entry.EntryActions
 import app.moneta.feature.operations.entry.EntryBottomRow
 import app.moneta.feature.operations.entry.EntryHeader
 import app.moneta.feature.operations.entry.EntryFrame
 import app.moneta.feature.operations.entry.RefocusAfterOpen
+import app.moneta.core.designsystem.component.drawsKeypad
 import app.moneta.core.designsystem.component.keypadHardwareKeys
 import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.feature.operations.entry.EntryMessage
@@ -126,9 +130,10 @@ internal fun DebtEntryScreen(navigator: Navigator, target: DebtEntryTarget, onCl
         onBackCompleted = { page = DebtPage.Main },
     )
     val ready = state as? DebtEntryUiState.Ready
+    val drawn = drawsKeypad()
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = page == DebtPage.Main && ready != null && ready.keypadVisible && ready.isEdit,
+        isBackEnabled = page == DebtPage.Main && ready != null && ready.keypadVisible && ready.isEdit && drawn,
         onBackCompleted = viewModel::closeKeypad,
     )
     if (page == DebtPage.Categories && ready != null) {
@@ -167,11 +172,21 @@ private fun ColumnScope.DebtEntryContent(
 ) {
     var datePicker by remember { mutableStateOf(false) }
     var personDialog by remember { mutableStateOf(false) }
-    // The keyboard of a wide window, as on the entry screen: a digit opens the keypad, Enter saves, Esc closes.
+    // The keyboard of a wide window, as on the entry screen: digits go to the amount, Enter saves, Esc closes.
     val keysFocus = rememberKeypadFocus()
     RefocusAfterOpen(keysFocus)
     val keypadVisible = state.keypadVisible
+    val drawn = drawsKeypad()
+    LaunchedEffect(viewModel, drawn) { if (!drawn) viewModel.openKeypad() }
+    val saveText = if (state.post != null) POST_TEXT else "Сохранить"
+
+    /** As in the entry form: the next Enter is to save, not to press what was clicked again. */
+    fun <T> thenKeys(action: (T) -> Unit): (T) -> Unit = { value ->
+        action(value)
+        keysFocus.requestFocus()
+    }
     EntryHeader(if (state.post != null) POST_TEXT else "Долг", onClose = close, dateChip = state.dateChip, onDate = { datePicker = true })
+    // The buttons at the bottom too: a digit after a click on one of them is for the amount.
     Column(
         Modifier
             .weight(1f)
@@ -184,104 +199,116 @@ private fun ColumnScope.DebtEntryContent(
                 onDone = viewModel::save,
                 onClear = viewModel::clearAmount,
                 onDismiss = close,
-            )
-            .verticalScroll(rememberScrollState())
-            .padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
-        verticalArrangement = Arrangement.spacedBy(Spacing.space3),
+            ),
     ) {
-        val post = state.post
-        if (post == null) {
-            MtSegmentedButton(state.segments, state.segmentIndex, onSelect = viewModel::setSegment)
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
-                PlannedBadge("Долг")
-                Text(post.planText, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
-            }
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-            items(state.people, key = { it.id.value.toString() }) { person ->
-                MtFilterChip(person.name, person.selected, onClick = { viewModel.selectPerson(person.id) }, leadingIcon = "person")
-            }
-            if (state.post == null) {
-                item(key = "new") {
-                    MtFilterChip(state.newPerson ?: "Новый", state.newPerson != null, onClick = { personDialog = true }, leadingIcon = "person_add")
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
+            verticalArrangement = Arrangement.spacedBy(Spacing.space3),
+        ) {
+            val post = state.post
+            if (post == null) {
+                MtSegmentedButton(state.segments, state.segmentIndex, onSelect = thenKeys(viewModel::setSegment))
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
+                    PlannedBadge("Долг")
+                    Text(post.planText, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
                 }
             }
-        }
-        AmountField(
-            value = state.amount.value,
-            currency = state.amount.currency,
-            label = state.amount.label,
-            labelEnd = state.amount.labelEnd,
-            kind = state.amount.kind,
-            showCaret = state.keypadVisible,
-            caret = state.amount.caret,
-            onCaret = { position ->
-                keysFocus.requestFocus()
-                viewModel.placeCaret(state.amount.value, position)
-            },
-            modifier = Modifier.clickable {
-                keysFocus.requestFocus()
-                viewModel.openKeypad()
-            },
-        )
-        if (state.hint != null) {
-            Text(state.hint, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
-        }
-        state.otherCurrencyNote?.let { Text(it, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant) }
-        if (state.post?.switchVisible == true) {
-            SwitchRow(
-                title = "Новая сумма для следующих",
-                checked = state.post.switchOn,
-                onCheckedChange = viewModel::setRememberAmount,
-                subtitle = state.post.switchSubtitle,
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+                items(state.people, key = { it.id.value.toString() }) { person ->
+                    MtFilterChip(person.name, person.selected, onClick = { thenKeys(viewModel::selectPerson)(person.id) }, leadingIcon = "person")
+                }
+                if (state.post == null) {
+                    item(key = "new") {
+                        MtFilterChip(state.newPerson ?: "Новый", state.newPerson != null, onClick = { personDialog = true }, leadingIcon = "person_add")
+                    }
+                }
+            }
+            AmountField(
+                value = state.amount.value,
+                currency = state.amount.currency,
+                label = state.amount.label,
+                labelEnd = state.amount.labelEnd,
+                kind = state.amount.kind,
+                showCaret = state.keypadVisible,
+                caret = state.amount.caret,
+                onCaret = { position ->
+                    keysFocus.requestFocus()
+                    viewModel.placeCaret(state.amount.value, position)
+                },
+                modifier = Modifier.clickable {
+                    keysFocus.requestFocus()
+                    viewModel.openKeypad()
+                },
             )
+            if (state.hint != null) {
+                Text(state.hint, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
+            }
+            state.otherCurrencyNote?.let { Text(it, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant) }
+            if (state.post?.switchVisible == true) {
+                SwitchRow(
+                    title = "Новая сумма для следующих",
+                    checked = state.post.switchOn,
+                    onCheckedChange = thenKeys(viewModel::setRememberAmount),
+                    subtitle = state.post.switchSubtitle,
+                )
+            }
+            AccountChips(state.accounts, thenKeys(viewModel::selectAccount), state.showMoreAccounts) {
+                viewModel.expandAccounts()
+                keysFocus.requestFocus()
+            }
+            state.envelope?.let { envelope ->
+                Text("Из какого конверта", style = MonetaTheme.typography.labelMedium, color = MonetaTheme.colors.onSurfaceVariant)
+                CategoryPicker(
+                    items = envelope.items,
+                    selectedKey = envelope.selectedKey,
+                    onSelect = thenKeys { viewModel.selectCategory(if (it.key == EntryUiMapper.NO_CATEGORY_KEY) null else CategoryId(Uuid.parse(it.key))) },
+                    onShowAll = onAllCategories,
+                    allLabel = ALL_LABEL,
+                )
+            }
+            state.freeNote?.let { note ->
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
+                    MtIcon("input", size = 16.dp, tint = MonetaTheme.colors.onSurfaceVariant)
+                    Text(note, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
+                }
+            }
+            state.futureNote?.let { FutureNote(it) }
+            state.recorded?.let { RecordedLine(it) }
+            if (!drawn && state.isEdit) DeleteOperationButton(viewModel::delete, Modifier.offset(x = (-12).dp))
         }
-        AccountChips(state.accounts, viewModel::selectAccount, state.showMoreAccounts, viewModel::expandAccounts)
-        state.envelope?.let { envelope ->
-            Text("Из какого конверта", style = MonetaTheme.typography.labelMedium, color = MonetaTheme.colors.onSurfaceVariant)
-            CategoryPicker(
-                items = envelope.items,
-                selectedKey = envelope.selectedKey,
-                onSelect = { viewModel.selectCategory(if (it.key == EntryUiMapper.NO_CATEGORY_KEY) null else CategoryId(Uuid.parse(it.key))) },
-                onShowAll = onAllCategories,
-                allLabel = ALL_LABEL,
+        SnackbarHost(snackbar)
+        if (!drawn) {
+            EntryActions(saveText, keysFocus, viewModel::save, close)
+        } else if (!state.keypadVisible) {
+            EntryBottomRow(
+                onDelete = if (state.isEdit) viewModel::delete else null,
+                onSave = viewModel::save,
+                saveText = saveText,
             )
-        }
-        state.freeNote?.let { note ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
-                MtIcon("input", size = 16.dp, tint = MonetaTheme.colors.onSurfaceVariant)
-                Text(note, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
+        } else {
+            Column(Modifier.fillMaxWidth().clip(MtShapes.sheet).background(MonetaTheme.colors.surfaceContainerLow).padding(Spacing.space3)) {
+                Keypad(
+                    onKey = viewModel::onKey,
+                    onDone = viewModel::save,
+                    onClear = viewModel::clearAmount,
+                    doneContentDescription = saveText,
+                )
             }
         }
-        state.futureNote?.let { FutureNote(it) }
-        state.recorded?.let { RecordedLine(it) }
     }
-    SnackbarHost(snackbar)
-    if (!state.keypadVisible) {
-        EntryBottomRow(
-            onDelete = if (state.isEdit) viewModel::delete else null,
-            onSave = viewModel::save,
-            saveText = if (state.post != null) POST_TEXT else "Сохранить",
-        )
-    } else {
-        Column(Modifier.fillMaxWidth().clip(MtShapes.sheet).background(MonetaTheme.colors.surfaceContainerLow).padding(Spacing.space3)) {
-            Keypad(
-                onKey = viewModel::onKey,
-                onDone = viewModel::save,
-                onClear = viewModel::clearAmount,
-                doneContentDescription = if (state.post != null) POST_TEXT else "Сохранить",
-            )
-        }
-    }
-    if (datePicker) RuDatePickerDialog(state.date, onPick = viewModel::setDate, onDismiss = { datePicker = false }, maxDate = state.lastDay)
+    if (datePicker) RuDatePickerDialog(state.date, onPick = viewModel::setDate, onDismiss = { datePicker = false; keysFocus.requestFocus() }, maxDate = state.lastDay)
     if (personDialog) {
         NewPersonDialog(
             onConfirm = {
                 viewModel.addPerson(it)
                 personDialog = false
+                keysFocus.requestFocus()
             },
-            onDismiss = { personDialog = false },
+            onDismiss = { personDialog = false; keysFocus.requestFocus() },
         )
     }
 }

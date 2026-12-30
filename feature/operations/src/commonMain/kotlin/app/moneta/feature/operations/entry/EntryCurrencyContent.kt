@@ -86,7 +86,7 @@ internal fun ColumnScope.EntryCurrencyContent(
             { MtFilterChip(chip.label, selected = false, onClick = onPickCurrency, dropdown = true) }
         },
     )
-    foreign.source?.let { SourceLineRow(it, onReset = viewModel::resetAccountAmount) }
+    foreign.source?.let { SourceLineRow(it, onReset = { viewModel.resetAccountAmount(); keysFocus.requestFocus() }) }
     val account = foreign.account
     AmountField(
         value = account.value,
