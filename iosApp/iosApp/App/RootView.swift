@@ -3,13 +3,17 @@ import SwiftUI
 struct RootView: View {
     @Environment(Shell.self) private var shell
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.colorScheme) private var colors
 
     var body: some View {
         @Bindable var shell = shell
         TabView(selection: section) {
             tab(.operations) { OperationsTab() }.badge(shell.awaiting)
             tab(.accounts) { AccountsTab() }
-            tab(.budget) { BudgetTab() }.badge(Int(shell.strip?.overspentCount ?? 0))
+            Tab(value: Section.budget) { stack(.budget) { BudgetTab() } } label: {
+                Label { Text(Section.budget.title) } icon: { Image(uiImage: BudgetTabIcon.image(shell.light, chosen: shell.section == .budget, dark: colors == .dark)) }
+            }
+            .accessibilityValue(shell.light?.spoken ?? "")
             tab(.analytics) { AnalyticsTab() }
             tab(.more) { MoreTab() }
         }
@@ -23,8 +27,12 @@ struct RootView: View {
 
     private func tab(_ section: Section, @ViewBuilder content: @escaping () -> some View) -> some TabContent<Section> {
         Tab(section.title, systemImage: section.symbol, value: section) {
-            NavigationStack(path: shell.path(section)) { content() }.environment(\.section, section)
+            stack(section, content)
         }
+    }
+
+    private func stack(_ section: Section, @ViewBuilder _ content: @escaping () -> some View) -> some View {
+        NavigationStack(path: shell.path(section)) { content() }.environment(\.section, section)
     }
 
     /// The tab on the screen touched again goes back to its root.

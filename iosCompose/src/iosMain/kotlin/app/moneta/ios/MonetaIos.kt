@@ -1,5 +1,6 @@
 package app.moneta.ios
 
+import app.moneta.core.budget.BudgetHealth
 import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.BudgetSnapshot
@@ -15,8 +16,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -24,7 +28,14 @@ import kotlinx.datetime.yearMonth
 import org.koin.core.Koin
 
 /** The strip above the tabs: the texts are ready to show, [free] is without a minus when the money is [lacking]. */
-class BudgetStrip(val free: String, val lacking: Boolean, val overspent: String?, val overspentCount: Int, val spoken: String)
+class BudgetStrip(val free: String, val lacking: Boolean, val overspent: String?, val spoken: String)
+
+/** The dot on the tab of the budget, see [BudgetHealth]; [spoken] — in the words of the other platforms. */
+enum class BudgetLight(val spoken: String) {
+    Ok("всё в порядке"),
+    Overspent("есть перерасход, покройте"),
+    Short("денег не хватает"),
+}
 
 /**
  * The shared code for the native shell, one per process. A section adds its own entry beside this class,
@@ -79,6 +90,21 @@ class MonetaIos(directory: String, version: String?) {
             .launchIn(scope)
     }
 
+    /** Calls [onChange] with every new light of the budget, `null` while it is not started. */
+    fun observeLight(onChange: (BudgetLight?) -> Unit) {
+        if (failure != null) return
+        koin.get<BudgetService>().observeHealth().catch { emit(BudgetHealth.NotStarted) }.map(::light).distinctUntilChanged().onEach { onChange(it) }.launchIn(scope)
+    }
+
+    private fun light(health: BudgetHealth): BudgetLight? = when (health) {
+        BudgetHealth.NotStarted -> null
+        is BudgetHealth.Tracked -> when (health.status) {
+            BudgetHealth.Status.Ok -> BudgetLight.Ok
+            BudgetHealth.Status.Overspent -> BudgetLight.Overspent
+            BudgetHealth.Status.Short -> BudgetLight.Short
+        }
+    }
+
     /** Calls [onChange] with the number of the payments that wait for «Провести». */
     fun observeAwaiting(onChange: (Int) -> Unit) {
         if (failure != null) return
@@ -116,7 +142,6 @@ class MonetaIos(directory: String, version: String?) {
             free = freeText,
             lacking = lacking,
             overspent = overText,
-            overspentCount = over.size,
             spoken = listOfNotNull(
                 "${if (lacking) "Не хватает" else "Свободно"} ${spokenAmount(freeText)}",
                 overText?.let { "перерасход ${spokenAmount(it)}" },
