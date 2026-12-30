@@ -27,6 +27,7 @@ struct MonetaApp: App {
 }
 
 /// Nothing of the app is made over a database that did not open: a crash at every start would leave only deleting the app with its data.
+@MainActor
 private final class Start {
     enum Result { case opened(Shell, Family), failed(String) }
 
@@ -42,6 +43,13 @@ private final class Start {
         }
         let moneta = MonetaIos(directory: folder.path, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         widgets = WidgetsIos(moneta: moneta, shared: folder.path) { WidgetCenter.shared.reloadAllTimelines() }
-        if let reason = moneta.failure { result = .failed(reason) } else { result = .opened(Shell(moneta: moneta), Family(moneta: moneta)) }
+        if let reason = moneta.failure {
+            result = .failed(reason)
+        } else {
+            let family = Family(moneta: moneta)
+            result = .opened(Shell(moneta: moneta), family)
+            RunningApp.family = family
+            MonetaShortcuts.updateAppShortcutParameters()
+        }
     }
 }
