@@ -353,6 +353,9 @@ internal fun WideBudget(
             val shown = envelope.allocated.total.takeIf { input is AllocationInput.Add }
             changing { tableViewModel.write(envelope.categoryId, overspentName(envelope), latestState.month, input, shown) }
         },
+        writeTyped = { envelope, month, input -> tableViewModel.write(envelope.categoryId, overspentName(envelope), month, input) },
+        notWritten = { envelope, text -> tableViewModel.notWritten(notWrittenText(listOf(overspentName(envelope) to text))) },
+        focusTable = { table.focus() },
         move = { from, to, amount ->
             changing {
                 tableViewModel.move(

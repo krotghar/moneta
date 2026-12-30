@@ -9,10 +9,16 @@ import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.MoveEndUi
 import app.moneta.feature.budget.ui.BudgetSheet
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 
 /** What a card can do; everything that touches money goes through the table's model, one step of «Вернуть» each. */
 internal class CardActions(
     val write: (EnvelopeUi, AllocationInput) -> Unit,
+    /** What was typed for [month], which may have left the screen since. */
+    val writeTyped: (EnvelopeUi, month: YearMonth, AllocationInput) -> Unit,
+    /** A text gone with its field that is no amount. */
+    val notWritten: (EnvelopeUi, String) -> Unit,
+    val focusTable: () -> Unit,
     val move: (from: MoveEndUi, to: MoveEndUi, amount: Money) -> Unit,
     val release: (EnvelopeUi) -> Unit,
     val coverAll: () -> Unit,

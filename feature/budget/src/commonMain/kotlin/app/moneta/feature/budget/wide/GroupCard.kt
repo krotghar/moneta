@@ -91,7 +91,7 @@ internal fun GroupCard(
             }
             item {
                 Column {
-                    if (state.canEdit && !own.isHiddenArchived()) AmountBlock(state, own, actions.write)
+                    if (state.canEdit && !own.isHiddenArchived()) AmountBlock(state, own, actions)
                     EnvelopeActions(state, own, currentMonth, actions, take)
                 }
             }

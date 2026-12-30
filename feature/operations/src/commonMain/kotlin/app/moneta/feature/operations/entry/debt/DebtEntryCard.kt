@@ -484,8 +484,7 @@ internal class DebtCardInput : ViewModel() {
         account?.let(viewModel::selectAccount)
         dateText = null
         viewModel.setDate(prefill.date)
-        val shownEnvelope = (viewModel.state.value as? DebtEntryUiState.Ready)?.envelope?.selectedId?.value?.toString()
-        if (prefill.goneCategoryId != null && shownEnvelope == prefill.goneCategoryId) viewModel.selectCategory(null)
+        prefill.goneCategoryId?.let { viewModel.takeOffCategory(CategoryId(Uuid.parse(it))) }
         if (prefill.gonePerson.isNotEmpty() && newName == prefill.gonePerson) newName = null
         prefill.categoryId?.let { viewModel.selectCategory(CategoryId(Uuid.parse(it))) }
         viewModel.setComment(prefill.comment)

@@ -635,9 +635,8 @@ class WideBudgetTest {
         assertEquals(expected, actual)
     }
 
-    @Test
-    fun `WHEN the group's own amount is changed in its card EXPECT it written and one step back`() {
-        // Prepare
+    /** Opens «Изменить сумму» of «Home», 100 of its own, and types [text] there. */
+    private fun typeOwn(text: String): SemanticsNode {
         seed()
         shellUndoes = true
         allocate(december, home, 10_000)
@@ -647,18 +646,64 @@ class WideBudgetTest {
         val field = nodes().first {
             it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Распределено") && SemanticsActions.SetText in it.config
         }
-        val expected = 30_000L to 10_000L
+        field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
+        frames()
+        return field
+    }
+
+    @Test
+    fun `WHEN the group's own amount is saved in its card EXPECT it written and one step back`() {
+        // Prepare
+        val focused = typeOwn("300").config.getOrNull(SemanticsProperties.Focused)
+        val expected = Triple(true, 30_000L, 10_000L)
 
         // Do
-        field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("300"))
-        frames()
         clickText("Сохранить")
         val written = allocations(december)[home]
         press(Key.Z, ctrl = true)
-        val actual = written to allocations(december)[home]
+        val actual = Triple(focused, written, allocations(december)[home])
 
         // Check
-        assertEquals<Pair<Long?, Long?>>(expected, actual)
+        assertEquals<Triple<Boolean?, Long?, Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the card or the month is left with the group's own amount typed EXPECT it written to its month`() {
+        // Prepare
+        typeOwn("300")
+        val expected = listOf(30_000L, 40_000L, null)
+
+        // Do
+        click("Food")
+        val byRow = allocations(december)[home]
+        click("Home")
+        clickText("Изменить сумму")
+        nodes().first {
+            it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Распределено") && SemanticsActions.SetText in it.config
+        }.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("+100"))
+        frames()
+        shown.showNextMonth()
+        frames()
+        val actual = listOf(byRow, allocations(december)[home], allocations(january)[home])
+
+        // Check
+        assertEquals<List<Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc pressed in the group's own amount EXPECT nothing written and the card open`() {
+        // Prepare
+        typeOwn("300")
+        val expected = Triple(10_000L, true, false)
+
+        // Do
+        press(Key.Escape)
+        val open = label("Свои деньги группы") != null
+        click("Food")
+        val actual = Triple(allocations(december)[home], open, label("Сохранить") != null)
+
+        // Check
+        assertEquals<Triple<Long?, Boolean, Boolean>>(expected, actual)
     }
 
     @Test
