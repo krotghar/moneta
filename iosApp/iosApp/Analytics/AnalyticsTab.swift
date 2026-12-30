@@ -67,4 +67,11 @@ private final class ReportNavigator: AnalyticsIosAnalyticsNavigator {
     func openReport(report: Report) { shell?.push(report) }
     func openOperation(id: String) { shell?.editOperation(id) }
     func doNewOperation() { shell?.newOperation() }
+    func openRule(id: String) { shell?.openRule(id) }
+    func close() { shell?.paths[.analytics]?.removeLast() }
+
+    func makeRegular(operationId: String, unit: String) {
+        guard let shell else { return }
+        shell.showRule(AnalyticsIos(moneta: shell.moneta).rule(operationId: operationId, unit: unit))
+    }
 }

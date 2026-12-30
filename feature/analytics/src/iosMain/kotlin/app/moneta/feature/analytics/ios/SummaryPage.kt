@@ -41,7 +41,8 @@ private const val SHOWN_CATEGORIES = 4
 
 /** «Ещё отчёты», in the order of the design. */
 private val moreReports = listOf(
-    IosReportKind.IncomeExpense, IosReportKind.PlanFact, IosReportKind.Top, IosReportKind.Payees,
+    IosReportKind.IncomeExpense, IosReportKind.PlanFact, IosReportKind.Trends, IosReportKind.Capital, IosReportKind.Reserve, IosReportKind.Age,
+    IosReportKind.Top, IosReportKind.Payees, IosReportKind.Recurring, IosReportKind.Calendar, IosReportKind.Review,
 )
 
 /** The root of the tab: the budget of the month, the categories, the pace, the comparison and the way to the other reports. */

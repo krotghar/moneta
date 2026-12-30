@@ -36,7 +36,7 @@ internal fun topPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(
     operationRows(flows, data.refs, data.book.mainCurrency, navigator) { flow -> RuMonths.day(flow.date) }
 }
 
-private val payeeSign = SignUi("storefront.fill", CategoryColor.Graphite)
+internal val payeeSign = SignUi("storefront.fill", CategoryColor.Graphite)
 private val noPayeeSign = SignUi("questionmark.circle.fill", CategoryColor.Graphite)
 
 internal fun payeesPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(

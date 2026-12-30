@@ -63,7 +63,7 @@ fun IosListRow(
 ) {
     val type = IosTheme.type
     val colors = IosTheme.colors
-    val spoken = listOfNotNull(title, spokenAmount ?: amount?.let(::spokenAmount), "перерасход".takeIf { alarm }, second?.let { listOfNotNull(secondName, spokenAmount(it)).joinToString(" ") }, subtitle?.let(::spokenAmount)).joinToString(", ")
+    val spoken = listOfNotNull(title, spokenAmount ?: amount?.let(::spokenAmount), "перерасход".takeIf { alarm }, second?.let { listOfNotNull(secondName, spokenAmount(it)).joinToString(" ") }, subtitle?.let(::spokenAmount)?.replace("\n", ", ")).joinToString(", ")
     val row = @Composable {
         PressableRow(onClick, Modifier.spokenRow(spoken, actions, onClick)) {
             if (!type.huge) sign?.invoke()

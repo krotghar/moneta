@@ -193,17 +193,23 @@ fun MenuRow(title: String, value: String, choices: List<MenuChoice>) {
 
 /** The system switch: its glass knob cannot be drawn in Compose. */
 @Composable
-fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) = SwitchRow(title, on, null, onChange)
+
+@Composable
+fun SwitchRow(title: String, on: Boolean, subtitle: String?, onChange: (Boolean) -> Unit) {
     val change by rememberUpdatedState(onChange)
     val tint = IosTheme.colors.tint
     val action = remember { UIAction.actionWithHandler { action -> (action?.sender as? UISwitch)?.let { change(it.on) } } }
     PressableRow(null) {
-        WordsText(title, IosTheme.type.body, IosTheme.colors.label, Modifier.weight(1f).clearAndSetSemantics {})
+        Column(Modifier.weight(1f).clearAndSetSemantics {}) {
+            WordsText(title, IosTheme.type.body, IosTheme.colors.label)
+            if (subtitle != null) WordsText(subtitle, IosTheme.type.subheadline.tabular(), IosTheme.colors.secondary)
+        }
         UIKitView(
             factory = { UISwitch().apply { addAction(action, forControlEvents = UIControlEventValueChanged) } },
             modifier = Modifier.size(63.dp, 28.dp),
             update = { switch ->
-                switch.setAccessibilityLabel(title)
+                switch.setAccessibilityLabel(listOfNotNull(title, subtitle?.let(::spokenAmount)).joinToString(", "))
                 switch.onTintColor = UIColor(red = tint.red.toDouble(), green = tint.green.toDouble(), blue = tint.blue.toDouble(), alpha = 1.0)
                 if (switch.on != on) switch.setOn(on, animated = true)
             },

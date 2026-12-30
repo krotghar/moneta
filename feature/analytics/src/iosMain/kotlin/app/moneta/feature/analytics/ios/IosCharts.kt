@@ -110,7 +110,7 @@ internal fun BarsChart(
     groups: List<List<Long>>,
     labels: List<String>,
     colors: List<Color>,
-    selected: Int,
+    selected: Int?,
     spoken: String,
     height: Dp = 170.dp,
     onSelect: ((Int) -> Unit)? = null,
@@ -141,7 +141,7 @@ internal fun BarsChart(
                 val top = minOf(y, scale.zero)
                 val tall = maxOf(y, scale.zero) - top
                 drawRoundRect(
-                    colors[place].copy(alpha = if (index == selected) 1f else DIMMED),
+                    colors[place].copy(alpha = if (selected == null || index == selected) 1f else DIMMED),
                     Offset(start + place * (width + gap), top),
                     Size(width, tall),
                     CornerRadius(minOf(3.dp.toPx(), tall / 2)),
@@ -154,7 +154,7 @@ internal fun BarsChart(
 
 /**
  * A line, and with [base] a dashed one it is compared with; a dot is at its last value. A finger on it shows [point] of the nearest
- * day or month instead of [legend]. [guide] — a level across, with its name in the legend.
+ * day or month instead of [legend]; without a legend the last one is shown. [guide] — a level across, with its name in the legend.
  */
 @Composable
 internal fun LinesChart(
@@ -228,8 +228,7 @@ internal fun LinesChart(
         } else if (legend.isNotEmpty()) {
             Legend(legend)
         } else if (point != null) {
-            // Its line is kept: the card must not grow under the finger.
-            WordsText(" ", IosTheme.type.footnote, colors.secondary)
+            WordsText(point(values.indexOfLast { it != null }.coerceAtLeast(0)), IosTheme.type.footnote.tabular(), colors.secondary)
         }
     }
 }
