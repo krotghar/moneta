@@ -76,4 +76,49 @@ class SignInModelTest {
         // Check
         assertEquals<Any?>(expected, actual)
     }
+
+    @Test
+    fun `WHEN a code is read from a link EXPECT it to be compared with the screen and nothing approved`() = runTest {
+        // Prepare
+        val model = model({ found })
+        val expected = SignInStage.Confirm(found.copy(warning = "Сверьте код с экраном компьютера: AB1 2CD")) to emptyList<String>()
+
+        // Do
+        model.offer("AB12CD")
+        val actual = model.stage to approved.toList()
+
+        // Check
+        assertEquals<Any?>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the same QR is read again EXPECT one request until another code comes`() = runTest {
+        // Prepare
+        val asked = mutableListOf<String>()
+        val model = model({ code -> found.also { asked += code } })
+        val expected = listOf("AB12CD", "XY34ZW")
+
+        // Do
+        listOf("AB12CD", "AB12CD", "XY34ZW", "XY34ZW").forEach(model::offer)
+        val actual = asked.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the read code has expired EXPECT the reason said and another one typed without the comparison`() = runTest {
+        // Prepare
+        val model = model({ code -> if (code == "AB12CD") SignInCheck.Failed(SignInResult.NotFound) else found })
+        val expected = listOf(webSignInTexts.error(SignInResult.NotFound), SignInStage.Confirm(found))
+
+        // Do
+        model.offer("AB12CD")
+        val refusal = model.error
+        model.type("XY34ZW")
+        val actual = listOf(refusal, model.stage)
+
+        // Check
+        assertEquals<Any?>(expected, actual)
+    }
 }

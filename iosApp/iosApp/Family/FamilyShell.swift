@@ -12,12 +12,20 @@ private struct FamilyShell: ViewModifier {
     @Environment(\.scenePhase) private var phase
     /// A place asked for before the state of the family is known.
     @State private var asked: AppLink?
+    /// The code of a link of the web version, before that too.
+    @State private var webCode: String?
+    @State private var webSignIn: WebCode?
 
     func body(content: Content) -> some View {
         content
             .overlay { cover }
             .modifier(FamilyForms())
-            .onOpenURL { url in if !family.screens.openLink(url: url.absoluteString) { asked = AppLink(url) } }
+            .sheet(item: $webSignIn) { SignInSheet(kind: .web, code: $0.code) }
+            .onOpenURL { url in
+                if let code = family.screens.webLoginCode(text: url.absoluteString) {
+                    webCode = code
+                } else if !family.screens.openLink(url: url.absoluteString) { asked = AppLink(url) }
+            }
             .onChange(of: AskedPlace.shared.link, initial: true) { _, link in
                 guard let link else { return }
                 AskedPlace.shared.link = nil
@@ -25,7 +33,21 @@ private struct FamilyShell: ViewModifier {
             }
             .onChange(of: phase) { _, phase in if phase == .active { Task { await shell.reminders.refresh() } } }
             .onChange(of: asked) { follow() }
-            .onChange(of: family.state == nil) { follow() }
+            .onChange(of: webCode) { signIn() }
+            .onChange(of: family.state == nil) {
+                follow()
+                signIn()
+            }
+    }
+
+    /// The link only fills the code in; the sheet asks. Without a family it says why not.
+    private func signIn() {
+        guard let code = webCode, let state = family.state else { return }
+        webCode = nil
+        if state.place == .outdated { return }
+        if let open = family.webSignIn { return open.offer(code: code) }
+        // Over a sheet with something typed it comes once that one is closed.
+        shell.clear { _ in webSignIn = WebCode(code: code) }
     }
 
     /// A place in the app; under a cover there is none to open.
@@ -40,6 +62,11 @@ private struct FamilyShell: ViewModifier {
             if state.place == .outdated { OutdatedCover() } else if state.firstStart { FirstStart() }
         }
     }
+}
+
+private struct WebCode: Identifiable {
+    let id = UUID()
+    let code: String
 }
 
 private struct FamilyForms: ViewModifier {
@@ -174,22 +201,35 @@ private struct InviteSheet: View {
 /// «Войти в веб-версию» and «Подключить Claude или Gemini»: `.sheet(item: $signIn) { SignInSheet(kind: $0.kind) }`.
 struct SignInSheet: View {
     let kind: SyncIosSignInKind
+    /// From a link of the web version.
+    var code: String?
     @Environment(Family.self) private var family
 
-    var body: some View { SignInView(family: family, kind: kind) }
+    var body: some View { SignInView(family: family, kind: kind, code: code) }
 }
 
 private struct SignInView: View {
+    let family: Family
     let kind: SyncIosSignInKind
-    @StateObject private var host: ScreenHost<IosScreen>
-    @StateObject private var closing = Closing()
+    @StateObject private var host: ScreenHost<SyncIosSignIn>
+    @StateObject private var wishes: Wishes
+    @State private var scans = false
+    @State private var noCamera = false
+    @State private var scanFailed = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
-    init(family: Family, kind: SyncIosSignInKind) {
+    init(family: Family, kind: SyncIosSignInKind, code: String?) {
+        self.family = family
         self.kind = kind
-        let closing = Closing()
-        _closing = StateObject(wrappedValue: closing)
-        _host = StateObject(wrappedValue: ScreenHost { family.screens.signIn(kind: kind) { closing.asked = true } })
+        let wishes = Wishes()
+        _wishes = StateObject(wrappedValue: wishes)
+        _host = StateObject(wrappedValue: ScreenHost {
+            let scan = kind == .web && CodeScanner.isSupported ? { wishes.scan += 1 } : nil
+            let screen = family.screens.signIn(kind: kind, onScan: scan) { wishes.close = true }
+            if let code { screen.offer(code: code) }
+            return screen
+        })
     }
 
     var body: some View {
@@ -198,12 +238,24 @@ private struct SignInView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } } }
         }
-        .onChange(of: closing.asked) { dismiss() }
+        .onChange(of: wishes.close) { dismiss() }
+        .onChange(of: wishes.scan) { Task { if await CodeScanner.allowed() { scans = true } else { noCamera = true } } }
+        .sheet(isPresented: $scans, onDismiss: { if scanFailed { (scanFailed, noCamera) = (false, true) } }) {
+            ScanSheet(code: family.screens.webLoginCode) { host.screen.offer(code: $0) } onFailure: { scanFailed = true }
+        }
+        .alert("Нет доступа к камере", isPresented: $noCamera) {
+            Button("Настройки") { if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) } }
+            Button("Закрыть", role: .cancel) {}
+        }
+        .onAppear { if kind == .web { family.webSignIn = host.screen } }
+        .onDisappear { if family.webSignIn === host.screen { family.webSignIn = nil } }
     }
 }
 
-private final class Closing: ObservableObject {
-    @Published var asked = false
+/// What the buttons of the Compose content ask of the sheet.
+private final class Wishes: ObservableObject {
+    @Published var close = false
+    @Published var scan = 0
 }
 
 /// «Синхронизация», for `Place.sync`.
