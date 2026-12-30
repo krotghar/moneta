@@ -3,7 +3,6 @@ package app.moneta.feature.budget.state
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.budget.BudgetService
-import app.moneta.core.budget.BudgetSnapshot
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.DomainException
 import app.moneta.core.model.money.Money
@@ -23,7 +22,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -60,14 +58,6 @@ class BudgetViewModel(
             BudgetUiMapper.budget(snapshot, categoryList, accountList, operationList, payeeList, ruleList)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), BudgetUiState.Loading)
-
-    /** Spending of the month before the shown one by envelope, in whole units: «как в <месяце>» of the edit sheet. */
-    val lastMonthSpent: StateFlow<Map<CategoryId, Money>> = month.flatMapLatest { selected ->
-        service.observeMonth(selected.minusMonth()).map { previous ->
-            val currency = (previous as? BudgetSnapshot.Ready)?.month?.mainCurrency
-            if (currency == null) emptyMap() else AllocateUiMapper.lastMonthSpending(previous, currency)
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyMap())
 
     /** Rejected actions, e.g. a month before the budget start. */
     val errors: Flow<DomainException> = errorChannel.receiveAsFlow()

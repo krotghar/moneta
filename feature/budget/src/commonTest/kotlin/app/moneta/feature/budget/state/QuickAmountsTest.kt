@@ -20,12 +20,12 @@ private val overspentRow = AllocateRow(
 )
 private val overspentFigures = EnvelopeEditFigures(
     was = Money(1_000, AMD), available = Money(-300, AMD), carryover = Money(0, AMD), spent = Money(1_300, AMD),
-    refunds = Money(0, AMD), free = Money(5_000, AMD), lastMonthSpent = Money(700, AMD),
+    refunds = Money(0, AMD), free = Money(5_000, AMD),
 )
 private val leftRow = AllocateRow(
     food, "Food", visual, Money(1_000, AMD), Money(600, AMD), Money(1_000, AMD), lastMonthAllocated = Money(1_000, AMD),
 )
-private val leftFigures = overspentFigures.copy(available = Money(600, AMD), lastMonthSpent = Money(1_000, AMD))
+private val leftFigures = overspentFigures.copy(available = Money(600, AMD))
 
 class QuickAmountsTest {
 
@@ -86,6 +86,32 @@ class QuickAmountsTest {
 
         // Do
         val actual = quickAmounts(row, overspentFigures, null, november)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN last month was spent otherwise than allocated EXPECT both amounts to repeat`() {
+        // Prepare
+        val expected = LastMonth(allocated = Money(900, AMD), spent = Money(700, AMD))
+
+        // Do
+        val actual = overspentRow.lastMonth
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN all that was allocated last month is spent EXPECT one amount to repeat`() {
+        // Prepare
+        val figures = leftFigures.copy(lastMonth = leftRow.lastMonth)
+        val expected = listOf(EditChip(EditChipKind.LastMonth, "как в ноябре · 10", Money(1_000, AMD)))
+
+        // Do
+        val actual = EnvelopeEditor.chips(figures, november, currentMinor = null)
+            .filter { it.kind == EditChipKind.LastMonth || it.kind == EditChipKind.LastSpent }
 
         // Check
         assertEquals(expected, actual)

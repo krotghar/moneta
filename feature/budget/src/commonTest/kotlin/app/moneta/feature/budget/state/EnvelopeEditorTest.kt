@@ -21,7 +21,7 @@ private val cafe = EnvelopeEditFigures(
     spent = amd(37_500),
     refunds = amd(1_200),
     free = amd(38_810),
-    lastMonthSpent = amd(37_500),
+    lastMonth = LastMonth(allocated = amd(30_000), spent = amd(37_500)),
 )
 
 /** «Отпуск» of the canvas: carried over 180 000, allocated 50 000, nothing spent, «Доступно» 230 000. */
@@ -32,7 +32,6 @@ private val vacation = EnvelopeEditFigures(
     spent = amd(0),
     refunds = amd(0),
     free = amd(38_810),
-    lastMonthSpent = null,
 )
 
 class EnvelopeEditorTest {
@@ -148,15 +147,17 @@ class EnvelopeEditorTest {
     }
 
     @Test
-    fun `WHEN overspent envelope opened at its allocation EXPECT cover and last month chips`() {
+    fun `WHEN last month was allocated and spent differently EXPECT a chip for each amount`() {
         // Prepare
+        val figures = cafe.copy(lastMonth = LastMonth(allocated = amd(35_000), spent = amd(37_500)))
         val expected = listOf(
             EditChip(EditChipKind.CoverOverspending, "покрыть перерасход · 6${SEP}300", amd(36_300)),
-            EditChip(EditChipKind.LastMonth, "как в октябре · 37${SEP}500", amd(37_500)),
+            EditChip(EditChipKind.LastMonth, "как в октябре · 35${SEP}000", amd(35_000)),
+            EditChip(EditChipKind.LastSpent, "потрачено в октябре · 37${SEP}500", amd(37_500)),
         )
 
         // Do
-        val actual = EnvelopeEditor.chips(cafe, october, amd(30_000).amountMinor)
+        val actual = EnvelopeEditor.chips(figures, october, amd(30_000).amountMinor)
 
         // Check
         assertEquals(expected, actual)
@@ -320,7 +321,7 @@ class EnvelopeEditorTest {
         // Prepare
         val pool = vacation.copy(
             was = amd(5_000), available = amd(0), carryover = amd(0), role = EnvelopeRole.Pool,
-            covered = amd(-5_000), childrenUncovered = amd(1_000), lastMonthSpent = null,
+            covered = amd(-5_000), childrenUncovered = amd(1_000),
         )
         val expected = EditChip(EditChipKind.CoverChildren, "покрыть перерасход подкатегорий · 1${SEP}000", amd(6_000))
 
