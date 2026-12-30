@@ -53,6 +53,8 @@ sealed interface PaceWidgetUi {
         val perDayText: String,
         val perDayShort: String,
         val note: String,
+        /** [note] without its verdict: «61 % денег за 60 % месяца». */
+        val share: String,
         val elapsedNote: String,
         val spentFraction: Float,
         val elapsedFraction: Float,
@@ -124,6 +126,7 @@ fun paceWidgetUi(input: PaceInput, hidden: Boolean): PaceWidgetUi {
         perDayText = perDayText,
         perDayShort = perDayShort,
         note = note,
+        share = tail,
         elapsedNote = "прошло ${widgetPercent(elapsedRatio)} месяца",
         spentFraction = ratio.toFloat().coerceIn(0f, 1f),
         elapsedFraction = elapsedRatio.toFloat().coerceIn(0f, 1f),

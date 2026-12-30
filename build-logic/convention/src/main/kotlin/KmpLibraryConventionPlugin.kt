@@ -74,8 +74,8 @@ private val forIos = setOf(
     ":core:model", ":core:budget", ":core:database", ":core:rates", ":core:analytics", ":sync:protocol", ":sync:client",
     ":core:navigation", ":core:designsystem",
     ":feature:operations", ":feature:accounts", ":feature:debts", ":feature:categories", ":feature:currency", ":feature:budget",
-    ":feature:analytics", ":feature:sync", ":feature:backup", ":feature:reminders",
+    ":feature:analytics", ":feature:sync", ":feature:backup", ":feature:reminders", ":feature:widgets",
 )
 
-/** Not built for the browser: Zen-money import is out of web v1, widgets are Android-only. */
+/** Not built for the browser: Zen-money import is out of web v1, widgets are for phones. */
 private val notForWeb = setOf(":import:zenmoney", ":feature:import", ":feature:widgets")
