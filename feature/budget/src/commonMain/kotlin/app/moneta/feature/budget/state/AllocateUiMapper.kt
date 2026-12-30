@@ -115,26 +115,21 @@ internal object AllocateUiMapper {
         return month.envelopes.map { it.categoryId to it.allocated.total }.filter { it.second.amountMinor > 0 }.toMap()
     }
 
-    /** Spending only (refunds are not subtracted), rounded to whole units; envelopes without spending are absent. */
+    /** Spending less refunds, rounded to whole units; envelopes where nothing is left of it are absent. */
     fun lastMonthSpending(previous: BudgetSnapshot, currency: CurrencyCode): Map<CategoryId, Money> {
         val month = (previous as? BudgetSnapshot.Ready)?.month ?: return emptyMap()
         val activities = when (month) {
             is BudgetMonth.Active -> month.envelopes.map { it.categoryId to it.activity }
             is BudgetMonth.BeforeStart -> month.envelopes.map { it.categoryId to it.activity }
         }
-        return wholeSpending(
-            activities.associate { (categoryId, activity) ->
-                categoryId to -activity.lines.map { it.amount }.filter { it.amountMinor < 0 }.sum(currency)
-            },
-            currency,
-        )
+        return wholeSpending(activities.associate { (categoryId, activity) -> categoryId to -activity.total }, currency)
     }
 
-    /** [spent] in whole units, without the envelopes where that is nothing. */
+    /** [spent] in whole units, without the envelopes where nothing was spent or more came back. */
     fun wholeSpending(spent: Map<CategoryId, Money>, currency: CurrencyCode): Map<CategoryId, Money> = buildMap {
         for ((categoryId, amount) in spent) {
             val whole = Money(roundToWholeUnits(amount.amountMinor, currency), currency)
-            if (!whole.isZero) put(categoryId, whole)
+            if (whole.amountMinor > 0) put(categoryId, whole)
         }
     }
 }
@@ -144,7 +139,7 @@ internal fun rowsOf(budget: BudgetUiState.Ready): List<AllocateRow> {
     val previous = budget.past.lastOrNull()?.envelopes.orEmpty()
     return AllocateUiMapper.allocate(
         budget = budget,
-        lastSpent = AllocateUiMapper.wholeSpending(previous.mapValues { it.value.spentGross }, budget.mainCurrency),
+        lastSpent = AllocateUiMapper.wholeSpending(previous.mapValues { it.value.spent }, budget.mainCurrency),
         // As in [AllocateUiMapper.lastMonthAllocations]: nothing is repeated from a month before the start.
         lastAllocated = previous.filterValues { it.available != null && it.allocated.amountMinor > 0 }.mapValues { it.value.allocated },
         drafts = emptyMap(),
