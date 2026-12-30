@@ -60,7 +60,6 @@ import app.moneta.core.designsystem.ios.ValueRow
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.tabular
-import app.moneta.core.designsystem.ios.wholeAtRest
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
@@ -79,7 +78,7 @@ internal val AmountFieldUi.code: CurrencyCode? get() = currency.substringAfterLa
 
 @Composable
 internal fun Caption(text: String) =
-    IosText(text, IosTheme.type.subheadline, IosTheme.colors.secondary, Modifier.wholeAtRest().padding(start = 20.dp, end = 20.dp, bottom = 6.dp))
+    IosText(text, IosTheme.type.subheadline, IosTheme.colors.secondary, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp))
 
 /** The typed amount, as large as the width allows, with the caret of the keypad. */
 @Composable
@@ -144,7 +143,7 @@ internal fun Line(text: String, style: TextStyle, color: Color = IosTheme.colors
 
 @Composable
 internal fun ChipRow(content: @Composable RowScope.() -> Unit) = Row(
-    Modifier.wholeAtRest().fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = IosMetrics.Margin).padding(bottom = 12.dp),
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = IosMetrics.Margin).padding(bottom = 12.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     content = content,
 )
@@ -189,7 +188,7 @@ internal fun Tiles(items: List<CategoryPickerItem>, selectedKey: String?, left: 
     val shown: List<CategoryPickerItem?> = items + null
     Column(Modifier.padding(horizontal = IosMetrics.Margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.chunked(columns).forEach { line ->
-            Row(Modifier.wholeAtRest(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 line.forEach { item ->
                     if (item == null) {
                         Tile(Modifier.weight(1f), "Все", "more_horiz", null, null, selected = false, onAll)
@@ -247,7 +246,7 @@ private fun TileRows(items: List<CategoryPickerItem>, selectedKey: String?, left
         val text = amount?.let { formatAmount(it, AmountSign.Auto) }
         val on = item.key == selectedKey
         val pick = { onPick(if (item.key == EntryUiMapper.NO_CATEGORY_KEY) null else CategoryId(Uuid.parse(item.key))) }
-        GroupCell(RowPlace(first = index == 0, last = false), Modifier.wholeAtRest()) {
+        GroupCell(RowPlace(first = index == 0, last = false)) {
             val spoken = listOfNotNull(item.name, text?.let { "осталось ${spokenAmount(it)}" }, "выбрано".takeIf { on }).joinToString(", ")
             PressableRow(pick, Modifier.spokenRow(spoken, onClick = pick)) {
                 Column(Modifier.weight(1f)) {
@@ -260,7 +259,7 @@ private fun TileRows(items: List<CategoryPickerItem>, selectedKey: String?, left
             }
         }
     }
-    GroupCell(RowPlace(first = items.isEmpty(), last = true), Modifier.wholeAtRest()) {
+    GroupCell(RowPlace(first = items.isEmpty(), last = true)) {
         PressableRow(onAll, Modifier.spokenRow("Все", onClick = onAll)) {
             IosText("Все", IosTheme.type.body, IosTheme.colors.label, Modifier.weight(1f))
             MtIcon("chevron_right", size = 20.dp, tint = IosTheme.colors.tertiary)
@@ -287,9 +286,9 @@ internal class FormField(val title: String, val value: String, val step: EntrySt
 internal fun Fields(link: ScrollLink, fields: List<FormField>, comment: CommentField, onStep: (EntryStep) -> Unit) {
     Column(Modifier.padding(top = 12.dp)) {
         fields.forEachIndexed { index, field ->
-            GroupCell(RowPlace(first = index == 0, last = false), Modifier.wholeAtRest()) { LinkRow(field.title, field.value) { onStep(field.step) } }
+            GroupCell(RowPlace(first = index == 0, last = false)) { LinkRow(field.title, field.value) { onStep(field.step) } }
         }
-        GroupCell(RowPlace(first = fields.isEmpty(), last = true), Modifier.wholeAtRest()) {
+        GroupCell(RowPlace(first = fields.isEmpty(), last = true)) {
             FieldRow(
                 "Комментарий",
                 comment.text,
@@ -308,12 +307,12 @@ internal fun Fields(link: ScrollLink, fields: List<FormField>, comment: CommentF
 @Composable
 internal fun DeleteRow(onDelete: () -> Unit) {
     Spacer(Modifier.size(16.dp))
-    GroupCell(RowPlace.Single, Modifier.wholeAtRest()) { PressableRow(onDelete) { IosText("Удалить", IosTheme.type.body, IosTheme.colors.red) } }
+    GroupCell(RowPlace.Single) { PressableRow(onDelete) { IosText("Удалить", IosTheme.type.body, IosTheme.colors.red) } }
 }
 
 @Composable
 internal fun Recorded(text: String) =
-    IosText(text, IosTheme.type.subheadline, IosTheme.colors.secondary, Modifier.wholeAtRest().padding(start = 32.dp, end = 32.dp, top = 14.dp))
+    IosText(text, IosTheme.type.subheadline, IosTheme.colors.secondary, Modifier.padding(start = 32.dp, end = 32.dp, top = 14.dp))
 
 /** «Запомнить сумму» while the typed amount differs from the one of the rule. */
 @Composable

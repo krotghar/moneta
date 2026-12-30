@@ -51,8 +51,6 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
 
     /// The system keyboard over the content, without the home indicator.
     private var keyboard: CGFloat = 0
-    /// Where it stands on the screen; the view under it may still change its height.
-    private var keyboardFrame: CGRect?
 
     init(content: UIViewController, link: ScrollLink) {
         self.content = content
@@ -111,7 +109,6 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         super.viewDidLayoutSubviews()
         pin()
         resize()
-        coverByKeyboard()
         if link.standing { stand() }
     }
 
@@ -158,17 +155,9 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
     }
 
     @objc private func keyboardMoved(_ notification: Notification) {
-        guard let frame = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
-        keyboardFrame = frame
-        coverByKeyboard()
-    }
-
-    private func coverByKeyboard() {
-        guard let window = view.window, let frame = keyboardFrame else { return }
+        guard let window = view.window, let frame = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
         let covered = view.convert(view.bounds, to: window).maxY - window.convert(frame, from: window.screen.coordinateSpace).minY
-        let height = max(0, covered - view.safeAreaInsets.bottom)
-        guard height != keyboard else { return }
-        keyboard = height
+        keyboard = max(0, covered - view.safeAreaInsets.bottom)
         updateBottom()
         guard keyboard > 0, link.revealsEnd else { return }
         let end = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height

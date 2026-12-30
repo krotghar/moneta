@@ -14,11 +14,11 @@ internal class TypedAmount(val ready: Boolean, val sum: String?)
 /** Reads the amount back from [display] of an [AmountExpression]; [code] is `null` while no account is chosen. */
 internal fun typedAmount(display: String, code: CurrencyCode?): TypedAmount {
     if (code == null) return TypedAmount(ready = false, sum = null)
-    val plain = display.removePrefix("+").filter { it.isDigit() || it == ',' || it in signs }
-    val operators = plain.mapNotNull(signs::get)
-    val result = AmountExpression(plain.split(*signs.keys.toCharArray()), operators).evaluate(CurrencyMinorUnits.of(code)) as? AmountResult.Value
+    val plain = display.removePrefix("+").filter { it.isDigit() || it == ',' || it == '+' || it == MINUS }
+    val operators = plain.filter { it == '+' || it == MINUS }.map { if (it == '+') AmountOperator.Plus else AmountOperator.Minus }
+    val result = AmountExpression(plain.split('+', MINUS), operators).evaluate(CurrencyMinorUnits.of(code)) as? AmountResult.Value
     val sum = result?.takeIf { operators.isNotEmpty() }?.let { "= ${formatAmount(it.minor, code, AmountSign.None)}" }
     return TypedAmount(ready = result != null, sum = sum)
 }
 
-private val signs = AmountOperator.entries.associateBy { it.symbol }
+private const val MINUS = '\u2212'

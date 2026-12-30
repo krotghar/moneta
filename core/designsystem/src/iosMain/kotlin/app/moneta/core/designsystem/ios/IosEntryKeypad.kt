@@ -39,42 +39,38 @@ import app.moneta.core.designsystem.icon.MtIcon
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val CellHeight = 46.dp
-private val Top = 4.dp
-private val Side = 3.dp
-
-/** The height of [IosCompactKeypad], in points; it stands [IOS_COMPACT_KEYPAD_UNDER] points into the room of the home indicator. */
-const val IOS_COMPACT_KEYPAD_HEIGHT: Double = 4 * 46.0 + 4.0
-const val IOS_COMPACT_KEYPAD_UNDER: Double = 8.0
+// A key of [IosKeypad], 46 high and 6 from the next one, with a half of the room around it.
+private val CellHeight = 52.dp
+private val Around = 3.dp
 
 private const val PRESSED_MILLIS = 80L
 
 /**
- * Probe: [IosKeypad] made lower: `1 2 3 ÷ ⌫ / 4 5 6 × ⌫ / 7 8 9 − ✓ / , 0 00 + ✓`. The cells touch each other, so there is no dead room between the keys, and a key is typed
- * when the finger comes down: a sheet takes a touch that slides down by ten points for its own swipe.
+ * [IosKeypad] to the eye, in the same [IOS_KEYPAD_HEIGHT], for a sheet. The room between the keys belongs to them, and a key
+ * is typed when the finger comes down: a sheet takes a touch that slides down by ten points for its own swipe.
  */
 @Composable
-fun IosCompactKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Unit, doneEnabled: Boolean, doneLabel: String, modifier: Modifier = Modifier) {
+fun IosEntryKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Unit, doneEnabled: Boolean, doneLabel: String, modifier: Modifier = Modifier) {
     @Composable
     fun RowScope.Digit(value: Int) = Cell(value.toString(), { onKey(KeypadKey.Digit(value)) }) { Sign(value.toString()) }
-
-    @Composable
-    fun RowScope.Operator(label: String, sign: String, key: KeypadKey) = Cell(label, { onKey(key) }, plain = true) { Sign(sign) }
-    Row(modifier.fillMaxWidth().padding(top = Top)) {
-        Column(Modifier.weight(4f)) {
-            Row { Digit(1); Digit(2); Digit(3); Operator("Разделить", "÷", KeypadKey.Divide) }
-            Row { Digit(4); Digit(5); Digit(6); Operator("Умножить", "×", KeypadKey.Times) }
-            Row { Digit(7); Digit(8); Digit(9); Operator("Минус", "\u2212", KeypadKey.Minus) }
-            Row {
-                Cell("Запятая", { onKey(KeypadKey.Comma) }) { Sign(",") }
-                Digit(0)
-                Cell("Два нуля", { onKey(KeypadKey.DoubleZero) }) { Sign("00") }
-                Operator("Плюс", "+", KeypadKey.Plus)
-            }
+    Column(modifier.fillMaxWidth().padding(start = Around, end = Around, top = 5.dp, bottom = Around)) {
+        Row {
+            Digit(1); Digit(2); Digit(3)
+            Cell("Стереть", { onKey(KeypadKey.Backspace) }, plain = true, onHold = onClear) { MtIcon("backspace", size = 24.dp, tint = IosTheme.colors.label) }
         }
-        Column(Modifier.weight(1f)) {
-            Row { Cell("Стереть", { onKey(KeypadKey.Backspace) }, onHold = onClear, rows = 2) { MtIcon("backspace", size = 24.dp, tint = IosTheme.colors.label) } }
-            Row { Cell(doneLabel, onDone, accent = true, enabled = doneEnabled, rows = 2) { MtIcon("check", size = 28.dp, tint = IosTheme.colors.onTint) } }
+        Row {
+            Digit(4); Digit(5); Digit(6)
+            Cell("Плюс", { onKey(KeypadKey.Plus) }, plain = true) { Sign("+") }
+        }
+        Row {
+            Digit(7); Digit(8); Digit(9)
+            Cell("Минус", { onKey(KeypadKey.Minus) }, plain = true) { Sign("\u2212") }
+        }
+        Row {
+            Cell("Запятая", { onKey(KeypadKey.Comma) }) { Sign(",") }
+            Digit(0)
+            Cell("Два нуля", { onKey(KeypadKey.DoubleZero) }) { Sign("00") }
+            Cell(doneLabel, onDone, accent = true, enabled = doneEnabled) { MtIcon("check", size = 24.dp, tint = IosTheme.colors.onTint) }
         }
     }
 }
@@ -82,7 +78,7 @@ fun IosCompactKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: ()
 @Composable
 private fun Sign(text: String) = IosText(text, TextStyle(fontSize = 25.sp, lineHeight = 30.sp), IosTheme.colors.label)
 
-/** [rows] — how many rows it takes; [accent] — the key that saves: it waits for the finger to go up. */
+/** [accent] — the key that saves: it waits for the finger to go up. */
 @Composable
 private fun RowScope.Cell(
     label: String,
@@ -91,7 +87,6 @@ private fun RowScope.Cell(
     accent: Boolean = false,
     enabled: Boolean = true,
     onHold: (() -> Unit)? = null,
-    rows: Int = 1,
     content: @Composable () -> Unit,
 ) {
     val colors = IosTheme.colors
@@ -108,7 +103,7 @@ private fun RowScope.Cell(
     Box(
         Modifier
             .weight(1f)
-            .height(CellHeight * rows)
+            .height(CellHeight)
             .pointerInput(enabled, accent) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
@@ -134,7 +129,7 @@ private fun RowScope.Cell(
                 role = Role.Button
                 if (enabled) onClick { type(); true } else disabled()
             }
-            .padding(Side),
+            .padding(Around),
     ) {
         Box(Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)).background(face), contentAlignment = Alignment.Center) { content() }
     }

@@ -9,19 +9,8 @@ struct EntryView: View {
 
     var body: some View {
         NavigationStack(path: $model.path) {
-            VStack(spacing: 0) {
-                ComposeScreen(model.bar?.title ?? "", model.screen, bottom: model.keypadHeight)
-                // The new form ends over its keypad, the old one lies under it.
-                if model.compact && model.keypadShown {
-                    KeypadView(controller: model.screen.keypad, height: OperationsIos.companion.COMPACT_KEYPAD_HEIGHT, under: -OperationsIos.companion.COMPACT_KEYPAD_UNDER, flat: true)
-                        .accessibilitySortPriority(-1)
-                        .transition(.move(edge: .bottom))
-                }
-            }
-                .ignoresSafeArea(.keyboard)
-                .overlay(alignment: .bottom) {
-                    if !model.compact && model.keypadShown { KeypadView(controller: model.screen.keypad).accessibilitySortPriority(-1).transition(.move(edge: .bottom)) }
-                }
+            ComposeScreen(model.bar?.title ?? "", model.screen, bottom: model.keypadHeight)
+                .overlay(alignment: .bottom) { if model.bar?.keypadVisible ?? true { KeypadView(controller: model.screen.keypad).accessibilitySortPriority(-1).transition(.move(edge: .bottom)) } }
                 .animation(.snappy(duration: 0.25), value: model.bar?.keypadVisible)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { bars }
@@ -100,9 +89,7 @@ final class EntryModel {
     @ObservationIgnored private var picks: [Step: OperationsIosPickScreen] = [:]
     @ObservationIgnored private(set) var screen: OperationsIosEntryScreen!
 
-    var compact: Bool { screen.look == .compact }
-    var keypadShown: Bool { bar?.keypadVisible ?? true }
-    var keypadHeight: CGFloat { keypadShown && !compact ? KeypadView.height : 0 }
+    var keypadHeight: CGFloat { bar?.keypadVisible ?? true ? KeypadView.height : 0 }
 
     init(operations: OperationsIos, target: any OperationsIosEntryTarget) {
         screen = operations.entry(target: target, navigator: EntryNavigator(model: self))

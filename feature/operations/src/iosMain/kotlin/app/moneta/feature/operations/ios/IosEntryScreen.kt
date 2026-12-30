@@ -8,7 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.moneta.core.designsystem.ios.Haptics
-import app.moneta.core.designsystem.ios.IosCompactKeypad
+import app.moneta.core.designsystem.ios.IosEntryKeypad
 import app.moneta.core.designsystem.ios.IosKeypad
 import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.RowPlace
@@ -232,7 +232,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
         // At the bottom of its view: the keys move with its height, see `KeypadView`.
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             if (look == IosEntryLook.Compact) {
-                IosCompactKeypad(
+                IosEntryKeypad(
                     onKey = { shown?.onKey(it) },
                     onDone = ::save,
                     onClear = { shown?.clearAmount() },

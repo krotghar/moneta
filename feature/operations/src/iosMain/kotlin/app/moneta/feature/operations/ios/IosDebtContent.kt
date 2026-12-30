@@ -11,6 +11,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosTheme
+import app.moneta.core.designsystem.ios.LinkedColumn
 import app.moneta.core.designsystem.ios.NativeSegments
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.tabular
@@ -22,7 +23,7 @@ import app.moneta.feature.operations.entry.debt.DebtEntryViewModel
 @Composable
 internal fun DebtForm(link: ScrollLink, state: DebtEntryUiState.Ready, left: Map<String, Money>, model: DebtEntryViewModel, look: IosEntryLook, onStep: (EntryStep) -> Unit) {
     val focus = LocalFocusManager.current
-    FormOf(look, link) {
+    LinkedColumn(link) {
         Column(Modifier.padding(bottom = 24.dp)) {
             if (state.post == null) {
                 NativeSegments(state.segments, state.segmentIndex, model::setSegment, Modifier.padding(horizontal = IosMetrics.Margin))
