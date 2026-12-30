@@ -43,7 +43,7 @@ struct RecordExpense: AppIntent {
             writer.prepare(amount: amount, categoryId: envelope.id) { done.resume(returning: $0) } onFailed: { done.resume(throwing: Refusal($0)) }
         }
         let symbol = envelope.symbol
-        try await requestConfirmation(actionName: .add, dialog: "Записать \(expense.amount) на «\(expense.envelope)»?") { ExpenseCard(expense: expense, symbol: symbol) }
+        try await requestConfirmation(actionName: .add, dialog: "Записать трату?") { ExpenseCard(expense: expense, symbol: symbol) }
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
             writer.save(expense: expense) { done.resume() } onFailed: { done.resume(throwing: Refusal($0)) }
         }
@@ -89,17 +89,18 @@ private struct ExpenseCard: View {
     let symbol: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 12) {
-                if let symbol { Image(systemName: symbol).font(.title3).foregroundStyle(.tint) }
-                Text("\(expense.envelope) · \(expense.account)").font(.headline)
-                Spacer(minLength: 0)
-                Text(expense.amount).font(.headline).monospacedDigit().fixedSize()
+        HStack(spacing: 12) {
+            if let symbol { Image(systemName: symbol).font(.title3).foregroundStyle(Color.accentColor) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(expense.envelope).font(.headline).lineLimit(2)
+                Text(expense.account).foregroundStyle(.secondary).lineLimit(1)
+                if let left = expense.left {
+                    if expense.over { alarm("перерасход \(left)") } else { Text("останется \(left)").foregroundStyle(.secondary) }
+                }
+                if let lacking = expense.lacking { alarm("Не хватает \(lacking)") }
             }
-            if let left = expense.left {
-                if expense.over { alarm("перерасход \(left)") } else { Text("останется \(left)").foregroundStyle(.secondary) }
-            }
-            if let lacking = expense.lacking { alarm("Не хватает \(lacking)") }
+            Spacer(minLength: 0)
+            Text(expense.amount).font(.headline).fixedSize()
         }
         .font(.subheadline)
         .monospacedDigit()
