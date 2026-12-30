@@ -5,6 +5,7 @@ import app.moneta.core.analytics.FlowSelection
 import app.moneta.core.analytics.FlowType
 import app.moneta.core.analytics.report.CategoryDetail
 import app.moneta.core.analytics.report.ComparisonBase
+import app.moneta.core.analytics.report.TrendDirection
 import app.moneta.core.analytics.report.categories
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
@@ -22,6 +23,7 @@ import app.moneta.feature.analytics.ui.groupByDay
 import app.moneta.feature.analytics.ui.percentText
 import app.moneta.feature.analytics.ui.signedFlowsText
 import app.moneta.feature.analytics.ui.text
+import app.moneta.feature.analytics.ui.trendPlateTitle
 import app.moneta.feature.analytics.ui.whole
 import kotlinx.datetime.YearMonth
 import org.koin.core.Koin
@@ -84,6 +86,20 @@ internal fun categoryPage(koin: Koin, id: String, navigator: IosAnalyticsNavigat
                 selected = chosen,
                 spoken = months.joinToString(", ") { "${RuMonths.lowerNominative(it.month)} ${it.amount.text()}" },
                 onSelect = { index -> page.choose { it.copy(month = months[index].month) } },
+            )
+        }
+        detail.trend?.takeIf { it.direction == TrendDirection.RISING }?.let { trend ->
+            gap("trend-gap")
+            rows(
+                listOf(
+                    RowUi(
+                        key = "trend",
+                        title = trendPlateTitle(trend.direction, trend.streakMonths).orEmpty(),
+                        subtitle = "${trend.slopePerMonth.near(AmountSign.Explicit)} в месяц · почему выросло",
+                        chevron = true,
+                        onClick = { navigator.openReport(IosReport(IosReportKind.Why, id)) },
+                    ),
+                ),
             )
         }
         val parts = detail.subcategories.filterNot { it.isParentItself && it.operationCount == 0 }

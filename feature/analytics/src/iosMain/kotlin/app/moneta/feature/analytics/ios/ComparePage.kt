@@ -20,7 +20,7 @@ internal fun comparePage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportP
         return@ReportPage
     }
     +ReportItem.Hero(againstText(base, report.clip, data.today).replaceFirstChar { it.uppercase() }, delta.diff.difference(average))
-    fun group(key: String, word: String, moved: List<CategoryDelta>) {
+    fun group(key: String, word: String, moved: List<CategoryDelta>, kind: IosReportKind) {
         if (moved.isEmpty()) return
         header(key, comparedTitle(word, base, report.clip))
         rows(
@@ -33,11 +33,11 @@ internal fun comparePage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportP
                     second = row.delta.ratio?.let(::signedPercentText),
                     sign = data.refs.sign(row.categoryId),
                     chevron = true,
-                    onClick = { navigator.openReport(IosReport(IosReportKind.Category, row.categoryId.text())) },
+                    onClick = { navigator.openReport(IosReport(kind, row.categoryId.text(), base = base)) },
                 )
             },
         )
     }
-    group("more", "Больше", report.increased)
-    group("less", "Меньше", report.decreased)
+    group("more", "Больше", report.increased, IosReportKind.Why)
+    group("less", "Меньше", report.decreased, IosReportKind.Category)
 }

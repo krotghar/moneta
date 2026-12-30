@@ -56,7 +56,9 @@ import app.moneta.feature.analytics.state.AnalyticsRefs
 /** The scroll of the report: a finger that moves along a chart holds it. */
 internal val LocalScrollLink = staticCompositionLocalOf<ScrollLink> { error("No report") }
 
-internal enum class RowTone { Plain, Todo, Income, Picked }
+internal enum class RowTone { Plain, Todo, Income, Picked, Alarm }
+
+internal class ButtonUi(val title: String, val run: () -> Unit)
 
 /** The round sign of a row; [symbol] — a name of SF Symbols. */
 internal data class SignUi(val symbol: String, val color: CategoryColor)
@@ -79,13 +81,15 @@ internal data class RowUi(
     val amountTone: RowTone = RowTone.Plain,
     val chevron: Boolean = false,
     val picked: Boolean? = null,
+    /** A capsule at the end of the row. */
+    val button: ButtonUi? = null,
     val onClick: (() -> Unit)? = null,
 )
 
 /** A line of a report. */
 internal sealed interface ReportItem : LinkedItem {
     /** The month with the arrows; an arrow without an action is off. */
-    data class Period(val label: String, val previous: (() -> Unit)?, val next: (() -> Unit)?, val choices: List<MenuChoice>) : ReportItem {
+    data class Period(val label: String, val previous: (() -> Unit)?, val next: (() -> Unit)?, val choices: List<MenuChoice>, val unit: String = "месяц") : ReportItem {
         override val key = "period"
         override val height = 48f
     }
@@ -114,7 +118,7 @@ internal sealed interface ReportItem : LinkedItem {
         override val height = 64f
     }
 
-    data class Switch(override val key: String, val title: String, val on: Boolean, val place: RowPlace, val onChange: (Boolean) -> Unit) : ReportItem {
+    data class Switch(override val key: String, val title: String, val on: Boolean, val place: RowPlace, val subtitle: String? = null, val onChange: (Boolean) -> Unit) : ReportItem {
         override val height = 52f
     }
 
@@ -133,6 +137,10 @@ internal sealed interface ReportItem : LinkedItem {
         override val height = 44f
     }
 
+    class Slides(override val key: String, val slides: List<@Composable () -> Unit>) : ReportItem {
+        override val height = 480f
+    }
+
     data class Empty(override val key: String, val symbol: String, val title: String, val button: String? = null, val onClick: () -> Unit = {}) : ReportItem {
         override val height = 380f
     }
@@ -146,10 +154,11 @@ internal fun ReportItemView(item: ReportItem) = when (item) {
     is ReportItem.Header -> GroupHeader(item.title, item.total, item.total?.let(::spokenAmount))
     is ReportItem.Row -> ReportRow(item.ui, item.place)
     is ReportItem.Operation -> ReportRow(item.ui, item.place)
-    is ReportItem.Switch -> GroupCell(item.place) { SwitchRow(item.title, item.on, item.onChange) }
+    is ReportItem.Switch -> GroupCell(item.place) { SwitchRow(item.title, item.on, item.subtitle, item.onChange) }
     is ReportItem.Note -> GroupNote(item.text)
     is ReportItem.Gap -> Spacer(Modifier.height(item.height.dp))
     is ReportItem.Card -> CardView(item)
+    is ReportItem.Slides -> Slides(item.slides)
     is ReportItem.Matrix -> MatrixRow(item.ui, item.place, item.onClick)
     is ReportItem.Empty -> Column(
         Modifier.fillMaxWidth().heightIn(min = 380.dp).padding(horizontal = 32.dp),
@@ -169,11 +178,31 @@ private fun RowTone.color() = IosTheme.colors.let {
         RowTone.Todo -> it.orange
         RowTone.Income -> it.income
         RowTone.Picked -> it.tint
+        RowTone.Alarm -> it.red
     }
 }
 
 @Composable
-private fun ReportRow(ui: RowUi, place: RowPlace) = IosListRow(
+private fun ReportRow(ui: RowUi, place: RowPlace) {
+    val button = ui.button ?: return PlainRow(ui, place)
+    val capsule = @Composable { modifier: Modifier -> CapsuleButton(button.title, button.run, modifier, small = true, wide = IosTheme.type.large) }
+    GroupCell(place, separatorInset = if (ui.sign != null) IosMetrics.TextInset else IosMetrics.Margin) {
+        if (IosTheme.type.large) {
+            Column {
+                PlainRow(ui, null)
+                capsule(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp))
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { PlainRow(ui, null) }
+                capsule(Modifier.padding(end = 16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlainRow(ui: RowUi, place: RowPlace?) = IosListRow(
     place,
     ui.title,
     ui.onClick,
@@ -205,14 +234,14 @@ private fun PeriodBar(item: ReportItem.Period) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Arrow("chevron.left", "Предыдущий месяц", item.previous)
-        MenuAnchor("Месяц, ${item.label}", item.choices, Modifier.weight(1f, fill = false)) {
+        Arrow("chevron.left", "Предыдущий ${item.unit}", item.previous)
+        MenuAnchor("${item.unit.replaceFirstChar { it.uppercase() }}, ${item.label}", item.choices, Modifier.weight(1f, fill = false)) {
             Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 WordsText(item.label, IosTheme.type.headline, IosTheme.colors.label, Modifier.weight(1f, fill = false))
                 SfSymbol("chevron.up.chevron.down", 11f, IosTheme.colors.tertiary, bold = true)
             }
         }
-        Arrow("chevron.right", "Следующий месяц", item.next)
+        Arrow("chevron.right", "Следующий ${item.unit}", item.next)
     }
 }
 

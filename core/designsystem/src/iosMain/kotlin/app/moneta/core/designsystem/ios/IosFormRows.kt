@@ -192,10 +192,16 @@ fun MenuRow(title: String, value: String, choices: List<MenuChoice>) {
 }
 
 @Composable
-fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) = SwitchRow(title, on, null, onChange)
+
+@Composable
+fun SwitchRow(title: String, on: Boolean, subtitle: String?, onChange: (Boolean) -> Unit) {
     PressableRow(null) {
-        WordsText(title, IosTheme.type.body, IosTheme.colors.label, Modifier.weight(1f).clearAndSetSemantics {})
-        IosSwitch(title, on, onChange = onChange)
+        Column(Modifier.weight(1f).clearAndSetSemantics {}) {
+            WordsText(title, IosTheme.type.body, IosTheme.colors.label)
+            if (subtitle != null) WordsText(subtitle, IosTheme.type.subheadline.tabular(), IosTheme.colors.secondary)
+        }
+        IosSwitch(listOfNotNull(title, subtitle?.let(::spokenAmount)).joinToString(", "), on, onChange = onChange)
     }
 }
 
