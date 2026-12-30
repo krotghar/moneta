@@ -1,23 +1,18 @@
 package app.moneta.feature.operations.ios
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -30,52 +25,51 @@ import app.moneta.core.designsystem.ios.MenuAnchor
 import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.NativeSegments
 import app.moneta.core.designsystem.ios.ScrollLink
-import app.moneta.core.designsystem.ios.tabular
 import app.moneta.core.model.account.goal.SavingsGoalId
-import app.moneta.feature.operations.entry.AmountFieldUi
-import app.moneta.feature.operations.entry.BalanceUi
-import app.moneta.feature.operations.entry.EntryUiMapper
 import app.moneta.feature.operations.entry.EntryUiState
 import app.moneta.feature.operations.entry.EntryViewModel
-import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.entry.logic.GoalRowUi
+import kotlinx.coroutines.flow.map
 
 private val kinds = listOf("Расход", "Доход", "Перевод")
 
+/** The content, the order and the density are those of the Android entry; the whole form of a usual operation stands over the keypad. */
 @Composable
 internal fun EntryForm(link: ScrollLink, state: EntryUiState.Ready, model: EntryViewModel, onStep: (EntryStep) -> Unit) {
     LinkedColumn(link) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+        Column(Modifier.padding(bottom = FormGap)) {
             if (state.post == null) {
                 NativeSegments(kinds, state.kindIndex, { model.setKind(EntryKind.entries[it]) }, Modifier.padding(horizontal = IosMetrics.Margin))
             }
-            Amount(state, model)
+            AmountCards(state, model)
             state.post?.takeIf { it.switchVisible }?.let { RememberAmount(it.switchOn, model::setRememberAmount) }
-            if (state.kind == EntryKind.Transfer) {
-                Caption("Откуда")
-                Accounts(state.fromAccounts, model::selectAccount)
-                Caption("Куда")
-                Accounts(state.toAccounts, model::selectToAccount)
-            } else {
-                Accounts(state.fromAccounts, model::selectAccount, model::expandAccounts.takeIf { state.showMoreAccounts })
+            when {
+                // The accounts are chosen in the cards of the amounts.
+                state.isFx -> Unit
+                state.kind == EntryKind.Transfer -> {
+                    Caption("Откуда", state.fromBalance)
+                    Accounts(state.fromAccounts, model::selectAccount)
+                    Caption("Куда", state.toBalance)
+                    Accounts(state.toAccounts, model::selectToAccount)
+                }
+                else -> Accounts(state.fromAccounts, model::selectAccount, model::expandAccounts.takeIf { state.showMoreAccounts })
             }
             state.goalRow?.let { Goals(it, model::selectGoal) }
             if (state.categoryMode != CategoryMode.None) {
-                if (state.categoryMode == CategoryMode.TransferOptional) Caption("Из какого конверта")
-                Tiles(state.categoryItems, state.selectedCategoryKey, state.envelopes, model::toggleCategory) { onStep(EntryStep.Categories) }
+                if (state.categoryMode == CategoryMode.TransferOptional) Caption("Из какого конверта", bottom = ChipRoom)
+                Tiles(state.categoryItems, state.selectedCategoryKey, model::toggleCategory) { onStep(EntryStep.Categories) }
             }
+            if (state.futureNote != null) FutureLine(state.dateChip)
             Fields(
                 link,
-                listOfNotNull(
-                    FormField("Дата", state.dateChip, EntryStep.Date).takeIf { state.isEdit },
-                    FormField("Получатель", state.payeeName, EntryStep.Payee).takeIf { state.showPayee },
-                    FormField("Метки", state.tagLabels.joinToString(" ") { "#${it.name}" }, EntryStep.Tags).takeIf { state.showTags },
-                ),
                 CommentField(state.comment, model::setComment, model::onCommentFocus, onDone = { if (!state.isEdit) model.openKeypad() }),
-                onStep,
-            )
+            ) {
+                if (state.isEdit) LinkField("calendar_today", "Дата", state.dateChip) { onStep(EntryStep.Date) }
+                if (state.showPayee) LinkField("storefront", "Получатель", state.payeeName, hint = "из последних") { onStep(EntryStep.Payee) }
+                if (state.showTags) TagsField(state.tagLabels) { onStep(EntryStep.Tags) }
+            }
             state.recorded?.let { Recorded(it) }
             if (state.isEdit) DeleteRow(model::delete)
         }
@@ -91,78 +85,24 @@ private fun Goals(row: GoalRowUi, onSelect: (SavingsGoalId?) -> Unit) {
 }
 
 @Composable
-private fun Amount(state: EntryUiState.Ready, model: EntryViewModel) {
-    val foreign = state.foreign
-    val first = foreign?.original ?: state.from
-    val second = foreign?.account ?: state.to
-    val focus = LocalFocusManager.current
-    val type = { slot: AmountSlot ->
-        focus.clearFocus()
-        model.focus(slot)
-    }
-    val large = IosTheme.type.large
-    Column(Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            // The chip takes the same room on both sides: the amount stays in the middle of the sheet.
-            val room = if (state.currencyChip != null && !large) 74.dp else 0.dp
-            AmountLine(first, state.keypadVisible && state.focused == AmountSlot.From, if (second != null) 36f else 46f, Modifier.padding(horizontal = room)) { type(AmountSlot.From) }
-            if (!large) Box(Modifier.align(Alignment.CenterEnd)) { CurrencyMenu(state, model) }
-        }
-        if (large) CurrencyMenu(state, model)
-        if (second != null) {
-            AmountLine(second, state.keypadVisible && state.focused == AmountSlot.To, 28f, quiet = true) { type(AmountSlot.To) }
-        }
-        UnderAmount(state, first, model::resetAccountAmount)
-    }
-}
-
-@Composable
-private fun CurrencyMenu(state: EntryUiState.Ready, model: EntryViewModel) {
+internal fun CurrencyMenu(state: EntryUiState.Ready, model: EntryViewModel) {
     val chip = state.currencyChip ?: return
     val code = chip.label.substringAfterLast(' ')
     val choices = state.currencySheet.map { row -> MenuChoice("${row.code.value}, ${row.avatar}", row.selected) { model.selectCurrency(row.code) } }
-    MenuAnchor("Валюта, $code", choices) {
+    MenuAnchor("Валюта, $code", choices) { MenuPill(code) }
+}
+
+/** What a system menu opens from; the touch takes 44 points. */
+@Composable
+internal fun MenuPill(text: String) {
+    Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
         Row(
             Modifier.clip(CircleShape).background(IosTheme.colors.fill).heightIn(min = 36.dp).padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IosText(code, IosTheme.type.subheadline.copy(fontWeight = FontWeight.Medium), IosTheme.colors.label)
+            IosText(text, IosTheme.type.subheadline.copy(fontWeight = FontWeight.Medium), IosTheme.colors.label, Modifier.weight(1f, fill = false), maxLines = 1)
             MtIcon("arrow_drop_down", size = 18.dp, tint = IosTheme.colors.secondary)
         }
     }
-}
-
-private const val BALANCE = "баланс "
-
-/** One line under the amount: the result of an expression, the future date, the envelope or the account after saving. */
-@Composable
-private fun UnderAmount(state: EntryUiState.Ready, first: AmountFieldUi, onRate: () -> Unit) {
-    val colors = IosTheme.colors
-    val type = IosTheme.type.subheadline.tabular()
-    val sum = typedAmount(first.value, first.code).sum
-    val envelope = state.from.envelope ?: state.to?.envelope ?: state.foreign?.account?.envelope
-    val name = state.categoryItems.firstOrNull { it.key == state.selectedCategoryKey && it.key != EntryUiMapper.NO_CATEGORY_KEY }?.name
-    val account = state.foreign?.account ?: state.from
-    val balance = state.fromBalance ?: account.labelEnd?.takeIf { it.startsWith(BALANCE) }?.let { BalanceUi(it, account.labelEndNegative) }
-    when {
-        first.hint != null -> Line(first.hint, type)
-        sum != null -> Line(sum, type.copy(fontWeight = FontWeight.SemiBold))
-        state.futureNote != null -> Line("${state.dateChip}: будет ждать «Провести»", type, colors.orange)
-        envelope != null -> Line(
-            "${name ?: envelope.label.replaceFirstChar { it.uppercase() }}: ${envelope.amount}",
-            type,
-            if (envelope.negative) colors.red else colors.secondary,
-        )
-        balance != null -> Line("${state.fromAccountName}: ${balance.text.removePrefix(BALANCE)}", type, if (balance.negative) colors.red else colors.secondary)
-    }
-    state.foreign?.source?.let { source ->
-        Line(source.text, IosTheme.type.footnote)
-        if (source.resetText != null) {
-            Box(Modifier.heightIn(min = 44.dp).clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onRate), contentAlignment = Alignment.Center) {
-                IosText("По курсу", IosTheme.type.subheadline, colors.tint)
-            }
-        }
-    }
-    state.rateText?.let { Line(it, IosTheme.type.footnote) }
 }

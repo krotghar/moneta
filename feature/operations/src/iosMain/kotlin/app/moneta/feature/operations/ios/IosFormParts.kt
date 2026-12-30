@@ -1,7 +1,6 @@
 package app.moneta.feature.operations.ios
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,13 +10,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +26,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -37,18 +39,18 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import app.moneta.core.designsystem.component.AmountFieldKind
 import app.moneta.core.designsystem.component.CategoryPickerItem
-import app.moneta.core.designsystem.format.AmountSign
-import app.moneta.core.designsystem.format.currencySymbol
-import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.component.TagLabel
 import app.moneta.core.designsystem.icon.MtIcon
-import app.moneta.core.designsystem.ios.FieldRow
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.GroupCell
+import app.moneta.core.designsystem.ios.IconFieldRow
+import app.moneta.core.designsystem.ios.IconRow
 import app.moneta.core.designsystem.ios.IosAvatar
+import app.moneta.core.designsystem.ios.IosColors
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
@@ -60,15 +62,17 @@ import app.moneta.core.designsystem.ios.ValueRow
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.tabular
+import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
-import app.moneta.core.model.money.Money
 import app.moneta.feature.operations.entry.AccountChipUi
 import app.moneta.feature.operations.entry.AmountFieldUi
+import app.moneta.feature.operations.entry.BalanceUi
 import app.moneta.feature.operations.entry.EntryUiMapper
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** The steps of the sheet that open natively on top of the form. */
 internal enum class EntryStep { Date, Categories, Payee, Tags, NewPerson }
@@ -76,55 +80,27 @@ internal enum class EntryStep { Date, Categories, Payee, Tags, NewPerson }
 /** `null` while no account is chosen: the field has no currency then. */
 internal val AmountFieldUi.code: CurrencyCode? get() = currency.substringAfterLast(' ').takeIf { it.length == 3 }?.let(::CurrencyCode)
 
-@Composable
-internal fun Caption(text: String) =
-    IosText(text, IosTheme.type.subheadline, IosTheme.colors.secondary, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp))
+/** Between the parts of a form. */
+internal val FormGap = 8.dp
 
-/** The typed amount, as large as the width allows, with the caret of the keypad. */
+/** A chip is 36 high, its touch — 44: this much of the gap on each side belongs to it. */
+internal val ChipRoom = 4.dp
+
+/** The name of a row of chips or of the categories; [balance] — of the account chosen in it, as it will be. */
 @Composable
-internal fun AmountLine(field: AmountFieldUi, focused: Boolean, size: Float, modifier: Modifier = Modifier, quiet: Boolean = false, onTap: () -> Unit) {
+internal fun Caption(text: String, balance: BalanceUi? = null, bottom: Dp = 0.dp) {
+    val type = IosTheme.type.subheadline
     val colors = IosTheme.colors
-    val empty = field.value.isEmpty() || field.value == "0"
-    val value = field.value.ifEmpty { "0" }
-    val symbol = field.code?.let(::currencySymbol).orEmpty()
-    val expression = value.any { it == '+' || it == '\u2212' } && !value.startsWith("+")
-    val text = if (expression || symbol.isEmpty()) value else "$value\u00A0$symbol"
-    val caret = blinking(focused, value)
-    // Never smaller than the text around it, whatever its size.
-    val size = maxOf(size, IosTheme.type.body.fontSize.value * 1.1f)
-    val color = when {
-        empty -> colors.tertiary
-        field.kind == AmountFieldKind.Income -> colors.income
-        quiet -> colors.secondary
-        else -> colors.label
-    }
-    val style = TextStyle(fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp, lineHeight = (size * 1.13f).sp, textAlign = TextAlign.Center).tabular()
-    Row(
-        modifier
-            .clickable(interactionSource = null, indication = null, onClick = onTap)
-            .clearAndSetSemantics {
-                contentDescription = "${field.label}, ${spokenAmount("$value $symbol")}"
-                role = Role.Button
-                onClick { onTap(); true }
-            },
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BasicText(
-            text,
-            Modifier.weight(1f, fill = false),
-            style = style.copy(color = color),
-            maxLines = 1,
-            softWrap = false,
-            autoSize = TextAutoSize.StepBased(minFontSize = 17.sp, maxFontSize = size.sp, stepSize = 1.sp),
-        )
-        // The room for the caret is always there: the amount does not move when it appears.
-        Box(Modifier.size(2.dp, (size * 0.82f).dp).background(if (caret) colors.tint else Color.Transparent))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = ChipRoom, bottom = bottom), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        IosText(text, type, colors.secondary, Modifier.weight(1f))
+        if (balance != null) {
+            FittedText(balance.text, type.tabular(), if (balance.negative) colors.red else colors.secondary, Modifier.clearAndSetSemantics { contentDescription = spokenAmount(balance.text) })
+        }
     }
 }
 
 @Composable
-private fun blinking(on: Boolean, value: String): Boolean {
+internal fun blinking(on: Boolean, value: String): Boolean {
     var shown by remember { mutableStateOf(true) }
     // The caret is solid while something is typed.
     LaunchedEffect(on, value) {
@@ -143,7 +119,7 @@ internal fun Line(text: String, style: TextStyle, color: Color = IosTheme.colors
 
 @Composable
 internal fun ChipRow(content: @Composable RowScope.() -> Unit) = Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = IosMetrics.Margin).padding(bottom = 12.dp),
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = IosMetrics.Margin).padding(bottom = FormGap - ChipRoom),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     content = content,
 )
@@ -160,40 +136,42 @@ internal fun Accounts(accounts: List<AccountChipUi>, onSelect: (AccountId) -> Un
 internal fun Chip(name: String, symbol: String, selected: Boolean, onClick: () -> Unit) {
     val colors = IosTheme.colors
     val height = if (IosTheme.type.large) 44.dp else 36.dp
-    Row(
+    Box(
         Modifier
-            .clip(CircleShape)
-            .background(if (selected) colors.tint else colors.cell)
             .clickable(interactionSource = null, indication = null, onClick = onClick)
-            .heightIn(min = height)
-            .padding(horizontal = 13.dp)
+            .heightIn(min = 44.dp)
             .clearAndSetSemantics {
                 contentDescription = name
                 role = Role.Button
                 this.selected = selected
                 onClick { onClick(); true }
             },
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.Center,
     ) {
-        MtIcon(symbol, size = 18.dp, tint = if (selected) colors.onTint else colors.secondary)
-        IosText(name, IosTheme.type.subheadline, if (selected) colors.onTint else colors.label, maxLines = 1)
+        Row(
+            Modifier.clip(CircleShape).background(if (selected) colors.tint else colors.cell).heightIn(min = height).padding(horizontal = 13.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MtIcon(symbol, size = 18.dp, tint = if (selected) colors.onTint else colors.secondary)
+            IosText(name, IosTheme.type.subheadline, if (selected) colors.onTint else colors.label, maxLines = 1)
+        }
     }
 }
 
 @Composable
-internal fun Tiles(items: List<CategoryPickerItem>, selectedKey: String?, left: Map<String, Money>, onPick: (CategoryId?) -> Unit, onAll: () -> Unit) {
-    if (IosTheme.type.huge) return TileRows(items, selectedKey, left, onPick, onAll)
+internal fun Tiles(items: List<CategoryPickerItem>, selectedKey: String?, onPick: (CategoryId?) -> Unit, onAll: () -> Unit) {
+    if (IosTheme.type.huge) return TileRows(items, selectedKey, onPick, onAll)
     val columns = if (IosTheme.type.large) 3 else 4
     val shown: List<CategoryPickerItem?> = items + null
-    Column(Modifier.padding(horizontal = IosMetrics.Margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(horizontal = IosMetrics.Margin), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         shown.chunked(columns).forEach { line ->
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 line.forEach { item ->
                     if (item == null) {
-                        Tile(Modifier.weight(1f), "Все", "more_horiz", null, null, selected = false, onAll)
+                        Tile(Modifier.weight(1f), "Все", "more_horiz", null, selected = false, onAll)
                     } else {
-                        Tile(Modifier.weight(1f), item.name, item.icon, item, left[item.key], item.key == selectedKey) {
+                        Tile(Modifier.weight(1f), item.name, item.icon, item, item.key == selectedKey) {
                             onPick(if (item.key == EntryUiMapper.NO_CATEGORY_KEY) null else CategoryId(Uuid.parse(item.key)))
                         }
                     }
@@ -204,57 +182,46 @@ internal fun Tiles(items: List<CategoryPickerItem>, selectedKey: String?, left: 
     }
 }
 
+/** The name is one line, a long one is cut; larger text gets two lines. */
 @Composable
-private fun Tile(modifier: Modifier, name: String, symbol: String, item: CategoryPickerItem?, left: Money?, selected: Boolean, onClick: () -> Unit) {
+private fun Tile(modifier: Modifier, name: String, symbol: String, item: CategoryPickerItem?, selected: Boolean, onClick: () -> Unit) {
     val colors = IosTheme.colors
-    val color = if (item == null) colors.category(app.moneta.core.designsystem.theme.CategoryColor.Graphite) else colors.category(item.color)
-    val amount = left?.let(::tileAmount)
-    val negative = left != null && left.amountMinor < 0
+    val color = colors.category(item?.color ?: CategoryColor.Graphite)
     Column(
         modifier
             .clickable(interactionSource = null, indication = null, onClick = onClick)
-            .padding(vertical = 3.dp)
+            .padding(vertical = 2.dp)
             .clearAndSetSemantics {
-                contentDescription = listOfNotNull(name, amount?.let { "осталось ${spokenAmount(it)}" }).joinToString(", ")
+                contentDescription = name
                 role = Role.Button
                 this.selected = selected
                 onClick { onClick(); true }
             },
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
-            IosAvatar(symbol, color, 46.dp)
-            if (selected) Box(Modifier.size(56.dp).border(2.5.dp, colors.tint, CircleShape))
-        }
-        val type = IosTheme.type.footnote
+        val tint = colors.tint
+        // The ring lies in the room around the sign: it takes no height of its own.
+        val ring = if (!selected) Modifier else Modifier.drawBehind { drawCircle(tint, size.minDimension / 2 + 2.75.dp.toPx(), style = Stroke(2.5.dp.toPx())) }
+        Box(ring) { IosAvatar(symbol, color, 40.dp) }
         IosText(
             name,
-            type.copy(textAlign = TextAlign.Center, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+            IosTheme.type.footnote.copy(textAlign = TextAlign.Center, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
             colors.label,
-            maxLines = if (IosTheme.type.large || ' ' in name) 2 else 1,
-            keepsWords = true,
+            maxLines = if (IosTheme.type.large) 2 else 1,
         )
-        if (amount != null) IosText(amount, IosTheme.type.caption.tabular(), if (negative) colors.red else colors.secondary, maxLines = 1)
     }
 }
 
 /** At the accessibility sizes the tiles are rows. */
 @Composable
-private fun TileRows(items: List<CategoryPickerItem>, selectedKey: String?, left: Map<String, Money>, onPick: (CategoryId?) -> Unit, onAll: () -> Unit) {
+private fun TileRows(items: List<CategoryPickerItem>, selectedKey: String?, onPick: (CategoryId?) -> Unit, onAll: () -> Unit) {
     items.forEachIndexed { index, item ->
-        val amount = left[item.key]
-        val text = amount?.let { formatAmount(it, AmountSign.Auto) }
         val on = item.key == selectedKey
         val pick = { onPick(if (item.key == EntryUiMapper.NO_CATEGORY_KEY) null else CategoryId(Uuid.parse(item.key))) }
         GroupCell(RowPlace(first = index == 0, last = false)) {
-            val spoken = listOfNotNull(item.name, text?.let { "осталось ${spokenAmount(it)}" }, "выбрано".takeIf { on }).joinToString(", ")
-            PressableRow(pick, Modifier.spokenRow(spoken, onClick = pick)) {
-                Column(Modifier.weight(1f)) {
-                    IosText(item.name, IosTheme.type.body, IosTheme.colors.label)
-                    if (text != null) {
-                        FittedText(text, IosTheme.type.subheadline.tabular(), if (amount.amountMinor < 0) IosTheme.colors.red else IosTheme.colors.secondary)
-                    }
-                }
+            PressableRow(pick, Modifier.spokenRow(listOfNotNull(item.name, "выбрано".takeIf { on }).joinToString(", "), onClick = pick)) {
+                IosText(item.name, IosTheme.type.body, IosTheme.colors.label, Modifier.weight(1f))
                 MtIcon("check", size = 24.dp, tint = if (on) IosTheme.colors.tint else Color.Transparent)
             }
         }
@@ -267,39 +234,77 @@ private fun TileRows(items: List<CategoryPickerItem>, selectedKey: String?, left
     }
 }
 
-/** Whole units: a tile is narrow; from a million on — «1,2 млн». */
-private fun tileAmount(money: Money): String {
-    val text = formatAmount(money, AmountSign.Auto, wholeUnits = true)
-    val units = kotlin.math.abs(money.amountMinor) / 100
-    if (money.currency.value != "AMD" || units < 1_000_000) return text
-    val tenths = (units + 50_000) / 100_000
-    return "${if (money.amountMinor < 0) "\u2212" else ""}${tenths / 10},${tenths % 10}\u00A0млн"
-}
-
 /** [onDone] — the return key: a new operation is written with the key of the keypad, which comes back. */
 internal class CommentField(val text: String, val onText: (String) -> Unit, val onFocus: (Boolean) -> Unit, val onDone: () -> Unit)
 
-/** The rows of the form and the comment under them. */
-internal class FormField(val title: String, val value: String, val step: EntryStep)
+/** The card of the fields without lines between them, as on Android; [fields] — the rows over the comment. */
+@Composable
+internal fun Fields(link: ScrollLink, comment: CommentField, fields: @Composable () -> Unit) {
+    Column(Modifier.padding(horizontal = IosMetrics.Margin).padding(top = FormGap).clip(RoundedCornerShape(IosMetrics.Corner)).background(IosTheme.colors.cell)) {
+        fields()
+        IconFieldRow(
+            "notes",
+            "Комментарий",
+            comment.text,
+            comment.onText,
+            onFocus = {
+                link.revealsEnd = it
+                comment.onFocus(it)
+            },
+            onDone = comment.onDone,
+        )
+    }
+}
+
+/** A row that opens a list: the value, or its name while there is none. */
+@Composable
+internal fun LinkField(symbol: String, title: String, value: String, hint: String? = null, onClick: () -> Unit) {
+    val colors = IosTheme.colors
+    val spoken = listOf(title, value).filter { it.isNotEmpty() }.joinToString(", ")
+    IconRow(symbol, Modifier.clickable(interactionSource = null, indication = null, onClick = onClick).spokenRow(spoken, onClick = onClick)) {
+        IosText(value.ifEmpty { title }, IosTheme.type.body, if (value.isEmpty()) colors.secondary else colors.label, Modifier.weight(1f), maxLines = if (IosTheme.type.large) Int.MAX_VALUE else 1)
+        if (hint != null && !IosTheme.type.large) IosText(hint, IosTheme.type.footnote, colors.secondary, maxLines = 1)
+        MtIcon("chevron_right", size = 20.dp, tint = colors.tertiary)
+    }
+}
+
+/** The chosen tags and «+ метка»; the whole row opens the list. */
+@Composable
+internal fun TagsField(tags: List<TagLabel>, onClick: () -> Unit) {
+    val colors = IosTheme.colors
+    val spoken = if (tags.isEmpty()) "Метки" else "Метки, ${tags.joinToString(", ") { it.name }}"
+    IconRow("sell", Modifier.clickable(interactionSource = null, indication = null, onClick = onClick).spokenRow(spoken, onClick = onClick)) {
+        Row(Modifier.weight(1f).clipToBounds(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            tags.forEach { tag ->
+                val color = colors.category(CategoryColor.valueOf(tag.color.name))
+                TagPill(color.copy(alpha = IosColors.CIRCLE_ALPHA)) { IosText("#${tag.name}", IosTheme.type.subheadline, color, maxLines = 1) }
+            }
+            TagPill(colors.fill) {
+                MtIcon("add", size = 16.dp, tint = colors.secondary)
+                IosText("метка", IosTheme.type.subheadline, colors.secondary, maxLines = 1)
+            }
+        }
+    }
+}
 
 @Composable
-internal fun Fields(link: ScrollLink, fields: List<FormField>, comment: CommentField, onStep: (EntryStep) -> Unit) {
-    Column(Modifier.padding(top = 12.dp)) {
-        fields.forEachIndexed { index, field ->
-            GroupCell(RowPlace(first = index == 0, last = false)) { LinkRow(field.title, field.value) { onStep(field.step) } }
-        }
-        GroupCell(RowPlace(first = fields.isEmpty(), last = true)) {
-            FieldRow(
-                "Комментарий",
-                comment.text,
-                comment.onText,
-                onFocus = {
-                    link.revealsEnd = it
-                    comment.onFocus(it)
-                },
-                onDone = comment.onDone,
-            )
-        }
+private fun TagPill(color: Color, content: @Composable RowScope.() -> Unit) = Row(
+    Modifier.clip(CircleShape).background(color).heightIn(min = 28.dp).padding(horizontal = 10.dp),
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    content = content,
+)
+
+/** The day has not come: the operation will wait. */
+@Composable
+internal fun FutureLine(day: String) {
+    Row(
+        Modifier.padding(horizontal = 20.dp).padding(top = FormGap),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MtIcon(MtIcons.PLANNED, size = 18.dp, tint = IosTheme.colors.orange)
+        IosText("$day: будет ждать «Провести»", IosTheme.type.subheadline, IosTheme.colors.orange)
     }
 }
 
@@ -317,7 +322,7 @@ internal fun Recorded(text: String) =
 /** «Запомнить сумму» while the typed amount differs from the one of the rule. */
 @Composable
 internal fun RememberAmount(on: Boolean, onChange: (Boolean) -> Unit) =
-    GroupCell(RowPlace.Single, Modifier.padding(bottom = 12.dp)) { SwitchRow("Запомнить сумму", on, onChange) }
+    GroupCell(RowPlace.Single, Modifier.padding(top = ChipRoom, bottom = ChipRoom)) { SwitchRow("Запомнить сумму", on, onChange) }
 
 @Composable
 internal fun LinkRow(title: String, value: String, onClick: () -> Unit) = ValueRow(title, value, onClick)

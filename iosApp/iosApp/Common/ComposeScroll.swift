@@ -8,9 +8,56 @@ typealias RowAction = DesignsystemRowAction
 /// A Compose view controller as it is, without a scroll of its own.
 struct ComposeView: UIViewControllerRepresentable {
     let controller: UIViewController
+    /// A drag that starts here does not move the sheet around it.
+    var holdsSheet = false
 
-    func makeUIViewController(context: Context) -> UIViewController { controller }
+    func makeUIViewController(context: Context) -> UIViewController {
+        if holdsSheet, !(controller.view.gestureRecognizers ?? []).contains(where: { $0 is SheetHold }) {
+            controller.view.addGestureRecognizer(SheetHold())
+        }
+        return controller
+    }
+
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
+}
+
+/// While a finger is on its view the drags around it are off: the swipe of a sheet takes a touch away once the finger slides
+/// down by ten points. It neither lets another recognizer prevent it nor waits for one to fail.
+private final class SheetHold: UIGestureRecognizer {
+    private var held: [UIGestureRecognizer] = []
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard held.isEmpty else { return }
+        var outer = view?.superview
+        while let view = outer {
+            held += (view.gestureRecognizers ?? []).filter { $0 is UIPanGestureRecognizer && $0.isEnabled }
+            outer = view.superview
+        }
+        held.forEach { $0.isEnabled = false }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(event) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish(event) }
+
+    /// The last finger is up.
+    private func finish(_ event: UIEvent) {
+        let left = event.touches(for: self)?.contains { $0.phase != .ended && $0.phase != .cancelled } ?? false
+        if !left { state = .failed }
+    }
+
+    override func reset() {
+        super.reset()
+        held.forEach { $0.isEnabled = true }
+        held = []
+    }
+
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 }
 
 /// Compose content under a native scroll view: see `ScrollLink` on the Kotlin side.

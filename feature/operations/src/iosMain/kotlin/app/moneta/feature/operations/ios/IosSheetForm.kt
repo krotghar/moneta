@@ -93,8 +93,7 @@ internal class DebtSheetForm(val model: DebtEntryViewModel) : SheetForm {
     @Composable
     override fun Content(link: ScrollLink, onStep: (EntryStep) -> Unit) {
         val state by model.state.collectAsState()
-        val envelopes by left.collectAsState(emptyMap())
-        (state as? DebtEntryUiState.Ready)?.let { DebtForm(link, it, envelopes, model, onStep) }
+        (state as? DebtEntryUiState.Ready)?.let { DebtForm(link, it, model, onStep) }
     }
 }
 
