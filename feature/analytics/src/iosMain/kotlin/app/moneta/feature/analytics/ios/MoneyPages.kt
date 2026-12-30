@@ -6,11 +6,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -23,7 +23,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.moneta.core.analytics.report.IncomeExpenseMonth
+import app.moneta.core.analytics.AnalyticsPeriod
+import app.moneta.core.analytics.report.IncomeExpense
 import app.moneta.core.analytics.report.PlanFactCell
 import app.moneta.core.analytics.report.PlanFactReport
 import app.moneta.core.analytics.report.incomeExpense
@@ -37,6 +38,7 @@ import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.WholeWords
 import app.moneta.core.designsystem.ios.tabular
 import app.moneta.feature.analytics.state.RuMonths
+import app.moneta.feature.analytics.state.label
 import app.moneta.feature.analytics.ui.matrixCell
 import app.moneta.feature.analytics.ui.missingRateText
 import app.moneta.feature.analytics.ui.monthHeading
@@ -53,7 +55,7 @@ internal fun incomeExpensePage(koin: Koin, navigator: IosAnalyticsNavigator) = R
 ) { data, picked, page ->
     val months = data.report.months
     if (data.book.warnings.isNotEmpty()) +ReportItem.Note("missing", missingRateText(data.book.warnings.size))
-    val chosen = months.indexOfFirst { it.month == picked }.takeIf { it >= 0 } ?: months.lastIndex
+    val chosen = months.indexOfFirst { it.month == picked }.takeIf { it >= 0 } ?: months.lastIndex.takeIf { data.period is AnalyticsPeriod.Month }
     +ReportItem.Card("chart", 226f) {
         BarsChart(
             groups = months.map { listOf(it.values.income.whole(), it.values.expense.whole()) },
@@ -61,17 +63,22 @@ internal fun incomeExpensePage(koin: Koin, navigator: IosAnalyticsNavigator) = R
             colors = listOf(ChartColors.income, ChartColors.expense),
             selected = chosen,
             spoken = months.joinToString(", ") { "${RuMonths.lowerNominative(it.month)}: доходы ${it.values.income.text()}, расходы ${it.values.expense.text()}" },
-            onSelect = { index -> page.choose { months[index].month } },
+            onSelect = { index -> page.choose { shown -> months[index].month.takeIf { it != shown } } },
         )
         Spacer(Modifier.height(4.dp))
         Legend(listOf(LegendUi("доходы", ChartColors.income), LegendUi("расходы", ChartColors.expense)))
     }
-    val month = months[chosen]
-    header("month", monthHeading(month.month, month.isPartial, month.through, months.last().month))
-    rows(monthRows(month))
+    if (chosen == null) {
+        header("month", data.period.label())
+        rows(moneyRows(data.report.totals))
+    } else {
+        val month = months[chosen]
+        header("month", monthHeading(month.month, month.isPartial, month.through, months.last().month))
+        rows(moneyRows(month.values))
+    }
 }
 
-private fun monthRows(month: IncomeExpenseMonth): List<RowUi> = month.values.let { values ->
+private fun moneyRows(values: IncomeExpense): List<RowUi> =
     listOfNotNull(
         RowUi("income", "Доходы", values.income.text(AmountSign.Explicit), amountTone = if (values.income.amountMinor > 0) RowTone.Income else RowTone.Plain),
         RowUi("expense", "Расходы", values.expense.text(AmountSign.Minus)),
@@ -79,7 +86,6 @@ private fun monthRows(month: IncomeExpenseMonth): List<RowUi> = month.values.let
         savingsTransfersLine(values.savingsTransfers)?.let { (label, amount) -> RowUi("transfers", label.replaceFirstChar { it.uppercase() }, amount) },
         values.savingsRate?.let { RowUi("rate", "Норма сбережений", savingsRateText(it)) },
     )
-}
 
 internal fun planFactPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(
     koin, Unit, navigator, { book, period, _ -> book.planFact(period) },

@@ -18,27 +18,26 @@ import app.moneta.feature.analytics.ui.dayOfMonth
 import app.moneta.feature.analytics.ui.monthDayTicks
 import app.moneta.feature.analytics.ui.number
 import app.moneta.feature.analytics.ui.paceBaseName
+import app.moneta.feature.analytics.ui.paceNoBaseNote
 import app.moneta.feature.analytics.ui.percentText
 import app.moneta.feature.analytics.ui.text
 import app.moneta.feature.analytics.ui.whole
-import org.koin.core.Koin
 import kotlin.uuid.Uuid
+import org.koin.core.Koin
 
-/** The shared pace has these two bases only. */
-private val paceTitles = comparisonTitles.take(PaceBase.entries.size)
-
-private fun <T> bases(base: PaceBase, page: ReportPage<PaceBase, T>) =
-    ReportItem.Segments("base", paceTitles, base.ordinal) { index -> page.update { PaceBase.entries[index] } }
+/** The pace is of a month whatever the period is. */
+private fun <T> bases(report: PaceReport, base: PaceBase, page: ReportPage<PaceBase, T>) =
+    ReportItem.Segments("base", comparisonTitles(AnalyticsPeriod.Month(report.month)), base.ordinal) { index -> page.update { PaceBase.entries[index] } }
 
 internal fun pacePage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(
     koin, PaceBase.PREVIOUS_MONTH, navigator, { book, period, base -> book.pace(period, base) },
 ) { data, base, page ->
     val report = data.report
-    +bases(base, page)
+    +bases(report, base, page)
     +ReportItem.Hero(
-        "Потрачено ${spanText(report.cumulative.size, report.isPartial)}",
+        spentCaption(report, data.period),
         report.spent.text(),
-        listOfNotNull(deltaNote(report.delta, base == PaceBase.AVERAGE_3, paceAgainst(report, data.today))),
+        listOfNotNull(deltaNote(report.delta, base == PaceBase.AVERAGE_3, paceAgainst(report, data.today)) ?: paceNoBaseNote(report, data.book.historyStart)),
     )
     +paceChart(report, report.cumulative, report.baseCumulative)
     if (report.envelopes.isEmpty()) return@ReportPage
@@ -63,6 +62,10 @@ internal fun pacePage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage
         },
     )
 }
+
+/** A longer period does not say of which month the pace is. */
+private fun spentCaption(report: PaceReport, period: AnalyticsPeriod): String =
+    "Потрачено " + if (period is AnalyticsPeriod.Month) spanText(report.cumulative.size, report.isPartial) else "с 1 по ${RuMonths.day(report.through)}"
 
 private fun paceChart(report: PaceReport, spent: List<Money>, base: List<Money>, budget: Money? = null): ReportItem {
     val name = RuMonths.lowerNominative(report.month)
@@ -114,13 +117,13 @@ internal fun envelopePage(koin: Koin, id: String, navigator: IosAnalyticsNavigat
             +ReportItem.Empty("not-started", "wallet.bifold.fill", "Бюджет не начат")
             return@ReportPage
         }
-        +bases(base, page)
+        +bases(report, base, page)
         val over = envelope.remaining.amountMinor < 0
         val left = "${if (over) "перерасход" else "осталось"} ${envelope.remaining.abs().text()}"
         val against = envelope.baseThroughDay?.let { usual ->
             Money(envelope.spent.amountMinor - usual.amountMinor, usual.currency).difference(base == PaceBase.AVERAGE_3) + " " + paceAgainst(report, data.today)
-        }
-        +ReportItem.Hero("Потрачено ${spanText(report.cumulative.size, report.isPartial)}", envelope.spent.text(), listOfNotNull(left, against), alarm = over)
+        } ?: paceNoBaseNote(report, data.book.historyStart)
+        +ReportItem.Hero(spentCaption(report, data.period), envelope.spent.text(), listOfNotNull(left, against), alarm = over)
         +paceChart(report, envelope.cumulative, envelope.baseCumulative, envelope.budget)
         operations(data.report.operations, data, navigator) { null }
     }

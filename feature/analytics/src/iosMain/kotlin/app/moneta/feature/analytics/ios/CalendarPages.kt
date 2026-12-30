@@ -33,9 +33,11 @@ import app.moneta.core.analytics.FlowSelection
 import app.moneta.core.analytics.flows
 import app.moneta.core.analytics.report.CalendarDay
 import app.moneta.core.analytics.report.CalendarMonth
+import app.moneta.core.analytics.report.CalendarYear
 import app.moneta.core.analytics.report.HeatLevel
 import app.moneta.core.analytics.report.WeekdayReport
 import app.moneta.core.analytics.report.calendarMonth
+import app.moneta.core.analytics.report.calendarYear
 import app.moneta.core.analytics.report.weekdays
 import app.moneta.core.designsystem.chart.compactAmountLabel
 import app.moneta.core.designsystem.ios.FittedText
@@ -44,6 +46,8 @@ import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.tabular
+import app.moneta.core.model.money.Money
+import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.dayText
 import app.moneta.feature.analytics.ui.defaultDay
@@ -51,6 +55,7 @@ import app.moneta.feature.analytics.ui.signedFlowsText
 import app.moneta.feature.analytics.ui.text
 import app.moneta.feature.analytics.ui.whole
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
 import org.koin.core.Koin
 
@@ -58,7 +63,8 @@ private const val WEEK = 7
 private const val LARGEST_DAY = 22f
 private val weekdayNames = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 
-internal class CalendarData(val month: CalendarMonth, val day: LocalDate?, val operations: FlowSelection?, val weekdays: WeekdayReport)
+/** [year] — instead of the days of [month] when the period is a year. */
+internal class CalendarData(val month: CalendarMonth, val day: LocalDate?, val operations: FlowSelection?, val weekdays: WeekdayReport, val year: CalendarYear?)
 
 /** [params] — the day that was touched. */
 internal fun calendarPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage<LocalDate?, CalendarData>(
@@ -66,12 +72,20 @@ internal fun calendarPage(koin: Koin, navigator: IosAnalyticsNavigator) = Report
     { book, period, picked ->
         val month = book.calendarMonth(period.lastMonth)
         val shown = AnalyticsPeriod.Month(period.lastMonth)
+        val year = period as? AnalyticsPeriod.Year
         val day = picked?.takeIf { it.yearMonth == month.month } ?: defaultDay(month, book.today)
-        CalendarData(month, day, day?.let { book.flows(AnalyticsFlowFilter(shown, date = it)) }, book.weekdays(shown))
+        CalendarData(month, day, day?.let { book.flows(AnalyticsFlowFilter(shown, date = it)) }, book.weekdays(year ?: shown), year?.let { book.calendarYear(it.year) })
     },
     onPeriod = { picked, period -> picked?.takeIf { it.isIn(period) } },
 ) { data, _, page ->
     val report = data.report
+    val year = report.year
+    if (year != null) {
+        gap("year-gap", 8f)
+        yearRows(year, data) { page.setPeriod(AnalyticsPeriod.Month(it)) }
+        weekdays(report.weekdays)
+        return@ReportPage
+    }
     +ReportItem.Card("month", 330f) { MonthGrid(report.month, report.day) { day -> page.choose { day } } }
     val day = report.day
     val operations = report.operations
@@ -80,15 +94,37 @@ internal fun calendarPage(koin: Koin, navigator: IosAnalyticsNavigator) = Report
         if (operations.count == 0) +ReportItem.Note("no-operations", "Трат нет")
         operationRows(operations.flows, data.refs, data.book.mainCurrency, navigator) { data.refs.categoryName(it.categoryId) }
     }
+    weekdays(report.weekdays)
+}
+
+private fun ReportLines.weekdays(report: WeekdayReport) {
     header("weekdays", "По дням недели", "в среднем, без регулярных")
-    +ReportItem.Card("weekdays-card", 250f) { Weekdays(report.weekdays) }
+    +ReportItem.Card("weekdays-card", 250f) { Weekdays(report) }
+}
+
+/** The begun months of a year; a touch opens the days of one. */
+private fun ReportLines.yearRows(year: CalendarYear, data: ReportData<*>, onOpen: (YearMonth) -> Unit) {
+    val months = year.months.filter { it.month.firstDay <= data.today }.map { it.month to it.days.sumOf { day -> day.amount.amountMinor } }
+    val most = months.maxOfOrNull { it.second }?.coerceAtLeast(1)?.toFloat() ?: 1f
+    rows(
+        months.map { (month, spent) ->
+            RowUi(
+                key = "month-$month",
+                title = RuMonths.nominative(month),
+                amount = Money(spent, data.book.mainCurrency).text(),
+                fraction = (spent / most).coerceIn(0f, 1f),
+                chevron = true,
+                onClick = { onOpen(month) },
+            )
+        },
+    )
 }
 
 /** The operations of one day. */
 internal fun dayPage(koin: Koin, date: String, navigator: IosAnalyticsNavigator): IosReportScreen {
     val day = LocalDate.parse(date)
     return ReportPage(
-        koin, Unit, navigator, { book, _, _ -> book.flows(AnalyticsFlowFilter(AnalyticsPeriod.Custom(day, day))) }, months = false,
+        koin, Unit, navigator, { book, _, _ -> book.flows(AnalyticsFlowFilter(AnalyticsPeriod.Custom(day, day))) }, periods = false,
         title = { dayText(day, it.today) },
     ) { data, _, _ ->
         operations(data.report, data, navigator) { data.refs.categoryName(it.categoryId) }

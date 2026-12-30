@@ -51,6 +51,7 @@ import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.tabular
+import kotlin.math.ceil
 
 internal object ChartColors {
     val expense: Color @Composable get() = if (IosTheme.colors.dark) Color(0xFF8F9CE0) else Color(0xFF4C5FA8)
@@ -132,7 +133,7 @@ internal fun BarsChart(
         val gap = 1.dp.toPx()
         val width = minOf(22.dp.toPx(), (step * 0.72f - gap * (colors.size - 1)) / colors.size)
         val names = labels.map { measurer.measure(it, style) }
-        val every = if (names.maxOf { it.size.width } > step * 0.96f) 2 else 1
+        val every = ceil(names.maxOf { it.size.width } / (step * 0.96f)).toInt().coerceAtLeast(1)
         groups.forEachIndexed { index, values ->
             val center = step * (index + 0.5f)
             val start = center - (width * values.size + gap * (values.size - 1)) / 2

@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.ios.CapsuleButton
+import app.moneta.core.designsystem.ios.FilterChip
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
 import app.moneta.core.designsystem.ios.GroupNote
@@ -98,6 +99,11 @@ internal sealed interface ReportItem : LinkedItem {
         override val height = 52f
     }
 
+    /** A choice from a menu; [on] — something narrower than all. */
+    class Chip(override val key: String, val name: String, val value: String, val on: Boolean, val choices: List<MenuChoice>) : ReportItem {
+        override val height = 52f
+    }
+
     data class Hero(val caption: String, val amount: String, val notes: List<String> = emptyList(), val alarm: Boolean = false) : ReportItem {
         override val key = "hero"
         override val height = 100f
@@ -150,6 +156,7 @@ internal sealed interface ReportItem : LinkedItem {
 internal fun ReportItemView(item: ReportItem) = when (item) {
     is ReportItem.Period -> PeriodBar(item)
     is ReportItem.Segments -> NativeSegments(item.titles, item.selected, item.onSelect, Modifier.padding(horizontal = IosMetrics.Margin).padding(bottom = 16.dp))
+    is ReportItem.Chip -> Row(Modifier.padding(horizontal = IosMetrics.Margin).padding(bottom = 8.dp)) { FilterChip(item.name, item.value, item.on, item.choices) }
     is ReportItem.Hero -> IosHero(item.caption, item.amount, notes = item.notes, alarm = item.alarm)
     is ReportItem.Header -> GroupHeader(item.title, item.total, item.total?.let(::spokenAmount))
     is ReportItem.Row -> ReportRow(item.ui, item.place)
