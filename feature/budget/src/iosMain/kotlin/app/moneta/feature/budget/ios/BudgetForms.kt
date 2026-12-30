@@ -172,6 +172,11 @@ private sealed interface AssignItem : LinkedItem {
     data class Row(override val key: String, val row: AllocateRow, val name: String, val place: RowPlace) : AssignItem {
         override val height = 52f
     }
+
+    data object NewCategory : AssignItem {
+        override val key = "new-category"
+        override val height = 52f
+    }
 }
 
 private val AllocateRow.key: String get() = "row-${categoryId.value}"
@@ -212,6 +217,8 @@ private fun assignItems(state: AssignUiState): List<AssignItem> = buildList {
         }
     }
     flush()
+    add(AssignItem.Gap("gap-new"))
+    add(AssignItem.NewCategory)
     add(AssignItem.Gap("end"))
 }
 
@@ -219,6 +226,7 @@ internal class AssignActions(
     val focus: (AllocateRow) -> Unit,
     val lastMonth: () -> Unit,
     val cover: () -> Unit,
+    val addCategory: () -> Unit,
 )
 
 @Composable
@@ -244,6 +252,7 @@ internal fun AssignList(link: ScrollLink, state: AssignUiState, actions: AssignA
                 is AssignItem.Title -> GroupHeader(item.name, null)
                 is AssignItem.Gap -> Box(Modifier.heightIn(min = 22.dp))
                 is AssignItem.Row -> AssignRow(item, state, actions)
+                AssignItem.NewCategory -> LineRow(newCategoryRow(actions.addCategory), RowPlace.Single)
             }
         }
     }

@@ -85,6 +85,11 @@ class IosBudgetScreen(private val koin: Koin, private val navigator: IosBudgetNa
         models.month.showMonth(YearMonth.parse(month))
     }
 
+    /** It has no money yet and lies in «Без движения», folded by default. */
+    fun showNewCategory() {
+        quietOpen = true
+    }
+
     private fun change(action: (BudgetViewModel) -> Unit) {
         action(models.month)
         Haptics.selection()
@@ -109,6 +114,7 @@ class IosBudgetScreen(private val koin: Koin, private val navigator: IosBudgetNa
         newExpense = { navigator.newExpense(it.value.toString()) },
         toggleQuiet = { quietOpen = !quietOpen },
         start = { month -> models.month.startBudget(month) },
+        addCategory = navigator::addCategory,
     )
 
     override val controller: UIViewController = content {

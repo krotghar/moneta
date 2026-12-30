@@ -34,6 +34,18 @@ private struct MonthView: View {
                 }
             }
             .sheet(item: $tab.sheet, onDismiss: tab.sheetClosed) { BudgetSheetView(model: $0) }
+            .sheet(isPresented: $tab.addsCategory) { NewCategorySheet(shell: shell, screen: tab.screen) { shell.message = $0 } }
+    }
+}
+
+/// The form of «Ещё», and the month shows what it has added.
+struct NewCategorySheet: View {
+    let shell: Shell
+    let screen: BudgetIosBudgetScreen
+    let onMessageLeft: (String) -> Void
+
+    var body: some View {
+        PageSheet(onMessageLeft: onMessageLeft) { MoreIos(moneta: shell.moneta).addCategory(host: $0, onSaved: screen.showNewCategory) }
     }
 }
 
@@ -100,6 +112,7 @@ final class BudgetTabModel: ObservableObject {
     private let shell: Shell
     @Published private(set) var bar: BudgetIosMonthBar?
     @Published var sheet: BudgetSheet?
+    @Published var addsCategory = false
     private var lastSheet: BudgetSheet?
 
     init(shell: Shell) {
@@ -147,5 +160,6 @@ private final class TabNavigator: BudgetIosBudgetNavigator {
     func openOperation(operationId: String) { tab?.openOperation(operationId) }
     func openPayment(ruleId: String, date: String) { tab.map { $0.openEntry($0.budget.payment(ruleId: ruleId, date: date)) } }
     func doNewExpense(categoryId: String) { tab?.newExpense(categoryId) }
+    func addCategory() { tab?.addsCategory = true }
     func showMessage(text: String) { tab?.say(text) }
 }

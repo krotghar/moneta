@@ -40,6 +40,9 @@ interface IosBudgetNavigator {
 
     fun newExpense(categoryId: String)
 
+    /** The form of a new category. */
+    fun addCategory()
+
     fun showMessage(text: String)
 }
 

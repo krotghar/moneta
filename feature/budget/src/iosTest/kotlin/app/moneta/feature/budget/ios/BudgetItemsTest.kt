@@ -74,7 +74,7 @@ private val ordinary = month(1_000, envelope(food, 500, 0), envelope(cafe, 100, 
 
 class BudgetItemsTest {
     private val opened = mutableListOf<IosBudgetStep>()
-    private val month = MonthActions(opened::add, {}, {}, {}, {})
+    private val month = MonthActions(opened::add, {}, {}, {}, {}, {})
     private val details = DetailsActions(inSheet = false, opened::add, {}, { _, _ -> }, {})
 
     /** The items as they are read: a title, or a title with a value. */
@@ -96,7 +96,7 @@ class BudgetItemsTest {
     fun `WHEN month shown EXPECT groups titled and categories without a group in one card`() {
         // Prepare
         val expected = listOf(
-            "Свободно 1 000 ֏ [Распределить]", "# Еда 540 ֏", "Кафе 40 ֏", "Книги 15 ֏", "Кот 50 ֏",
+            "Свободно 1 000 ֏ [Распределить]", "# Еда 540 ֏", "Кафе 40 ֏", "Книги 15 ֏", "Кот 50 ֏", "Новая категория",
         )
 
         // Do

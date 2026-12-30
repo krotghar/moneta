@@ -12,6 +12,7 @@ final class BudgetSheet: Identifiable {
     var message: String?
     var leaving = false
     var entry: EntrySheet?
+    var addsCategory = false
     private(set) var closed = false
     /// The forms of the stack with something typed.
     private(set) var edited: Set<BudgetStep> = []
@@ -21,7 +22,7 @@ final class BudgetSheet: Identifiable {
     @ObservationIgnored fileprivate let navigator = SheetNavigator()
     @ObservationIgnored fileprivate let screen: BudgetIosBudgetScreen
     @ObservationIgnored fileprivate weak var move: BudgetPage?
-    @ObservationIgnored private let shell: Shell
+    @ObservationIgnored fileprivate let shell: Shell
     @ObservationIgnored private let budget: BudgetIos
     @ObservationIgnored private var lastEntry: EntrySheet?
 
@@ -92,6 +93,7 @@ private final class SheetNavigator: BudgetIosBudgetNavigator {
     func openOperation(operationId: String) { sheet?.openOperation(operationId) }
     func openPayment(ruleId: String, date: String) { sheet?.openPayment(ruleId, date) }
     func doNewExpense(categoryId: String) { sheet?.newExpense(categoryId) }
+    func addCategory() { sheet?.addsCategory = true }
     func showMessage(text: String) { sheet?.message = text }
 }
 
@@ -119,6 +121,7 @@ struct BudgetSheetView: View {
         .presentationDragIndicator(short ? .visible : .hidden)
         .interactiveDismissDisabled(!model.edited.isEmpty || model.saving)
         .sheet(item: $model.entry, onDismiss: model.entryClosed) { EntryView(model: $0.model) }
+        .sheet(isPresented: $model.addsCategory) { NewCategorySheet(shell: model.shell, screen: model.screen) { model.message = $0 } }
         .alert(model.message ?? "", isPresented: Binding { model.message != nil && !model.closed } set: { if !$0 { model.message = nil } }) {}
         .onChange(of: model.closed) { dismiss() }
     }
@@ -158,7 +161,7 @@ private struct PageView: View {
             // The list fills the whole sheet and does not learn of a bar of SwiftUI by itself.
             .task(id: inset) { host.page.controller.parent?.additionalSafeAreaInsets.top = inset }
             .onAppear { shown += 1 }
-            .onChange(of: sheet.entry == nil) { shown += 1 }
+            .onChange(of: sheet.entry == nil && !sheet.addsCategory) { shown += 1 }
             // As with the keypad: where the page came to rest VoiceOver learns only when its content moves.
             .task(id: shown) {
                 try? await Task.sleep(for: .milliseconds(600))
