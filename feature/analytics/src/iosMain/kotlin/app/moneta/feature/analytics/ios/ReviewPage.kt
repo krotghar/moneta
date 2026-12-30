@@ -82,7 +82,7 @@ private fun figures(slide: ReviewSlide, data: ReportData<*>, navigator: IosAnaly
     return when (slide) {
         is ReviewSlide.Totals -> {
             val money = open(IosReportKind.IncomeExpense)
-            fun against(delta: DeltaValue?) = listOfNotNull(delta?.let { listOfNotNull(it.words(), slide.baseNote).joinToString(" ") })
+            fun against(delta: DeltaValue?) = listOfNotNull(delta?.words(slide.baseNote))
             listOf(
                 FigureUi("Доходы", slide.income.text(), against(slide.incomeDelta), money),
                 FigureUi("Расходы", slide.expense.text(), against(slide.expenseDelta), money),
@@ -118,10 +118,11 @@ private fun figures(slide: ReviewSlide, data: ReportData<*>, navigator: IosAnaly
 
 private fun moved(delta: Delta): String = delta.diff.text(AmountSign.Explicit)
 
-private fun DeltaValue.words(): String = when (this) {
-    is DeltaValue.Change -> text
-    DeltaValue.Same -> "столько же"
-    DeltaValue.New -> "впервые"
+/** «−35 000 ֏ (−3 %) к 29 ноября». */
+private fun DeltaValue.words(against: String?): String = when (this) {
+    is DeltaValue.Change -> listOfNotNull(text, against).joinToString(" ")
+    DeltaValue.Same -> "без изменений"
+    DeltaValue.New -> "было 0"
 }
 
 @Composable

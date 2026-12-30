@@ -72,7 +72,7 @@ internal fun chartTicks(low: Long, high: Long): List<Long> {
 
 /** The labels grow with the text only so far: the drawing needs the width. */
 @Composable
-private fun labelStyle(): TextStyle {
+internal fun labelStyle(): TextStyle {
     val style = IosTheme.type.caption.tabular()
     return if (style.fontSize.value <= LARGEST_LABEL) style else style.copy(fontSize = LARGEST_LABEL.sp, lineHeight = (LARGEST_LABEL * 1.2f).sp)
 }

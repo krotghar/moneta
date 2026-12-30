@@ -40,6 +40,7 @@ import app.moneta.core.analytics.report.weekdays
 import app.moneta.core.designsystem.chart.compactAmountLabel
 import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.IosBar
+import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.tabular
@@ -54,6 +55,7 @@ import kotlinx.datetime.yearMonth
 import org.koin.core.Koin
 
 private const val WEEK = 7
+private const val LARGEST_DAY = 22f
 private val weekdayNames = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 
 internal class CalendarData(val month: CalendarMonth, val day: LocalDate?, val operations: FlowSelection?, val weekdays: WeekdayReport)
@@ -108,7 +110,7 @@ private fun MonthGrid(month: CalendarMonth, selected: LocalDate?, onSelect: (Loc
     val cells: List<CalendarDay?> = List(month.month.firstDay.dayOfWeek.ordinal) { null } + month.days
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            weekdayNames.forEach { FittedText(it, IosTheme.type.caption.copy(textAlign = TextAlign.Center), colors.secondary, Modifier.weight(1f).clearAndSetSemantics {}) }
+            weekdayNames.forEach { FittedText(it, labelStyle().copy(textAlign = TextAlign.Center), colors.secondary, Modifier.weight(1f).clearAndSetSemantics {}) }
         }
         cells.chunked(WEEK).forEach { week ->
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -117,11 +119,11 @@ private fun MonthGrid(month: CalendarMonth, selected: LocalDate?, onSelect: (Loc
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            Quiet("меньше")
+            IosText("меньше", labelStyle(), colors.secondary)
             listOf(HeatLevel.L1, HeatLevel.L2, HeatLevel.L3, HeatLevel.L4).forEach {
                 Box(Modifier.size(16.dp, 10.dp).background(ChartColors.expense.copy(alpha = it.strength()), RoundedCornerShape(3.dp)))
             }
-            Quiet("больше")
+            IosText("больше", labelStyle(), colors.secondary)
         }
     }
 }
@@ -158,7 +160,9 @@ private fun DayCell(day: CalendarDay, picked: Boolean, onSelect: (LocalDate) -> 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        FittedText("${day.date.day}", type.subheadline.tabular().copy(textAlign = TextAlign.Center), ink)
+        // One size for all the days: two digits of a larger one would not fit the cell.
+        val size = minOf(type.subheadline.fontSize.value, LARGEST_DAY)
+        FittedText("${day.date.day}", type.subheadline.tabular().copy(fontSize = size.sp, lineHeight = (size * 1.3f).sp, textAlign = TextAlign.Center), ink)
         // The least size a sum is still read at; it is in the row of the day too.
         if (spent && !type.huge) FittedText(compactAmountLabel(day.amount.whole()), type.caption.tabular().copy(fontSize = 10.sp, lineHeight = 12.sp), ink)
     }
