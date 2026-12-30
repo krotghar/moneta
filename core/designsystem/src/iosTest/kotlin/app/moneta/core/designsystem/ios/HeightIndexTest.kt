@@ -54,6 +54,19 @@ class HeightIndexTest {
     }
 
     @Test
+    fun `rows that grow together take the ones not measured yet with them`() {
+        val index = index("a", "b", "c", "d", "e")
+        index.measure(0, 50f)
+        index.measure(1, 70f)
+
+        index.measure(0, 54f)
+        index.measure(1, 74f)
+
+        assertEquals(290.0, index.total)
+        assertEquals(170f, index.placeOnEdge(index = 4, room = 120f, wanted = 160f))
+    }
+
+    @Test
     fun `finds the item at a height`() {
         val index = index("a", "b", "c")
 

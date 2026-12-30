@@ -40,8 +40,10 @@ internal class HeightIndex {
     fun measure(index: Int, height: Float): Boolean {
         val item = items.getOrNull(index) ?: return false
         val before = height(index)
-        measured[item.key] = height
-        if (item::class !in typical) {
+        val known = measured.put(item.key, height)
+        // The rows of a kind have changed together: the ones not seen yet change with them.
+        val moved = known != null && known == typical[item::class] && abs(known - height) > SAME
+        if (item::class !in typical || moved) {
             typical[item::class] = height
             recount()
             return true

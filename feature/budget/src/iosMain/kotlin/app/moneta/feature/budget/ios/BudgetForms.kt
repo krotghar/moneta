@@ -48,6 +48,7 @@ import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
+import app.moneta.core.designsystem.ios.IOS_KEYPAD_HEIGHT
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
@@ -241,16 +242,26 @@ internal fun AssignList(link: ScrollLink, state: AssignUiState, actions: AssignA
     var touched by remember { mutableStateOf(false) }
     LaunchedEffect(state.keypadShown) { if (!state.keypadShown) touched = true }
     var growth by remember { mutableStateOf(0.dp) }
-    LaunchedEffect(state.focus, state.keypadShown, link.bars) {
+    var widest by remember { mutableStateOf(0f) }
+    val growths = if (IosTheme.type.large) LargeRowGrowth else RowGrowth
+    // The quick actions take another line or give it back as their words change.
+    LaunchedEffect(state.focus, state.keypadShown, link.bars, quickLabels(state)) {
         if (focused < 0 || !state.keypadShown) return@LaunchedEffect
-        // The keypad that has just come takes its room in the next frames.
+        // The keypad has not taken its room yet: the effect starts anew when it does.
+        widest = maxOf(widest, link.bars)
+        if (link.bars < widest - IOS_KEYPAD_HEIGHT / 2) return@LaunchedEffect
         repeat(2) { withFrameNanos {} }
         val fromTop = !touched && state.focus == first
         if (fromTop) {
-            growth = (link.growth(list, density, growth.value, RowGrowth) { items[it] is AssignItem.Row } ?: 0f).dp
+            growth = (link.growth(list, density, growth.value, growths) { items[it] is AssignItem.Row } ?: 0f).dp
             repeat(2) { withFrameNanos {} }
         }
         link.reveal(focused, list, density, fromTop, onEdge = true)
+        if (fromTop) {
+            // A far row was reached by estimates; it is measured now.
+            repeat(3) { withFrameNanos {} }
+            link.reveal(focused, list, density, onEdge = true)
+        }
     }
     LinkedList(link, items, state = list) {
         items(items, key = { it.key }, contentType = { it::class }) { item ->
@@ -265,20 +276,30 @@ internal fun AssignList(link: ScrollLink, state: AssignUiState, actions: AssignA
     }
 }
 
+private fun lastMonthLabel(state: AssignUiState): String? = state.lastMonth?.label?.replaceFirst(" · ", ": ")
+
+private fun coverLabel(state: AssignUiState): String? = state.cover?.let {
+    if (!it.enabled) return "Покрыть перерасход"
+    val lacking = state.budget.typedRows().mapNotNull(AllocateRow::heldOverspending).sum(state.budget.mainCurrency)
+    "Покрыть перерасход: ${AllocateEditor.plain(lacking)}"
+}
+
+private fun quickLabels(state: AssignUiState): List<String> = listOfNotNull(lastMonthLabel(state), coverLabel(state))
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BulkActions(state: AssignUiState, actions: AssignActions) {
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        state.lastMonth?.let { QuickChip(it.label.replaceFirst(" · ", ": "), actions.lastMonth, enabled = it.enabled, filled = true) }
+        state.lastMonth?.let { QuickChip(lastMonthLabel(state).orEmpty(), actions.lastMonth, enabled = it.enabled, filled = true) }
         state.cover?.let {
-            val lacking = state.budget.typedRows().mapNotNull(AllocateRow::heldOverspending).sum(state.budget.mainCurrency)
-            QuickChip(if (it.enabled) "Покрыть перерасход: ${AllocateEditor.plain(lacking)}" else "Покрыть перерасход", actions.cover, enabled = it.enabled, filled = true)
+            QuickChip(coverLabel(state).orEmpty(), actions.cover, enabled = it.enabled, filled = true)
         }
     }
 }
 
 /** How much a row gives or takes, in points, for the keypad to begin between two rows. */
 private val RowGrowth = -6f..6f
+private val LargeRowGrowth = -10f..10f
 
 private val FieldWidth = 104.dp
 private val LeftWidth = 92.dp
@@ -292,12 +313,14 @@ private fun AssignRow(item: AssignItem.Row, state: AssignUiState, actions: Assig
     val left = row.held.shown()
     val focused = row.categoryId == state.focus && state.keypadShown
     val currency = currencySymbol(row.held.currency)
+    // In a row of two lines the room between them changes too.
+    val between = if (type.large) growth * 0.3f else 0.dp
     GroupCell(item.place) {
         val touch = Modifier
             .fillMaxWidth()
             .clickable(interactionSource = null, indication = null) { actions.focus(row) }
             .heightIn(min = IosMetrics.RowHeight + growth)
-            .padding(horizontal = IosMetrics.Margin, vertical = 6.dp + growth / 2)
+            .padding(horizontal = IosMetrics.Margin, vertical = 6.dp + (growth - between) / 2)
             .clearAndSetSemantics {
                 role = Role.Button
                 selected = focused
@@ -309,7 +332,7 @@ private fun AssignRow(item: AssignItem.Row, state: AssignUiState, actions: Assig
             FittedText(left, if (over) type.headline.fontWeight else null, color, modifier)
         }
         if (type.large) {
-            Column(touch, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(touch, verticalArrangement = Arrangement.spacedBy(6.dp + between)) {
                 WholeWords(item.name, type.body, IosTheme.colors.label)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Field(field, focused, Modifier.weight(1f))

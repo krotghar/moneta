@@ -62,7 +62,7 @@ const val IOS_KEYPAD_HEIGHT: Double = 4 * 52.0 + 5.0 + 3.0
  * swipe of the sheet off it.
  */
 @Composable
-fun IosKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Unit, doneEnabled: Boolean, doneLabel: String, modifier: Modifier = Modifier, doneSymbol: String = "check") {
+fun IosKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Unit, doneEnabled: Boolean, doneLabel: String, modifier: Modifier = Modifier, doneSymbol: String = "check", doneSaves: Boolean = true) {
     val presses = remember { Presses() }
     @Composable
     fun RowScope.Digit(value: Int) = Cell(presses, value.toString(), { onKey(KeypadKey.Digit(value)) }) { Sign(value.toString()) }
@@ -83,7 +83,7 @@ fun IosKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Uni
             Cell(presses, "Запятая", { onKey(KeypadKey.Comma) }) { Sign(",") }
             Digit(0)
             Cell(presses, "Два нуля", { onKey(KeypadKey.DoubleZero) }) { Sign("00") }
-            Cell(presses, doneLabel, onDone, accent = true, enabled = doneEnabled) { MtIcon(doneSymbol, size = 24.dp, tint = IosTheme.colors.onTint) }
+            Cell(presses, doneLabel, onDone, accent = true, waitsUp = doneSaves, enabled = doneEnabled) { MtIcon(doneSymbol, size = 24.dp, tint = IosTheme.colors.onTint) }
         }
     }
 }
@@ -138,16 +138,16 @@ private fun Sign(text: String, color: Color = IosTheme.colors.label) = IosText(t
  * touch. A finger that went further than [SWIPE] was a swipe and types nothing.
  */
 private class Presses {
-    private class Press(val id: PointerId, val at: Offset, val waitsUp: Boolean, val type: () -> Unit)
+    class Press(val id: PointerId, val at: Offset, val waitsUp: Boolean, val type: () -> Unit)
 
     private val down = mutableListOf<Press>()
 
     /** [waitsUp] — only its own finger types it. */
-    fun begin(change: PointerInputChange, waitsUp: Boolean, type: () -> Unit) {
+    fun begin(change: PointerInputChange, waitsUp: Boolean, type: () -> Unit): Press {
         val waiting = down.filter { !it.waitsUp }
         down.removeAll(waiting)
         waiting.forEach { it.type() }
-        down += Press(change.id, change.position, waitsUp, type)
+        return Press(change.id, change.position, waitsUp, type).also { down += it }
     }
 
     fun move(change: PointerInputChange, limit: Float) {
@@ -162,10 +162,10 @@ private class Presses {
     }
 
     /** Held long enough for another action; `false` — it is typed already or was a swipe. */
-    fun hold(id: PointerId): Boolean = down.removeAll { it.id == id }
+    fun hold(press: Press): Boolean = down.remove(press)
 }
 
-/** [accent] — the key that saves: only its own finger types it. */
+/** [waitsUp] — the key that saves: only its own finger types it. */
 @Composable
 private fun RowScope.Cell(
     presses: Presses,
@@ -173,6 +173,7 @@ private fun RowScope.Cell(
     onType: () -> Unit,
     plain: Boolean = false,
     accent: Boolean = false,
+    waitsUp: Boolean = false,
     enabled: Boolean = true,
     onHold: (() -> Unit)? = null,
     height: Dp = CellHeight,
@@ -204,12 +205,12 @@ private fun RowScope.Cell(
                         awaitPointerEvent().changes.forEach { change ->
                             when {
                                 change.changedToDown() -> if (active) {
-                                    presses.begin(change, waitsUp = accent) { if (active) type() }
+                                    val press = presses.begin(change, waitsUp) { if (active) type() }
                                     fingers++
                                     if (hold != null) {
                                         scope.launch {
                                             delay(viewConfiguration.longPressTimeoutMillis)
-                                            if (presses.hold(change.id)) hold?.invoke()
+                                            if (presses.hold(press)) hold?.invoke()
                                         }
                                     }
                                     change.consume()
