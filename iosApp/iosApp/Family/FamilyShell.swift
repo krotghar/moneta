@@ -9,22 +9,28 @@ extension View {
 private struct FamilyShell: ViewModifier {
     @Environment(Family.self) private var family
     @Environment(Shell.self) private var shell
+    /// A place asked for before the state of the family is known.
+    @State private var asked: AppLink?
 
     func body(content: Content) -> some View {
         content
             .overlay { cover }
             .modifier(FamilyForms())
-            .onOpenURL { url in if !family.screens.openLink(url: url.absoluteString) { follow(AppLink(url)) } }
+            .onOpenURL { url in if !family.screens.openLink(url: url.absoluteString) { asked = AppLink(url) } }
             .onChange(of: AskedPlace.shared.link, initial: true) { _, link in
                 guard let link else { return }
                 AskedPlace.shared.link = nil
-                follow(link)
+                asked = link
             }
+            .onChange(of: asked) { follow() }
+            .onChange(of: family.state == nil) { follow() }
     }
 
     /// A place in the app; under a cover there is none to open.
-    private func follow(_ link: AppLink?) {
-        if let link, let state = family.state, state.place != .outdated, !state.firstStart { shell.follow(link) }
+    private func follow() {
+        guard let link = asked, let state = family.state else { return }
+        asked = nil
+        if state.place != .outdated, !state.firstStart { shell.follow(link) }
     }
 
     @ViewBuilder private var cover: some View {

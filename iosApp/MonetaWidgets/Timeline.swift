@@ -22,16 +22,17 @@ struct MoneyEntry: TimelineEntry {
     /// Now and every turn of the day or of the month the snapshot knows of. The app asks for a new timeline when the numbers change.
     static func timeline(turn: Turn) -> Timeline<MoneyEntry> {
         let now = Date.now
-        guard let snapshot = Snapshot.read(), let today = snapshot.day(at: now) else {
-            return Timeline(entries: [MoneyEntry(date: now, snapshot: nil)], policy: .never)
-        }
+        let nothing = MoneyEntry(date: now, snapshot: nil)
+        // The file does not open before the first unlock.
+        guard let snapshot = Snapshot.read() else { return Timeline(entries: [nothing], policy: .after(now + 30 * 60)) }
+        guard let today = snapshot.day(at: now) else { return Timeline(entries: [nothing], policy: .never) }
         var month = today.month
         let turns = snapshot.days.filter { day in
             defer { month = max(month, day.month) }
             return day.from > now.timeIntervalSince1970 && (turn == .day || day.month > month)
         }
         let dates = turns.prefix(7).map(\.from) + (turns.count <= 7 ? [snapshot.until] : [])
-        return Timeline(entries: [now] + dates.map(Date.init(timeIntervalSince1970:)).map { $0 }, snapshot: snapshot)
+        return Timeline(entries: [now] + dates.map(Date.init(timeIntervalSince1970:)), snapshot: snapshot)
     }
 }
 

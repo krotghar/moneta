@@ -39,6 +39,7 @@ class WidgetFeed(
 ) {
     private val writing = Mutex()
     private var written: String? = null
+    private var writtenDay = Long.MIN_VALUE
 
     /** Writes after every edit, synchronization and turn of the day, never ends. */
     @OptIn(FlowPreview::class)
@@ -79,10 +80,14 @@ class WidgetFeed(
     }
 
     private suspend fun write(snapshot: WidgetSnapshot) = writing.withLock {
+        // [follow] may still count by yesterday after a sleep, when [writeNow] has already written today.
+        val day = snapshot.days.first().from
+        if (day < writtenDay) return@withLock
         val text = json.encodeToString(WidgetSnapshot.serializer(), snapshot)
         if (text == written) return@withLock
         if (withContext(Dispatchers.Default) { file.write(text) }) {
             written = text
+            writtenDay = day
             onChange()
         }
     }
