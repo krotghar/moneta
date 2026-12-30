@@ -82,7 +82,7 @@ class SignInModelTest {
     fun `WHEN a code is read from a link EXPECT it to be compared with the screen and nothing approved`() = runTest {
         // Prepare
         val model = model({ found })
-        val expected = SignInStage.Confirm(found.copy(warning = "Сверьте код с экраном компьютера: AB1 2CD")) to emptyList<String>()
+        val expected = SignInStage.Confirm(found.copy(warning = "Сверьте код с экраном компьютера: AB1\u00A02CD")) to emptyList<String>()
 
         // Do
         model.offer("AB12CD")
@@ -128,7 +128,7 @@ class SignInModelTest {
         // Prepare
         val answer = CompletableDeferred<SignInCheck>()
         val model = model({ code -> if (code == "AB12CD") answer.await() else found })
-        val expected = "XY34ZW" to SignInStage.Confirm(found.copy(warning = "Сверьте код с экраном компьютера: XY3 4ZW"))
+        val expected = "XY34ZW" to SignInStage.Confirm(found.copy(warning = "Сверьте код с экраном компьютера: XY3\u00A04ZW"))
 
         // Do
         model.offer("AB12CD")

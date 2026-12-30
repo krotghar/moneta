@@ -60,7 +60,7 @@ fun webCheck(check: WebSignInCheck, member: String): SignInCheck = when (check) 
 }
 
 /** A link may come from a stranger, whose code is on no screen in front of the user. */
-fun linkCodeText(code: String): String = "Сверьте код с экраном компьютера: ${code.take(3)} ${code.drop(3)}"
+fun linkCodeText(code: String): String = "Сверьте код с экраном компьютера: ${code.take(3)}\u00A0${code.drop(3)}"
 
 val connectorSignInTexts = SignInDialogTexts(
     codeIcon = "smart_toy",
