@@ -2,16 +2,21 @@ package app.moneta.feature.budget.ios
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IosScreen
+import app.moneta.core.designsystem.ios.reveal
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.TodaySource
 import app.moneta.feature.budget.state.BudgetTableViewModel
@@ -54,6 +59,9 @@ class IosBudgetScreen(private val koin: Koin, private val navigator: IosBudgetNa
     )
     private var quietOpen by mutableStateOf(false)
 
+    /** Until its row has come and is seen. */
+    private var added by mutableStateOf<CategoryId?>(null)
+
     /** Set by the native side: the months above the list. */
     var onBar: (IosMonthBar) -> Unit = {}
 
@@ -85,6 +93,12 @@ class IosBudgetScreen(private val koin: Koin, private val navigator: IosBudgetNa
         models.month.showMonth(YearMonth.parse(month))
     }
 
+    /** It has no money yet and lies in «Без движения», folded by default. */
+    fun showNewCategory(id: String) {
+        quietOpen = true
+        added = CategoryId(Uuid.parse(id))
+    }
+
     private fun change(action: (BudgetViewModel) -> Unit) {
         action(models.month)
         Haptics.selection()
@@ -109,6 +123,7 @@ class IosBudgetScreen(private val koin: Koin, private val navigator: IosBudgetNa
         newExpense = { navigator.newExpense(it.value.toString()) },
         toggleQuiet = { quietOpen = !quietOpen },
         start = { month -> models.month.startBudget(month) },
+        addCategory = navigator::addCategory,
     )
 
     override val controller: UIViewController = content {
@@ -121,7 +136,17 @@ class IosBudgetScreen(private val koin: Koin, private val navigator: IosBudgetNa
                 is BudgetUiState.Ready -> monthItems(shown, current, quietOpen, actions)
             }
         }
-        BudgetList(link, items)
+        val list = rememberLazyListState()
+        val density = LocalDensity.current
+        LaunchedEffect(added, items) {
+            val row = added?.let { id -> items.indexOfFirst { it.key == envelopeKey(id) } } ?: return@LaunchedEffect
+            if (row < 0) return@LaunchedEffect
+            // The list measures its new rows in the next frames.
+            repeat(2) { withFrameNanos {} }
+            link.reveal(row, list, density)
+            added = null
+        }
+        BudgetList(link, items, list)
     }
 }
 

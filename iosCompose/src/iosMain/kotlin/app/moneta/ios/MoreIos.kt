@@ -30,6 +30,9 @@ class MoreIos(moneta: MonetaIos) {
     /** [id] is `null` for a new category, then [parentId] is its group. */
     fun category(id: String?, parentId: String?, income: Boolean, host: IosPageHost) = IosCategoryPage(koin, id, parentId, income, host)
 
+    /** From the budget: [onSaved] — it is written, not just closed. */
+    fun addCategory(host: IosPageHost, onSaved: (id: String) -> Unit) = IosCategoryPage(koin, null, null, income = false, host, onSaved)
+
     fun tag(id: String?, host: IosPageHost) = IosTagPage(koin, id, host)
 
     fun payees(navigator: IosPayeesNavigator) = IosPayeesScreen(koin, navigator)

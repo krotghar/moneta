@@ -49,7 +49,6 @@ import app.moneta.feature.budget.state.budgetRows
 import app.moneta.feature.budget.state.rowsOf
 import app.moneta.feature.budget.ui.BudgetSheet
 import app.moneta.feature.budget.ui.InfoPlate
-import app.moneta.feature.budget.ui.TREE_NOTICE
 import app.moneta.feature.budget.ui.WarningsPlate
 import app.moneta.feature.budget.ui.beforeStartText
 import androidx.compose.ui.geometry.Offset
@@ -93,8 +92,6 @@ internal fun WideBudget(
     snackbar: SnackbarHostState,
     collapsed: Set<String>,
     onToggleGroup: (CategoryId) -> Unit,
-    treeNoticeShown: Boolean,
-    onDismissTreeNotice: () -> Unit,
     onBack: (() -> Unit)?,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -118,19 +115,7 @@ internal fun WideBudget(
     // Enter has only moved the cursor from a gone row: the amount typed on by heart would land in the row it came to.
     // No amount is taken until the user chooses again by an arrow, Enter or a click.
     var moved by remember { mutableStateOf(false) }
-    // Empty own money of a group opens under its row once that row is current, or for its own cursor or field, and stays for
-    // the month: a row that came and went with the cursor would move the one under the pointer.
-    var openedBefore by remember(state.month) { mutableStateOf(emptySet<CategoryId>()) }
-    fun ownOf(key: BudgetRowKey?) = (key as? BudgetRowKey.Envelope)?.id
-    val openedOwn = openedBefore +
-        listOfNotNull(
-            (table.current as? BudgetRowKey.Group)?.id,
-            ownOf(table.current),
-            ownOf(table.editing?.key),
-            ownOf(pending?.key),
-        )
-    SideEffect { openedBefore = openedOwn }
-    val rows = remember(state, collapsed, currentMonth, openedOwn, past) { budgetRows(state, collapsed, currentMonth, openedOwn, past) }
+    val rows = remember(state, collapsed, currentMonth, past) { budgetRows(state, collapsed, currentMonth, past) }
     val latestRows by rememberUpdatedState(rows)
     val latestState by rememberUpdatedState(state)
     val digits = CurrencyMinorUnits.of(state.mainCurrency)
@@ -204,7 +189,6 @@ internal fun WideBudget(
     fun toggle(key: BudgetRowKey?) {
         val id = (key as? BudgetRowKey.Group)?.id ?: return
         leaveCell()
-        openedBefore = openedBefore - id
         onToggleGroup(id)
     }
 
@@ -290,10 +274,8 @@ internal fun WideBudget(
     }
 
     fun resolve(held: PendingEntry, abandoned: Boolean): PendingOutcome {
-        // The row the typing stands in is one in edit: its field needs it listed.
-        fun rowsFor(key: BudgetRowKey?) =
-            budgetRows(latestState, collapsed, currentMonth, openedOwn + listOfNotNull(ownOf(key)), past)
-        return held.resolve(startKey(rowsFor(held.key)), digits, abandoned, ::rowsFor)
+        val listed = budgetRows(latestState, collapsed, currentMonth, past)
+        return held.resolve(startKey(listed), digits, abandoned, listed)
     }
 
     fun tellUnwritten(unwritten: List<Unwritten>) {
@@ -368,6 +350,13 @@ internal fun WideBudget(
             val shown = envelope.allocated.total.takeIf { input is AllocationInput.Add }
             changing { tableViewModel.write(envelope.categoryId, overspentName(envelope), latestState.month, input, shown) }
         },
+        writeTyped = { envelope, month, input -> tableViewModel.write(envelope.categoryId, overspentName(envelope), month, input) },
+        notWritten = { envelope, text -> tableViewModel.notWritten(notWrittenText(listOf(overspentName(envelope) to text))) },
+        focusTable = { table.focus() },
+        escaped = {
+            escapeTaken = true
+            table.focus()
+        },
         move = { from, to, amount ->
             changing {
                 tableViewModel.move(
@@ -419,13 +408,10 @@ internal fun WideBudget(
                     onNewCategory = { leaveCell(); onNewCategory() },
                     onEditCategories = { leaveCell(); onEditCategories() },
                 )
-                if (state.warnings.isNotEmpty() || treeNoticeShown || state.isBeforeStart) {
+                if (state.warnings.isNotEmpty() || state.isBeforeStart) {
                     Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp)) {
                         if (state.isBeforeStart) InfoPlate(beforeStartText(state.startMonth), inset = 0.dp)
                         if (state.warnings.isNotEmpty()) WarningsPlate(state.warnings)
-                        if (treeNoticeShown) {
-                            InfoPlate(TREE_NOTICE, inset = 0.dp, actionLabel = "Понятно", onAction = onDismissTreeNotice)
-                        }
                     }
                 }
                 FreeStrip(

@@ -8,7 +8,6 @@ import app.moneta.feature.operations.feed.FeedStart
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.core.model.common.SyncButtonState
 import app.moneta.feature.operations.entry.logic.EntryKind
-import app.moneta.feature.operations.table.TableBase
 import app.moneta.feature.operations.table.line.LineDraft
 import app.moneta.feature.operations.table.line.LineField
 import app.moneta.feature.operations.table.line.LineOptions
@@ -92,10 +91,10 @@ private fun linePreviews(): List<PreviewScreen> = (listOf(840 to 700) + wideWind
         PreviewShell { FeedRoute(PreviewNavigator, FeedStart(line = start)) }
     }
 
-    fun filled(line: LineDraft, base: TableBase) = LineOptions.withPayee(line, "Кофейня на углу", base.refs, base.allOperations)
+    fun filled(line: LineDraft) = line.copy(payee = "Кофейня на углу")
     listOf(
-        line("feed-wide-line", LineStart(LineField.AMOUNT, fill = ::filled)),
-        line("feed-wide-line-options", LineStart(LineField.CATEGORY) { line, base -> filled(line, base).copy(amount = "1500+300") }),
+        line("feed-wide-line", LineStart(LineField.AMOUNT) { line, _ -> filled(line) }),
+        line("feed-wide-line-options", LineStart(LineField.CATEGORY) { line, _ -> filled(line).copy(amount = "1500+300") }),
         line("feed-wide-line-transfer", LineStart(LineField.AMOUNT, "20000") { line, base ->
             LineOptions.withKind(line, EntryKind.Transfer, base.refs, base.allOperations)
         }),

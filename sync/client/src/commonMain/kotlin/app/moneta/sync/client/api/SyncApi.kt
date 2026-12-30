@@ -67,6 +67,9 @@ interface SyncApi {
     suspend fun approveConnectorLogin(server: String, token: String, request: ConnectorLoginCodeRequest)
     suspend fun startWebLogin(server: String, request: WebLoginStartRequest): WebLoginStartResponse
     suspend fun webLoginStatus(server: String, id: String): WebLoginStatusResponse
+
+    /** The sign-in this browser keeps in its cookie; 401 — none. */
+    suspend fun webSession(server: String): SessionResponse
 }
 
 class KtorSyncApi(private val http: HttpClient) : SyncApi {
@@ -180,6 +183,10 @@ class KtorSyncApi(private val http: HttpClient) : SyncApi {
 
     override suspend fun webLoginStatus(server: String, id: String) = call(WebLoginStatusResponse.serializer()) {
         http.get(server + SyncPaths.webLoginStatus(id)) { common(null) }
+    }
+
+    override suspend fun webSession(server: String) = call(SessionResponse.serializer()) {
+        http.get(server + SyncPaths.WEB_SESSION) { common(null) }
     }
 
     private fun HttpRequestBuilder.common(token: String?) {

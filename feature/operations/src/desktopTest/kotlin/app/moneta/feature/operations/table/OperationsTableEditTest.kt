@@ -10,6 +10,7 @@ import app.moneta.core.model.recurring.RecurringOperationInput
 import app.moneta.core.model.repository.RecurringOperationRepository
 import app.moneta.feature.operations.feed.FeedDetail
 import app.moneta.feature.operations.feed.FeedRequests
+import app.moneta.feature.operations.feed.NewOperation
 import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.datetime.LocalDate
@@ -664,7 +665,7 @@ class OperationsTableEditTest {
         val expected = "" to null
 
         // Do
-        stand.koin.get<FeedRequests>().newOperation()
+        stand.koin.get<FeedRequests>().newOperation(NewOperation.Line)
         screen.frames(60)
         val actual = screen.field("Кому или от кого") to screen.cardComment()
 

@@ -14,6 +14,8 @@ import app.moneta.sync.client.api.KtorSyncApi
 import app.moneta.sync.client.api.SyncApi
 import app.moneta.sync.client.api.syncHttpClient
 import app.moneta.sync.client.engine.SyncEngine
+import io.ktor.client.plugins.cookies.CookiesStorage
+import io.ktor.client.plugins.cookies.HttpCookies
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -51,6 +53,8 @@ class TestClient(
     updateGate: UpdateGate = UpdateGate.None,
     val tokens: SyncTokenStore = InMemorySyncTokenStore(),
     lock: Mutex = SyncEngine.processLock,
+    /** The cookies of the browser this client is a tab of. */
+    cookies: CookiesStorage? = null,
     wrapApi: (SyncApi) -> SyncApi = { it },
 ) : AutoCloseable {
     private val files = TestDatabaseFiles(name)
@@ -58,7 +62,9 @@ class TestClient(
     val koin: Koin = koinApplication {
         modules(databaseModule(files.platform), module { single<Clock> { clock } })
     }.koin
-    private val http = syncHttpClient()
+    private val http = syncHttpClient().let { http ->
+        if (cookies == null) http else http.config { install(HttpCookies) { storage = cookies } }
+    }
     val database: MonetaDatabase = koin.get()
     val accounts: AccountRepository = koin.get()
     val categories: CategoryRepository = koin.get()

@@ -23,6 +23,7 @@ internal class MonthActions(
     val newExpense: (CategoryId) -> Unit,
     val toggleQuiet: () -> Unit,
     val start: (YearMonth) -> Unit,
+    val addCategory: () -> Unit,
 )
 
 internal fun notStartedItems(state: BudgetUiState.NotConfigured, current: YearMonth, actions: MonthActions): List<BudgetItem> = listOf(
@@ -50,8 +51,14 @@ internal fun monthItems(state: BudgetUiState.Ready, current: YearMonth, quietOpe
         add(BudgetItem.Toggle("quiet", "Без движения: ${sections.quietCount}", quietOpen, actions.toggleQuiet))
         if (quietOpen) addAll(sectionItems(sections.quiet, state, current, actions, quiet = true))
     }
+    add(BudgetItem.Gap("gap-new", 22f))
+    addAll(card(listOf("new-category" to newCategoryRow(actions.addCategory))))
     add(BudgetItem.Gap("end", 24f))
 }
+
+/** The last row of the envelope lists. */
+internal fun newCategoryRow(onClick: () -> Unit) =
+    LineUi("Новая категория", spoken = "Новая категория", sign = RowSign("plus", tone = Tone.Tint), titleTone = Tone.Tint, onClick = onClick)
 
 private fun attention(state: BudgetUiState.Ready, current: YearMonth, actions: MonthActions): List<BudgetItem> {
     val rows = buildList {
@@ -145,7 +152,9 @@ private fun sectionItems(
     flush()
 }
 
-private val EnvelopeUi.key: String get() = "env-${categoryId.value}"
+private val EnvelopeUi.key: String get() = envelopeKey(categoryId)
+
+internal fun envelopeKey(id: CategoryId): String = "env-${id.value}"
 
 private fun envelopeRow(envelope: EnvelopeUi, state: BudgetUiState.Ready, current: YearMonth, actions: MonthActions): LineUi {
     val name = envelope.name

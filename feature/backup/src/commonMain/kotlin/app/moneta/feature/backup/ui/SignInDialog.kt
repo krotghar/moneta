@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +47,7 @@ internal sealed interface SignInStep {
 
 /**
  * Code from another screen → what is being approved → approved. Nothing is approved without the second step: the code
- * could have been sent by a stranger.
+ * could have been sent by a stranger. [initialCode] goes to the second step by itself.
  */
 @Composable
 internal fun SignInDialog(
@@ -54,9 +55,10 @@ internal fun SignInDialog(
     inspect: suspend (code: String) -> SignInCheck,
     approve: suspend (code: String) -> SignInResult,
     onDismiss: () -> Unit,
+    initialCode: String? = null,
 ) {
     val scope = rememberCoroutineScope()
-    var code by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf(initialCode.orEmpty()) }
     // Not saved: a request cut off by recreating the screen must not leave the dialog locked.
     var busy by remember { mutableStateOf(false) }
     var confirmText by rememberSaveable { mutableStateOf<String?>(null) }
@@ -103,6 +105,8 @@ internal fun SignInDialog(
             }
         }
     }
+
+    LaunchedEffect(Unit) { if (initialCode != null && confirmText == null && !done) next() }
 
     SignInDialogContent(
         texts = texts,

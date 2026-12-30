@@ -22,6 +22,8 @@ data class ServerConfig(
     val reportVideoMaxBytes: Long = 50L * 1024 * 1024,
     /** Внешний адрес коннектора для Claude (`https://<домен>/mcp`), он же `resource` в OAuth. Пусто — коннектор выключен. */
     val connectorUrl: String = "",
+    /** Сайт лендинга рядом с сервером (`https://<домен>`): туда ведёт QR входа в веб-версию. `null` — сайта нет. */
+    val siteUrl: String? = null,
 ) {
     val connectorEnabled: Boolean get() = connectorUrl.isNotEmpty()
 
@@ -49,6 +51,7 @@ data class ServerConfig(
                 reportFailedAttemptsPerHour = number("MONETA_REPORT_FAILED_ATTEMPTS_PER_HOUR", 10).toInt(),
                 reportFilesDir = env["MONETA_REPORT_FILES_DIR"]?.takeIf { it.isNotBlank() } ?: "report-files",
                 connectorUrl = parseConnectorUrl(env["MONETA_CONNECTOR_URL"].orEmpty()),
+                siteUrl = parseSiteDomain(env["MONETA_SITE_DOMAIN"].orEmpty()),
             )
         }
     }
@@ -81,5 +84,9 @@ internal fun parseConnectorUrl(text: String): String {
     if (!valid) throw ConfigException("MONETA_CONNECTOR_URL must be https://<host>$CONNECTOR_PATH")
     return url
 }
+
+/** Переменная — адрес сайта для Caddy: бывает и со схемой, и списком. QR нужен один публичный домен. */
+internal fun parseSiteDomain(text: String): String? =
+    text.trim().lowercase().takeIf { Regex("([a-z0-9-]+\\.)+[a-z0-9-]+").matches(it) && !it.endsWith(".localhost") }?.let { "https://$it" }
 
 const val CONNECTOR_PATH = "/mcp"

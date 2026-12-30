@@ -10,7 +10,6 @@ import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.category.CategoryKind
-import app.moneta.core.model.common.BudgetTreeNotice
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.FixedDecimal
@@ -71,9 +70,6 @@ internal enum class PreviewScenario(val argument: String) {
     /** The group «Коммуналка»: «Интернет» overspent by 6 000 ֏, the own envelope covers 5 000 ֏ and 1 000 ֏ remain. */
     TreeShort("tree-short"),
 
-    /** The data of [Tree] with the one-time notice about the recalculated history still unseen. */
-    TreeNotice("tree-notice"),
-
     /** The group «Коммуналка»: the parent's own money is 1 500 ֏ below zero (direct spending), the group stays at +2 000 ֏. */
     TreeOwnMinus("tree-own-minus"),
 
@@ -81,7 +77,7 @@ internal enum class PreviewScenario(val argument: String) {
     History("history"),
     ;
 
-    val isTree: Boolean get() = this == Tree || this == TreeShort || this == TreeNotice || this == TreeOwnMinus
+    val isTree: Boolean get() = this == Tree || this == TreeShort || this == TreeOwnMinus
 }
 
 /** The categories the screens of the snapshot open. */
@@ -240,7 +236,6 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
         treeGroup = group
         treeInternet = internetChild
     }
-    if (scenario != PreviewScenario.TreeNotice) koin.get<BudgetTreeNotice>().markSeen()
 
     // After «today»: neither of these may reach the expected incomes.
     expense(LocalDate(2026, 11, 30), card, amd(5_000), cafe, coffee)
@@ -301,7 +296,7 @@ internal suspend fun seedPreviewData(koin: Koin, scenario: PreviewScenario = Pre
             expense(LocalDate(2026, 11, 27), card, amd(60_000), cafe, lavash)
             expense(LocalDate(2026, 11, 27), cash, amd(40_000), transport, taxi)
         }
-        PreviewScenario.None, PreviewScenario.Tree, PreviewScenario.TreeShort, PreviewScenario.TreeNotice,
+        PreviewScenario.None, PreviewScenario.Tree, PreviewScenario.TreeShort,
         PreviewScenario.TreeOwnMinus,
         -> Unit
         PreviewScenario.Recurring -> {

@@ -43,11 +43,11 @@ val webSignInTexts = SignInDialogTexts(
 fun webConfirmText(browser: String, member: String): String =
     "Браузер «$browser» получит доступ ко всем данным семьи — операциям, счетам, бюджету — и " +
         "сможет их менять от имени $member. Подтверждайте, только если сами открыли moneta на своём " +
-        "компьютере. Если код вам прислали или продиктовали — нажмите «Отмена»."
+        "компьютере. Если код или ссылку вам прислали или продиктовали — нажмите «Отмена»."
 
 private fun webSignInError(result: SignInResult): String? = when (result) {
     SignInResult.Approved -> null
-    SignInResult.NotFound -> "Код не подошёл или устарел — обновите страницу в браузере и введите новый."
+    SignInResult.NotFound -> "Код не подошёл или устарел — введите тот, что браузер показывает сейчас."
     SignInResult.NotInFamily -> "Войти можно только с устройства, которое в семье."
     SignInResult.RateLimited -> "Слишком много попыток. Подождите минуту и попробуйте снова."
     SignInResult.ServerError -> "Сервер не смог подтвердить вход. Попробуйте позже."

@@ -95,6 +95,11 @@ class MtFormState : MtGuardedForm {
     /** `onSave` was called and is not answered yet. */
     val saving: Boolean get() = guard.saving
 
+    /** The cursor goes back to the field it was in. */
+    fun refocus() {
+        (fields[lastField] ?: fields.values.firstOrNull())?.focus?.requestFocus()
+    }
+
     override fun save() = onSave()
 
     override fun close() {
@@ -201,7 +206,7 @@ fun MtCardForm(
         } else if (asked[0]) {
             asked[0] = false
             withFrameNanos {}
-            (state.fields[state.lastField] ?: state.fields.values.firstOrNull())?.focus?.requestFocus()
+            state.refocus()
         }
     }
     // After the effect above: the field at fault wins over the field left.

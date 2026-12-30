@@ -67,7 +67,14 @@ private const val NO_GROUP = "Без группы"
 private const val ICONS_IN_LINE = 7
 
 /** A new category, in the group [parentId] if there is one, or the category [categoryId]. */
-class IosCategoryPage(koin: Koin, categoryId: String?, parentId: String?, private val income: Boolean, host: IosPageHost) : IosFormPage(host) {
+class IosCategoryPage(
+    koin: Koin,
+    categoryId: String?,
+    parentId: String?,
+    private val income: Boolean,
+    host: IosPageHost,
+    private val onSaved: (id: String) -> Unit = {},
+) : IosFormPage(host) {
     private val id = categoryId?.let { CategoryId(Uuid.parse(it)) }
     private val model: CategoryEditorViewModel = keep(
         "editor",
@@ -88,6 +95,7 @@ class IosCategoryPage(koin: Koin, categoryId: String?, parentId: String?, privat
             when (outcome) {
                 is CategoryOutcome.Saved -> {
                     Haptics.success()
+                    onSaved(outcome.id.value.toString())
                     host.close()
                 }
                 is CategoryOutcome.Invalid -> host.showMessage(outcome.text)

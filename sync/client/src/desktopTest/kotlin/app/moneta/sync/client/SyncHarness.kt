@@ -9,10 +9,13 @@ import app.moneta.server.module
 import app.moneta.server.rates.RatesJob
 import app.moneta.server.rates.RatesRepository
 import app.moneta.server.rates.RatesSources
+import app.moneta.sync.client.web.BrowserTabs
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -57,4 +60,11 @@ class TestServer(connectorUrl: String = "", clock: Clock = Clock.System) : AutoC
         RatesJob(sources, RatesRepository(deps.db), deps.db, deps.clock, historyPause = Duration.ZERO)
 
     override fun close() = server.stop(100, 1_000)
+}
+
+/** A browser with one page open. */
+internal object OnlyTab : BrowserTabs {
+    override val changes: StateFlow<Int> = MutableStateFlow(0)
+    override fun announce() = Unit
+    override suspend fun unsentElsewhere(): Long = 0
 }

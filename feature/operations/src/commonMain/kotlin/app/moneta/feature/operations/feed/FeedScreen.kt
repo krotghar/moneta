@@ -179,11 +179,11 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
     val lines = host?.let { rememberLineHost(it) }
     val touch = LocalTouchInput.current
     LaunchedEffect(newPending, lines) {
-        if (!newPending || !requests.takeNewOperation()) return@LaunchedEffect
+        if (newPending == null) return@LaunchedEffect
+        val way = requests.takeNewOperation() ?: return@LaunchedEffect
         when {
             lines == null -> navigator.navigateTo(OperationEditorRoute())
-            // `show`, not `replace`: the shell could not ask about an editor that another screen kept out of sight.
-            touch -> card.show(FeedDetail.New.encode())
+            touch || way == NewOperation.Form -> lines.openForm(again = requests::newOperation)
             else -> lines.ask()
         }
     }

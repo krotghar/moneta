@@ -75,7 +75,7 @@ class MonthSpendingTest {
         val expected = listOf(850_000L, 800_000L, 850_000L, 800_000L)
 
         // Do
-        val rows = budgetRows(state, emptySet(), december, emptySet())
+        val rows = budgetRows(state, emptySet(), december)
         val actual = listOf(
             monthSpent(state.envelopes, AMD),
             state.groups.first { it.categoryId == home }.spent,

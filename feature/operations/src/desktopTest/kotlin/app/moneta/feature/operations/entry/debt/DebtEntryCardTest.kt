@@ -178,6 +178,11 @@ private class CardScreen(
     }
 
     /** The press alone, without a frame after it. */
+    fun digit(key: Key, char: Char) {
+        listOf(KeyEventType.KeyDown, KeyEventType.KeyUp).forEach { scene.sendKeyEvent(KeyEvent(key, it, codePoint = char.code)) }
+        frames()
+    }
+
     fun down(key: Key, command: Boolean = false) {
         scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, isCtrlPressed = command))
     }
@@ -879,7 +884,7 @@ class DebtEntryCardTest {
         }
         val screen = CardScreen(stand, null, null, width) { DebtEntryHost(navigator, person.value.toString(), "GIVE") }
             .also { screen = it }
-        screen.click("5")
+        if (width >= 840) screen.digit(Key.Five, '5') else screen.click("5")
         screen.click("Сохранить")
         screen.frames(60)
         check(written().size == 1)

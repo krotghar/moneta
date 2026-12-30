@@ -461,6 +461,7 @@ internal class IosAssignPage(private val models: BudgetModels, private val host:
         focus = { row -> edit { focus(row.categoryId) } },
         lastMonth = { edit { fillAsLastMonth() } },
         cover = { edit { coverAll() } },
+        addCategory = { if (!typing.value.saving) host.addCategory() },
     )
 
     /** What is typed while the form is being written would be lost with it. */
