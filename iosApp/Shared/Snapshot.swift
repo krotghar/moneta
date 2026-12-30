@@ -32,6 +32,8 @@ final class Snapshot: Decodable {
 
     struct Left: Decodable {
         let amount: String
+        /// «64к», for a ring of the Lock Screen.
+        let short: String?
         let over: Bool
         let level: Double
         let spoken: String

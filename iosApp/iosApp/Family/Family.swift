@@ -53,6 +53,11 @@ final class Family {
         }
     }
 
+    /// A command has written something behind the screen: it goes out, and the widgets learn of it.
+    func rest() {
+        if UIApplication.shared.applicationState != .active { park() }
+    }
+
     private func park() {
         // Every leaving has a time of its own: the one before may not be over yet.
         let time = BackgroundTime(named: "sync")

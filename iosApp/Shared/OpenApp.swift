@@ -8,6 +8,18 @@ final class AskedPlace {
     var link: AppLink?
 }
 
+/// «Записать трату» of Control Center: opens the entry.
+struct OpenEntry: AppIntent {
+    static let title: LocalizedStringResource = "Открыть ввод"
+    static let isDiscoverable = false
+    static let supportedModes: IntentModes = .foreground
+
+    @MainActor func perform() async throws -> some IntentResult {
+        AskedPlace.shared.link = .newExpense(account: nil)
+        return .result()
+    }
+}
+
 /// «+» of the widget «Счёт».
 struct NewExpenseFromWidget: AppIntent {
     static let title: LocalizedStringResource = "Новая операция"

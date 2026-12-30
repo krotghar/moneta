@@ -9,5 +9,7 @@ struct MonetaWidgets: WidgetBundle {
         EnvelopesWidget()
         AccountWidget()
         PaceWidget()
+        PlusWidget()
+        RecordControl()
     }
 }
