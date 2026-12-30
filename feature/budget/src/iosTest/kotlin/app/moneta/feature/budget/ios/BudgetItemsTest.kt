@@ -107,6 +107,21 @@ class BudgetItemsTest {
     }
 
     @Test
+    fun `WHEN a part of the spending came back EXPECT it taken off the total`() {
+        // Prepare
+        val base = envelope(cat, 50_000, 0)
+        val activity = figure(spent(cat, 10_000), spent(cat, -2_000, number = 2))
+        val state = month(1_000, base.copy(activity = activity, available = Figure(base.allocated.total + activity.total, base.allocated.lines + activity.lines)))
+        val expected = "8 000 ֏"
+
+        // Do
+        val actual = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Totals>().single().totals.toMap()["Расход"]
+
+        // Check
+        assertEquals(expected, actual?.replace("\u2006\u2060", " ")?.replace('\u00A0', ' '))
+    }
+
+    @Test
     fun `WHEN more is allocated than there is EXPECT the lack without a minus`() {
         // Prepare
         val expected = "Не хватает 700 ֏ [Уменьшить]"

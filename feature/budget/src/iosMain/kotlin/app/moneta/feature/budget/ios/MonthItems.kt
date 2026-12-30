@@ -10,6 +10,7 @@ import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeSection
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.envelopeSections
+import app.moneta.feature.budget.state.monthSpent
 import app.moneta.feature.budget.ui.RuDates
 import app.moneta.feature.budget.ui.expectedSubline
 import app.moneta.feature.budget.ui.minusOf
@@ -105,12 +106,11 @@ private fun overspentRow(state: BudgetUiState.Ready, actions: MonthActions): Lin
 
 private fun totals(state: BudgetUiState.Ready): BudgetItem {
     val main = state.mainCurrency
-    val spent = -state.envelopes.flatMap { it.activity.lines }.map { it.amount }.filter { it.amountMinor < 0 }.sum(main)
     return BudgetItem.Totals(
         "totals",
         listOfNotNull(
             "Распределено" to state.envelopes.map { it.allocated.total }.sum(main).shown(),
-            "Расход" to spent.shown(),
+            "Расход" to monthSpent(state.envelopes, main).shown(),
             ("Доступно" to state.envelopes.mapNotNull { it.available?.total }.sum(main).shown()).takeIf { !state.isBeforeStart },
         ),
     )
