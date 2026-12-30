@@ -15,7 +15,7 @@ internal data class EnvelopeEditFigures(
     val spent: Money,
     val refunds: Money,
     val free: Money,
-    val lastMonthSpent: Money?,
+    val lastMonth: LastMonth = LastMonth(),
     val role: EnvelopeRole = EnvelopeRole.Plain,
     /** Group coverage as the sheet shows it: plus for a subcategory, minus for the group's own envelope. */
     val covered: Money = Money.zero(was.currency),
@@ -28,7 +28,7 @@ internal data class EnvelopeEditFigures(
         fun of(
             envelope: EnvelopeUi,
             free: Money,
-            lastMonthSpent: Money?,
+            lastMonth: LastMonth = LastMonth(),
             childrenUncovered: Money = Money.zero(free.currency),
         ): EnvelopeEditFigures {
             val currency = free.currency
@@ -40,7 +40,7 @@ internal data class EnvelopeEditFigures(
                 spent = -activity.filter { it.amountMinor < 0 }.sum(currency),
                 refunds = activity.filter { it.amountMinor > 0 }.sum(currency),
                 free = free,
-                lastMonthSpent = lastMonthSpent,
+                lastMonth = lastMonth,
                 role = envelope.role,
                 covered = envelope.covered?.total ?: Money.zero(currency),
                 reserve = envelope.groupReserve ?: Money.zero(currency),
@@ -69,7 +69,7 @@ internal sealed interface FreeEffect {
     data class Short(val missing: Money, override val before: Money, override val after: Money) : FreeEffect
 }
 
-internal enum class EditChipKind { CoverOverspending, CoverChildren, LastMonth, ReturnRest, CloseFreeMinus, AsWas }
+internal enum class EditChipKind { CoverOverspending, CoverChildren, LastMonth, LastSpent, ReturnRest, CloseFreeMinus, AsWas }
 
 /** A quick amount: [label] for the chip, [value] for the field. */
 internal data class EditChip(val kind: EditChipKind, val label: String, val value: Money)
@@ -149,9 +149,9 @@ internal object EnvelopeEditor {
                 val cover = Money(-available, was.currency)
                 add(EditChip(EditChipKind.CoverOverspending, "покрыть перерасход · ${AllocateEditor.plain(cover)}", was + cover))
             }
-            figures.lastMonthSpent?.let {
-                add(EditChip(EditChipKind.LastMonth, "как в ${RuDates.prepositional(previousMonth)} · ${AllocateEditor.plain(it)}", it))
-            }
+            val month = RuDates.prepositional(previousMonth)
+            figures.lastMonth.allocated?.let { add(EditChip(EditChipKind.LastMonth, "как в $month · ${AllocateEditor.plain(it)}", it)) }
+            figures.lastMonth.spent?.let { add(EditChip(EditChipKind.LastSpent, "потрачено в $month · ${AllocateEditor.plain(it)}", it)) }
             if (available > 0 && was.amountMinor > 0) {
                 val free = figures.free.amountMinor
                 if (free < 0) {
