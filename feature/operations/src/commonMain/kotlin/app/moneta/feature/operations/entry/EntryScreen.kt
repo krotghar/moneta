@@ -115,7 +115,8 @@ private enum class EntryPage { Main, Categories, Payee, Tags }
 
 private const val POST_TEXT = "Провести"
 
-private val kindOptions = listOf("Расход", "Доход", "Перевод")
+internal val kindOptions = listOf("Расход", "Доход", "Перевод")
+internal const val DEBT_OPTION = "Долг"
 
 private val LANDSCAPE_MAX_HEIGHT = 480.dp
 private val LANDSCAPE_KEYPAD_WIDTH = 340.dp
@@ -143,7 +144,9 @@ internal fun EntryRoute(
  * The entry screen: a new operation, an edit, or «Провести» of a recurring rule, by [target]. [onClose] — the screen is
  * the right column of the feed on a wide window (W3.1): closing, saving and deleting call it instead of going back.
  * [journal] — takes a save into the undo history of the wide window. [onSaved] comes before [onClose] once the operation
- * is written or deleted.
+ * is written or deleted. [onDebt] — the kinds have «Долг» too, and it is chosen.
+ * Another [asked] brings the cursor back to the amount. [alsoEdited] — the debt has something typed, which goes with this
+ * form; [onDropped] — both are dropped.
  */
 @Composable
 internal fun EntryScreen(
@@ -152,6 +155,10 @@ internal fun EntryScreen(
     onClose: (() -> Unit)? = null,
     journal: FormJournal? = null,
     onSaved: () -> Unit = {},
+    asked: Int = 0,
+    alsoEdited: Boolean = false,
+    onDropped: () -> Unit = {},
+    onDebt: (() -> Unit)? = null,
 ) {
     val viewModel = koinViewModel<EntryViewModel> { parametersOf(target, journal) }
     val state by viewModel.state.collectAsState()
@@ -161,7 +168,11 @@ internal fun EntryScreen(
         return
     }
     val edited by viewModel.edited.collectAsState()
-    MtLeaveEditor(edited, viewModel::discard, close.takeIf { onClose == null }, viewModel.saving)
+    val drop = {
+        viewModel.discard()
+        onDropped()
+    }
+    MtLeaveEditor(edited || alsoEdited, drop, close.takeIf { onClose == null }, viewModel.saving)
     val done = rememberMtDone(close)
     var page by rememberSaveable { mutableStateOf(EntryPage.Main) }
     val snackbar = remember { SnackbarHostState() }
@@ -224,7 +235,7 @@ internal fun EntryScreen(
             onChange = viewModel::setTags,
             onBack = { page = EntryPage.Main },
         )
-        else -> EntryMain(state, viewModel, snackbar, target, close, onOpenPage = { page = it })
+        else -> EntryMain(state, viewModel, snackbar, target, close, onOpenPage = { page = it }, asked, onDebt)
     }
 }
 
@@ -236,6 +247,8 @@ private fun EntryMain(
     target: EntryTarget,
     close: () -> Unit,
     onOpenPage: (EntryPage) -> Unit,
+    asked: Int,
+    onDebt: (() -> Unit)?,
 ) {
     val isEdit = target is EntryTarget.Edit
     val isPost = target is EntryTarget.Post
@@ -268,7 +281,7 @@ private fun EntryMain(
                 )
             }
             is EntryUiState.Debt -> Unit
-            is EntryUiState.Ready -> ReadyContent(state, viewModel, snackbar, close, onOpenPage)
+            is EntryUiState.Ready -> ReadyContent(state, viewModel, snackbar, close, onOpenPage, asked, onDebt)
         }
         if (state !is EntryUiState.Ready) SnackbarHost(snackbar)
     }
@@ -279,8 +292,8 @@ private fun EntryMain(
  * has asked for it (seen on the web): the keys would go to the row. Asked once more a few frames later.
  */
 @Composable
-internal fun RefocusAfterOpen(focus: KeypadFocus) {
-    LaunchedEffect(focus) {
+internal fun RefocusAfterOpen(focus: KeypadFocus, asked: Int = 0) {
+    LaunchedEffect(focus, asked) {
         repeat(REFOCUS_FRAMES) { withFrameNanos { } }
         focus.requestFocus()
     }
@@ -351,6 +364,8 @@ private fun ColumnScope.ReadyContent(
     snackbar: SnackbarHostState,
     close: () -> Unit,
     onOpenPage: (EntryPage) -> Unit,
+    asked: Int,
+    onDebt: (() -> Unit)?,
 ) {
     var datePicker by remember { mutableStateOf(false) }
     val header = @Composable {
@@ -371,7 +386,7 @@ private fun ColumnScope.ReadyContent(
     // A wide window takes the amount from the keyboard too (decision 2a of W3.1); a digit opens the keypad, as a tap
     // on the amount does.
     val keysFocus = rememberKeypadFocus()
-    RefocusAfterOpen(keysFocus)
+    RefocusAfterOpen(keysFocus, asked)
     val keypadVisible = state.keypadVisible
     Row(
         Modifier.fillMaxWidth().weight(1f).keypadHardwareKeys(
@@ -387,7 +402,7 @@ private fun ColumnScope.ReadyContent(
     ) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             header()
-            EntryForm(state, viewModel, keysFocus, onOpenPage, Modifier.weight(1f), showDelete = state.keypadVisible && state.isEdit)
+            EntryForm(state, viewModel, keysFocus, onOpenPage, Modifier.weight(1f), showDelete = state.keypadVisible && state.isEdit, onDebt)
             SnackbarHost(snackbar)
             if (!state.keypadVisible) {
                 EntryBottomRow(
@@ -438,6 +453,7 @@ private fun EntryForm(
     onOpenPage: (EntryPage) -> Unit,
     modifier: Modifier,
     showDelete: Boolean,
+    onDebt: (() -> Unit)?,
 ) {
     var currencySheet by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
@@ -456,7 +472,16 @@ private fun EntryForm(
         verticalArrangement = Arrangement.spacedBy(Spacing.space3),
     ) {
         val post = state.post
-        if (post == null) {
+        if (post == null && onDebt != null) {
+            KindsWithDebt(state.kindIndex) { index ->
+                if (index == kindOptions.size) {
+                    onDebt()
+                } else {
+                    viewModel.setKind(EntryKind.entries[index])
+                    keysFocus.requestFocus()
+                }
+            }
+        } else if (post == null) {
             MtSegmentedButton(kindOptions, state.kindIndex, onSelect = { viewModel.setKind(EntryKind.entries[it]) })
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
@@ -572,6 +597,13 @@ private fun EntryForm(
         if (showDelete) DeleteOperationButton(viewModel::delete, Modifier.offset(x = (-12).dp))
     }
     if (currencySheet) CurrencySheet(state.currencySheet, onPick = viewModel::selectCurrency, onDismiss = { currencySheet = false })
+}
+
+/** The kinds of a new operation in the card of a wide window. */
+@Composable
+internal fun KindsWithDebt(selected: Int, onSelect: (Int) -> Unit) {
+    // Without the check mark four words fit the narrowest card.
+    MtSegmentedButton(kindOptions + DEBT_OPTION, selected, onSelect, showCheck = false)
 }
 
 @Composable

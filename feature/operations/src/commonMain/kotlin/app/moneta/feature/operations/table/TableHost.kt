@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
@@ -98,6 +99,9 @@ internal class TableHost(
     var commentAsked by mutableStateOf<String?>(null)
 
     val searchFocus = FocusRequester()
+
+    /** Counts how many times «Новая операция» was asked for over its open form: the cursor comes back to it. */
+    var formAsked by mutableIntStateOf(0)
 
     /**
      * Occurrences being posted or skipped: a second click does nothing, and the card waits for the outcome. So are the

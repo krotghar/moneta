@@ -90,6 +90,7 @@ import app.moneta.core.model.common.WebLoginLinkInbox
 import app.moneta.feature.backup.settings.ReportForm
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.feed.FeedRequests
+import app.moneta.feature.operations.feed.NewOperation
 import app.moneta.feature.operations.feed.SyncButtonViewModel
 import app.moneta.feature.reminders.AwaitingReminder
 import app.moneta.feature.reminders.ReminderNotificationEffect
@@ -134,6 +135,9 @@ private val tabs = listOf(
 private val fabRoutes = listOf(OperationsRoute::class)
 
 private const val TAKE_BACK = "Вернуть"
+
+/** The widest card. */
+private val FORM_CARD = 380.dp
 
 /** Screens with a FAB of their own: the shell snackbar stands above it, not over it. */
 private val ownFabRoutes = listOf(DebtsRoute::class, DebtPersonRoute::class)
@@ -245,12 +249,20 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val showsSidebar = screens.showsSidebar()
     // Every way out of an editor asks first. «Новая операция» and an account of the panel lead to the feed.
     fun openSection(index: Int) = guard.leave { stacks.onTabTap(index) }
-    fun newOperation() = guard.leave {
+    fun newLine() = guard.leave {
         stacks.showFeed()
-        feedRequests.newOperation()
+        feedRequests.newOperation(NewOperation.Line)
     }
     // The feed is what the user sees: its section is open and nothing lies over it.
     val onFeed = stacks.selected == FIRST_TAB && screens.size <= 1
+    fun newOperation() {
+        // The feed asks itself: the form of a new operation that is open there already stays.
+        if (onFeed) return feedRequests.newOperation()
+        guard.leave {
+            stacks.showFeed()
+            feedRequests.newOperation()
+        }
+    }
     fun openAccount(id: AccountId) = guard.leave {
         // The second click takes the filter off; from elsewhere it only leads to the account.
         stacks.showFeed()
@@ -375,7 +387,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                 MtShortcuts(enabled = wide) { shortcut ->
                     when (val key = shellKey(shortcut, sidebar)) {
                         null -> return@MtShortcuts false
-                        ShellKey.NewOperation -> newOperation()
+                        ShellKey.NewLine -> newLine()
                         ShellKey.Undo -> scope.launch { undo.undoLast() }
                         is ShellKey.Section -> openSection(key.index)
                     }
@@ -436,16 +448,20 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                             }
                             if (wide) {
                                 val barShown by feedRequests.barShown.collectAsState()
-                                // Above the buttons of a form and of its question.
+                                // Beside the card of a form: over it the message would lie on its keys and buttons. A form on the
+                                // whole screen has no side panel: above its buttons and its question.
+                                val beside = sidebar && guard.formOpen
+                                val end = if (beside) FORM_CARD + 16.dp else 20.dp
                                 val bottom = when {
-                                    guard.asking -> 124.dp
                                     barShown && onFeed -> 84.dp
+                                    beside -> 20.dp
+                                    guard.asking -> 124.dp
                                     guard.formOpen -> 74.dp
                                     else -> 20.dp
                                 }
                                 MtUndoToast(
                                     undo,
-                                    Modifier.align(Alignment.BottomEnd).padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = bottom),
+                                    Modifier.align(Alignment.BottomEnd).padding(start = 20.dp, top = 20.dp, end = end, bottom = bottom),
                                 )
                             }
                             if (wide) ShellOverlays(overlays, actions)
