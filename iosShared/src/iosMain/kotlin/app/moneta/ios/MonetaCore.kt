@@ -116,6 +116,9 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?, screens: List<
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var working = false
 
+    /** Called while iOS still gives time, before the app is suspended and after a background synchronization: the widgets. */
+    var beforeRest: suspend () -> Unit = {}
+
     /** The work or the parking begun last; each begins with the end of the one before, so two never go at once. */
     private var last: Job? = null
 
@@ -152,12 +155,13 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?, screens: List<
     fun park(onEnd: () -> Unit): Parking {
         working = false
         val job = follow {
-            try {
-                if (sync.hasUnsentChanges()) sync.sync()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // The edits stay in the queue for the next start.
+            quietly { beforeRest() }
+            // Without a network the edits stay in the queue for the next start.
+            quietly {
+                if (sync.hasUnsentChanges()) {
+                    sync.sync()
+                    beforeRest()
+                }
             }
         }
         job.invokeOnCompletion { onEnd() }
@@ -184,16 +188,14 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?, screens: List<
     fun syncInBackground(onEnd: (Boolean) -> Unit): BackgroundSync {
         var redraw = true
         val job = scope.launch {
-            try {
+            // Reported by the status; the next cycle tries again.
+            quietly {
                 sync.load()
                 sync.capture()
                 val result = sync.syncOnce()
                 redraw = result.received > 0 || !result.ok
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Reported by the status; the next cycle tries again.
             }
+            quietly { beforeRest() }
         }
         job.invokeOnCompletion { onEnd(redraw) }
         return BackgroundSync(job)
@@ -204,6 +206,15 @@ class MonetaCore(databaseDirectory: String?, appVersion: String?, screens: List<
     suspend fun close() {
         scope.coroutineContext.job.cancelAndJoin()
         application.close()
+    }
+
+    private suspend fun quietly(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
     }
 
     /** A failure of one work neither stops the others nor ends the process: it starts again in a minute. */
