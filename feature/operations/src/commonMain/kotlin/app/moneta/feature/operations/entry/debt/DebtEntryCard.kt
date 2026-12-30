@@ -3,6 +3,7 @@ package app.moneta.feature.operations.entry.debt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -10,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -54,10 +56,13 @@ import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.feature.operations.entry.KindsWithDebt
+import app.moneta.feature.operations.entry.kindOptions
 import app.moneta.feature.operations.entry.logic.AmountExpression
 import app.moneta.feature.operations.entry.logic.AmountOperator
 import app.moneta.feature.operations.entry.logic.AmountResult
 import app.moneta.feature.operations.entry.logic.CategoryMode
+import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.table.OperationEdits
 import app.moneta.feature.operations.table.logic.CategoryMenu
 import kotlinx.coroutines.CancellationException
@@ -94,11 +99,40 @@ class DebtPrefill(
     val categoryId: String? = null,
     /** The debt is in the database. [DebtEntryCard]'s `onSaved` does not come if the user was leaving when it was saved. */
     val onWritten: () -> Unit = {},
+    /** The form is filled anew when it changes, and never twice from one turn: a user may have typed over it. */
+    internal val turn: Int = 0,
+    /** Given by an earlier turn and taken off since: they go, unless the user has put another in their place. */
+    internal val gonePerson: String = "",
+    internal val goneCategoryId: String? = null,
 )
 
 /** A new debt operation in the card of «Счета»: [DebtEntryViewModel] writes it, this is only its form. */
 @Composable
-fun DebtEntryCard(payeeId: String?, kind: String?, onClose: () -> Unit, onSaved: (payeeId: String?) -> Unit, prefill: DebtPrefill? = null) {
+fun DebtEntryCard(payeeId: String?, kind: String?, onClose: () -> Unit, onSaved: (payeeId: String?) -> Unit, prefill: DebtPrefill? = null) =
+    DebtEntryCard(payeeId, kind, onClose, onSaved, prefill, onKind = null)
+
+/** What the debt form gives back when another kind of operation is chosen in it. */
+internal class DebtTyped(val amount: AmountExpression?, val date: LocalDate, val accountId: AccountId?, val edited: Boolean)
+
+/**
+ * [onKind] — the debt is one of the kinds of a new operation: the form starts with their switch. [alsoEdited] — their own
+ * form has something typed, which goes with this one. Another [key] is another draft. [onUntouched] — the form has left the
+ * screen with nothing typed.
+ */
+@Composable
+internal fun DebtEntryCard(
+    payeeId: String?,
+    kind: String?,
+    onClose: () -> Unit,
+    onSaved: (payeeId: String?) -> Unit,
+    prefill: DebtPrefill?,
+    key: String? = null,
+    onUntouched: () -> Unit = {},
+    alsoEdited: Boolean = false,
+    asked: Int = 0,
+    onKind: ((EntryKind, DebtTyped) -> Unit)?,
+) {
+    val title = if (onKind == null) "Долг" else "Новая операция"
     val target = remember(payeeId, kind) {
         DebtEntryTarget.New(
             payeeId?.let { PayeeId(Uuid.parse(it)) },
@@ -106,8 +140,8 @@ fun DebtEntryCard(payeeId: String?, kind: String?, onClose: () -> Unit, onSaved:
         )
     }
     val edits = koinInject<OperationEdits>()
-    val viewModel = koinViewModel<DebtEntryViewModel> { parametersOf(target, edits.forms) }
-    val input = viewModel<DebtCardInput>(factory = viewModelFactory { initializer { DebtCardInput() } })
+    val viewModel = koinViewModel<DebtEntryViewModel>(key = key) { parametersOf(target, edits.forms) }
+    val input = viewModel<DebtCardInput>(key = key?.let { "$it-input" }, factory = viewModelFactory { initializer { DebtCardInput() } })
     val state by viewModel.state.collectAsState()
     val ready = state as? DebtEntryUiState.Ready
     val accountRepository = koinInject<AccountRepository>()
@@ -119,10 +153,10 @@ fun DebtEntryCard(payeeId: String?, kind: String?, onClose: () -> Unit, onSaved:
     val day = today
     // Without the accounts the one of [prefill] would be silently lost for the default one.
     if (ready == null || day == null || prefill != null && accounts.isEmpty()) {
-        MtCardHeader("Долг", onClose)
+        MtCardHeader(title, onClose)
         return
     }
-    DebtForm(viewModel, input, edits, ready, currency, currencies, day, onClose, onSaved, prefill)
+    DebtForm(viewModel, input, edits, ready, currency, currencies, day, onClose, onSaved, prefill, title, alsoEdited, asked, onUntouched, onKind)
 }
 
 @Composable
@@ -137,6 +171,11 @@ private fun DebtForm(
     onClose: () -> Unit,
     onSaved: (payeeId: String?) -> Unit,
     prefill: DebtPrefill?,
+    title: String,
+    alsoEdited: Boolean,
+    asked: Int,
+    onUntouched: () -> Unit,
+    onKind: ((EntryKind, DebtTyped) -> Unit)?,
 ) {
     val payees = koinInject<PayeeRepository>()
     val categoryRepository = koinInject<CategoryRepository>()
@@ -152,9 +191,18 @@ private fun DebtForm(
     val dateText = input.dateText ?: formatShortDate(state.date)
     val newPerson = input.newName != null || state.people.isEmpty()
 
-    LaunchedEffect(viewModel) {
+    LaunchedEffect(viewModel, prefill) {
         viewModel.expandAccounts()
         prefill?.let { input.fill(viewModel, it, currencies, currency) }
+    }
+    DisposableEffect(viewModel) {
+        onDispose { if (!viewModel.edited.value && !input.isTyped) onUntouched() }
+    }
+    val opened = remember { asked }
+    LaunchedEffect(asked) {
+        if (asked == opened) return@LaunchedEffect
+        withFrameNanos {}
+        form.refocus()
     }
     // The account may change under a typed amount: the draft is filled from the text again.
     LaunchedEffect(currency) { currency?.let { input.apply(viewModel, it) } }
@@ -210,6 +258,19 @@ private fun DebtForm(
         }
     }
 
+    fun choose(kind: EntryKind) {
+        val now = viewModel.state.value as? DebtEntryUiState.Ready ?: state
+        val account = now.accounts.firstOrNull { it.selected }?.id
+        val date = input.dateText?.let { parseShortDate(it, today) } ?: now.date.takeIf { input.dateText == null }
+        val amountNow = account?.let(currencies::get)?.let(input::finished)
+        when {
+            input.saving || viewModel.saving.value -> Unit
+            date == null -> refuse(DATE_FIELD, NO_DATE)
+            account != null && amountNow == null -> refuse(AMOUNT_FIELD, BAD_AMOUNT)
+            else -> onKind?.invoke(kind, DebtTyped(amountNow, date, account, viewModel.edited.value || input.isTyped))
+        }
+    }
+
     // Ctrl/Cmd+Z right after «Сохранить» means this debt: it waits for the write, or is dropped while nothing is being
     // written yet, and never reaches the edit before.
     fun saving(): Boolean = input.saving || viewModel.saving.value
@@ -223,8 +284,8 @@ private fun DebtForm(
         },
     ) {
         MtCardForm(
-            title = "Долг",
-            dirty = edited || input.amount.isNotBlank() || !input.newName.isNullOrBlank() || input.dateText != null,
+            title = title,
+            dirty = edited || input.isTyped || alsoEdited,
             onSave = ::save,
             onClose = {
                 // «Отмена» while the debt is being written: closing would leave it without its undo step.
@@ -234,6 +295,11 @@ private fun DebtForm(
             },
             state = form,
         ) {
+            if (onKind != null) {
+                KindsWithDebt(kindOptions.size) { index ->
+                    EntryKind.entries.getOrNull(index)?.let(::choose)
+                }
+            }
             MtChipsFormField(
                 label = "Что происходит",
                 options = DebtEntryKind.entries,
@@ -345,7 +411,6 @@ private fun DebtForm(
                         mode = CategoryMode.Expense,
                         categories = categories,
                         current = envelope.selectedId,
-                        guess = null,
                         envelopes = emptyMap(),
                         colorOf = { colors.category(it) },
                         noneTitle = NO_CATEGORY,
@@ -389,6 +454,8 @@ internal class DebtCardInput : ViewModel() {
     /** `null` — a person is chosen by a chip. */
     var newName by mutableStateOf<String?>(null)
 
+    val isTyped: Boolean get() = amount.isNotBlank() || !newName.isNullOrBlank() || dateText != null
+
     /** «Сохранить» is pressed and not answered yet. */
     var saving by mutableStateOf(false)
 
@@ -403,17 +470,24 @@ internal class DebtCardInput : ViewModel() {
 
     fun parse(currency: CurrencyCode): AmountExpression? = AmountExpression.parse(amount, CurrencyMinorUnits.of(currency), currency)
 
-    private var filled = false
+    /** [parse] without the sign or the comma the typing has stopped at. */
+    fun finished(currency: CurrencyCode): AmountExpression? =
+        AmountExpression.parse(amount.trimEnd { it in UNFINISHED || it.isWhitespace() }, CurrencyMinorUnits.of(currency), currency)
 
-    /** Once, over the account the view model has picked itself; [shown] — the currency of that one. */
+    private var filled: Int? = null
+
+    /** Once for a turn of [prefill], over the account the view model has picked itself; [shown] — the currency of that one. */
     fun fill(viewModel: DebtEntryViewModel, prefill: DebtPrefill, currencies: Map<AccountId, CurrencyCode>, shown: CurrencyCode?) {
-        if (filled || currencies.isEmpty()) return
-        filled = true
+        if (filled == prefill.turn || currencies.isEmpty()) return
+        filled = prefill.turn
         val account = prefill.accountId?.let { AccountId(Uuid.parse(it)) }?.takeIf { it in currencies }
         account?.let(viewModel::selectAccount)
+        dateText = null
         viewModel.setDate(prefill.date)
+        prefill.goneCategoryId?.let { viewModel.takeOffCategory(CategoryId(Uuid.parse(it))) }
+        if (prefill.gonePerson.isNotEmpty() && newName == prefill.gonePerson) newName = null
         prefill.categoryId?.let { viewModel.selectCategory(CategoryId(Uuid.parse(it))) }
-        if (prefill.comment.isNotBlank()) viewModel.setComment(prefill.comment)
+        viewModel.setComment(prefill.comment)
         if (prefill.person.isNotBlank()) newName = prefill.person
         amount = prefill.amount
         (account?.let(currencies::get) ?: shown)?.let { apply(viewModel, it) }

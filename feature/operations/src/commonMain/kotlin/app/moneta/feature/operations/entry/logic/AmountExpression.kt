@@ -53,7 +53,8 @@ internal data class AmountExpression(
             }.joinToString(" ")
         }
 
-    private val raw: String
+    /** As typed: [parse] reads it back. */
+    val raw: String
         get() = buildString {
             operands.forEachIndexed { index, operand ->
                 if (index > 0) append(operators[index - 1].symbol)

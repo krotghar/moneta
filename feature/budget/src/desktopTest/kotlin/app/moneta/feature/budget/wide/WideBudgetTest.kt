@@ -619,14 +619,12 @@ class WideBudgetTest {
     }
 
     @Test
-    fun `WHEN the group is current EXPECT its own row under it, next for the arrow and Enter`() {
+    fun `WHEN the group is current EXPECT the arrow to go to its first subcategory`() {
         // Prepare
         seed()
         show()
-        press(Key.DirectionDown)
-        press(Key.DirectionDown)
-        press(Key.DirectionDown)
-        val expected = "Свои деньги"
+        repeat(3) { press(Key.DirectionDown) }
+        val expected = "Rent"
 
         // Do
         press(Key.DirectionDown)
@@ -637,27 +635,96 @@ class WideBudgetTest {
         assertEquals(expected, actual)
     }
 
-    @Test
-    fun `WHEN typing in the own money of a group EXPECT the field to stay and the amount written there`() {
-        // Prepare
+    /** Opens «Изменить сумму» of «Home», 100 of its own, and types [text] there. */
+    private fun typeOwn(text: String): SemanticsNode {
         seed()
+        shellUndoes = true
+        allocate(december, home, 10_000)
         show()
-        repeat(4) { press(Key.DirectionDown) }
-        press(Key.Enter)
-        type("5")
-        // Somebody else writes while the field is open.
-        await { service.setAllocated(rent, december, Money(900, AMD)) }
+        click("Home")
+        clickText("Изменить сумму")
+        val field = nodes().first {
+            it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Распределено") && SemanticsActions.SetText in it.config
+        }
+        field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
         frames()
-        type("0")
-        val expected = "Свои деньги" to mapOf(rent to 900L, home to 5_000L)
+        return field
+    }
+
+    @Test
+    fun `WHEN the group's own amount is saved in its card EXPECT it written and one step back`() {
+        // Prepare
+        val focused = typeOwn("300").config.getOrNull(SemanticsProperties.Focused)
+        val expected = Triple(true, 30_000L, 10_000L)
 
         // Do
-        val open = edited()
-        press(Key.Enter)
-        val actual = open to allocations(december)
+        clickText("Сохранить")
+        val written = allocations(december)[home]
+        press(Key.Z, ctrl = true)
+        val actual = Triple(focused, written, allocations(december)[home])
 
         // Check
-        assertEquals<Pair<String?, Map<CategoryId, Long>>>(expected, actual)
+        assertEquals<Triple<Boolean?, Long?, Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the card or the month is left with the group's own amount typed EXPECT it written to its month`() {
+        // Prepare
+        typeOwn("300")
+        val expected = listOf(30_000L, 40_000L, null)
+
+        // Do
+        click("Food")
+        val byRow = allocations(december)[home]
+        click("Home")
+        clickText("Изменить сумму")
+        nodes().first {
+            it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Распределено") && SemanticsActions.SetText in it.config
+        }.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("+100"))
+        frames()
+        shown.showNextMonth()
+        frames()
+        val actual = listOf(byRow, allocations(december)[home], allocations(january)[home])
+
+        // Check
+        assertEquals<List<Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN Esc pressed in the group's own amount EXPECT nothing written and the card open`() {
+        // Prepare
+        typeOwn("300")
+        val expected = Triple(10_000L, true, false)
+
+        // Do
+        press(Key.Escape)
+        val open = label("Свои деньги группы") != null
+        click("Food")
+        val actual = Triple(allocations(december)[home], open, label("Сохранить") != null)
+
+        // Check
+        assertEquals<Triple<Long?, Boolean, Boolean>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an envelope has many operations EXPECT the card to scroll to the oldest at once`() {
+        // Prepare
+        seed()
+        val account = money()
+        (1..9).forEach { day -> repeat(5) { spend(account, LocalDate(2026, 12, day), 10_000L * day + it * 100) } }
+        show()
+        click("Food")
+        val oldest = AllocateEditor.plain(Money(-10_000, AMD))
+        val expected = false to true
+
+        // Do
+        val before = oldest in texts()
+        scene!!.sendPointerEvent(PointerEventType.Scroll, Offset(1_300f, 700f), scrollDelta = Offset(0f, 200f))
+        frames()
+        val actual = before to (oldest in texts())
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test
@@ -1040,7 +1107,6 @@ class WideBudgetTest {
         val expected = "Rent" to emptyList<MtShortcut>()
 
         // Do
-        press(Key.DirectionDown)
         press(Key.DirectionDown)
         hit(Key.Five, '5')
         val actual = edited() to shell.toList()
@@ -1608,22 +1674,6 @@ class WideBudgetTest {
     }
 
     @Test
-    fun `WHEN the cursor leaves a group with empty own money EXPECT the rows below where they were`() {
-        // Prepare
-        seed()
-        show()
-        repeat(3) { press(Key.DirectionDown) }
-        val expected = described("Utilities")!!.boundsInWindow to true
-
-        // Do
-        click("Food")
-        val actual = described("Utilities")!!.boundsInWindow to (described("Свои деньги") != null)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
     fun `WHEN the pointer rests on an amount EXPECT it in full in the hint`() {
         // Prepare
         seed()
@@ -1642,25 +1692,6 @@ class WideBudgetTest {
 
         // Check
         assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN the month turns under the cursor on empty own money EXPECT the amount typed into that own money`() {
-        // Prepare
-        seed()
-        show()
-        repeat(4) { press(Key.DirectionDown) }
-        press(Key.RightBracket, ']')
-        shell.clear()
-        val expected = mapOf(home to 500L) to emptyList<MtShortcut>()
-
-        // Do
-        hit(Key.Five, '5')
-        press(Key.Enter)
-        val actual = allocations(january) to shell.toList()
-
-        // Check
-        assertEquals<Pair<Map<CategoryId, Long>, List<MtShortcut>>>(expected, actual)
     }
 
     /** «Food», archived and spent to the last dram in December: January has no row for it. */

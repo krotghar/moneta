@@ -22,6 +22,7 @@ import app.moneta.feature.budget.state.PartKind
 import app.moneta.feature.budget.state.envelopeParts
 import app.moneta.feature.budget.ui.BudgetSheet
 import app.moneta.feature.budget.state.groupMembers
+import app.moneta.feature.budget.state.isHiddenArchived
 import app.moneta.feature.budget.ui.groupWarning
 import app.moneta.feature.budget.ui.minusOf
 import kotlinx.datetime.YearMonth
@@ -88,7 +89,12 @@ internal fun GroupCard(
             if (state.canEdit && (group.uncoveredTotal + poolMinus).amountMinor > 0) {
                 item { CardWarning(groupWarning(state, group, poolMinus)) }
             }
-            item { Column { EnvelopeActions(state, own, currentMonth, actions, take) } }
+            item {
+                Column {
+                    if (state.canEdit && !own.isHiddenArchived()) AmountBlock(state, own, actions)
+                    EnvelopeActions(state, own, currentMonth, actions, take)
+                }
+            }
         }
         plannedOperations(state, members.all, actions)
         operations()

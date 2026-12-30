@@ -25,11 +25,8 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
-import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.operation.categoryId
-import app.moneta.core.model.operation.payeeId
 import app.moneta.core.model.operation.primaryAccountId
-import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.tag.TagId
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.feed.FeedDetail
@@ -237,37 +234,17 @@ private fun BulkCategory(
     val month = operations.map { it.date.yearMonth }.distinct().singleOrNull()
     val envelopes = month?.let { remember(host, it) { host.model.envelopes(it) }.collectAsState(emptyMap()).value }.orEmpty()
     val extended = MonetaTheme.extendedColors
-    val guess = remember(base, menu) { bulkGuess(base, host.selected().size, operations) }
     val categories = operations.map { it.details.categoryId() }.distinct()
     val entries = CategoryMenu.entries(
         mode = if (menu.incomeOnly) CategoryMode.Income else CategoryMode.Expense,
         categories = base.refs.categories,
         // Nothing is marked as chosen when they differ.
         current = if (categories.size == 1) categories.single() else CategoryId.UNCATEGORIZED,
-        guess = guess,
         envelopes = envelopes.mapValues { it.value.available.total },
         colorOf = { extended.category(it) },
         onPick = { host.apply(menu.keys, FieldEdit.SetCategory(it), menu.incomeOnly) },
     )
     MtAnchoredMenu(menu.anchor, header + entries, close, searchHint = "Категория: начните печатать", width = 340.dp)
-}
-
-/** With more marked rows than this no usual category is looked for: each payee takes a pass over all operations. */
-private const val GUESS_UP_TO = 50
-
-/** The usual category of all of [operations], if it is the same one. */
-private fun bulkGuess(base: TableBase, marked: Int, operations: List<Operation>): Category? {
-    if (marked > GUESS_UP_TO) return null
-    var found: Category? = null
-    val asked = mutableSetOf<Pair<PayeeId, OperationKind>>()
-    for (operation in operations) {
-        val payee = operation.details.payeeId() ?: return null
-        if (!asked.add(payee to operation.details.kind)) continue
-        val usual = base.usualCategory(operation) ?: return null
-        if (found != null && found.id != usual.id) return null
-        found = usual
-    }
-    return found
 }
 
 private fun currenciesOf(base: TableBase, estimate: BulkEstimate): List<CurrencyCode> =

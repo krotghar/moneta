@@ -36,7 +36,7 @@ class PaletteItemsTest {
     @Test
     fun `WHEN operations wait for a category EXPECT their count beside the sorting out`() {
         // Prepare
-        val expected = listOf("N", "3", null, null, "?")
+        val expected = listOf(null, "3", null, null, "?")
 
         // Do
         val actual = paletteGroups(3, emptyList(), emptyList()).first().items.map { it.trailing }

@@ -338,8 +338,11 @@ internal class DebtEntryViewModel(
 
     fun selectCategory(id: CategoryId?) = change { it.copy(categoryId = id) }
 
+    /** Also while the envelope is out of sight: a taken debt keeps it for the way back. */
+    fun takeOffCategory(id: CategoryId) = change { if (it.categoryId == id) it.copy(categoryId = null) else it }
+
     /** Not shown here, only written with the debt. */
-    fun setComment(text: String) = change { it.copy(comment = text) }
+    fun setComment(text: String) = change { it.copy(comment = text.ifEmpty { null }) }
 
     fun setDate(date: LocalDate) = change { if (it.date == date) it else it.copy(date = date) }
 

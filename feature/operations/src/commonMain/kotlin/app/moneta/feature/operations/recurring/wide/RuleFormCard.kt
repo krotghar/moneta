@@ -295,7 +295,6 @@ private fun CategoryField(state: RecurringFormUiState.Ready, viewModel: Recurrin
         mode = mode,
         categories = categories,
         current = rule.categoryId,
-        guess = null,
         envelopes = emptyMap(),
         colorOf = { extended.category(it) },
         noneTitle = noneTitle,

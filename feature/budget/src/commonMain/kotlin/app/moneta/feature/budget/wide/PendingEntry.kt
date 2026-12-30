@@ -51,10 +51,10 @@ internal class PendingEntry(val month: YearMonth, val key: BudgetRowKey?) {
     }
 
     /**
-     * The fields laid over the rows of the month, [rowsFor] the current row. A text that is no amount opens its field
+     * The fields laid over the [rows] of the month. A text that is no amount opens its field
      * and nothing after it is written; [abandoned] — the month is not going to be shown, nothing is written at all.
      */
-    fun resolve(start: BudgetRowKey?, digits: Int, abandoned: Boolean, rowsFor: (BudgetRowKey?) -> List<BudgetRow>): PendingOutcome {
+    fun resolve(start: BudgetRowKey?, digits: Int, abandoned: Boolean, rows: List<BudgetRow>): PendingOutcome {
         val finished = mutableListOf<Field>()
         var cursor = key ?: start
         var text: String? = null
@@ -66,7 +66,6 @@ internal class PendingEntry(val month: YearMonth, val key: BudgetRowKey?) {
 
         fun finish(step: Int) {
             close()
-            val rows = rowsFor(cursor)
             val position = rows.indexOfFirst { it.key == cursor }
             // From a row that takes nothing there is no saying where the next amount was meant for.
             cursor = if (rows.getOrNull(position)?.editable != true) {
@@ -102,7 +101,7 @@ internal class PendingEntry(val month: YearMonth, val key: BudgetRowKey?) {
         var openText = ""
         var stopped = false
         for (field in finished) {
-            val row = rowsFor(field.row).firstOrNull { it.key == field.row }
+            val row = rows.firstOrNull { it.key == field.row }
             if (abandoned || stopped || row?.editable != true) {
                 // Erased and finished is a zero meant to be written.
                 unwritten += Unwritten(row, field.text.ifEmpty { "0" }, field.row)
@@ -117,7 +116,7 @@ internal class PendingEntry(val month: YearMonth, val key: BudgetRowKey?) {
                 writes += row to input
             }
         }
-        val standing = rowsFor(cursor).firstOrNull { it.key == cursor }
+        val standing = rows.firstOrNull { it.key == cursor }
         if (!abandoned && !stopped && standing?.editable == true) {
             open = standing
             openText = text.orEmpty()

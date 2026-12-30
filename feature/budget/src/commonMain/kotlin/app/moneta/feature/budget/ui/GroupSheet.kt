@@ -40,7 +40,6 @@ import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
-import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -55,6 +54,7 @@ import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.EnvelopeGroupUi
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.SpendingWindow
+import app.moneta.feature.budget.state.monthSpent
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.datetime.minusMonth
@@ -261,17 +261,7 @@ private fun PoolBlock(
         amount = spending.map { it.amount }.sum(main),
         caption = "операции с категорией «${group.name}» без подкатегории",
     )
-    if (refunds.isNotEmpty()) {
-        val first = refunds.first()
-        val more = if (refunds.size > 1) " и ещё ${refunds.size - 1}" else ""
-        BreakdownRow(
-            icon = MtIcons.REFUND,
-            title = "Возвраты",
-            amount = refunds.map { it.amount }.sum(main),
-            caption = "${operationTitle(first, state.names, incoming = true, refund = true)}, ${RuDates.shortDate(first.date)}$more · вернули в конверт",
-            amountColor = MonetaTheme.extendedColors.amountIncome,
-        )
-    }
+    if (refunds.isNotEmpty()) RefundsRow(refunds, state)
     pool.covered?.lines?.filterIsInstance<BreakdownLine.CoveredChildLine>().orEmpty().forEach { line ->
         val child = children.firstOrNull { it.categoryId == line.childId }
         BreakdownRow(
@@ -293,7 +283,7 @@ private fun PoolBlock(
 private fun childCoverCaption(child: EnvelopeUi, main: app.moneta.core.model.money.CurrencyCode): String {
     val available = child.available?.total
     val covered = child.covered?.total ?: Money.zero(main)
-    val spent = -child.activity.lines.map { it.amount }.filter { it.amountMinor < 0 }.sum(main)
+    val spent = monthSpent(listOf(child), main)
     val had = (child.carryover?.total ?: Money.zero(main)) + child.allocated.total
     return if (available != null && available.amountMinor < 0) {
         "нужно было ${formatAmount(covered - available, AmountSign.None)} — отдал всё, что было"
@@ -325,11 +315,10 @@ private fun GroupAllocatedTab(
 private fun ColumnScope.GroupSpentTab(state: BudgetUiState.Ready, group: EnvelopeGroupUi, members: List<EnvelopeUi>) {
     val main = state.mainCurrency
     val visualById = members.associate { it.categoryId to it.visual }
-    val spending = members.flatMap { it.activity.lines }
-        .filterIsInstance<BreakdownLine.OperationLine>()
-        .filter { it.amount.amountMinor < 0 }
-        .sortedByDescending { it.date }
-    val total = -spending.map { it.amount }.sum(main)
+    val operations = members.flatMap { it.activity.lines }.filterIsInstance<BreakdownLine.OperationLine>()
+    val spending = operations.filter { it.amount.amountMinor < 0 }.sortedByDescending { it.date }
+    val refunds = operations.filter { it.amount.amountMinor > 0 }.sortedByDescending { it.date }
+    val total = monthSpent(members, main)
     var limit by remember { mutableIntStateOf(SpendingWindow.PAGE_SIZE) }
     val hasMore by rememberUpdatedState(SpendingWindow.hasMore(spending.size, limit))
     val listState = rememberLazyListState()
@@ -359,6 +348,7 @@ private fun ColumnScope.GroupSpentTab(state: BudgetUiState.Ready, group: Envelop
                 dense = true,
             )
         }
+        if (refunds.isNotEmpty()) item(key = "refunds") { RefundsRow(refunds, state) }
         item(key = "sum") { BreakdownSum("Расход за ${RuDates.nominative(state.month)}", total) }
     }
 }

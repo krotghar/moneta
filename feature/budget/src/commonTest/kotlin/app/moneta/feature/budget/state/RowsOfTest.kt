@@ -62,7 +62,7 @@ class RowsOfTest {
         val screen = AllocateUiMapper.allocate(
             BudgetSnapshot.Ready(current), BudgetSnapshot.Ready(previousActive), categories, emptyMap(),
         ) as AllocateUiState.Ready
-        val expected = listOf(Money(10_000, AMD) to Money(1_300, AMD))
+        val expected = listOf(Money(10_000, AMD) to Money(1_000, AMD))
 
         // Do
         val actual = rowsOf(budget)
@@ -78,7 +78,7 @@ class RowsOfTest {
         val budget = BudgetUiMapper.budget(
             BudgetSnapshot.Ready(current, previous = listOf(previousBeforeStart)), categories, emptyList(),
         ) as BudgetUiState.Ready
-        val expected = listOf<Pair<Money?, Money?>>(null to Money(1_300, AMD))
+        val expected = listOf<Pair<Money?, Money?>>(null to Money(1_000, AMD))
 
         // Do
         val actual = rowsOf(budget).map { it.lastMonthAllocated to it.lastMonthSpent }
